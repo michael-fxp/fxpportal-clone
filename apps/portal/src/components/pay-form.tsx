@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Alert, Checkbox, ConfirmationPanel, FormActions, UploadDropzone } from "@fxp/design-system";
-import { PAYMENT_LINK_INVALID } from "@/lib/payment-link";
+import { PAYMENT_LINK_INVALID } from "@/lib/payment-link-copy";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
 import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
 

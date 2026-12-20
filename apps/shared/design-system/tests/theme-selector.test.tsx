@@ -5,7 +5,8 @@ import { test } from "node:test";
 import * as React from "react";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ThemeProvider, ThemeSelector, themeRadioTarget } from "../src/components/theme";
+import { ThemeProvider } from "../src/components/theme";
+import { ThemeSelector, themeRadioTarget } from "../src/components/theme-selector";
 
 Object.assign(globalThis, { React });
 

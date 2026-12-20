@@ -17,9 +17,7 @@ import type { OnboardingAnswers } from "./onboarding";
 
 /** A token as the portal makes it (`randomToken`): anything else is refused before the database is asked. */
 export const PAYMENT_TOKEN = /^[a-f0-9]{64}$/;
-/** The only words a player gets for a link that does not work. */
-export const PAYMENT_LINK_INVALID = "This link is no longer valid. Ask the Fut x Perform team for a new one.";
-export const PAYMENT_LINK_TOO_MANY = "Too many attempts. Try again later.";
+export { PAYMENT_LINK_INVALID, PAYMENT_LINK_TOO_MANY } from "./payment-link-copy";
 
 /**
  * Statuses in which a link can be sent when the ledger holds no price (plan 0095, Q3: today's rule): the receipt is still to come (awaiting_payment), may be replaced (pending_review)

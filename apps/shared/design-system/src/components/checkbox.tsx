@@ -2,7 +2,7 @@ import type { InputHTMLAttributes, ReactNode } from "react";
 import { useId } from "react";
 import { cx } from "./utils";
 import { Label } from "./ui/label";
-import { SourceTag } from "./tone-chip";
+import { SourceTag } from "./source-tag";
 
 type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { /** Text, or text with an inline link (issue #180: the Terms of Service link in the payment tick). */ label: ReactNode; description?: string; compact?: boolean; wrapperClassName?: string };
 

@@ -8,7 +8,7 @@ import type { Option } from "./internal";
 import { keepMovedFocus, tabOutOf } from "./focus";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Label } from "./ui/label";
-import { SourceTag } from "./tone-chip";
+import { SourceTag } from "./source-tag";
 
 export type SelectionDropdownProps = {
   label: string; options: readonly Option[];

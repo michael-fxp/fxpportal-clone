@@ -1,8 +1,11 @@
 {
   "name": "@fxp/design-system",
-  "version": "0.65.0",
+  "version": "0.66.0",
   "private": true,
   "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -31,6 +34,14 @@
     "./tokens": {
       "types": "./src/tokens/index.ts",
       "default": "./src/tokens/index.ts"
+    }
+  },
+  "imports": {
+    "#icon": {
+      "types": "./src/components/icon.node.tsx",
+      "react-server": "./src/components/icon.server.tsx",
+      "browser": "./src/components/icon.browser.tsx",
+      "default": "./src/components/icon.node.tsx"
     }
   },
   "scripts": {

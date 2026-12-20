@@ -96,7 +96,7 @@ const files = (dir: string): string[] => readdirSync(dir).flatMap(name => { cons
 
 test("partner session isolation: only the partner pages, the partner APIs and the (app) redirect read a partner session; staff pages send a partner to /partner", () => {
   const layout = readFileSync("src/app/(partner)/layout.tsx", "utf8");
-  assert.match(layout, /const \{ user \} = await partnerPage\(\);[\s\S]*return <PartnerShell /, "the layout checks the partner session before it renders the shell");
+  assert.match(layout, /const \{ user \} = await partnerPage\(\);[\s\S]*return <FullIconMap><PartnerShell /, "the layout checks the partner session before it renders the shell");
   for (const page of files("src/app/(partner)").filter(path => path.endsWith("page.tsx"))) assert.match(readFileSync(page, "utf8"), /await partnerPage\(\)/, page);
   // A partner session is no session for any caller that does not pass allowPartner (tested in partner-logins.test.ts). These are the only ones that pass it.
   const passing = files("src").filter(path => /allowPartner: true/.test(readFileSync(path, "utf8"))).sort();

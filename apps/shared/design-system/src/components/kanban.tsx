@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, PointerEvent, ReactNode } from "react";
 import { Icon } from "./icons";
 import { AvatarGroup } from "./people";
-import type { Person } from "./people";
+import type { Person } from "./avatar";
 import type { ChartTone } from "./charts";
 import { StatusBadge } from "./status-badge";
 import type { StatusTone } from "./status-badge";

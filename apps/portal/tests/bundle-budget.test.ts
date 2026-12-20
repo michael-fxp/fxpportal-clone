@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { AUTH_BYTE_BUDGET, AUTH_CSS_MAX_FILES, authByteProblems, authCssProblems, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, parseClientManifest } from "../scripts/bundle-budget";
+import { AUTH_BYTE_BUDGET, AUTH_CSS_MAX_FILES, authByteProblems, authCssProblems, authRouteProblems, AUTH_FORBIDDEN, BUDGET_BYTES, budgetProblems, copiedChunks, firstLoadFiles, forbiddenModules, holdsIconMap, iconMapNames, parseClientManifest, routeJsLimit } from "../scripts/bundle-budget";
 import { AUTH_ROUTES, byteSum } from "../scripts/lib/perf-auth";
 
 /* Issue #545: the Worker bundle budget that `pnpm run check` runs after a build (scripts/bundle-budget.ts). */
@@ -20,6 +21,12 @@ test("check runs the budget; the portal builds with webpack and one copy of each
   const portal = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { scripts: Record<string, string> };
   assert.match(portal.scripts.build, /next build --webpack"?$/);
   assert.match(readFileSync(new URL("../next.config.ts", import.meta.url), "utf8"), /splitChunks = \{ \.\.\.split, maxInitialRequests: Infinity, maxAsyncRequests: Infinity \}/);
+});
+
+test("#660 slice 5: barrel imports resolve to one module, and the design system marks only its stylesheets as side effects, so no CSS import is dropped", () => {
+  assert.match(readFileSync(new URL("../next.config.ts", import.meta.url), "utf8"), /optimizePackageImports: \["@fxp\/design-system", "radix-ui"\]/);
+  const designSystem = JSON.parse(readFileSync(new URL("../../shared/design-system/package.json", import.meta.url), "utf8")) as { sideEffects: string[] };
+  assert.deepEqual(designSystem.sideEffects, ["*.css"]);
 });
 
 test("sessionUser lives in a module with no static import, so a route that only reads the session loads nothing else", () => {
@@ -68,6 +75,60 @@ test("authByteProblems: at budget passes; over budget fails per kind; a route wi
 
 test("AUTH_BYTE_BUDGET has a line for each (auth) route perf:auth measures; /privacy is no route since #660 slice 3 (worker.ts answers it)", () => {
   assert.deepEqual(Object.keys(AUTH_BYTE_BUDGET).sort(), AUTH_ROUTES.filter(route => route !== "/privacy").sort());
+});
+
+/* Issue #660, slice 5: an (auth) route's own JS has a limit, and app-only code (Kanban, charts, DataTable, pdf, the full icon map) fails the build. */
+test("forbiddenModules: a forbidden client module counts only when all its chunks load; other modules and other layouts' chunks do not count", () => {
+  const DS = "/repo/apps/shared/design-system/src/components";
+  const manifest = parseClientManifest(`globalThis.__RSC_MANIFEST["/(auth)/login/page"]=${JSON.stringify({
+    clientModules: {
+      [`${DS}/kanban.tsx`]: { chunks: ["30", "static/chunks/30-k.js", "10", "static/chunks/10-a.js"] },
+      [`${DS}/charts.tsx#BarChart`]: { chunks: ["31", "static/chunks/31-c.js"] },
+      [`${DS}/data-table.tsx`]: { chunks: ["32", "static/chunks/32-d.js"] },
+      [`${DS}/full-icon-map.tsx`]: { chunks: ["33", "static/chunks/33-i.js", "10", "static/chunks/10-a.js"] },
+      [`${DS}/pdf-modal-frame.tsx`]: { chunks: [] },
+      [`/repo/node_modules/.pnpm/react-pdf@11.1.0/node_modules/react-pdf/dist/index.js`]: { chunks: ["34", "static/chunks/34-p.js"] },
+      [`${DS}/theme.tsx`]: { chunks: ["10", "static/chunks/10-a.js"] },
+    },
+    entryCSSFiles: {},
+  })};`);
+  assert.deepEqual(forbiddenModules(manifest, ["static/chunks/10-a.js", "static/chunks/app/(auth)/login/page-l.js"]), [], "kanban and the icon map need a chunk the page does not load");
+  assert.deepEqual(forbiddenModules(manifest, ["static/chunks/10-a.js", "static/chunks/30-k.js", "static/chunks/31-c.js", "static/chunks/33-i.js", "static/chunks/34-p.js"]), [
+    `${DS}/charts.tsx`, `${DS}/full-icon-map.tsx`, `${DS}/kanban.tsx`, "/repo/node_modules/.pnpm/react-pdf@11.1.0/node_modules/react-pdf/dist/index.js",
+  ]);
+});
+
+test("the full icon map is found by the names the core set lacks: half of them or more in one file; a few icon props do not count", () => {
+  const map = `export const icons = { "expand-all": A, "collapse-all": B, "external-link": C, "eye-off": D, "zoom-in": E, clock: F } satisfies X;`;
+  const core = `export const coreIcons = { "eye-off": D, sun: S } satisfies Y;`;
+  const names = iconMapNames(map, core);
+  assert.deepEqual(names, ["expand-all", "collapse-all", "external-link", "zoom-in"]);
+  assert.equal(holdsIconMap(`let a={"expand-all":n(1),"collapse-all":n(2),"external-link":n(3)}`, names), true);
+  assert.equal(holdsIconMap(`x({icon:"external-link"});y("eye-off")`, names), false);
+  assert.equal(holdsIconMap("anything", []), false);
+});
+
+test("authRouteProblems: 60 KB of the route's own JS (75 KB on /pay) passes, more fails; each forbidden module fails", () => {
+  assert.equal(routeJsLimit("/login"), 61_440);
+  assert.equal(routeJsLimit("/pay/[token]"), 76_800);
+  assert.deepEqual(authRouteProblems([{ route: "/login", routeJs: 61_440, forbidden: [] }, { route: "/pay/[token]", routeJs: 76_800, forbidden: [] }]), []);
+  assert.deepEqual(authRouteProblems([{ route: "/terms", routeJs: 61_441, forbidden: ["/ds/kanban.tsx"] }]), [
+    "/terms: its own first-load JS is 60.0 KB gzip (without Next's root main files), over the 60.0 KB limit.",
+    "/terms loads /ds/kanban.tsx, app-only code (AUTH_FORBIDDEN).",
+  ]);
+});
+
+test("AUTH_FORBIDDEN names the design system's real Kanban, chart, DataTable, pdf and full icon map files, and none of the modules the sign-in pages use", () => {
+  const components = new URL("../../shared/design-system/src/components/", import.meta.url);
+  const appOnly = ["kanban.tsx", "ui/kanban.tsx", "charts.tsx", "data-table.tsx", "pdf-modal.tsx", "pdf-modal-frame.tsx", "pdf-thumbnail.tsx", "full-icon-map.tsx"];
+  for (const file of appOnly) {
+    const path = fileURLToPath(new URL(file, components));
+    assert.ok(existsSync(path), `${file} is gone: update AUTH_FORBIDDEN`);
+    assert.match(path, AUTH_FORBIDDEN);
+  }
+  assert.match("/repo/node_modules/.pnpm/react-pdf@11.1.0/node_modules/react-pdf/dist/index.js", AUTH_FORBIDDEN);
+  assert.match("/repo/node_modules/.pnpm/pdfjs-dist@5.4.0/node_modules/pdfjs-dist/build/pdf.mjs", AUTH_FORBIDDEN);
+  for (const file of ["icons.tsx", "icon.browser.tsx", "icon-core.ts", "theme.tsx", "auth.tsx", "activity-table.tsx", "people.tsx"]) assert.doesNotMatch(fileURLToPath(new URL(file, components)), AUTH_FORBIDDEN, file);
 });
 
 /* Issue #660, slice 4: the (auth) routes load the auth bundle only. */

@@ -21,7 +21,7 @@
 ## UI conventions
 
 - Always use [Phosphor icons](https://phosphoricons.com) (`@phosphor-icons/react`). Do not hand-draw inline SVG icons or add another icon library.
-- Icons are used through the design system: add the Phosphor component to the map in `apps/shared/design-system/src/components/icons.tsx` and render it with `<Icon name="..." />`. That file imports from `@phosphor-icons/react/ssr`, so the same icons work in server and client components.
+- Icons are used through the design system: add the Phosphor component to the map in `apps/shared/design-system/src/components/icon-map.ts` and render it with `<Icon name="..." />`. That file imports from `@phosphor-icons/react/ssr`, so the same icons work in server and client components. Client components on the sign-in pages get only the core set in `icon-core.ts`; any other name still draws (it loads the full map), so add a name there only when an `(auth)` page's client code draws it.
 - Brand logos (for example the messaging provider marks in `src/data/channel-icons.ts`) are not icons from this set and stay as supplied by their owners.
 - Build UI from `@fxp/design-system` components and keep reusable pieces in the design system, not in the app.
 

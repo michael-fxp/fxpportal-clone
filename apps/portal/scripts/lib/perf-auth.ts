@@ -26,14 +26,17 @@ export const PROFILES: Record<ProfileName, Profile> = {
 };
 export type Cache = "cold" | "warm";
 
-/** One page load. Times in ms from the start of the navigation; bytes are gzip of the JS and CSS bodies the page loaded (so they do not depend on the server's compression). */
+/**
+ * One page load. Times in ms from the start of the navigation; bytes are gzip of the JS and CSS bodies the page loaded (so they do not depend on the server's compression).
+ * `longTask` (#660 slice 5) is the longest main-thread task from the start of the load to the end of the settle wait, 0 when no task took over 50 ms.
+ */
 export type AuthRun = {
   fcp: number | null; lcp: number | null; cls: number | null; ttfb: number; total: number | null;
-  js: number; css: number; requests: number; googleFonts: boolean; status: number; finalUrl: string;
+  js: number; css: number; requests: number; googleFonts: boolean; status: number; finalUrl: string; longTask: number | null;
 };
 export type AuthRow = { route: AuthRoute; profile: ProfileName; cache: Cache; runs: AuthRun[]; skipped?: string };
 
-export const METRICS = ["fcp", "lcp", "cls", "ttfb", "total", "js", "css", "requests"] as const;
+export const METRICS = ["fcp", "lcp", "cls", "ttfb", "total", "js", "css", "requests", "longTask"] as const;
 export type Metric = (typeof METRICS)[number];
 export type Summary = Record<Metric, number | null> & { googleFonts: boolean };
 
@@ -62,37 +65,41 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   // values are /login's) and `/launch` cold total. Local D1 answers in about 1 ms, so the D1 calls slice 7 saves on `/pay` and `/launch` show on staging, not here.
   // Slice 4 (0.210.0, the auth CSS bundle): css and requests only, from 2 runs on 19 Dec 2026 (budgetFrom, +10%): 1 stylesheet of 12.0 KB gzip instead of 9 of
   // 96.8 KB, so 8 fewer requests on each page. The timing lines stay: they are noisy on this shared machine (A/B against main on the PR).
+  // 0.211.0 (#660 slice 5, on top of slice 4): js, requests and longTask from 3 runs of 5 on 20 Dec 2026 (budgetFrom): 153.8-164.4 KB gzip, was 510-571 KB. Mobile cold
+  // keeps a task of 364-535 ms: Chromium's EvaluateScript of Next's root main chunk (webpack runtime, react-dom, App Router bootstrap; then hydration in its microtasks)
+  // under the 4x CPU, with about 10 ms of portal code in it (CPU profile of /terms). origin/main 547a6dde measured 482-723 ms there. A warm load (V8 code cache) has
+  // none, or 50-60 ms on some runs, so the warm lines are 50 where no run had one and about 105 where one did.
   local: [
-    { route: "/login", profile: "desktop", cache: "cold", fcp: 382, lcp: 382, cls: 0, ttfb: 87, total: 49, js: 576479, css: 13496, requests: 17 },
-    { route: "/login", profile: "desktop", cache: "warm", fcp: 218, lcp: 218, cls: 0, ttfb: 83, total: 47, js: 576479, css: 13496, requests: 17 },
-    { route: "/reset-password", profile: "desktop", cache: "cold", fcp: 310, lcp: 310, cls: 0, ttfb: 81, total: 44, js: 577141, css: 13496, requests: 18 },
-    { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 210, lcp: 210, cls: 0, ttfb: 78, total: 42, js: 577141, css: 13496, requests: 18 },
-    { route: "/accept-invite", profile: "desktop", cache: "cold", fcp: 326, lcp: 326, cls: 0.01, ttfb: 79, total: 42, js: 577141, css: 13496, requests: 18 },
-    { route: "/accept-invite", profile: "desktop", cache: "warm", fcp: 206, lcp: 206, cls: 0.01, ttfb: 81, total: 44, js: 577141, css: 13496, requests: 18 },
-    { route: "/change-password", profile: "desktop", cache: "cold", fcp: 350, lcp: 350, cls: 0.01, ttfb: 104, total: 39, js: 576479, css: 13496, requests: 18 },
-    { route: "/change-password", profile: "desktop", cache: "warm", fcp: 258, lcp: 258, cls: 0.01, ttfb: 104, total: 40, js: 576479, css: 13496, requests: 18 },
-    { route: "/launch", profile: "desktop", cache: "cold", fcp: 334, lcp: 334, cls: 0.01, ttfb: 89, total: 51, js: 577929, css: 13496, requests: 17 },
-    { route: "/launch", profile: "desktop", cache: "warm", fcp: 246, lcp: 246, cls: 0.01, ttfb: 85, total: 50, js: 577929, css: 13496, requests: 17 },
-    { route: "/pay/[token]", profile: "desktop", cache: "cold", fcp: 354, lcp: 354, cls: 0.01, ttfb: 95, total: 58, js: 642540, css: 13496, requests: 21 },
-    { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 234, lcp: 234, cls: 0.01, ttfb: 92, total: 57, js: 642540, css: 13496, requests: 21 },
-    { route: "/terms", profile: "desktop", cache: "cold", fcp: 362, lcp: 362, cls: 0, ttfb: 75, total: 38, js: 574746, css: 13496, requests: 17 },
-    { route: "/terms", profile: "desktop", cache: "warm", fcp: 314, lcp: 314, cls: 0, ttfb: 77, total: 40, js: 574746, css: 13496, requests: 17 },
+    { route: "/login", profile: "desktop", cache: "cold", fcp: 382, lcp: 382, cls: 0, ttfb: 87, total: 49, js: 178096, css: 13496, requests: 16, longTask: 140 },
+    { route: "/login", profile: "desktop", cache: "warm", fcp: 218, lcp: 218, cls: 0, ttfb: 83, total: 47, js: 178096, css: 13496, requests: 16, longTask: 50 },
+    { route: "/reset-password", profile: "desktop", cache: "cold", fcp: 310, lcp: 310, cls: 0, ttfb: 81, total: 44, js: 178717, css: 13496, requests: 17, longTask: 154 },
+    { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 210, lcp: 210, cls: 0, ttfb: 78, total: 42, js: 178717, css: 13496, requests: 17, longTask: 50 },
+    { route: "/accept-invite", profile: "desktop", cache: "cold", fcp: 326, lcp: 326, cls: 0.01, ttfb: 79, total: 42, js: 178717, css: 13496, requests: 17, longTask: 164 },
+    { route: "/accept-invite", profile: "desktop", cache: "warm", fcp: 206, lcp: 206, cls: 0.01, ttfb: 81, total: 44, js: 178717, css: 13496, requests: 17, longTask: 50 },
+    { route: "/change-password", profile: "desktop", cache: "cold", fcp: 350, lcp: 350, cls: 0.01, ttfb: 104, total: 39, js: 178096, css: 13496, requests: 17, longTask: 159 },
+    { route: "/change-password", profile: "desktop", cache: "warm", fcp: 258, lcp: 258, cls: 0.01, ttfb: 104, total: 40, js: 178096, css: 13496, requests: 17, longTask: 50 },
+    { route: "/launch", profile: "desktop", cache: "cold", fcp: 334, lcp: 334, cls: 0.01, ttfb: 89, total: 51, js: 180292, css: 13496, requests: 16, longTask: 145 },
+    { route: "/launch", profile: "desktop", cache: "warm", fcp: 246, lcp: 246, cls: 0.01, ttfb: 85, total: 50, js: 180292, css: 13496, requests: 16, longTask: 50 },
+    { route: "/pay/[token]", profile: "desktop", cache: "cold", fcp: 354, lcp: 354, cls: 0.01, ttfb: 95, total: 58, js: 185178, css: 13496, requests: 14, longTask: 148 },
+    { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 234, lcp: 234, cls: 0.01, ttfb: 92, total: 57, js: 185178, css: 13496, requests: 14, longTask: 50 },
+    { route: "/terms", profile: "desktop", cache: "cold", fcp: 362, lcp: 362, cls: 0, ttfb: 75, total: 38, js: 173193, css: 13496, requests: 14, longTask: 153 },
+    { route: "/terms", profile: "desktop", cache: "warm", fcp: 314, lcp: 314, cls: 0, ttfb: 77, total: 40, js: 173193, css: 13496, requests: 14, longTask: 50 },
     { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 59, js: 1024, css: 1024, requests: 3 },
     { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 59, js: 1024, css: 1024, requests: 3 },
-    { route: "/login", profile: "mobile", cache: "cold", fcp: 1562, lcp: 1721, cls: 0, ttfb: 203, total: 41, js: 576479, css: 13496, requests: 17 },
-    { route: "/login", profile: "mobile", cache: "warm", fcp: 1545, lcp: 1598, cls: 0, ttfb: 203, total: 44, js: 576479, css: 13496, requests: 17 },
-    { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1510, lcp: 1747, cls: 0, ttfb: 203, total: 42, js: 577141, css: 13496, requests: 18 },
-    { route: "/reset-password", profile: "mobile", cache: "warm", fcp: 1536, lcp: 1593, cls: 0, ttfb: 203, total: 42, js: 577141, css: 13496, requests: 18 },
-    { route: "/accept-invite", profile: "mobile", cache: "cold", fcp: 1545, lcp: 1730, cls: 0.01, ttfb: 203, total: 43, js: 577141, css: 13496, requests: 18 },
-    { route: "/accept-invite", profile: "mobile", cache: "warm", fcp: 1545, lcp: 1602, cls: 0.01, ttfb: 203, total: 44, js: 577141, css: 13496, requests: 18 },
-    { route: "/change-password", profile: "mobile", cache: "cold", fcp: 1725, lcp: 1914, cls: 0.01, ttfb: 358, total: 43, js: 576479, css: 13496, requests: 18 },
-    { route: "/change-password", profile: "mobile", cache: "warm", fcp: 1703, lcp: 1787, cls: 0.01, ttfb: 362, total: 41, js: 576479, css: 13496, requests: 18 },
-    { route: "/launch", profile: "mobile", cache: "cold", fcp: 1532, lcp: 1747, cls: 0.01, ttfb: 203, total: 50, js: 577929, css: 13496, requests: 17 },
-    { route: "/launch", profile: "mobile", cache: "warm", fcp: 1536, lcp: 1580, cls: 0.01, ttfb: 203, total: 51, js: 577929, css: 13496, requests: 17 },
-    { route: "/pay/[token]", profile: "mobile", cache: "cold", fcp: 1501, lcp: 1501, cls: 0.01, ttfb: 203, total: 61, js: 642540, css: 13496, requests: 21 },
-    { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 1488, lcp: 1488, cls: 0.01, ttfb: 203, total: 60, js: 642540, css: 13496, requests: 21 },
-    { route: "/terms", profile: "mobile", cache: "cold", fcp: 1510, lcp: 1510, cls: 0, ttfb: 203, total: 41, js: 574746, css: 13496, requests: 17 },
-    { route: "/terms", profile: "mobile", cache: "warm", fcp: 1514, lcp: 1514, cls: 0, ttfb: 203, total: 41, js: 574746, css: 13496, requests: 17 },
+    { route: "/login", profile: "mobile", cache: "cold", fcp: 1562, lcp: 1721, cls: 0, ttfb: 203, total: 41, js: 178096, css: 13496, requests: 16, longTask: 516 },
+    { route: "/login", profile: "mobile", cache: "warm", fcp: 1545, lcp: 1598, cls: 0, ttfb: 203, total: 44, js: 178096, css: 13496, requests: 16, longTask: 100 },
+    { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1510, lcp: 1747, cls: 0, ttfb: 203, total: 42, js: 178717, css: 13496, requests: 17, longTask: 480 },
+    { route: "/reset-password", profile: "mobile", cache: "warm", fcp: 1536, lcp: 1593, cls: 0, ttfb: 203, total: 42, js: 178717, css: 13496, requests: 17, longTask: 103 },
+    { route: "/accept-invite", profile: "mobile", cache: "cold", fcp: 1545, lcp: 1730, cls: 0.01, ttfb: 203, total: 43, js: 178717, css: 13496, requests: 17, longTask: 519 },
+    { route: "/accept-invite", profile: "mobile", cache: "warm", fcp: 1545, lcp: 1602, cls: 0.01, ttfb: 203, total: 44, js: 178717, css: 13496, requests: 17, longTask: 50 },
+    { route: "/change-password", profile: "mobile", cache: "cold", fcp: 1725, lcp: 1914, cls: 0.01, ttfb: 358, total: 43, js: 178096, css: 13496, requests: 17, longTask: 559 },
+    { route: "/change-password", profile: "mobile", cache: "warm", fcp: 1703, lcp: 1787, cls: 0.01, ttfb: 362, total: 41, js: 178096, css: 13496, requests: 17, longTask: 107 },
+    { route: "/launch", profile: "mobile", cache: "cold", fcp: 1532, lcp: 1747, cls: 0.01, ttfb: 203, total: 50, js: 180292, css: 13496, requests: 16, longTask: 567 },
+    { route: "/launch", profile: "mobile", cache: "warm", fcp: 1536, lcp: 1580, cls: 0.01, ttfb: 203, total: 51, js: 180292, css: 13496, requests: 16, longTask: 102 },
+    { route: "/pay/[token]", profile: "mobile", cache: "cold", fcp: 1501, lcp: 1501, cls: 0.01, ttfb: 203, total: 61, js: 185178, css: 13496, requests: 14, longTask: 569 },
+    { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 1488, lcp: 1488, cls: 0.01, ttfb: 203, total: 60, js: 185178, css: 13496, requests: 14, longTask: 107 },
+    { route: "/terms", profile: "mobile", cache: "cold", fcp: 1510, lcp: 1510, cls: 0, ttfb: 203, total: 41, js: 173193, css: 13496, requests: 14, longTask: 589 },
+    { route: "/terms", profile: "mobile", cache: "warm", fcp: 1514, lcp: 1514, cls: 0, ttfb: 203, total: 41, js: 173193, css: 13496, requests: 14, longTask: 50 },
     { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 204, js: 1024, css: 1024, requests: 3 },
     { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 207, js: 1024, css: 1024, requests: 3 },
   ],
@@ -134,15 +141,18 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   ],
 };
 
-/** Budget = measured × 1.1, but at least measured + a floor, so a value of 0 (CLS on a still page) or a few ms of TTFB still leaves room for noise. */
-export const BUDGET_FLOOR: Record<Metric, number> = { fcp: 50, lcp: 50, cls: 0.01, ttfb: 50, total: 20, js: 1024, css: 1024, requests: 2 };
+/**
+ * Budget = measured × 1.1, but at least measured + a floor, so a value of 0 (CLS on a still page) or a few ms of TTFB still leaves room for noise. A long task is a task
+ * over 50 ms, so a page with none (0) gets 50: still no long task.
+ */
+export const BUDGET_FLOOR: Record<Metric, number> = { fcp: 50, lcp: 50, cls: 0.01, ttfb: 50, total: 20, js: 1024, css: 1024, requests: 2, longTask: 50 };
 export function budgetFrom(metric: Metric, measured: number): number {
   const value = Math.max(measured * 1.1, measured + BUDGET_FLOOR[metric]);
   // toFixed drops float noise (1000 × 1.1 is 1100.0000000000002) before rounding up.
   return metric === "cls" ? Math.ceil(Number((value * 1000).toFixed(6))) / 1000 : Math.ceil(Number(value.toFixed(6)));
 }
 
-const LABEL: Record<Metric, string> = { fcp: "FCP", lcp: "LCP", cls: "CLS", ttfb: "TTFB", total: "Server-Timing total", js: "JS gzip", css: "CSS gzip", requests: "requests" };
+const LABEL: Record<Metric, string> = { fcp: "FCP", lcp: "LCP", cls: "CLS", ttfb: "TTFB", total: "Server-Timing total", js: "JS gzip", css: "CSS gzip", requests: "requests", longTask: "longest task" };
 const unit = (metric: Metric, value: number) =>
   metric === "cls" ? value.toFixed(3) : metric === "js" || metric === "css" ? `${(value / 1024).toFixed(1)} KB` : metric === "requests" ? String(Math.round(value)) : `${Math.round(value)} ms`;
 const key = (row: { route: string; profile: string; cache: string }) => `${row.route} ${row.profile} ${row.cache}`;
@@ -201,13 +211,13 @@ const kb = (value: number | null) => value === null ? "–" : (value / 1024).toF
 
 /** The result table in Markdown (p75 per column). A route that ended on another URL is marked, since it measured that page. */
 export function markdownTable(rows: readonly AuthRow[], heading: string, baseUrl: string): string {
-  const lines = [heading, "", "| Route | Profile | Cache | Runs | FCP ms | LCP ms | CLS | TTFB ms | Server total ms | JS gzip KB | CSS gzip KB | Requests | Google Fonts |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"];
+  const lines = [heading, "", "| Route | Profile | Cache | Runs | FCP ms | LCP ms | CLS | TTFB ms | Server total ms | JS gzip KB | CSS gzip KB | Requests | Longest task ms | Google Fonts |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"];
   for (const row of rows) {
-    if (row.skipped !== undefined) { lines.push(`| \`${row.route}\` | ${row.profile} | ${row.cache} | 0 | skipped: ${row.skipped.split("\n")[0].replace(/\|/g, "\\|")} | | | | | | | | |`); continue; }
+    if (row.skipped !== undefined) { lines.push(`| \`${row.route}\` | ${row.profile} | ${row.cache} | 0 | skipped: ${row.skipped.split("\n")[0].replace(/\|/g, "\\|")} | | | | | | | | | |`); continue; }
     const s = summarize(row.runs);
     const moved = [...new Set(row.runs.map(run => shortUrl(run.finalUrl, baseUrl)).filter(path => path !== AUTH_PATHS[row.route]))];
     const label = `\`${row.route}\`${moved.length ? ` (→ ${moved.map(path => `\`${path}\``).join(", ")})` : ""}`;
-    lines.push(`| ${label} | ${row.profile} | ${row.cache} | ${row.runs.length} | ${ms(s.fcp)} | ${ms(s.lcp)} | ${s.cls === null ? "–" : s.cls.toFixed(3)} | ${ms(s.ttfb)} | ${ms(s.total)} | ${kb(s.js)} | ${kb(s.css)} | ${s.requests ?? "–"} | ${s.googleFonts ? "yes" : "no"} |`);
+    lines.push(`| ${label} | ${row.profile} | ${row.cache} | ${row.runs.length} | ${ms(s.fcp)} | ${ms(s.lcp)} | ${s.cls === null ? "–" : s.cls.toFixed(3)} | ${ms(s.ttfb)} | ${ms(s.total)} | ${kb(s.js)} | ${kb(s.css)} | ${s.requests ?? "–"} | ${ms(s.longTask)} | ${s.googleFonts ? "yes" : "no"} |`);
   }
   return lines.join("\n");
 }
