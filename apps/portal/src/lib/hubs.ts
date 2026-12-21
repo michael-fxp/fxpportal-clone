@@ -13,12 +13,13 @@ export const canOnboard = (role: string) => roleCan(role, "onboarding.submit");
 export const CLOSER_DASHBOARD_ROLES: readonly Role[] = ["admin", "closer"];
 export const canUseCloserDashboard = (role: string) => roleCan(role, "closers.dashboard");
 
+/** `badge` (issue #698): the short name on a staff member's sidebar profile card, one per hub they hold. */
 export const HUBS = [
-  { key: "closers", label: "Closers", description: "Register players, track sales and follow admin approvals." },
-  { key: "creatives", label: "CV & Profiles", description: "Player CVs and market profiles." },
-  { key: "recruitment", label: "Opportunities", description: "The Opportunities log, the Opportunity Bank and check-ins." },
-  { key: "highlight_editors", label: "Highlight Editors", description: "Editing assignments, player highlights and delivery workflows." },
-  { key: "administration", label: "Administration", description: "Users, access and operational controls." },
+  { key: "closers", label: "Closers", badge: "Closer", description: "Register players, track sales and follow admin approvals." },
+  { key: "creatives", label: "Creatives", badge: "CV & Profiles", description: "Creative production workspace." },
+  { key: "recruitment", label: "Recruitment", badge: "Opportunities", description: "Recruitment and candidate operations." },
+  { key: "highlight_editors", label: "Highlight Editors", badge: "Editor", description: "Editing assignments, player highlights and delivery workflows." },
+  { key: "administration", label: "Administration", badge: "Admin", description: "Users, access and operational controls." },
 ] as const;
 export type HubKey = typeof HUBS[number]["key"];
 export const HUB_KEYS: readonly HubKey[] = HUBS.map(hub => hub.key);
@@ -31,6 +32,13 @@ export const hubOptions = STAFF_HUBS.map(hub => ({ value: hub.key, label: hub.la
 /** Every hub as options, for the locked Hub access fields of admins (all hubs) and closers (Closers). */
 export const allHubOptions = HUBS.map(hub => ({ value: hub.key, label: hub.label }));
 export const hubLabel = (key: string) => HUBS.find(hub => hub.key === key)?.label ?? key;
+
+/** Issue #698: the badges of the sidebar profile card, after the role. Staff only, one short name per hub they hold, in `HUBS` order. Admins keep Approver, closers and players get none. */
+export function hubBadges(role: string, stored: readonly string[] = []): string[] {
+  if (role !== "staff") return [];
+  const held = effectiveHubs(role, stored);
+  return HUBS.filter(hub => held.includes(hub.key)).map(hub => hub.badge);
+}
 
 const isStaffHub = (value: string): value is HubKey => (STAFF_HUB_KEYS as readonly string[]).includes(value);
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canOnboard, canUseCloserDashboard, DEFAULT_STAFF_HUB_KEYS, effectiveHubs, HUB_KEYS, hubOptions, ROLES, STAFF_HUB_KEYS, validateHubs } from "../src/lib/hubs";
+import { canOnboard, canUseCloserDashboard, DEFAULT_STAFF_HUB_KEYS, effectiveHubs, HUB_KEYS, HUBS, hubBadges, hubOptions, ROLES, STAFF_HUB_KEYS, validateHubs } from "../src/lib/hubs";
 
 test("admins always have every hub and ignore a requested list", () => {
   assert.deepEqual(effectiveHubs("admin", []), [...HUB_KEYS]);
@@ -35,4 +35,19 @@ test("the Closer Dashboard is for admins and closers only; staff cannot hold the
   assert.ok(!hubOptions.some(option => option.value === "closers"), "Closers is not offered in Workspace access");
   assert.deepEqual(effectiveHubs("staff", ["closers"]), [], "a leftover Closers row gives staff nothing");
   assert.ok(effectiveHubs("admin", []).includes("closers"), "admins keep the Closers workspace");
+});
+
+test("each hub has the short badge name of issue #698, next to HUBS", () => {
+  assert.deepEqual(HUBS.map(hub => [hub.key, hub.badge]), [["closers", "Closer"], ["creatives", "CV & Profiles"], ["recruitment", "Opportunities"], ["highlight_editors", "Editor"], ["administration", "Admin"]]);
+});
+test("the sidebar card of a staff member has one badge per hub they hold, in HUBS order (issue #698)", () => {
+  assert.deepEqual(hubBadges("staff", ["highlight_editors"]), ["Editor"], "an editor-only member is Staff with an Editor badge");
+  assert.deepEqual(hubBadges("staff", [...DEFAULT_STAFF_HUB_KEYS]), ["CV & Profiles", "Opportunities", "Admin"], "three hubs, three badges");
+  assert.deepEqual(hubBadges("staff", ["administration", "highlight_editors", "creatives"]), ["CV & Profiles", "Editor", "Admin"], "the order is HUBS, not the order stored");
+  assert.deepEqual(hubBadges("staff", [...STAFF_HUB_KEYS]), ["CV & Profiles", "Opportunities", "Editor", "Admin"]);
+  assert.deepEqual([hubBadges("staff", []), hubBadges("staff")], [[], []], "no hub, no badge");
+  assert.deepEqual(hubBadges("staff", ["closers", "payroll", "recruitment"]), ["Opportunities"], "a leftover Closers row or an unknown hub adds nothing");
+});
+test("admins, closers and players keep their sidebar card: no hub badges (issue #698)", () => {
+  for (const role of ["admin", "closer", "player", "parent", "partner", ""]) assert.deepEqual(hubBadges(role, [...HUB_KEYS]), [], role);
 });
