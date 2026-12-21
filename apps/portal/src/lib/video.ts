@@ -102,11 +102,13 @@ export type AdminVideo = {
   update?: true;
   /** Issue #366: the player's first funds are not confirmed yet: Send to editor reads "Waiting for funds" and the server refuses it. */
   waitingForFunds?: boolean;
+  /** Issue #696: "Owner not set in GHL: no GHL user for <editor email>", while no GHL user has the assigned editor's email. Admin only: it names the editor's email. */
+  ownerWarning?: string;
   /** Issue #228: when the player watched the filming guide, or that they did not, or that the gate is off. Admin only. */
   filmingGuide?: FilmingGuideStatus;
 };
 /** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
-export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion" | "filmingGuide">;
+export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion" | "filmingGuide" | "ownerWarning">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
 /** Issue #490: `doneBefore` when an older video is done or the newest is new footage from a live player (the video step stays done; `videoPhase`). */

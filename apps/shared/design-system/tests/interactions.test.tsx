@@ -234,6 +234,27 @@ test("sidebar account button name keeps its visible text (initials, name, role)"
   assert.match(html, /<\/span> <span class="app-user__text/, "separator text node keeps the visible words apart");
 });
 
+test("sidebar card pills (issue #698): everything that fits one row, else the first badge with +n and the full list in the title and the button name", async () => {
+  const { SidebarUser, sidebarPills } = await import("../src/components/app-shell");
+  assert.deepEqual(sidebarPills("Staff", ["Editor"]), { shown: ["Staff", "Editor"], more: 0 });
+  assert.deepEqual(sidebarPills("Admin", ["Approver"]), { shown: ["Admin", "Approver"], more: 0 }, "one badge is never collapsed");
+  assert.deepEqual(sidebarPills("Staff", ["Editor", "Admin"]), { shown: ["Staff", "Editor", "Admin"], more: 0 }, "three short pills fit");
+  assert.deepEqual(sidebarPills("Staff", ["CV & Profiles", "Opportunities", "Admin"]), { shown: ["Staff", "CV & Profiles +2"], more: 2 });
+  assert.deepEqual(sidebarPills("Staff", ["CV & Profiles", "Opportunities"]), { shown: ["Staff", "CV & Profiles +1"], more: 1 });
+  assert.deepEqual(sidebarPills("Staff", []), { shown: ["Staff"], more: 0 });
+  assert.deepEqual(sidebarPills("Staff", ["A", "B", "C"], 5), { shown: ["Staff", "A +2"], more: 2 }, "the row width is a parameter");
+
+  const badges = ["CV & Profiles", "Opportunities", "Admin"];
+  const crowded = renderToStaticMarkup(createElement(SidebarUser, { name: "Jordan Ellis", role: "Staff", badges, menu: [] }));
+  assert.match(crowded, /aria-label="JE Jordan Ellis Staff CV &amp; Profiles Opportunities Admin, account menu"/);
+  assert.match(crowded, /class="app-user__badges" title="Staff, CV &amp; Profiles, Opportunities, Admin"/);
+  assert.match(crowded, />CV &amp; Profiles \+2</);
+  assert.doesNotMatch(crowded, />Opportunities</, "the rest are only in the title");
+  const roomy = renderToStaticMarkup(createElement(SidebarUser, { name: "Jordan Ellis", role: "Admin", badges: ["Approver"], menu: [] }));
+  assert.doesNotMatch(roomy, /title=/, "a card that fits has no title");
+  assert.match(roomy, />Admin<[\s\S]*>Approver</);
+});
+
 test("chart states: loading, empty and error replace the plot and hide the table toggle", () => {
   const base = { title: "Revenue", categories: ["Jan"], series: [{ label: "Current", values: [1], tone: 1 as const }, { label: "Previous", values: [2], tone: "muted" as const }] };
   const loading = renderToStaticMarkup(createElement(LineChart, { ...base, state: { kind: "loading" } }));

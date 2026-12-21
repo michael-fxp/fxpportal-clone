@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, EmptyState, FormField, Icon, Input, MoneyInput, PropertyList, PropertyRow, StatusBadge, TextareaField, useConfirm } from "@fxp/design-system";
 import type { ConfirmOptions, IconName, StatusTone } from "@fxp/design-system";
 import { longDateTime } from "@/lib/dates";
@@ -7,6 +7,13 @@ import type { PaymentTaskView } from "@/server/payment-tasks";
 import type { PlanReview } from "@/server/payment-flow";
 import { BALANCE_LINK_TEXT, airwallexBalanceUrl } from "@/lib/airwallex-links";
 import type { AirwallexWeb } from "@/lib/airwallex-links";
+
+/** A time in the viewer's zone. The server renders it in UTC (it has no viewer zone), so the first client render matches it and the viewer's zone follows after mount: no hydration mismatch. */
+function LocalDateTime({ iso }: { iso: string }) {
+  const [zone, setZone] = useState<string>("UTC");
+  useEffect(() => setZone(Intl.DateTimeFormat().resolvedOptions().timeZone), []);
+  return <time dateTime={iso}>{longDateTime(iso, zone)}</time>;
+}
 
 /** Issue #363: a convert task with no deposit is Revolut money staff already recorded. Issue #452: the euros entered replace the locked-rate estimate and the tolerance check runs on them. */
 export const REVOLUT_CONVERT_HELP = "The euros Revolut gave after you converted it. The payment counts this amount and the tolerance check runs on it. No second payment is recorded.";
@@ -86,8 +93,8 @@ function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: P
         {balance && <PropertyRow label="Airwallex"><AirwallexLink href={balance}>{BALANCE_LINK_TEXT}</AirwallexLink></PropertyRow>}
         {!deposit && task.eurRecorded && <PropertyRow label="EUR recorded">{task.eurRecorded}{task.difference ? ` (${task.difference})` : ""}</PropertyRow>}
         {task.due && <PropertyRow label="Amount due">{task.due}</PropertyRow>}
-        <PropertyRow label="Opened">{longDateTime(task.createdAt)}</PropertyRow>
-        {!open && <PropertyRow label="Done">{task.doneAt ? longDateTime(task.doneAt) : ""}{task.doneBy ? ` by ${task.doneBy}` : ""}{task.reason ? `. Reason: ${task.reason}` : ""}</PropertyRow>}
+        <PropertyRow label="Opened"><LocalDateTime iso={task.createdAt} /></PropertyRow>
+        {!open && <PropertyRow label="Done">{task.doneAt ? <LocalDateTime iso={task.doneAt} /> : ""}{task.doneBy ? ` by ${task.doneBy}` : ""}{task.reason ? `. Reason: ${task.reason}` : ""}</PropertyRow>}
       </PropertyList>
       {open && <p>{task.todo}</p>}
       {open && task.kind === "short_payment" && approver && (

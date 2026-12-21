@@ -216,6 +216,7 @@ export function VideoDetail({ view, onDone }: { view: Extract<VideoCardView, { k
           {missing && <PropertyRow label="Missing" tone="note">{missing}</PropertyRow>}
           {!missing && video.latestNote && <PropertyRow label="Note" tone="note">{video.latestNote}</PropertyRow>}
         </PropertyList>
+        {admin?.ownerWarning && <Alert tone="warning" title={admin.ownerWarning} />}
       </ModalSection>
       <VideoMedia video={video} />
       {DELIVERABLE_STATUSES.includes(video.status) && <DeliverablesSection video={video} mode="view" />}
