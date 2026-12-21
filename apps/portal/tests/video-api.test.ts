@@ -446,9 +446,10 @@ test("assignment: selection seam covers the eligible pool, single editor, none, 
       await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES (?,?,?,?,?,1,0)").bind(id, `Name ${id}`, `${id}@example.test`, role, status).run();
       if (hub) await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,'highlight_editors')").bind(id).run();
     }
-    for (const [id, random, editor] of [["first", 0, "carla"], ["last", 0.999999, "dan"]] as const) {
+    // Issue #696: true round robin by account ID, so the first two assignments go to carla, then dan.
+    for (const [id, editor] of [["first", "carla"], ["last", "dan"]] as const) {
       await seedVideo(database, id, "admin_review");
-      await assignEditor(database, id, boss, {}, "2026-11-10T00:00:00.000Z", () => random);
+      await assignEditor(database, id, boss, {}, "2026-11-10T00:00:00.000Z");
       assert.equal((await database.prepare("SELECT assigned_editor_id FROM player_videos WHERE id=?").bind(id).first<{ assigned_editor_id: string }>())?.assigned_editor_id, editor);
     }
     await seedVideo(database, "race", "admin_review");
@@ -466,49 +467,6 @@ test("assignment: selection seam covers the eligible pool, single editor, none, 
     await assert.rejects(assignEditor(database, "lost", boss), /No eligible editors/);
     assert.equal(await eventCount(database, "lost"), 0);
     assert.equal(await statusOf(database, "lost"), "admin_review");
-  } finally { await proxy.dispose(); }
-});
-
-test("fewest open videos (plan 0093): least-loaded eligible editor, random only among equals; closed stages and ineligible accounts ignored", async () => {
-  const { proxy, database } = await openPortalDb();
-  try {
-    for (const [id, role, status, hub] of [["boss", "admin", "active", true], ["a", "staff", "active", true], ["b", "staff", "active", true], ["c", "staff", "active", true], ["gone", "staff", "disabled", true], ["nohub", "staff", "active", false], ["pia", "player", "active", true]] as const) {
-      await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES (?,?,?,?,?,1,0)").bind(id, `Name ${id}`, `${id}@example.test`, role, status).run();
-      if (hub) await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,'highlight_editors')").bind(id).run();
-    }
-    const editorOf = async (id: string) => (await database.prepare("SELECT assigned_editor_id FROM player_videos WHERE id=?").bind(id).first<{ assigned_editor_id: string }>())?.assigned_editor_id;
-    let n = 0;
-    const next = async (random: number) => { const id = `n${n++}`; await seedVideo(database, id, "admin_review"); await assignEditor(database, id, boss, {}, "2026-11-14T00:00:00.000Z", () => random); return editorOf(id); };
-    // Acceptance 3: closed and pre-assignment stages do not count, even in bulk on a and b.
-    for (const owner of ["a", "b"]) for (const status of ["final_review", "player_review", "done", "uploaded", "admin_review"]) await seedVideo(database, `closed-${owner}-${status}`, status, owner);
-    // Acceptance 4: ineligible accounts carry no load and would win on count if they were considered.
-    await seedVideo(database, "c-open", "revision", "c");
-    // Acceptance 2: a and b tie at 0, c has 1. random 0 is the first by id, 0.999999 the second; c never.
-    const tie = async (random: number, expected: string) => {
-      await database.prepare("DELETE FROM player_videos WHERE id LIKE 'n%'").run();
-      assert.equal(await next(random), expected);
-    };
-    await tie(0, "a");
-    await tie(0.999999, "b");
-    // Acceptance 1: a 2 open, b 0, c 1: b for any random value.
-    await database.prepare("DELETE FROM player_videos WHERE id LIKE 'n%'").run();
-    await seedVideo(database, "a1", "editing", "a"); await seedVideo(database, "a2", "ready_for_editing", "a");
-    for (const random of [0, 0.5, 0.999999]) {
-      assert.equal(await next(random), "b");
-      await database.prepare("DELETE FROM player_videos WHERE id = ?").bind(`n${n - 1}`).run();
-    }
-    // b takes one: b and c tie at 1 (by id), a stays out at 2.
-    assert.equal(await next(0), "b");
-    for (const [random, expected] of [[0, "b"], [0.999999, "c"]] as const) {
-      assert.equal(await next(random), expected);
-      await database.prepare("DELETE FROM player_videos WHERE id = ?").bind(`n${n - 1}`).run();
-    }
-    // Acceptance 5: no eligible editors refuses with no event and no move.
-    await database.prepare("DELETE FROM user_hub_access").run();
-    await seedVideo(database, "none", "admin_review");
-    await assert.rejects(assignEditor(database, "none", boss, {}, undefined, () => 0), /No eligible editors/);
-    assert.equal(await eventCount(database, "none"), 0);
-    assert.equal(await statusOf(database, "none"), "admin_review");
   } finally { await proxy.dispose(); }
 });
 
