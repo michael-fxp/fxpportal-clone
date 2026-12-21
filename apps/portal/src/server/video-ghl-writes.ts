@@ -80,12 +80,11 @@ export async function runVideoGhlWrite(deps: VideoGhlDeps, videoId: string): Pro
     if (!row.contact_id || row.contact_id.startsWith("skipped-")) return await skip(database, row, at, "portal_only_contact");
     let config: GhlConfig | null = null;
     if (deps.ghl) { try { config = await deps.ghl(); } catch (error) { return await fail(database, row, nowMs, `config:${errorCode(error)}`); } }
-    // The gate is closed. Production (GHL_READ_ONLY on): pending, no try counted, sent once it is off. Anywhere else (staging reads the production location; a local run): skipped for good.
-    if (!config || config.readOnly) {
-      const reason = !config ? "no_ghl" : "read_only";
-      if (deps.environment === "production") { log("video_ghl_write_held", { reason }); return "held"; }
-      return await skip(database, row, at, `${deps.environment}_${reason}`);
-    }
+    // Only production writes. Staging (which reads the production location) and a local run skip for good, even with the GHL sync switch on.
+    // Production with the gate closed (GHL_READ_ONLY on): pending, no try counted, sent once it is off.
+    const reason = !config ? "no_ghl" : config.readOnly ? "read_only" : "not_production";
+    if (deps.environment !== "production") return await skip(database, row, at, `${deps.environment}_${reason}`);
+    if (!config || config.readOnly) { log("video_ghl_write_held", { reason }); return "held"; }
     const failures: string[] = [];
     for (const step of stepsDue(row)) {
       try {

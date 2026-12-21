@@ -355,6 +355,14 @@ test("the write gate: staging and local runs skip the job for good (logged, no r
     assert.equal(portalOnly.result, "skipped");
     assert.ok(portalOnly.lines.some(line => line.includes("portal_only_contact")));
     assert.equal(ghl.state.calls.length, 0, "a skipped- contact is never written, in production either");
+
+    await video(database, "stg-open", "admin_review", "contact-stg-open");
+    await assign(database, "stg-open");
+    const open = await logged(() => runVideoGhlWrite(deps(database, ghl, clock, "staging"), "stg-open"));
+    assert.equal(open.result, "skipped", "staging never writes, even with the GHL sync switch on");
+    assert.ok(open.lines.some(line => line.includes("staging_not_production")));
+    assert.equal(await runVideoGhlWrite(deps(database, ghl, clock, "local"), "stg-open"), "busy");
+    assert.equal(ghl.state.calls.length, 0, "staging and local never write");
   });
 });
 

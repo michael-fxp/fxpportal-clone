@@ -52,9 +52,10 @@ test.after(() => { globalThis.fetch = realFetch; });
 async function run<T>(body: (database: D1Database) => Promise<T>) {
   const { proxy, database, files } = await openPortalDb();
   const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
-  global[CONTEXT] = { env: { ...ENV, DB: database, PORTAL_FILES: files }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
+  const deferred: Promise<unknown>[] = [];
+  global[CONTEXT] = { env: { ...ENV, DB: database, PORTAL_FILES: files }, cf: {}, ctx: { waitUntil: (work: Promise<unknown>) => { deferred.push(work); }, passThroughOnException: () => undefined } };
   resetFieldCache(); requests.length = 0;
-  try { return await body(database); } finally { global[CONTEXT] = previous; await proxy.dispose(); }
+  try { return await body(database); } finally { await Promise.allSettled(deferred); global[CONTEXT] = previous; await proxy.dispose(); }
 }
 async function signedIn(database: D1Database, id: string, role: string, hubs: string[] = []) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
@@ -92,13 +93,9 @@ const rowOf = async (database: D1Database, contactId: string) => database.prepar
 const eventsOf = async (database: D1Database, id: string) => (await database.prepare("SELECT from_status, to_status, actor_id FROM player_video_events WHERE video_id = ? ORDER BY created_at, rowid").bind(id).all<{ from_status: string | null; to_status: string; actor_id: string }>()).results;
 const count = async (database: D1Database, sql: string) => (await database.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).first<{ n: number }>())!.n;
 const snapshot = async (database: D1Database) => JSON.stringify([(await database.prepare("SELECT * FROM player_videos ORDER BY id").all()).results, (await database.prepare("SELECT id FROM player_video_files ORDER BY id").all()).results, await count(database, "player_video_events")]);
-/**
- * Nothing went to GHL except reads, and nothing anywhere else. Issue #696: the one write the video workflow makes is the Assign job's, on the player's own contact: the tags (POST) and the
- * contact type and Owner (PUT). The bodies are proved in video-round-robin-696.test.ts.
- */
+/** Nothing went to GHL except reads, and nothing anywhere else. The Assign job (issue #696) writes only in production, so a local run skips it; its writes are proved in video-round-robin-696.test.ts. */
 function assertOnlyGhlReads() {
-  const assignWrite = (call: { method: string; url: string }) => (call.method === "POST" && /^http:\/\/127\.0\.0\.1:9\/contacts\/c-[^/]+\/tags$/.test(call.url)) || (call.method === "PUT" && /^http:\/\/127\.0\.0\.1:9\/contacts\/c-[^/]+$/.test(call.url));
-  assert.deepEqual(requests.filter(call => call.method !== "GET" && !assignWrite(call)), [], "no GHL write");
+  assert.deepEqual(requests.filter(call => call.method !== "GET"), [], "no GHL write");
   assert.deepEqual(requests.filter(call => !call.url.startsWith(STUB)), [], "no Resend call or any other host");
 }
 async function staffSide(database: D1Database) { return { admin: await signedIn(database, "boss", "admin"), carla: await signedIn(database, "carla", "staff", ["highlight_editors"]) }; }
