@@ -329,17 +329,20 @@ const GONE = "An uploaded file could not be found. Upload it again.";
  * The R2 key of an uploaded file of this video's contact, or null for a link. A file of another contact's folder is not found. Issue #699: with `item`, the stored object must also be within
  * that item's size limit (the upload steps check the declared size; this is the last word), or it is deleted and refused (413).
  */
-async function editedKey(files: (EditFiles) | undefined, contactId: string | undefined, url: string, item?: EditKind) {
+async function editedKey(files: (EditFiles) | undefined, contactId: string | undefined, url: string, item?: EditKind, linkedElsewhere?: (key: string) => Promise<boolean>) {
   const id = footageIdOf(url);
   if (!id) return null;
   const key = contactId ? editKey(contactId, id) : "", head = files && key ? await files.head(key).catch(() => null) : null;
   if (!files || !key || !head) throw new VideoError(GONE, 400);
+  // One stored file per item: a file another item or video already uses is refused, before anything could delete it.
+  if (linkedElsewhere && await linkedElsewhere(key)) throw new VideoError("That file is already used by another item. Upload it again.", 409);
   if (item && head.size > maxEditBytes(item)) { await files.delete(key).catch(() => undefined); throw new VideoError(editTooLarge(item), 413); }
   return key;
 }
 /** What a deliverable row stores besides its link (issue #699): the R2 key of an uploaded file and the name it is downloaded as, `<Player>_<Item>_Rev<n>.<ext>`; a link has neither. */
-async function storedItem(files: EditFiles | undefined, state: StoredState, item: DeliverableItem, url: string) {
-  const fileKey = await editedKey(files, state.ghl_contact_id, url, item), id = footageIdOf(url);
+async function storedItem(database: D1Database, videoId: string, files: EditFiles | undefined, state: StoredState, item: DeliverableItem, url: string) {
+  const linkedElsewhere = async (key: string) => !!(await database.prepare("SELECT 1 AS one FROM player_video_files WHERE file_key = ? AND NOT (video_id = ? AND kind = ?) LIMIT 1").bind(key, videoId, item).first());
+  const fileKey = await editedKey(files, state.ghl_contact_id, url, item, linkedElsewhere), id = footageIdOf(url);
   return { fileKey, fileName: fileKey && id ? deliverableFileName(state.player_name ?? "", item, state.revision_count + 1, id.split(".").pop() ?? "") : null };
 }
 /** The keys of the uploaded files of these kinds, read before they are replaced. */
@@ -351,9 +354,13 @@ async function storedKeys(database: D1Database, id: string, kinds: readonly File
 /** One row per item and video: the rows of this kind go before the new one is written, in the same conditional batch. */
 const replaceIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], owner: string | null, guard?: SqlGuard) =>
   database.prepare(`DELETE FROM player_video_files WHERE video_id = ? AND kind = ? AND EXISTS (SELECT 1 FROM player_videos WHERE id = ? AND status = ? AND assigned_editor_id IS ?${andGuard(guard)})`).bind(id, kind, id, from, owner, ...(guard?.values ?? []));
-/** Best effort, after the batch: the replaced uploads of the editor's folder leave the bucket. */
-async function dropReplaced(files: EditFiles | undefined, keys: readonly string[], kept: readonly (string | null)[]) {
-  for (const key of keys) if (key.includes("/edits/") && !kept.includes(key)) await files?.delete(key).catch(() => console.error(JSON.stringify({ event: "video_file_delete_failed" })));
+/** Best effort, after the batch: the replaced uploads of the editor's folder leave the bucket, unless a row still links them. */
+async function dropReplaced(database: D1Database, files: EditFiles | undefined, keys: readonly string[], kept: readonly (string | null)[]) {
+  for (const key of keys) {
+    if (!key.includes("/edits/") || kept.includes(key)) continue;
+    if (await database.prepare("SELECT 1 AS one FROM player_video_files WHERE file_key = ? LIMIT 1").bind(key).first()) continue;
+    await files?.delete(key).catch(() => console.error(JSON.stringify({ event: "video_file_delete_failed" })));
+  }
 }
 
 /** When the video last went to Final Check, or null before the first time: a final video older than this was sent already, so a revision needs a new one (issue #699). */
@@ -382,7 +389,7 @@ function itemsGuard(sentAt: string | null, input: { finalUrl?: string; capcutUrl
  */
 export async function submitFinal(database: D1Database, id: string, actor: VideoActor, input: { finalUrl?: string; capcutUrl?: string } = {}, now = new Date().toISOString(), files?: EditFiles) {
   const { state, move } = checked(await readState(database, id), "submit_final", actor);
-  const final = input.finalUrl ? await storedItem(files, state, "final", input.finalUrl) : null, capcut = input.capcutUrl ? await storedItem(files, state, "capcut", input.capcutUrl) : null;
+  const final = input.finalUrl ? await storedItem(database, id, files, state, "final", input.finalUrl) : null, capcut = input.capcutUrl ? await storedItem(database, id, files, state, "capcut", input.capcutUrl) : null;
   const sentAt = await lastSentAt(database, id), attached = await attachedItems(database, id, sentAt);
   const missing = DELIVERABLE_ITEMS.filter(item => !attached.includes(item) && !(item === "final" && input.finalUrl) && !(item === "capcut" && input.capcutUrl));
   if (missing.length) throw new VideoError(missingMessage(missing, sentAt !== null), 409);
@@ -395,7 +402,7 @@ export async function submitFinal(database: D1Database, id: string, actor: Video
     ...(input.capcutUrl && capcut ? [fileIf(database, id, state.status, "capcut", input.capcutUrl, now, capcut, owner, undefined, guard)] : []),
     database.prepare(`UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?${andGuard(guard)}`).bind(move.status, now, id, state.status, owner, ...guard.values),
   ]);
-  await dropReplaced(files, old, [final?.fileKey ?? null, capcut?.fileKey ?? null]);
+  await dropReplaced(database, files, old, [final?.fileKey ?? null, capcut?.fileKey ?? null]);
   await notifyVideoMove(database, id, move.status, actor, now);
 }
 
@@ -410,14 +417,14 @@ async function itemTarget(database: D1Database, id: string, actor: VideoActor, s
 /** A CapCut item on its own: no move, and it replaces the one before. Only the assigned editor or an admin, and only while the video is being worked on. */
 export async function saveCapcut(database: D1Database, id: string, actor: VideoActor, url: string, now = new Date().toISOString(), files?: EditFiles) {
   const state = await itemTarget(database, id, actor, CAPCUT_STATUSES);
-  const stored = await storedItem(files, state, "capcut", url), old = await storedKeys(database, id, ["capcut"]);
+  const stored = await storedItem(database, id, files, state, "capcut", url), old = await storedKeys(database, id, ["capcut"]);
   await finish(database, [
     eventIf(database, id, state.status, actor, state.status, "CapCut link saved", now, state.assigned_editor_id, "capcut"),
     replaceIf(database, id, state.status, "capcut", state.assigned_editor_id),
     fileIf(database, id, state.status, "capcut", url, now, stored, state.assigned_editor_id),
     database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(now, id, state.status, state.assigned_editor_id),
   ]);
-  await dropReplaced(files, old, [stored.fileKey]);
+  await dropReplaced(database, files, old, [stored.fileKey]);
 }
 
 /**
@@ -426,7 +433,7 @@ export async function saveCapcut(database: D1Database, id: string, actor: VideoA
  */
 export async function saveItem(database: D1Database, id: string, actor: VideoActor, item: DeliverableItem, url: string, now = new Date().toISOString(), files?: EditFiles) {
   const state = await itemTarget(database, id, actor, ITEM_STATUSES), owner = state.assigned_editor_id;
-  const stored = await storedItem(files, state, item, url), old = await storedKeys(database, id, [item]);
+  const stored = await storedItem(database, id, files, state, item, url), old = await storedKeys(database, id, [item]);
   const had = !!(await database.prepare("SELECT 1 AS one FROM player_video_files WHERE video_id = ? AND kind = ? LIMIT 1").bind(id, item).first());
   const note = `${deliverableLabel(item)} ${had ? "replaced" : "added"}${stored.fileName ? `: ${stored.fileName}` : " (link)"}`;
   await finish(database, [
@@ -435,7 +442,7 @@ export async function saveItem(database: D1Database, id: string, actor: VideoAct
     fileIf(database, id, state.status, item, url, now, stored, owner),
     database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(now, id, state.status, owner),
   ]);
-  await dropReplaced(files, old, [stored.fileKey]);
+  await dropReplaced(database, files, old, [stored.fileKey]);
 }
 
 /** Issue #699: removes an item (Editing and Revision only). The row goes, an uploaded file is deleted from R2 (a link is just cleared), and the activity log says so. An item that is not there is a no-op. */
@@ -448,7 +455,7 @@ export async function removeItem(database: D1Database, id: string, actor: VideoA
     replaceIf(database, id, state.status, item, owner),
     database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(now, id, state.status, owner),
   ]);
-  await dropReplaced(files, old, []);
+  await dropReplaced(database, files, old, []);
 }
 
 /**

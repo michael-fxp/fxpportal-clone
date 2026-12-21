@@ -117,7 +117,7 @@ const DESCRIBE: Record<ActivitySourceKey, (row: ActivityRow) => { title: string;
   },
   cv_upload: row => ({ title: "CV uploaded to prefill the form", tone: "info", href: row.contactId ? `/cv-review/${enc(row.contactId)}` : undefined }),
   video: row => {
-    const assigned = { assigned: "Video editor assigned", reassigned: "Video editor changed", capcut: "Video CapCut link added", label_approved: "Video label suggestion approved", label_declined: "Video label suggestion declined" } as Record<string, string>;
+    const assigned = { assigned: "Video editor assigned", reassigned: "Video editor changed", capcut: "Video CapCut link added", deliverable: "Video deliverable updated", label_approved: "Video label suggestion approved", label_declined: "Video label suggestion declined" } as Record<string, string>;
     const label = VIDEO_STATUS_LABEL[row.kind as VideoStatus];
     const title = assigned[row.kind] ?? (row.kind === "uploaded" ? "Highlight footage sent" : `Video moved to ${label ?? kindLabel(row.kind)}`);
     return { title: row.kind.startsWith("label_") && text(row.detail.label) ? `${title}: ${text(row.detail.label)}` : title, tone: row.kind === "done" || row.kind === "label_approved" ? "success" : row.kind === "files_missing" ? "warning" : "info", href: "/video" };

@@ -17,6 +17,7 @@ import type { EditKind } from "../src/lib/video-files";
 import { PART_TRIES, UPLOAD_CANCELLED, uploadInParts } from "../src/lib/chunked-upload";
 import { canUseNotifications } from "../src/server/notifications";
 import { listAdminVideos, listEditingVideos, readPlayerVideo } from "../src/server/videos";
+import { playerActivity } from "../src/server/activity-log";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
 
 /*
@@ -231,6 +232,32 @@ test("cancel aborts the upload: nothing is stored and it cannot be finished (acc
     assert.equal((await cancel(carla, "v", id, uploadId)).status, 200);
     assert.equal((await complete(carla, "v", id, { uploadId, size: MP4.byteLength, parts: [sent] })).status, 400);
     assert.equal(await bucket().head(`videos/c-x/edits/${id}`), null);
+  });
+});
+
+test("one stored file per item: a file another item or video uses is refused and never deleted through it; an item save is logged as a deliverable update, not a status move (issue #699 review)", async () => {
+  await run(async database => {
+    const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]);
+    await player(database, "pia");
+    await seedVideo(database, "old", "c-pia", "editing", "carla");
+    const earlier = await uploadEdit(carla, "old", "final");
+    assert.equal((await saveItem(carla, "old", "final", earlier.url)).status, 200);
+    await database.prepare("UPDATE player_videos SET status = 'done' WHERE id = 'old'").run();
+    await seedVideo(database, "v", "c-pia", "editing", "carla");
+    const final = await uploadEdit(carla, "v", "final");
+    assert.equal((await saveItem(carla, "v", "final", final.url)).status, 200);
+    const reused = await saveItem(carla, "v", "ig_reel", final.url);
+    assert.equal(reused.status, 409, "the final video's file is not also the IG Reel");
+    assert.match(await errorOf(reused), /already used by another item/);
+    assert.equal((await saveItem(carla, "v", "final", earlier.url)).status, 409, "nor the player's finished video's final");
+    assert.equal((await saveItem(carla, "v", "final", final.url)).status, 200, "saving the same file on its own item again is fine");
+    for (const file of [final, earlier]) assert.ok(await bucket().head(`videos/c-pia/edits/${file.id}`), "no file was deleted through another item");
+    assert.deepEqual((await rows(database, "v", "final")).map(row => row.file_key), [`videos/c-pia/edits/${final.id}`]);
+    assert.deepEqual((await rows(database, "old", "final")).map(row => row.file_key), [`videos/c-pia/edits/${earlier.id}`]);
+
+    const titles = (await playerActivity(database, "c-pia")).filter(entry => entry.type === "video").map(entry => entry.title);
+    assert.ok(titles.includes("Video deliverable updated"), "an item save reads as a deliverable update");
+    assert.ok(!titles.some(title => /^Video moved to/.test(title)), "and never as a move to Editing");
   });
 });
 
