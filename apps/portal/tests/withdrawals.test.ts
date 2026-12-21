@@ -156,6 +156,22 @@ test("CV delete from own_check: row and events gone, one audit row with the snap
   });
 });
 
+test("issue #695: CV delete also deletes the public copy of the form photo and clears its key", async () => {
+  await run(async portal => {
+    const { database, files } = portal, ann = await player(database, "ann"), key = await seedOwnCv(portal, "c-ann", "ann");
+    const publicKey = "cv-photos/0b1f1c4e-6a3c-4a58-9d57-5d6e0f6a1b11.jpg", other = "cv-photos/7c3f2a10-1b2c-4d3e-8f40-5a6b7c8d9e01.jpg";
+    await files.put(publicKey, PNG, { httpMetadata: { contentType: "image/png" } });
+    await files.put(other, PNG, { httpMetadata: { contentType: "image/png" } });
+    await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, public_photo_key, updated_at) VALUES ('c-ann', '{}', 1, ?, '2026-09-01T10:00:00.000Z')").bind(publicKey).run();
+    const response = await removeCv(ann, { fileId: FILE_ID });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal(await files.head(key), null, "the CV file is gone");
+    assert.equal(await files.head(publicKey), null, "the public photo copy is gone");
+    assert.ok(await files.head(other), "another player's copy is not touched");
+    assert.equal((await database.prepare("SELECT public_photo_key FROM player_cv_answers WHERE contact_id = 'c-ann'").first<{ public_photo_key: string | null }>())!.public_photo_key, null, "the key is cleared");
+  });
+});
+
 test("CV delete from own_failed: a later CV starts with no old note", async () => {
   await run(async portal => {
     const ann = await player(portal.database, "ann");

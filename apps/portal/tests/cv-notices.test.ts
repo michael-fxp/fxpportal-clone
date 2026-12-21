@@ -3,12 +3,10 @@ import test from "node:test";
 import { POST as decision } from "../src/app/api/player/cv/decision/route";
 import { POST as reviewUpload } from "../src/app/api/cv-review/[id]/file/route";
 import { POST as replaceCv } from "../src/app/api/cv-review/[id]/update-request/replace/route";
-import { POST as reviewRegenerate } from "../src/app/api/cv-review/[id]/regenerate/route";
 import { POST as reviewStatus } from "../src/app/api/cv-review/[id]/status/route";
 import { createAccountAuth } from "../src/server/account-auth";
 import { CV_UPLOAD_FIRST, cvPdfRef } from "../src/server/cv";
 import { CV_NOTICES, CV_TAB_PATH, cvEventKey, cvNoticeId, cvPlayerNotice, cvReviewPath } from "../src/server/cv-notices";
-import { regenerateCvForApprovedVideo } from "../src/server/cv-versions";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import { listNotifications, markGuardianNoticesRead } from "../src/server/notifications";
@@ -239,61 +237,6 @@ test("the manual For Review move of a legacy GHL form tells the player nothing, 
     await database.prepare("UPDATE account SET status = 'disabled' WHERE id = 'bob'").run();
     assert.equal((await reviewStatus(post("/api/cv-review/c-bob/status", admin, { to: "approved" }), params("c-bob"))).status, 200);
     assert.deepEqual(await notices(database), []);
-  });
-});
-
-test("the CV regenerates after the video is approved: the player gets one notice per approved video, even when the regeneration is retried", async () => {
-  await withPortal(async ({ database, files }) => {
-    await player(database, "ann"); await signedIn(database, "admin-a", "admin");
-    await seedCv(database, files, "c-ann", "ann", "approved", "generated");
-    const answers = { ...readCvAnswers("{}"), name: "Player ann" };
-    await database.prepare("INSERT INTO player_cv_answers(contact_id,answers,revision,submitted_answers,submitted_revision,submission_id,portal_flow,submitted_at,updated_at) VALUES ('c-ann',?,1,?,1,'sub-1',1,?,?)")
-      .bind(JSON.stringify(answers), JSON.stringify(answers), "2026-09-01T10:00:00.000Z", "2026-09-01T10:00:00.000Z").run();
-    const now = "2026-11-02T10:00:00.000Z";
-    await database.prepare("INSERT INTO player_videos (id, ghl_contact_id, player_name, status, on_screen_label, clip_note, revision_count, created_at, updated_at) VALUES ('vid-1', 'c-ann', 'Player ann', 'player_review', '', '', 0, ?, ?)").bind(now, now).run();
-    await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES ('vf-1', 'vid-1', 'final', 'https://youtu.be/fxp-269', ?)").bind(now).run();
-
-    assert.ok(await regenerateCvForApprovedVideo(database, files, "vid-1", "admin-a"), "regenerated");
-    assert.deepEqual(await notices(database), [{ account_id: "ann", kind: "cv_regenerated", ...CV_NOTICES.cv_regenerated, href: CV_TAB_PATH }]);
-    assert.ok(await regenerateCvForApprovedVideo(database, files, "vid-1", "admin-a"), "a retry regenerates again");
-    assert.equal((await notices(database)).length, 1, "but the notice is written once");
-    assert.equal(mails.length, 0, "no email, as before");
-  });
-});
-
-test("a highlight video approved after the admin uploaded the CV leaves the uploaded PDF alone and tells each admin once (issue #653 review)", async () => {
-  await withPortal(async ({ database, files }) => {
-    await player(database, "ann"); await signedIn(database, "admin-a", "admin"); await signedIn(database, "admin-b", "admin");
-    await seedPortalCv(database, files, "c-ann", "ann", "ready_for_player");
-    const key = (await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-ann'").first<{ file_key: string }>())!.file_key, now = "2026-11-02T10:00:00.000Z";
-    await database.prepare("INSERT INTO player_cv_versions (id, contact_id, version_number, file_key, file_name, highlight_video_url, trigger, created_by, created_at) VALUES ('ver-1', 'c-ann', 1, ?, 'made.pdf', NULL, 'admin_upload', 'admin-a', ?)").bind(key, now).run();
-    await database.prepare("INSERT INTO player_videos (id, ghl_contact_id, player_name, status, on_screen_label, clip_note, revision_count, created_at, updated_at) VALUES ('vid-1', 'c-ann', 'Player ann', 'player_review', '', '', 0, ?, ?)").bind(now, now).run();
-    await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES ('vf-1', 'vid-1', 'final', 'https://youtu.be/fxp-653', ?)").bind(now).run();
-
-    assert.equal(await regenerateCvForApprovedVideo(database, files, "vid-1", "admin-a"), null, "nothing is regenerated");
-    assert.equal((await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-ann'").first<{ file_key: string }>())!.file_key, key, "the uploaded PDF is still the CV");
-    assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_cv_versions WHERE contact_id = 'c-ann'").first<{ n: number }>())!.n, 1, "and no version was added");
-    assert.deepEqual((await notices(database, "cv_video_link_needed")).map(row => [row.account_id, row.title, row.href]), [["admin-a", "Player ann's highlight video was approved", "/cv-review/c-ann"], ["admin-b", "Player ann's highlight video was approved", "/cv-review/c-ann"]]);
-    assert.equal(await regenerateCvForApprovedVideo(database, files, "vid-1", "admin-a"), null, "a retry");
-    assert.equal((await notices(database)).length, 2, "writes no notice twice, and the player is told nothing");
-  });
-});
-
-test("Regenerate follows the table: a portal CV in For Review or Approved regenerates; in Ready for the player or For Revision it is refused with 409 and nothing changes (issue #653 review)", async () => {
-  await withPortal(async ({ database, files }) => {
-    await player(database, "ann"); const admin = await signedIn(database, "admin-a", "admin");
-    await seedPortalCv(database, files, "c-ann", "ann", "for_review");
-    const fileKey = async () => (await database.prepare("SELECT file_key FROM player_cvs WHERE contact_id = 'c-ann'").first<{ file_key: string }>())!.file_key, first = await fileKey();
-    assert.equal((await reviewRegenerate(post("/api/cv-review/c-ann/regenerate", admin, {}), params("c-ann"))).status, 200, "For Review");
-    const second = await fileKey();
-    assert.notEqual(second, first, "a new PDF replaced the file");
-    for (const status of ["ready_for_player", "revision_requested"]) {
-      await database.prepare("UPDATE player_cvs SET status = ? WHERE contact_id = 'c-ann'").bind(status).run();
-      assert.equal((await reviewRegenerate(post("/api/cv-review/c-ann/regenerate", admin, {}), params("c-ann"))).status, 409, status);
-      assert.equal(await fileKey(), second, `${status}: the PDF is untouched`);
-    }
-    await database.prepare("UPDATE player_cvs SET status = 'approved', approved_at = '2026-09-02T10:00:00.000Z' WHERE contact_id = 'c-ann'").run();
-    assert.equal((await reviewRegenerate(post("/api/cv-review/c-ann/regenerate", admin, {}), params("c-ann"))).status, 200, "Approved");
   });
 });
 

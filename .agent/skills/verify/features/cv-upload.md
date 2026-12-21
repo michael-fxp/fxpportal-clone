@@ -35,6 +35,6 @@ Status: unproven. The handles come from `cv-answers-form.tsx`, `cv-card.tsx` and
 ## Gotchas
 
 - A scanned PDF (no text layer) is refused. Use a generated text PDF.
-- The CV generator (`CV_GENERATOR_URL`) is a stand-in in no-key mode. Steps that render the final CV PDF are "not checked: external".
+- The portal makes no CV PDF (issue #695). The admin reaches the CV Generator by the `?cv=` link on CV Review (Copy, Open); the check reads the link and never opens it. Steps that make the final CV PDF are "not checked: external".
 - `cv-history` before #619: the upload has no event, and the CV moves around it name the actor. If the upload event is missing, that is the bug, not a missing precondition.
 - The guardian path needs `x-fxp-child` and the child cookie. Drive it through the guardian's own pages, never by setting headers.
