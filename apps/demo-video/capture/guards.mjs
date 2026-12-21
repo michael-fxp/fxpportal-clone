@@ -40,6 +40,14 @@ export function ghlRefusal({ settingRows, apiSync }) {
   return null;
 }
 
+/**
+ * The generator tab (issue #675, decision 4) loads the website's page with the player's answers in its address. Shopify's own storefront analytics on the store's domain (the page view and
+ * its events) record that address, so the player's name reaches the owner's own store at futxperform.com, exactly as when an admin clicks Open. Nothing else may carry the name: not another
+ * host, not another path. `named`: the requests of the tab that held the name, as { host, method, path }. Answers the ones this does not excuse.
+ */
+export const GENERATOR_ANALYTICS = /^\/(\.well-known\/shopify\/monorail\/|api\/event\/collect$)/;
+export const generatorLeaks = named => named.filter(x => !(x.host === new URL(GENERATOR_ORIGIN).host && x.method === "POST" && GENERATOR_ANALYTICS.test(x.path)));
+
 /** The only SQL the capture's reader may run: one SELECT (or WITH or PRAGMA), nothing that writes. */
 export const isReadOnlySql = sql => /^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql) && !/;\s*\S/.test(sql) && !/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|ATTACH)\b/i.test(sql.replace(/'[^']*'/g, "''"));
 
@@ -54,7 +62,7 @@ export const ALLOWED_RESPONSES = [
 /** Failed requests the browser reports without a status. */
 export const ALLOWED_FAILURES = [
   { text: /^GET \/api\/notifications(\?|\s).*(ERR_ABORTED|aborted)/i, reason: "the bell's poll is cancelled when a page navigates away" },
-  { text: /^POST \/api\/player\/(payment\/proof|invoice-details) answered 2\d\d then net::ERR_ABORTED$/, reason: "the page reloads (`location.reload()` after `response.ok`) as soon as the server has answered OK, before it reads the body, so the browser reports the finished POST as cancelled; the step's database check proves the save" },
+  { text: /^POST \/api\/(player\/(payment\/proof|invoice-details|tasks|cv\/decision)|notifications\/read) answered 2\d\d then net::ERR_ABORTED$/, reason: "the page reloads its data (`location.reload()` or a refresh after `response.ok`) as soon as the server has answered OK, before it reads the body, so the browser reports the finished POST as cancelled; the step's database check proves the save" },
   { text: /^GET \S+ failed net::ERR_ABORTED$/, reason: "the browser cancels a GET the page no longer needs (a fetch aborted when a modal closes or the page navigates away); a cancelled POST, PUT or PATCH is never allowed" },
 ];
 /** Console errors that are the browser's own notice for an allowed response above. */

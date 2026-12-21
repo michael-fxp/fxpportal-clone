@@ -26,10 +26,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { airwallexSandbox, compact, parseEnv, readSandboxCredentials } from "./airwallex.mjs";
-import { STAGING_ORIGIN, ghlRefusal, healthRefusal, isReadOnlySql, makeLog, stagingRefusal } from "./guards.mjs";
+import { GENERATOR_ORIGIN, STAGING_ORIGIN, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, makeLog, stagingRefusal } from "./guards.mjs";
 import { makeSamples } from "./samples.mjs";
 import { STAGING_BUCKET, STAGING_DB, COLUMNS_SQL, preexistingQueries, r2Prefixes, targetsOf, teardown } from "./teardown.mjs";
 
+const GENERATOR_HOST = new URL(GENERATOR_ORIGIN).host;
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "..");
 const B = process.env.PORTAL_URL ?? STAGING_ORIGIN, HOST = (() => { try { return new URL(B).host; } catch { return ""; } })();
 const WORK = process.env.WORK_DIR ?? "/tmp/demo", MAIL_DIR = path.join(WORK, "mail"), FRAMES = path.join(WORK, "frames"), SAMPLES_DIR = path.join(WORK, "samples"), SHOTS = path.join(WORK, "shots"), CV_DIR = path.join(WORK, "cv");
@@ -64,6 +65,9 @@ if (FROM < 0) throw new Error(`FROM must be one of ${PHASES.join(", ")}`);
 // UNTIL=<phase> stops after that phase (a partial run: marks.json is not written, and the teardown runs once the phases up to it are verified).
 const LAST = process.env.UNTIL ? PHASES.indexOf(process.env.UNTIL) : PHASES.length - 1;
 if (LAST < 0) throw new Error(`UNTIL must be one of ${PHASES.join(", ")}`);
+// SKIP=<phase>,<phase> leaves those phases out of a partial run (for a rehearsal of the later phases while a step they depend on cannot run); such a run never writes marks.json.
+const SKIPPED = new Set((process.env.SKIP ?? "").split(",").filter(Boolean));
+for (const name of SKIPPED) if (!PHASES.includes(name)) throw new Error(`SKIP names an unknown phase: ${name}`);
 const PLAYER = { country: "Philippines", countryCode: "PH", whatsapp: "917 555 0142" };
 const state = RESUME ? JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) : { id: "", reference: "", contactId: "", first: "", last: "", leadEmail: "", playerEmail: PLAYER_EMAIL, accountId: "", checkpoints: {}, verified: {}, blocked: {}, guards: {}, checks: [], protectedTables: [], depositIds: [] };
 const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
@@ -79,9 +83,9 @@ const health = await fetch(`${B}/api/health`).then(r => r.json()).catch(() => nu
 { const why = healthRefusal(health, portalVersion); if (why) refuse(why); }
 state.version = health.version;
 // ---------- Guard 3 (AC 9): the Airwallex phases need the sandbox key file, and only the demo API ever answers (airwallex.mjs refuses any other base) ----------
-const NEEDS_AIRWALLEX = !CLEANUP && PHASES.slice(FROM, LAST + 1).some(name => name === "pay1" || name === "pay2");
-let AW = null;
-if (NEEDS_AIRWALLEX) { try { AW = airwallexSandbox(readSandboxCredentials()); } catch (e) { refuse(e.message); } }
+const NEEDS_AIRWALLEX = !CLEANUP && PHASES.slice(FROM, LAST + 1).some(name => (name === "pay1" || name === "pay2") && !SKIPPED.has(name));
+let AW = null, AW_ACCOUNT = null;
+if (NEEDS_AIRWALLEX) { try { const creds = readSandboxCredentials(); AW_ACCOUNT = creds.globalAccountId ?? null; AW = airwallexSandbox(creds); } catch (e) { refuse(e.message); } }
 
 // ---------- Staging D1: SELECT only, except the teardown's one write (teardown.mjs) ----------
 const d1 = extra => execFileSync("pnpm", ["exec", "wrangler", "d1", "execute", STAGING_DB, "--remote", "--env", "staging", ...extra], { cwd: PORTAL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 128 * 1024 * 1024 });
@@ -483,10 +487,19 @@ async function ensureFilmingGuide() {
 /** The EUR global account whose IBAN is the one staging's Payment wizard shows (AC 9): found, never typed. */
 async function globalAccount() {
   if (state.globalAccountId) return state.globalAccountId;
-  const want = compact(state.iban), accounts = await AW.eurGlobalAccounts(), match = accounts.find(a => a.number && (a.number === want || want.endsWith(a.number) || a.number.endsWith(want)));
-  if (!match) throw new Error(`no EUR global account of the Airwallex Sandbox matches the bank details staging shows (…${want.slice(-4)}). Stop: the sandbox account is not the one staging's webhook and bank details belong to.`);
-  state.globalAccountId = match.id; save();
-  return match.id;
+  const want = compact(state.iban), accounts = await AW.eurGlobalAccounts().catch(() => null);
+  if (accounts) {
+    const match = accounts.find(a => a.number && (a.number === want || want.endsWith(a.number) || a.number.endsWith(want)));
+    if (!match) throw new Error(`no EUR global account of the Airwallex Sandbox matches the bank details staging shows (…${want.slice(-4)}). Stop: the sandbox account is not the one staging's webhook and bank details belong to.`);
+    state.globalAccountId = match.id;
+  } else {
+    // A key scoped to Deposits and Simulations cannot list the global accounts: the id comes from the key file, and the last four characters of its IBAN (EUR_IBAN_LAST4, from step 0's report) must be the ones the wizard shows.
+    if (!AW_ACCOUNT || !process.env.EUR_IBAN_LAST4) throw new Error("the key cannot list the global accounts: the key file needs AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID and the run needs EUR_IBAN_LAST4 (step 0's report) to prove that the account is the one staging's bank details show.");
+    if (!want.endsWith(compact(process.env.EUR_IBAN_LAST4))) throw new Error(`the sandbox's EUR account ends …${compact(process.env.EUR_IBAN_LAST4)}, staging's bank details end …${want.slice(-4)}. Stop: they are not the same account.`);
+    state.globalAccountId = AW_ACCOUNT;
+  }
+  save();
+  return state.globalAccountId;
 }
 /** Simulates one deposit and waits for staging's `deposit.settled` processing to record it. Answers the recorded plan_payments row. */
 async function simulateAndSettle(seq, amountMinor) {
@@ -561,7 +574,7 @@ function drainGuard(name) {
   if (bad.length) throw new Error(`the portal logged ${bad.length} unexpected error(s) in ${name}: ${bad.slice(0, 3).join(" | ").slice(0, 400)}`);
 }
 async function run(name, fn) {
-  if (PHASES.indexOf(name) < FROM || PHASES.indexOf(name) > LAST || CLEANUP) return;
+  if (PHASES.indexOf(name) < FROM || PHASES.indexOf(name) > LAST || SKIPPED.has(name) || CLEANUP) return;
   current = name;
   await flushSegment(); active = null; checkpoint(name);
   try { await fn(); await sleep(4000); await flushSegment(); active = null; drainGuard(name); state.verified[name] = true; delete state.blocked[name]; save(); writeMarks(); }
@@ -598,14 +611,28 @@ async function pickSecondDate(p, iso) {
 /** Staging's own CV Generator export (issue #675): the link is opened in a new tab, the form fills from it, and Download PDF makes the file in the browser. Answers the file's path. */
 async function exportCv(a, url, file) {
   const g = await ctx.admin.newPage(); await prep(g);
+  // What the generator tab sends out besides loading its page: every request of that tab is looked at for the player's name (as typed, or in a URL or a body that is percent-encoded once or twice).
+  let downloaded = false;
+  const names = [state.first, state.last].filter(Boolean).flatMap(n => [n, encodeURIComponent(n), encodeURIComponent(encodeURIComponent(n))]), holdsName = text => names.some(n => text.includes(n)), seen = [];
+  g.on("request", r => {
+    const u = new URL(r.url()), isPage = r.isNavigationRequest() && u.host === GENERATOR_HOST && r.method() === "GET";
+    if (isPage) return;
+    seen.push({ host: u.host, method: r.method(), path: u.pathname, afterDownload: downloaded, named: holdsName(r.url()) || holdsName(r.postData() ?? "") });
+  });
   try {
     await g.goto(url, { waitUntil: "load", timeout: 90000 }); await sleep(5000);
     await focus(g, { url: "futxperform.com/pages/admin-cv-generator-2026", title: "CV Generator · FUTXPERFORM" });
     marker("hover", "CV Generator filled from the link"); await pause(2600);
     const download = g.waitForEvent("download", { timeout: 90000 });
+    downloaded = true;
     await click(g, g.getByRole("button", { name: /Download PDF/i }).first(), "Download PDF");
     const d = await download; await d.saveAs(file); await pause(1200);
   } finally { await flushSegment(); active = null; await g.close().catch(() => {}); }
+  const named = seen.filter(x => x.named), hosts = [...new Set(seen.map(x => x.host))];
+  state.generatorRequests = { total: seen.length, hosts: hosts.length, named: named.length, namedAfterDownload: named.filter(x => x.afterDownload).length }; save();
+  // The page's own storefront analytics (on the store's domain) record the page address, which holds the answers; the export itself sends nothing, and no other host or path ever holds the name.
+  const leaks = generatorLeaks(named);
+  expect("the generator tab sent the player's name nowhere but the store's own analytics of its page view", !leaks.length, `${leaks.length} of ${seen.length} requests (${[...new Set(leaks.map(x => `${x.method} ${x.host}${x.path}`))].slice(0, 4).join("; ")})`);
   const size = fs.statSync(file).size;
   expect("the CV Generator exported a PDF in the browser", size > 5000 && fs.readFileSync(file).subarray(0, 4).toString() === "%PDF", `${size} bytes`);
   return file;
@@ -1040,11 +1067,7 @@ try {
     await hoverIf(a, a.getByText("CV Generator steps").first().or(a.getByRole("button", { name: "Open CV Generator" })).first(), "CV Generator steps", 1400);
     await hoverIf(a, a.locator(".cv-review__link").first(), "CV Generator link", 1800);
     const url = await generatorUrl(a);
-    const sent = [], watch = r => { if (r.method() !== "GET") sent.push(r.postData() ?? ""); };
-    ctx.admin.on("request", watch);
     await exportCv(a, url, file);
-    ctx.admin.off("request", watch);
-    expect("the generator page sent no request body that holds the player's name (it only loaded the page)", !sent.some(body => body.includes(state.first) || body.includes(state.last)), `${sent.length} bodies`);
     await focus(a, portal(new URL(a.url()).pathname, `CV Review · ${NAME()}`));
     await uploadCv(a, file, "Upload PDF");
     expect("the PDF is stored and the CV is Sent to Player", !!sql(`SELECT file_key FROM player_cvs WHERE contact_id = '${state.contactId}'`)[0]?.file_key && cvStatus() === "ready_for_player");
@@ -1055,7 +1078,8 @@ try {
   // 10. The bell and the change request (#654, #655): the player is told, asks for a change, the admin revises, the player approves. The hosted CV link then works.
   await run("bell", async () => {
     const p = player, a = admin;
-    await offCamera(() => go(p, "/player/home"));
+    // Before the profile is live the bell sits in the top bar of Messages only (#563), so the player opens it there.
+    await offCamera(() => go(p, "/player/messages"));
     await focus(p);
     step(10, "Player", "The bell says the CV is ready, the player asks for a change, the revised CV arrives, the player approves it");
     await hover(p, bell(p), "The bell: 1 unread", 1500);
@@ -1084,7 +1108,7 @@ try {
     await uploadCv(a, file, "Upload the revised PDF");
     expect("the player got the revised-CV notice", notices("cv_revised") === 1, `${notices("cv_revised")} notices`);
     // The player approves.
-    await offCamera(() => go(p, "/player/home"));
+    await offCamera(() => go(p, "/player/messages"));
     await focus(p);
     role("Player", "The revised CV arrives in the bell and the player approves it");
     await hover(p, bell(p), "The bell: the revised CV", 1300);
@@ -1538,7 +1562,7 @@ try {
   // What the portal logged after the last drained phase (a failed phase never drained its own).
   { const rest = LOG.drain(used); state.guards.rest = { expected: rest.expected.length, unexpected: rest.clean ? 0 : [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors].length, taken: { network: rest.taken.network.length, console: rest.taken.console.length, pageErrors: rest.taken.pageErrors.length } };
     for (const line of [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors]) console.error("UNEXPECTED:", line.slice(0, 300)); }
-  const allDone = PHASES.slice(0, LAST + 1).every(name => state.verified[name]), wholeRun = LAST === PHASES.length - 1;
+  const allDone = PHASES.slice(0, LAST + 1).filter(name => !SKIPPED.has(name)).every(name => state.verified[name]), wholeRun = LAST === PHASES.length - 1 && !SKIPPED.size;
   // The teardown (AC 7): after a whole run, or on request (CLEANUP=1). A failed run keeps its rows so that RESUME=1 FROM=<phase> can go on; CLEANUP=1 removes them. NO_TEARDOWN=1 keeps a good run's rows.
   if ((allDone && !process.env.NO_TEARDOWN && !fails.length) || CLEANUP) {
     try { state.teardown = await runTeardown(); console.error("teardown ok:", JSON.stringify(state.teardown)); }

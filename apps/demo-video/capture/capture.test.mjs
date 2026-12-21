@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { airwallexSandbox, majorOf, parseEnv, readSandboxCredentials } from "./airwallex.mjs";
-import { AIRWALLEX_DEMO_BASE, STAGING_ORIGIN, airwallexRefusal, classify, ghlRefusal, healthRefusal, isReadOnlySql, stagingRefusal } from "./guards.mjs";
+import { AIRWALLEX_DEMO_BASE, STAGING_ORIGIN, airwallexRefusal, classify, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, stagingRefusal } from "./guards.mjs";
 import { cleanupSql, preexistingQueries, r2Prefixes, targetsOf } from "./teardown.mjs";
 
 test("only the staging portal origin passes", () => {
@@ -51,8 +51,8 @@ test("the allow-list excuses only listed responses, and a console echo of one", 
   assert.equal(bad.unexpected.console.length, 1);
   assert.deepEqual(bad.unexpected.pageErrors, ["[p] boom"]);
   assert.equal(classify({ network: ["POST /api/opportunities/requests failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
-  // A save the server answered before the page reloaded is excused for the two forms that reload on success, and only for them.
-  assert.equal(classify({ network: ["POST /api/player/payment/proof answered 200 then net::ERR_ABORTED", "POST /api/player/invoice-details answered 201 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
+  // A save the server answered before the page reloaded is excused for the few forms that reload or navigate on success, and only for them.
+  assert.equal(classify({ network: ["POST /api/player/payment/proof answered 200 then net::ERR_ABORTED", "POST /api/player/invoice-details answered 201 then net::ERR_ABORTED", "POST /api/player/tasks answered 200 then net::ERR_ABORTED", "POST /api/player/cv/decision answered 200 then net::ERR_ABORTED", "POST /api/notifications/read answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
   assert.equal(classify({ network: ["POST /api/player/payment/proof failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
   assert.equal(classify({ network: ["POST /api/opportunities/requests answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
 });
@@ -137,4 +137,12 @@ test("script.md: every [[anchor]] is a label the capture records, and every step
   const labels = Object.fromEntries([...source.matchAll(/(\d+): "([^"]+)"/g)].filter(match => Number(match[1]) <= 18).map(match => [Number(match[1]), match[2]]));
   assert.equal(rows.length, 18);
   for (const [n, label] of rows) assert.equal(labels[n], label, `step ${n}`);
+});
+
+test("the generator tab may send the name only to the store's own analytics", () => {
+  const own = { host: "futxperform.com", method: "POST", path: "/.well-known/shopify/monorail/unstable/produce_batch" };
+  assert.deepEqual(generatorLeaks([own, { ...own, path: "/api/event/collect" }]), []);
+  assert.equal(generatorLeaks([{ ...own, host: "www.clarity.ms" }]).length, 1, "another host");
+  assert.equal(generatorLeaks([{ ...own, path: "/cart/add.js" }]).length, 1, "another path");
+  assert.equal(generatorLeaks([{ ...own, method: "GET" }]).length, 1, "a GET is not the beacon");
 });

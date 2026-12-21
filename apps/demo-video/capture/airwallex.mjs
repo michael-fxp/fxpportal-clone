@@ -17,6 +17,8 @@ import os from "node:os";
 import { AIRWALLEX_DEMO_BASE, airwallexRefusal } from "./guards.mjs";
 
 export const SANDBOX_KEYS = ["AIRWALLEX_SANDBOX_CLIENT_ID", "AIRWALLEX_SANDBOX_API_KEY"];
+/** Optional in the file: the EUR global account's id (not a secret). A key scoped to Deposits and Simulations cannot list the global accounts, so the id comes from the file. */
+export const GLOBAL_ACCOUNT_KEY = "AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID";
 
 /** KEY=value lines of an env file (an optional `export`, optional quotes). Answers an object; never logs. */
 export function parseEnv(text) {
@@ -30,7 +32,7 @@ export function readSandboxCredentials(file = process.env.AIRWALLEX_SANDBOX_ENV_
   if (!fs.existsSync(path)) throw new Error(`${path} does not exist: run step 0 of issue #682 (create the Airwallex Sandbox API key) first.`);
   const env = parseEnv(fs.readFileSync(path, "utf8"));
   for (const key of SANDBOX_KEYS) if (!env[key]) throw new Error(`${path} has no ${key}.`);
-  return { clientId: env.AIRWALLEX_SANDBOX_CLIENT_ID, apiKey: env.AIRWALLEX_SANDBOX_API_KEY };
+  return { clientId: env.AIRWALLEX_SANDBOX_CLIENT_ID, apiKey: env.AIRWALLEX_SANDBOX_API_KEY, ...(env[GLOBAL_ACCOUNT_KEY] ? { globalAccountId: env[GLOBAL_ACCOUNT_KEY] } : {}) };
 }
 
 /** Minor units as the number Airwallex takes in major units (160000 -> 1600). */
