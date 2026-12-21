@@ -340,7 +340,7 @@ const GUIDE_ICONS = { best: "star", label: "t-shirt", youtube: "youtube-logo" } 
 function useFilmingGuide(gate: FilmingGuideGate | undefined) {
   const [watchedAt, setWatchedAt] = useState(gate?.watchedAt ?? null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const state = filmingGuideState(gate ? { videoUrl: gate.videoUrl, watchedAt } : null);
-  async function confirm() {
+  async function markWatched() {
     if (busy) return;
     setBusy(true); setError("");
     try {
@@ -351,7 +351,7 @@ function useFilmingGuide(gate: FilmingGuideGate | undefined) {
     } catch { setError(GUIDE_TICK_FAILED); }
     finally { setBusy(false); }
   }
-  return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={busy} error={error} onConfirm={() => void confirm()} /> : null };
+  return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={busy} error={error} onConfirm={() => void markWatched()} /> : null };
 }
 
 /** The gate's markup (pure, for the markup tests): screen 06's title, video, numbered rules and tick, then the written steps. The step's eyebrow and step bar are the wizard's own header. */

@@ -9,16 +9,14 @@ import { POST as uploadPhoto } from "../src/app/api/player/cv/photo/route";
 import { GET as ownPhoto } from "../src/app/api/player/cv/photo/[id]/route";
 import { POST as reviewUpload } from "../src/app/api/cv-review/[id]/file/route";
 import { POST as reviewStatus } from "../src/app/api/cv-review/[id]/status/route";
-import { POST as generatorToken } from "../src/app/api/cv-review/[id]/generator-token/route";
-import { GET as reviewPhoto } from "../src/app/api/cv-review/[id]/photo/route";
-import { OPTIONS as dataOptions, POST as generatorData } from "../src/app/api/cv-generator/data/route";
-import { GET as generatorPhoto } from "../src/app/api/cv-generator/photo/[id]/route";
+import { GET as publicPhoto } from "../src/app/cv-photos/[file]/route";
 import { GET as videoCard, POST as videoSubmit } from "../src/app/api/player/video/route";
 import { POST as videoUpload } from "../src/app/api/player/video/upload/route";
 import { createAccountAuth } from "../src/server/account-auth";
 import { cvPdfRef, readCvReview } from "../src/server/cv";
 import { fundsReceivedCvNotice } from "../src/server/cv-answers";
-import { issueGeneratorToken } from "../src/server/cv-generator";
+import { readGeneratorLink } from "../src/server/cv-generator-link";
+import { anonymisePlayer } from "../src/server/privacy";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import type { CvAnswers } from "../src/lib/cv-answers";
@@ -26,11 +24,11 @@ import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 
 /*
  * Issue #164 (plan 0112), Create CV with us, through the real route handlers with real sessions on a local D1 and R2. GHL is a read-only stub and Resend the fake mailer, both answered by a
- * fake fetch that records every request: GHL is only read and no real mail goes out. The generator's origin is https://futxperform.com; the Shopify page itself is not loaded here.
+ * fake fetch that records every request: GHL is only read and no real mail goes out. Issue #695: the generator is reached by the `?cv=` link, so Send to team makes a public copy of the form photo instead of a PDF; the Shopify page itself is not loaded here.
  */
-const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "cv-answers-password-1", SHOP = "https://futxperform.com";
+const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "cv-answers-password-1";
 const CONTEXT = Symbol.for("__cloudflare-context__");
-const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB, APP_ENV: "production", BETTER_AUTH_SECRET: TEST_SECRET, RESEND_API_KEY: "test-key", RESEND_MAIL_FROM: "portal@example.test", CV_PHOTO_SIGNING_KEY: "test-signing-key-for-cv-photos-0000000000" };
+const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB, APP_ENV: "production", BETTER_AUTH_SECRET: TEST_SECRET, RESEND_API_KEY: "test-key", RESEND_MAIL_FROM: "portal@example.test" };
 const PDF = new TextEncoder().encode("%PDF-1.7 sample");
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
 const PNG_AS_JPEG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -78,7 +76,6 @@ const headers = (cookie: string, extra: Record<string, string> = {}) => ({ host:
 const json = (method: string, path: string, cookie: string, body?: unknown, extra: Record<string, string> = {}) => new Request(`${ORIGIN}${path}`, { method, headers: headers(cookie, { "content-type": "application/json", ...extra }), body: body === undefined ? undefined : JSON.stringify(body) });
 const get = (path: string, cookie: string) => new Request(`${ORIGIN}${path}`, { headers: headers(cookie) });
 const photoRequest = (cookie: string, bytes: Uint8Array, type = "image/jpeg") => new Request(`${ORIGIN}/api/player/cv/photo`, { method: "POST", headers: headers(cookie, { "content-type": type, "content-length": String(bytes.byteLength) }), body: bytes });
-const generator = (body: unknown, origin: string | null = SHOP, ip = "198.51.100.7") => new Request(`${ORIGIN}/api/cv-generator/data`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip, ...(origin ? { origin } : {}) }, body: JSON.stringify(body) });
 async function multipart(path: string, cookie: string) {
   const form = new FormData();
   form.append("file", new File([PDF], "made.pdf", { type: "application/pdf" }));
@@ -177,44 +174,27 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal((await submitAnswers(json("POST", "/api/player/cv/answers/submit", ann, { revision: latest }))).status, 409, "the form is locked");
     assert.equal((await edit(ann, answers => answers)).status, 409, "no saves in For Review");
 
-    // Acceptance 5: the admin sees the submitted answers, and the generator gets them through a one-time token.
+    // Acceptance 5: the admin sees the submitted answers. Issue #695: Send to team makes no PDF; it makes a public copy of the form photo, and the CV Generator link points to it.
     const review = (await readCvReview(database, "c-ann"))!;
     assert.equal(review.answers?.position, "CB"); assert.equal(review.submissionId, submissionId);
     // Issue #622: Send to team writes height and weight as "<cm> cm" and "<kg> kg", whatever readable form the draft held (1.82 m, 168 lbs).
     assert.deepEqual([review.answers?.personal.height, review.answers?.personal.weight], ["182 cm", "76 kg"]);
-    assert.equal((await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", ann), params("c-ann"))).status, 403, "admins only");
-    assert.equal((await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", admin, undefined, { origin: "https://evil.test" }), params("c-ann"))).status, 403, "same origin");
-    const tokenAnswer = await generatorToken(json("POST", "/api/cv-review/c-ann/generator-token", admin), params("c-ann"));
-    assert.equal(tokenAnswer.status, 200); assert.equal(tokenAnswer.headers.get("cache-control"), "no-store");
-    const { token } = await tokenAnswer.json() as { token: string };
-    assert.match(token, /^[A-Za-z0-9_-]{43}$/);
-    const stored = await database.prepare("SELECT token_hash, submission_id FROM cv_generator_tokens").first<{ token_hash: string; submission_id: string }>();
-    assert.notEqual(stored!.token_hash, token, "only the hash is stored"); assert.equal(stored!.submission_id, submissionId);
-
-    // Acceptance 6: another or no origin is a 403 before the token is touched; the preflight answers only futxperform.com.
-    assert.equal((await generatorData(generator({ token }, null))).status, 403);
-    assert.equal((await generatorData(generator({ token }, "https://evil.test"))).status, 403);
-    assert.equal((await database.prepare("SELECT used_at FROM cv_generator_tokens").first<{ used_at: string | null }>())!.used_at, null, "still usable");
-    const preflight = dataOptions(new Request(`${ORIGIN}/api/cv-generator/data`, { method: "OPTIONS", headers: { origin: SHOP } }));
-    assert.equal(preflight.status, 204); assert.equal(preflight.headers.get("access-control-allow-origin"), SHOP);
-    assert.equal(dataOptions(new Request(`${ORIGIN}/api/cv-generator/data`, { method: "OPTIONS", headers: { origin: "https://evil.test" } })).status, 403);
-    const redeemed = await generatorData(generator({ token }));
-    assert.equal(redeemed.status, 200);
-    assert.equal(redeemed.headers.get("cache-control"), "no-store"); assert.equal(redeemed.headers.get("access-control-allow-origin"), SHOP);
-    const payload = await redeemed.json() as { data: { personal: { dob: string; weight: string }; summary: string }; aboutMe: string; missing: string[]; photo: string };
-    assert.equal(payload.data.personal.dob, "14/03/2008"); assert.equal(payload.data.personal.weight, "76 kg"); assert.equal(payload.data.summary, "");
-    assert.deepEqual(payload.missing, ["summary"]); assert.equal(payload.aboutMe, ABOUT);
-    assert.ok(payload.photo.startsWith(`${ORIGIN}/api/cv-generator/photo/`) && !payload.photo.includes(token) && !payload.photo.includes("c-ann"), "no token or contact in the photo URL");
-    assert.equal((await generatorData(generator({ token }))).status, 401, "single use");
-    const photoUrl = new URL(payload.photo), photoIdParam = photoUrl.pathname.split("/").pop()!;
-    const fetchedPhoto = await generatorPhoto(new Request(payload.photo, { headers: { origin: SHOP } }), params(photoIdParam));
-    assert.equal(fetchedPhoto.status, 200); assert.equal(fetchedPhoto.headers.get("access-control-allow-origin"), SHOP); await fetchedPhoto.body?.cancel();
-    assert.equal((await generatorPhoto(new Request(`${ORIGIN}${photoUrl.pathname}?sig=1.bad`), params(photoIdParam))).status, 404, "a bad signature");
-    const expired = await issueGeneratorToken(database, "c-ann", "admin-a", Date.now() - 11 * 60_000);
-    assert.equal((await generatorData(generator({ token: expired.token }))).status, 401, "expired after 10 minutes");
-    const download = await reviewPhoto(get("/api/cv-review/c-ann/photo", admin), params("c-ann"));
-    assert.equal(download.status, 200); assert.match(download.headers.get("content-disposition")!, /^attachment/); await download.body?.cancel();
-    assert.equal((await reviewPhoto(get("/api/cv-review/c-ann/photo", ann), params("c-ann"))).status, 403);
+    assert.deepEqual([review.hasFile, review.versions?.length ?? 0], [false, 0], "issue #695: the portal makes no PDF at Send to team");
+    assert.equal((await files.list({ prefix: "cv/" })).objects.length, 0, "and stores none");
+    const publicKey = (await database.prepare("SELECT public_photo_key FROM player_cv_answers WHERE contact_id = 'c-ann'").first<{ public_photo_key: string | null }>())!.public_photo_key!;
+    assert.match(publicKey, /^cv-photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/, "a random key under cv-photos, not the player's contact or photo id");
+    assert.ok(!publicKey.includes("c-ann") && !publicKey.includes(photoId.slice(0, 32)), "nothing of the player in the key");
+    assert.deepEqual(new Uint8Array(await (await files.get(publicKey))!.arrayBuffer()), JPEG, "a copy of the form photo");
+    assert.ok(await files.head(`cvs/c-ann/answers-photo-${photoId}`), "the private photo stays where it was");
+    // AC: the photo URL in the link loads with no cookie.
+    const link = await readGeneratorLink(database, { role: "admin" }, review);
+    assert.equal(link?.photo, "form");
+    const photoUrl = (JSON.parse(new URL(link!.url).searchParams.get("cv")!) as { personal: { photo: string } }).personal.photo;
+    assert.equal(photoUrl, `${LOCAL}/${publicKey}`);
+    const publicFile = photoUrl.split("/").pop()!, anonymous = await publicPhoto(new Request(photoUrl), { params: Promise.resolve({ file: publicFile }) });
+    assert.equal(anonymous.status, 200); assert.equal(anonymous.headers.get("content-type"), "image/jpeg"); assert.equal(anonymous.headers.get("cache-control"), "no-store");
+    assert.deepEqual(new Uint8Array(await anonymous.arrayBuffer()), JPEG);
+    for (const other of [`answers-photo-${photoId}`, "0b1f1c4e-6a3c-4a58-9d57-5d6e0f6a1b11.jpg", `${publicFile}/..`, publicFile.replace(".jpg", ".pdf")]) assert.equal((await publicPhoto(new Request(`${ORIGIN}/cv-photos/${other}`), { params: Promise.resolve({ file: other }) })).status, 404, `${other} is not served`);
 
     // Acceptance 7: a stale submission is a 409 and nothing is sent; the right one sends the existing email.
     assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=stale", admin), params("c-ann"))).status, 409);
@@ -233,10 +213,9 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.equal((await submit(ann)).status, 409, "and cannot send it again: only the admin's upload moves a portal CV on");
     assert.equal(await status(database, "c-ann"), "revision_requested", "nothing moved");
     assert.equal((await readCvReview(database, "c-ann"))!.answers?.position, "CB"); assert.equal((await readCvReview(database, "c-ann"))!.latestNote, "Change my position.");
-    const revisionToken = await issueGeneratorToken(database, "c-ann", "admin-a");
-    const reopened = await generatorData(generator({ token: revisionToken.token }));
-    assert.equal(reopened.status, 200, "the generator token is issued in For Revision too");
-    assert.equal((await reopened.json() as { data: { position: string } }).data.position, "CB", "with the player's submitted answers");
+    const reopened = await readGeneratorLink(database, { role: "admin" }, (await readCvReview(database, "c-ann"))!);
+    assert.equal(reopened?.photo, "form", "the CV Generator link shows in For Revision too");
+    assert.equal((JSON.parse(new URL(reopened!.url).searchParams.get("cv")!) as { personal: { primaryPosition: string } }).personal.primaryPosition, "CB", "with the player's submitted answers");
     assert.equal((await reviewUpload(await multipart("/api/cv-review/c-ann/file?submission=stale", admin), params("c-ann"))).status, 409, "a stale submission sends nothing");
     assert.equal(mails.length, 1);
     const revised = await reviewUpload(await multipart(`/api/cv-review/c-ann/file?submission=${submissionId}`, admin), params("c-ann"));
@@ -257,7 +236,54 @@ test("Create CV with us, end to end: the form prefilled, autosave with a revisio
     assert.notEqual((await videoSubmit(json("POST", "/api/player/video", ann, {}))).status, 409, "no longer the CV gate");
 
     assert.deepEqual(requests.filter(item => item.url.startsWith(STUB) && item.method !== "GET"), [], "GHL is only read");
-    assert.ok(!requests.some(item => item.url.includes(token)), "no token in any requested URL");
+  });
+});
+
+test("issue #695: the public photo copy goes when the photo is replaced, when a resubmission makes a newer copy, and when Anonymise runs", async () => {
+  await withPortal(async ({ database, files }) => {
+    const ann = await player(database, "ann");
+    await signedIn(database, "admin-a", "admin");
+    await choice(json("POST", "/api/player/cv/choice", ann));
+    const upload = async () => ((await (await uploadPhoto(photoRequest(ann, JPEG))).json()) as { id: string }).id;
+    const keyOf = async () => (await database.prepare("SELECT public_photo_key FROM player_cv_answers WHERE contact_id = 'c-ann'").first<{ public_photo_key: string | null }>())!.public_photo_key;
+    const copies = async () => (await files.list({ prefix: "cv-photos/" })).objects.map(object => object.key);
+    // The form closes at Send to team; a test reopens it the way a future "reopen" would, with the status back at Form sent.
+    const reopen = () => database.prepare("UPDATE player_cvs SET status = 'form_sent' WHERE contact_id = 'c-ann'").run();
+
+    const photoA = await upload();
+    assert.equal((await edit(ann, complete(photoA))).status, 200);
+    assert.equal((await submit(ann)).status, 200);
+    const first = (await keyOf())!;
+    assert.deepEqual(await copies(), [first], "one public copy after Send to team");
+
+    // Saving the same photo again keeps the copy.
+    await reopen();
+    assert.equal((await edit(ann, complete(photoA))).status, 200);
+    assert.deepEqual([await keyOf(), await copies()], [first, [first]], "the same photo keeps its copy");
+
+    // A different photo deletes the copy and clears the key; the player's private photo files stay.
+    const photoB = await upload();
+    assert.equal((await edit(ann, complete(photoB))).status, 200);
+    assert.deepEqual([await keyOf(), await copies()], [null, []], "replacing the photo deletes the public copy");
+    assert.ok(await files.head(`cvs/c-ann/answers-photo-${photoA}`) && await files.head(`cvs/c-ann/answers-photo-${photoB}`), "the private photos are not touched");
+    assert.equal((await publicPhoto(new Request(`${ORIGIN}/${first}`), { params: Promise.resolve({ file: first.split("/").pop()! }) })).status, 404, "the old link no longer loads");
+
+    // Sending again copies the new photo; sending a third time replaces that copy, so only the newest one is left.
+    assert.equal((await submit(ann)).status, 200);
+    const second = (await keyOf())!;
+    assert.notEqual(second, first);
+    assert.deepEqual(await copies(), [second]);
+    await reopen();
+    assert.equal((await submit(ann)).status, 200);
+    const third = (await keyOf())!;
+    assert.notEqual(third, second);
+    assert.deepEqual(await copies(), [third], "a resubmission replaces the earlier copy");
+
+    // Anonymise deletes the copy and clears the key with the rest of the player's files.
+    await database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('req-1', 'ann', 'open', ?)").bind("2026-09-02T10:00:00.000Z").run();
+    await anonymisePlayer({ database, files }, "req-1", { id: "admin-a" });
+    assert.deepEqual([await keyOf(), await copies()], [null, []], "Anonymise deletes the public copy");
+    assert.equal((await files.list({ prefix: "cvs/c-ann/" })).objects.length, 0, "and the private photos");
   });
 });
 
@@ -319,16 +345,13 @@ test("notifications: a held player cannot send a CV; issue #366: with the invoic
   });
 });
 
-test("rate limits: Send to team per player and the generator data route per address; a held player's token is refused", async () => {
+test("rate limits: Send to team per player", async () => {
   await withPortal(async ({ database }) => {
     const ann = await player(database, "ann");
     await choice(json("POST", "/api/player/cv/choice", ann));
     let last = 0;
     for (let attempt = 0; attempt < 31; attempt++) last = (await submitAnswers(json("POST", "/api/player/cv/answers/submit", ann, { revision: 99 }))).status;
     assert.equal(last, 429, "the 31st submit in an hour");
-    for (let attempt = 0; attempt < 60; attempt++) assert.equal((await generatorData(generator({ token: "x".repeat(43) }, SHOP, "203.0.113.9"))).status, 401);
-    assert.equal((await generatorData(generator({ token: "x".repeat(43) }, SHOP, "203.0.113.9"))).status, 429);
-    assert.equal((await generatorData(generator({ token: "x".repeat(43) }, SHOP, "203.0.113.10"))).status, 401, "per address");
   });
 });
 

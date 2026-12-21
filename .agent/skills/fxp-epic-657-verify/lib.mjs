@@ -6,8 +6,7 @@ export const STAGING_DB = "portal-db-staging";
 export const LOCAL_DB = "portal-db-local";
 export const PREFIX = "e657verify";
 /**
- * The CV Generator address of the local server. The portal's handoff accepts a generator only on https://futxperform.com, so this is the real page's address; the run never loads it:
- * Playwright answers every request to that host with a stub page, and Ardia steps never open it.
+ * The CV Generator page the portal's `?cv=` link points to (issue #695: https://futxperform.com only). The run only reads the link on the page and never opens it.
  */
 export const GENERATOR_URL = "https://futxperform.com/pages/admin-cv-generator-2026";
 /** Every throwaway player, account and partner this skill makes is named with this mark, so a screenshot can blur every row that does not hold it. */
@@ -107,14 +106,14 @@ export const CHECKS = [
   row("659-ac5", "659", "AC5", "A non-admin (staff) sees no Edit action on the page or in the table; a closer cannot open the Players page", { scene: "659" }),
   row("659-ac6", "659", "AC6", "The Edit player unit tests named by the issue pass", { phase: "unit", targets: ["local"], tests: ["player-edit-659.test.ts", "player-edit.test.ts", "player-sections-659.test.ts", "partners.test.ts"] }),
 
-  row("653-ac1", "653", "AC1", "A portal CV in For Review: the review page shows Open CV Generator and Upload PDF as steps 1 and 2, in that order, above every other action (no Approve)", { scene: "cv" }),
-  row("653-ac2", "653", "AC2", "Open CV Generator opens the generator, which receives the token once, never in a URL; the token route answers 200 and the generator data holds the player's answers and photo", { scene: "cv" }),
+  row("653-ac1", "653", "AC1", "A portal CV in For Review: the review page shows the CV Generator link (Copy, Open) and then Upload PDF, above every other action (no Approve; issue #695 replaced Open CV Generator)", { scene: "cv" }),
+  row("653-ac2", "653", "AC2", "The CV Generator link carries the player's answers and a public photo URL under /cv-photos/ that loads with no cookie (issue #695 replaced the token handoff)", { scene: "cv" }),
   row("653-ac3", "653", "AC3", "Upload PDF moves the CV to Sent to Player (after a reload and in D1) and the player gets one in-app notice (the email is checked by the unit test)", { scene: "cv" }),
-  row("653-ac4", "653", "AC4", "Regenerate CV is not a main action: it is only in the More CV actions menu", { scene: "cv" }),
+  row("653-ac4", "653", "AC4", "There is no Regenerate CV and no More CV actions menu (issue #695 removed the portal PDF)", { scene: "cv" }),
   row("653-ac5", "653", "AC5", "The CV lifecycle unit tests named by the issue pass", { phase: "unit", targets: ["local"], tests: ["cv-lifecycle.test.ts", "cv-answers-api.test.ts", "cv-notices.test.ts", "cv-ux.test.ts", "cv.test.ts"] }),
 
   row("654-ac1", "654", "AC1", "Player Ask for a change: the CV is For Revision, the admin gets a cv_change_request notice with the note, and the player's card shows no form and no send-again button", { scene: "cv" }),
-  row("654-ac2", "654", "AC2", "In For Revision the admin page shows the player's note, then Open CV Generator (the token route answers 200) and Upload PDF", { scene: "cv" }),
+  row("654-ac2", "654", "AC2", "In For Revision the admin page shows the player's note, then the CV Generator link (Copy, Open) and Upload PDF", { scene: "cv" }),
   row("654-ac3", "654", "AC3", "The admin uploads: Sent to Player again, the player gets the cv_revised notice, and neither the notice nor the card mentions the form", { scene: "cv" }),
   row("654-ac4", "654", "AC4", "The player can no longer move a portal CV from For Revision to For Review (edit and submit answered 409, the status is unchanged)", { scene: "cv" }),
   row("654-ac5", "654", "AC5", "The full loop (ask, upload, ready) ran on the real pages, and the notice unit tests pass", { phase: "unit", targets: ["local"], tests: ["cv-notices.test.ts", "cv-answers-api.test.ts", "player-cv-api.test.ts", "cv-lifecycle.test.ts"] }),
@@ -197,8 +196,6 @@ export const ALLOWED_RESPONSES = [
   { method: "POST", path: /^\/api\/player\/cv\/answers\/submit$/, status: [409], reason: "#654 AC4: the check sends the player's submit from For Revision on purpose and expects the refusal", scope: "654" },
   { method: "PUT", path: /^\/api\/player\/cv\/answers$/, status: [409], reason: "#654 AC4: the check edits the answers from For Revision on purpose and expects the refusal", scope: "654" },
   { method: "POST", path: /^\/api\/cv-review\/[^/]+\/file$/, status: [409], reason: "#655 AC5: the check repeats an upload on purpose; the repeat must be refused, not make a second notice", scope: "655" },
-  { method: "POST", path: /^\/api\/cv-generator\/data$/, status: [401], reason: "#653 AC2: the check redeems the generator's one-time token a second time on purpose and expects the refusal", scope: "653" },
-  { method: "POST", path: /^\/api\/cv-review\/[^/]+\/generator-token$/, status: [409], reason: "#653 AC2: the generator token is refused once the CV is Sent to Player (asserted on purpose)", scope: "653" },
   { method: "POST", path: /^\/api\/players\/import\/cv-links$/, status: [403, 409], reason: "#652 AC5/AC6: the check presses Update on a read-only server (409) and posts as a non-admin (403), and expects the refusal", scope: "652" },
   { method: "PATCH", path: /^\/api\/players\/[^/]+$/, status: [401, 403], reason: "#659 AC5: the check sends the Edit player save as staff and expects the refusal", scope: "659" },
   { method: "GET", path: /^\/api\/auth\/get-session$/, status: [401], reason: "a signed-out page asks for its session once", scope: "signed-out" },

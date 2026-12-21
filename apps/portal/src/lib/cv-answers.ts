@@ -58,6 +58,18 @@ export const CV_PHOTO_ID = /^[0-9a-f]{32}\.(jpg|png|webp)$/;
 export const cvPhotoKey = (contactId: string, id: string) => `cvs/${contactId}/answers-photo-${id}`;
 export const CV_PHOTO_PATH = "/api/player/cv/photo/";
 
+/**
+ * Issue #695: the public copy of the form photo that the CV Generator `?cv=` link points to. The player's photo stays private under `cvs/<contact>/`; when they send the CV to the team the portal
+ * copies it to `cv-photos/<uuid>.<ext>` (a random UUID, so the key names no player and cannot be guessed) and serves it with no cookie at `/cv-photos/<uuid>.<ext>`. The key is the same text as the path.
+ */
+export const CV_PUBLIC_PHOTO_DIR = "cv-photos/";
+export const CV_PUBLIC_PHOTO_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/;
+export const newPublicPhotoKey = (ext: string) => `${CV_PUBLIC_PHOTO_DIR}${crypto.randomUUID()}.${ext}`;
+/** A stored public key of the right shape; anything else (a hand-edited row) is not served and not deleted. */
+export const isPublicPhotoKey = (key: string | null | undefined): key is string => typeof key === "string" && key.startsWith(CV_PUBLIC_PHOTO_DIR) && CV_PUBLIC_PHOTO_FILE.test(key.slice(CV_PUBLIC_PHOTO_DIR.length));
+/** The photo's address for the link: the portal's own origin and the key. */
+export const publicPhotoUrl = (origin: string, key: string) => `${origin.replace(/\/+$/, "")}/${key}`;
+
 const text = (max: number) => z.string().max(max, `Keep this to ${max} characters.`).transform(value => value.trim());
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A real calendar day as YYYY-MM-DD ("2005-02-31" is not). */
@@ -167,42 +179,6 @@ export function compactCvAnswers(answers: CvAnswers): CvAnswers {
     achievements: answers.achievements.filter(Boolean),
     references: answers.references.filter(row => row.name || row.role || row.phone || row.email),
   };
-}
-
-/** `YYYY-MM-DD` as the generator's `DD/MM/YYYY`; anything else unchanged. */
-export const generatorDate = (value: string) => { const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return match ? `${match[3]}/${match[2]}/${match[1]}` : value; };
-
-/** The generator's `defaultData` shape, always complete. `photo` is filled by the page from the signed URL. */
-export type GeneratorData = {
-  name: string; position: string; summary: string;
-  personal: CvAnswers["personal"]; contact: CvAnswers["contact"];
-  achievementTitle: string; achievements: string[]; clubs: CvClub[]; languages: GeneratorLanguage[]; references: CvReference[];
-  photo: null;
-};
-/** A language as the Shopify generator takes it: a level from 1 to 5 (see `GENERATOR_LANGUAGE_LEVEL`). */
-export type GeneratorLanguage = { name: string; level: number | null };
-/** The generator paths that must not be blank on the CV. `summary` is always blank here: the admin writes it from About me. */
-const GENERATOR_REQUIRED = ["name", "position", "summary", "personal.dob", "personal.pob", "personal.passport", "personal.height", "personal.foot", "contact.phone", "contact.email"] as const;
-
-/**
- * Submitted answers as the generator's data, with the blank required paths in `missing` (for example `summary` or `languages.0.level`). Blank optional fields stay blank;
- * an empty required list gets one blank row so the admin has a row to fill. No sample defaults are added.
- */
-export function toGeneratorData(answers: CvAnswers): { data: GeneratorData; aboutMe: string; missing: string[] } {
-  const data: GeneratorData = {
-    name: answers.name, position: answers.position, summary: "",
-    personal: { ...answers.personal, dob: generatorDate(answers.personal.dob) }, contact: { ...answers.contact },
-    achievementTitle: answers.achievementTitle, achievements: [...answers.achievements],
-    clubs: answers.clubs.length ? answers.clubs.map(row => ({ ...row })) : [{ name: "", country: "", years: "" }],
-    languages: answers.languages.length ? answers.languages.map(row => ({ name: row.name, level: row.level ? GENERATOR_LANGUAGE_LEVEL[row.level] : null })) : [{ name: "", level: null }],
-    references: answers.references.map(row => ({ ...row })),
-    photo: null,
-  };
-  const missing: string[] = GENERATOR_REQUIRED.filter(path => !String(path.split(".").reduce<unknown>((value, key) => (value as Record<string, unknown>)?.[key], data) ?? "").trim());
-  data.clubs.forEach((row, index) => { for (const key of ["name", "country", "years"] as const) if (!row[key]) missing.push(`clubs.${index}.${key}`); });
-  data.languages.forEach((row, index) => { if (!row.name) missing.push(`languages.${index}.name`); if (row.level === null) missing.push(`languages.${index}.level`); });
-  if (!answers.photoFileId) missing.push("photo");
-  return { data, aboutMe: answers.aboutMe, missing };
 }
 
 /** The form's section titles, in the generator's order. The admin's read-only panel uses them too. */

@@ -37,8 +37,11 @@ test("the Closer Dashboard is for admins and closers only; staff cannot hold the
   assert.ok(effectiveHubs("admin", []).includes("closers"), "admins keep the Closers workspace");
 });
 
-test("each hub has the short badge name of issue #698, next to HUBS", () => {
-  assert.deepEqual(HUBS.map(hub => [hub.key, hub.badge]), [["closers", "Closer"], ["creatives", "CV & Profiles"], ["recruitment", "Opportunities"], ["highlight_editors", "Editor"], ["administration", "Admin"]]);
+test("each hub keeps its workspace name (issue #661) and has the short badge name of issue #698", () => {
+  assert.deepEqual(HUBS.map(hub => [hub.key, hub.label, hub.badge]), [
+    ["closers", "Closers", "Closer"], ["creatives", "CV & Profiles", "CV & Profiles"], ["recruitment", "Opportunities", "Opportunities"],
+    ["highlight_editors", "Highlight Editors", "Editor"], ["administration", "Administration", "Admin"],
+  ]);
 });
 test("the sidebar card of a staff member has one badge per hub they hold, in HUBS order (issue #698)", () => {
   assert.deepEqual(hubBadges("staff", ["highlight_editors"]), ["Editor"], "an editor-only member is Staff with an Editor badge");

@@ -1,53 +1,48 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, request as pwRequest } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { loopback, statePath } from "./support/accounts";
 import { needs } from "./support/page";
 import { fixturePdf } from "./support/fixture-pdf";
 
 /*
- * Issue #164 (plan 0112): Create CV with us. The Shopify CV Generator is never loaded: its address is answered here by a stub page that does what the theme script does
- * (posts cv-ready to its opener and records the token message). Nothing is published to Shopify, no GHL write, no real mail.
- * - Admin cases (any environment): the token reaches the generator tab in both orders (token first, cv-ready first), never in a URL, and a stale submission id is a 409.
- *   They need a CV in For Review with portal answers; otherwise they skip. The token route is stubbed, so no real token is issued.
- * - The full flow runs only against a local portal (loopback) with the seeded player: form, send, generator, PDF, change request (a note), revised PDF, approve, video unlocked.
+ * Issue #164 (plan 0112), changed by issues #675 and #695: Create CV with us. The portal makes no CV PDF. The admin reaches the CV Generator by the `?cv=` link on CV Review (Copy and Open; the page never
+ * opens the generator itself, so nothing here loads the Shopify page), makes the PDF there and uploads it. The link carries a public photo URL. Nothing is published to Shopify, no GHL write, no real mail.
+ * - Admin cases (any environment): the link shows with Copy and Open and nothing else for the generator, and a stale submission id is a 409. They need a CV in For Review with portal answers; otherwise they skip.
+ * - The full flow runs only against a local portal (loopback) with the seeded player: form, send, link with a photo that loads with no cookie, PDF, change request (a note), revised PDF, approve, video unlocked.
  */
-const GENERATOR = /^https:\/\/futxperform\.com\/pages\/admin-cv-generator-2026/;
+const GENERATOR_PAGE = "https://futxperform.com/pages/admin-cv-generator-2026?cv=";
 /** The first bytes of a JPEG: the portal reads the type from them. */
 const JPEG_STUB = [0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1];
-const FAKE_TOKEN = "e2e-fake-token-0000000000000000000000000000";
+const LINK_FIELD = "CV Generator link (team only)";
 
-/** The stub generator page: posts `cv-ready` to its opener after `readyMs`, stores any `cv-token` message in `window.received`. */
-const stubPage = (readyMs: number) => `<!doctype html><html><body><p id="state">waiting</p><script>
-  window.received = [];
-  window.addEventListener("message", event => { window.received.push({ origin: event.origin, data: event.data }); document.getElementById("state").textContent = "token"; });
-  setTimeout(() => { if (window.opener) window.opener.postMessage({ type: "cv-ready" }, "*"); }, ${readyMs});
-</script></body></html>`;
-
-/** The first CV in For Review whose page offers Open CV Generator, or null. */
+/** The first CV in For Review whose page shows the CV Generator link, or null. */
 async function forReviewWithAnswers(page: Page) {
   await page.goto("/cv-review");
   const links = await page.locator('a.player-name-link[href^="/cv-review/"]').evaluateAll(nodes => nodes.map(node => (node as HTMLAnchorElement).getAttribute("href")!));
   for (const href of links.slice(0, 15)) {
     await page.goto(href);
-    // The page loads its review in the browser: wait for it before looking for the button.
+    // The page loads its review in the browser: wait for it before looking for the link.
     await page.getByText("Loading the page").waitFor({ state: "detached" }).catch(() => undefined);
-    if (await page.getByRole("button", { name: "Open CV Generator" }).isVisible().catch(() => false)) return href;
+    if (await page.getByRole("textbox", { name: LINK_FIELD }).isVisible().catch(() => false)) return href;
   }
   return null;
 }
 
-/** Clicks Open CV Generator with the token route answering after `tokenMs` and the stub page posting cv-ready after `readyMs`; answers what the tab received and its address. */
-async function handoff(page: Page, href: string, tokenMs: number, readyMs: number) {
-  await page.context().unroute(GENERATOR);
-  await page.context().route(GENERATOR, route => route.fulfill({ status: 200, contentType: "text/html", body: stubPage(readyMs) }));
-  await page.route(/\/api\/cv-review\/[^/]+\/generator-token$/, async route => { await new Promise(done => setTimeout(done, tokenMs)); await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ token: FAKE_TOKEN, expiresAt: new Date().toISOString() }) }); });
-  await page.goto(href);
-  const [tab] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("button", { name: "Open CV Generator" }).click()]);
-  await expect(tab.locator("#state")).toHaveText("token", { timeout: 15_000 });
-  const received = await tab.evaluate(() => (window as unknown as { received: { origin: string; data: { type: string; token: string; env: string } }[] }).received);
-  const url = tab.url();
-  await tab.close();
-  return { received, url };
+/** What the page offers for the CV Generator: the link with Copy and Open, and none of the controls issue #695 removed. Answers the link. */
+async function expectGeneratorLink(page: Page) {
+  await expect(page.getByRole("heading", { name: "Generate & Upload CV" })).toBeVisible();
+  const field = page.getByRole("textbox", { name: LINK_FIELD }), url = await field.inputValue();
+  expect(url.startsWith(GENERATOR_PAGE)).toBe(true);
+  await expect(page.getByRole("button", { name: "Copy" })).toBeVisible();
+  const open = page.getByRole("link", { name: "Open the CV Generator link" });
+  await expect(open).toHaveAttribute("target", "_blank");
+  await expect(open).toHaveAttribute("href", url);
+  for (const gone of ["Open CV Generator", "Regenerate CV", "Generate FXP CV", "Download photo"]) {
+    await expect(page.getByRole("button", { name: gone })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: gone })).toHaveCount(0);
+    await expect(page.getByRole("menuitem", { name: gone })).toHaveCount(0);
+  }
+  return url;
 }
 
 /** Opens a picker, ticks or unticks the named option, and closes the picker again. */
@@ -94,21 +89,15 @@ async function fillAndSendCvForm(player: Page, positionOption: string) {
   return name;
 }
 
-test.describe("admin: the CV Generator handoff", () => {
+test.describe("admin: the CV Generator link", () => {
   test.use({ storageState: statePath("admin") });
   test.beforeEach(async ({}, testInfo) => needs("admin", testInfo));
 
-  for (const [name, tokenMs, readyMs] of [["token first", 0, 1500], ["cv-ready first", 2500, 0]] as const) {
-    test(`the token reaches the generator tab once, ${name}, and never appears in a URL`, async ({ page }) => {
-      const href = await forReviewWithAnswers(page);
-      test.skip(!href, "no CV in For Review with portal answers here");
-      const { received, url } = await handoff(page, href!, tokenMs, readyMs);
-      expect(received).toHaveLength(1);
-      expect(received[0].data).toMatchObject({ type: "cv-token", token: FAKE_TOKEN });
-      expect(url).toMatch(/#portal-launch$/);
-      expect(url).not.toContain(FAKE_TOKEN);
-    });
-  }
+  test("a CV in For Review shows the link with Copy and Open, and no Open CV Generator, Regenerate or Download photo", async ({ page }) => {
+    const href = await forReviewWithAnswers(page);
+    test.skip(!href, "no CV in For Review with portal answers here");
+    await expectGeneratorLink(page);
+  });
 
   test("a PDF sent for a stale submission is a 409 and nothing is sent", async ({ page }) => {
     const href = await forReviewWithAnswers(page);
@@ -121,7 +110,7 @@ test.describe("admin: the CV Generator handoff", () => {
 test.describe("local: the full Create CV with us flow", () => {
   test.skip(!loopback(), "writes CV data: a local portal only");
 
-  test("form, send, generator, PDF, change request note, revised PDF, approve; then Video Highlights opens", async ({ browser }) => {
+  test("form, send, generator link, PDF, change request note, revised PDF, approve; then Video Highlights opens", async ({ browser }) => {
     test.skip(!loopback(), "local only");
     const playerContext = await browser.newContext({ storageState: statePath("player") }), adminContext = await browser.newContext({ storageState: statePath("admin") });
     const player = await playerContext.newPage(), admin = await adminContext.newPage();
@@ -136,16 +125,18 @@ test.describe("local: the full Create CV with us flow", () => {
     await admin.goto("/cv-review");
     await admin.getByRole("link", { name }).first().click();
     await admin.waitForURL(/\/cv-review\/[^/]+$/);
-    const href = new URL(admin.url()).pathname;
-    const { received } = await handoff(admin, href, 0, 500);
-    expect(received[0].data.type).toBe("cv-token");
-    // Issue #653: a portal CV in For Review shows the two steps first, in order. Regenerate CV is in the ⋯ menu, and the admin cannot approve it before an upload.
-    await expect(admin.getByRole("list", { name: "CV Generator steps" }).getByRole("listitem")).toHaveText([/Open CV Generator/, /Upload the generated PDF/]);
+    // Issue #695: the Generate & Upload CV card shows the link (Copy, Open) and the upload, and the admin cannot approve it before an upload. No Regenerate, no menu.
+    const url = await expectGeneratorLink(admin);
     await expect(admin.getByRole("button", { name: "Approve" })).toHaveCount(0);
-    await expect(admin.getByRole("button", { name: "Regenerate CV" })).toHaveCount(0);
-    await admin.getByRole("button", { name: "More CV actions" }).click();
-    await expect(admin.getByRole("menuitem", { name: "Regenerate CV" })).toBeVisible();
-    await admin.keyboard.press("Escape");
+    await expect(admin.getByRole("button", { name: "More CV actions" })).toHaveCount(0);
+    // The photo in the link is the public copy of the form photo and loads with no cookie and no session.
+    const photo = (JSON.parse(new URL(url).searchParams.get("cv")!) as { personal: { photo: string } }).personal.photo;
+    expect(photo).toMatch(/\/cv-photos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/);
+    const anonymous = await pwRequest.newContext();
+    const loaded = await anonymous.get(new URL(new URL(photo).pathname, admin.url()).toString());
+    expect(loaded.status()).toBe(200);
+    expect(loaded.headers()["content-type"]).toBe("image/jpeg");
+    await anonymous.dispose();
     await admin.locator('input[type="file"]').setInputFiles({ name: "made.pdf", mimeType: "application/pdf", buffer: Buffer.from(fixturePdf(1)) });
     const heightTick = admin.getByRole("checkbox", { name: /checked the height flag/ });
     if (await heightTick.count()) await heightTick.check();
@@ -161,12 +152,10 @@ test.describe("local: the full Create CV with us flow", () => {
     await expect(player.getByRole("heading", { name: "Edit your answers" })).toHaveCount(0);
     await expect(player.getByRole("button", { name: /Send to team|Ask for a change/ })).toHaveCount(0);
 
-    // The admin sees the note first, then the same two steps; the generator gets its token in For Revision too, and the upload is the only way out.
+    // The admin sees the note first, then the same link and upload; the link shows in For Revision too, and the upload is the only way out.
     await admin.reload();
     await expect(admin.getByRole("status").filter({ hasText: "The player asked for a change" }).getByText("Change my position to LB.")).toBeVisible();
-    await expect(admin.getByRole("list", { name: "CV Generator steps" }).getByRole("listitem")).toHaveText([/Open CV Generator/, /Upload the generated PDF/]);
-    const { received: again } = await handoff(admin, href, 0, 500);
-    expect(again[0].data.type).toBe("cv-token");
+    await expectGeneratorLink(admin);
     await admin.locator('input[type="file"]').setInputFiles({ name: "made-2.pdf", mimeType: "application/pdf", buffer: Buffer.from(fixturePdf(1)) });
     const secondTick = admin.getByRole("checkbox", { name: /checked the height flag/ });
     if (await secondTick.count()) await secondTick.check();

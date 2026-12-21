@@ -3,6 +3,7 @@ import { videoActorId } from "@/lib/video";
 import { WITHDRAW_MESSAGES, cvDeletable, cvDeleteSchema, videoWithdrawSchema, videoWithdrawable } from "@/lib/withdrawals";
 import type { VideoActor, VideoStatus } from "@/lib/video";
 import { CvError, ownContact, readCv } from "./cv";
+import { dropPublicPhoto } from "./cv-public-photo";
 import type { GhlConfig } from "./ghl";
 import type { OwnAccount } from "./own-contact";
 import { VideoError } from "./videos";
@@ -72,6 +73,8 @@ export async function deleteOwnCv(config: GhlConfig, database: D1Database, files
   ]);
   if ((results.at(-1)?.meta.changes ?? 0) !== 1) throw new CvError(WITHDRAW_MESSAGES.cvChanged, 409);
   await dropFiles(database, files, id, "cv_file_cleanup_failed");
+  // Issue #695: a deleted CV takes the public copy of the form photo with it, so the CV Generator link stops showing it. Best effort, like the file cleanup.
+  await dropPublicPhoto(database, files, contactId).catch(() => { console.error(JSON.stringify({ event: "cv_public_photo_cleanup_failed" })); });
   return { id, contactId, at };
 }
 

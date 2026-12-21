@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { ActivityFeed, ActivityTable, Button, ConfirmModal, Dropdown, PropertyList, PropertyRow, StatusBadge, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ModalSection, PaymentLinkDialog, PromptModal, ReasonModal } from "@fxp/design-system";
+import { ActivityFeed, ActivityTable, Button, ConfirmModal, ConfirmProvider, Dropdown, PropertyList, PropertyRow, StatusBadge, ConfirmationDialog, Dialog, Drawer, FileViewerModal, Modal, ModalFooter, ModalSection, PaymentLinkDialog, PromptModal, ReasonModal, useConfirm } from "@fxp/design-system";
+import type { ConfirmOptions } from "@fxp/design-system";
 
 const meta = {
   title: "Overlays",
@@ -53,7 +54,7 @@ function ConfirmDemo() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  function confirm() {
+  function remove() {
     setBusy(true);
     setError("");
     setTimeout(() => { setBusy(false); setOpen(false); }, 600);
@@ -61,7 +62,7 @@ function ConfirmDemo() {
   return (
     <>
       <Button variant="destructive" onClick={() => setOpen(true)}>Remove player</Button>
-      <ConfirmModal open={open} tone="danger" title="Remove this player?" description="This removes the player from the club roster." confirmLabel="Remove player" busy={busy} error={error} onConfirm={confirm} onClose={() => setOpen(false)} />
+      <ConfirmModal open={open} tone="danger" title="Remove this player?" description="This removes the player from the club roster." confirmLabel="Remove player" busy={busy} error={error} onConfirm={remove} onClose={() => setOpen(false)} />
     </>
   );
 }
@@ -74,6 +75,41 @@ export const Confirm: Story = {
     const dialog = within(document.body).getByRole("dialog", { name: "Remove this player?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Remove player" }));
     await expect(within(document.body).getByRole("button", { name: /Remove player/ })).toBeInTheDocument();
+  },
+};
+
+/** Issue #691: `useConfirm()` in place of the browser's `confirm`. Mount `ConfirmProvider` once in the app shell. */
+function UseConfirmDemo() {
+  const askConfirm = useConfirm(), [result, setResult] = useState("Nothing asked yet.");
+  async function ask(options: ConfirmOptions) { setResult(await askConfirm(options) ? "Confirmed." : "Cancelled."); }
+  return (
+    <div className="fxp-stack">
+      <div className="story-row">
+        <Button variant="secondary" onClick={() => void ask({ title: "Tick VAT for Ada Lovelace?", body: "This is decided once for the offer. The price does not change.", confirmLabel: "Tick VAT" })}>Ask (brand)</Button>
+        <Button variant="destructive" onClick={() => void ask({ title: "Remove this parent?", body: "They stop seeing this player at once. Their login stays for any other child.", confirmLabel: "Remove parent", tone: "danger" })}>Ask (danger)</Button>
+      </div>
+      <p role="status">{result}</p>
+    </div>
+  );
+}
+export const UseConfirm: Story = {
+  name: "useConfirm",
+  render: () => <ConfirmProvider><UseConfirmDemo /></ConfirmProvider>,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), page = within(document.body);
+    // Danger: focus starts on Cancel, and Esc answers false.
+    await userEvent.click(canvas.getByRole("button", { name: "Ask (danger)" }));
+    const danger = await page.findByRole("dialog", { name: "Remove this parent?" });
+    await expect(within(danger).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    await expect(await canvas.findByText("Cancelled.")).toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Ask (danger)" })).toHaveFocus();
+    // Brand: focus starts on the confirm button, which answers true.
+    await userEvent.click(canvas.getByRole("button", { name: "Ask (brand)" }));
+    const brand = await page.findByRole("dialog", { name: "Tick VAT for Ada Lovelace?" });
+    await expect(within(brand).getByRole("button", { name: "Tick VAT" })).toHaveFocus();
+    await userEvent.click(within(brand).getByRole("button", { name: "Tick VAT" }));
+    await expect(await canvas.findByText("Confirmed.")).toBeInTheDocument();
   },
 };
 

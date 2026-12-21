@@ -33,6 +33,7 @@ window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { scroll
 const scrolled: string[] = [];
 const { createRoot } = await import("react-dom/client");
 const { PaymentPlanReview } = await import("../src/components/payment-plan-review");
+const { ConfirmProvider } = await import("@fxp/design-system");
 
 /** The review's clock is the seed's clock, so "expired" and "open" mean the same on every day the test runs. */
 const NOW = "2026-11-24T02:00:00.000Z", CLOCK = { nowMs: Date.parse(NOW), zone: "UTC" };
@@ -51,7 +52,7 @@ async function mount(initial: PlanReview, invoicing = false, extra: Partial<Prop
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  await act(async () => root.render(React.createElement(PaymentPlanReview, { initial, invoicing, ...extra })));
+  await act(async () => root.render(React.createElement(ConfirmProvider, null, React.createElement(PaymentPlanReview, { initial, invoicing, ...extra }))));
   const rows = () => [...container.querySelectorAll<HTMLButtonElement>("button.ds-disclosure__trigger")];
   const row = (title: string) => rows().find(button => button.querySelector(".ds-disclosure__title")?.textContent === title);
   return {
@@ -69,6 +70,13 @@ async function mount(initial: PlanReview, invoicing = false, extra: Partial<Prop
       });
     },
     submit: async (form: Element | null) => { assert.ok(form, "the form is on the page"); await act(async () => { form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); }); },
+    /** Issue #691: the confirmation the page opened (it draws in the document body, outside the page's container; its code loads on the first one). */
+    dialog: async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); }); return document.body.querySelector<HTMLElement>('[role="dialog"]'); },
+    answer: async (label: string) => {
+      const button = [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(entry => entry.textContent === label);
+      assert.ok(button, `the dialog has a ${label} button`);
+      await act(async () => { button.click(); });
+    },
   };
 }
 /** A fetch that answers each call from `answers` in order and keeps the requests, so a test reads what the page sent. */
@@ -361,9 +369,11 @@ test("Issue a card link succeeds: its row goes, and focus lands on the Card link
     await page.press(page.row("Issue a card link"));
     await page.type(page.container.querySelector('input[name="cardLinkUrl"]'), "https://shop.example.test/invoice/1");
     await page.type(page.container.querySelector('textarea'), "Card agreed on the call");
-    const confirm = window.confirm;
-    window.confirm = () => true; globalThis.window.confirm = () => true;
-    try { await page.submit(page.container.querySelector('form[aria-label="Issue card link"]')); } finally { window.confirm = confirm; }
+    await page.submit(page.container.querySelector('form[aria-label="Issue card link"]'));
+    const asked = await page.dialog();
+    assert.match(asked?.textContent ?? "", /Issue a card link at .+, paid in full\?The player is told by email\.CancelIssue card link/, "the page asks first, with the action named on the button");
+    assert.deepEqual(fetcher.sent, [], "nothing is sent before the answer");
+    await page.answer("Issue card link");
     assert.equal(fetcher.sent[0]!.body.action, "issue_card_link");
     assert.equal(page.row("Issue a card link"), undefined, "the row is gone");
     const card = page.container.querySelector("#review-card-link");

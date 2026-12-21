@@ -2,7 +2,7 @@
 import { NavLink } from "./nav-link";
 import { useCallback, useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, ButtonGroup, ButtonGroupItem, Card, RecordDataTable, StatusBadge } from "@fxp/design-system";
+import { Alert, ButtonGroup, ButtonGroupItem, Card, RecordDataTable, StatusBadge, useConfirm } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import { longDateTime } from "@/lib/dates";
@@ -16,12 +16,12 @@ const when = (iso: string) => longDateTime(iso, "UTC") + " UTC";
  * offer; the price never changes, and the waiting invoices are issued after with or without the VAT split. Other admins see the list read only.
  */
 export function VatQueue({ rows, canDecide, onChanged }: { rows: readonly VatQueueRow[]; canDecide: boolean; /** Issue #540: reloads the tab's rows after a decision. */ onChanged?: () => void }) {
-  const router = useRouter(), [busy, setBusy] = useState(""), [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const router = useRouter(), [busy, setBusy] = useState(""), [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null), askConfirm = useConfirm();
   const text = useCallback((row: VatQueueRow) => `${row.playerName} ${row.playerEmail} ${row.country} ${row.billingCountry ?? ""}`, []);
   const table = useLocalTable(rows, { text });
   async function decide(row: VatQueueRow, decision: "vat" | "no_vat") {
     const label = decision === "vat" ? "VAT" : "No VAT";
-    if (!window.confirm(`Tick ${label} for ${row.playerName || row.playerEmail}? This is decided once for the offer. The price does not change.`)) return;
+    if (!await askConfirm({ title: `Tick ${label} for ${row.playerName || row.playerEmail}?`, body: "This is decided once for the offer. The price does not change.", confirmLabel: `Tick ${label}` })) return;
     setBusy(row.id); setNotice(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(row.id)}/vat`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision }) });

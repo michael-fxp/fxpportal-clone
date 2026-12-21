@@ -164,7 +164,7 @@ test("the /partners page source: Disable and Archive go through a confirmation, 
   const source = readFileSync("src/components/partners-page.tsx", "utf8");
   assert.match(source, /label: "Disable login", tone: "danger" as const, onSelect: \(\) => \{ start\(\); setConfirming\(\{ partner: row, action: "disable" \}\)/);
   assert.match(source, /label: "Archive", tone: "danger" as const, onSelect: \(\) => \{ start\(\); setConfirming\(\{ partner: row, action: "archive" \}\)/);
-  assert.equal(source.match(/\{ archived: true \}/g)?.length, 1, "the only archive PATCH is in confirm()");
-  assert.ok(source.indexOf("{ archived: true }") > source.indexOf("async function confirm()"));
+  assert.equal(source.match(/\{ archived: true \}/g)?.length, 1, "the only archive PATCH is in runConfirming()");
+  assert.ok(source.indexOf("{ archived: true }") > source.indexOf("async function runConfirming()"));
   assert.match(source, /if \(!partner\) \{\s*const made = await send\("\/api\/partners", "POST"/, "the partner is created once; a retry reuses it");
 });

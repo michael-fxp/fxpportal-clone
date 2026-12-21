@@ -160,7 +160,7 @@ function ImportPreviewPanel({ preview, lark, onApplied, onStale }: { preview: Im
     { key: "current", header: "In the portal", render: row => row.currentStatus ? <StatusBadge tone="neutral">{`Already a player: ${statusLabels[row.currentStatus]}`}</StatusBadge> : <StatusBadge tone="info">New</StatusBadge> },
   ];
 
-  async function confirm() {
+  async function applySeed() {
     setBusy(true); setError("");
     try { onApplied(await postJson<Report>("/api/players/import/apply", { lark, contactIds: selectedIds(preview, choices) }, "The seed could not be written. Try again.")); }
     catch (failure) {
@@ -201,7 +201,7 @@ function ImportPreviewPanel({ preview, lark, onApplied, onStale }: { preview: Im
       <NotImportedCard preview={preview} />
       {confirming && <ConfirmModal open size="lg" title="Apply the one-time seed" confirmLabel="Apply seed" busy={busy} error={error}
         description="This is the one-time seed: it can't be run again. After it, add players with Import by email. Staff change statuses with the Players actions."
-        onConfirm={() => void confirm()} onClose={() => setConfirming(false)}>
+        onConfirm={() => void applySeed()} onClose={() => setConfirming(false)}>
         {summary.added === 0 && <Alert tone="error" title="No player will be added">Applying still uses up the one-time seed. Later players come only from Import by email.</Alert>}
         <ItemGroup>
           <Item size="sm" icon="user-plus" title={`${plural(summary.added, "player")} added`} />

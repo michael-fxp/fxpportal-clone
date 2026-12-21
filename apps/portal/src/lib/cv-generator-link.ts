@@ -1,24 +1,25 @@
 import { GENERATOR_LANGUAGE_LEVEL } from "./cv-answers";
 import type { CvAnswers, CvLanguageLevel } from "./cv-answers";
-import { GENERATOR_ORIGIN } from "./cv-generator-handoff";
 
 /**
- * Issue #675: the CV Generator link that carries the submitted CV form answers in the URL (`?cv=`), the format the old GHL workflow sent. Pure: no I/O, so CV Review builds it
- * on the server each time it loads (a resubmission is a new link by itself) and the tests feed it to the generator's own loader. The token button (issue #164) is the private path;
- * this link holds personal data (email, phone, date of birth, references) in a URL, so only admins are given it (`cv.generatorLink`).
+ * Issue #675, changed by issue #695: the CV Generator link that carries the submitted CV form answers in the URL (`?cv=`), the format the old GHL workflow sent. It is the only way an admin reaches the
+ * generator from CV Review (the token handoff, Open CV Generator, is gone). Pure: no I/O, so CV Review builds it on the server each time it loads (a resubmission is a new link by itself) and the tests
+ * feed it to the generator's own loader. The link holds personal data (email, phone, date of birth, references) in a URL, so only admins are given it (`cv.generatorLink`).
+ * The photo is a URL, never image data, so the link stays far under the length limit.
  */
+export const GENERATOR_ORIGIN = "https://futxperform.com";
 export const GENERATOR_PAGE_URL = `${GENERATOR_ORIGIN}/pages/admin-cv-generator-2026`;
-/** A link longer than this may not paste or open whole: CV Review warns and points to Open CV Generator. */
+/** A link longer than this may not paste or open whole: CV Review warns. */
 export const GENERATOR_LINK_MAX = 8000;
-export const NO_GHL_PHOTO_NOTE = "No GHL photo: use Open CV Generator for the form photo.";
-export const LINK_TOO_LONG_NOTE = "This link is longer than 8,000 characters, so it may not paste or open whole. Use Open CV Generator instead.";
+export const NO_PHOTO_NOTE = "No photo on the CV form or in GHL. Ask the player for one.";
+export const LINK_TOO_LONG_NOTE = "This link is longer than 8,000 characters, so it may not paste or open whole. Ask the player to shorten their About me or references.";
 
 /** The JSON the generator's `?cv=` loader (`readWorkflowPayloadFromUrl`, `mapWorkflowPayloadToEditor`) reads. Every field is a string, a list of strings or a list of rows; a blank field is `""`. */
 export type LegacyCvPayload = {
   personal: {
     fullName: string; dateOfBirth: string; placeOfBirth: string; currentCountryOfResidence: string; passport: string; currentClub: string;
     primaryPosition: string; secondaryPosition: string; height: string; weight: string; preferredFoot: string; education: string;
-    /** The photo URL on the player's GHL contact, "" with none. */
+    /** The photo's URL: the form photo's public copy, else the photo on the player's GHL contact, "" with neither (`generatorPhoto`). */
     photo: string;
   };
   contact: { email: string; phone: string };
@@ -31,7 +32,17 @@ export type LegacyCvPayload = {
   additional: { achievementTitle: string; achievements: string[]; references: { name: string; role: string; phone: string; email: string }[] };
 };
 
-export type GeneratorLink = { url: string; /** Longer than `GENERATOR_LINK_MAX`. */ tooLong: boolean; /** No GHL photo: `personal.photo` is "". */ photoMissing: boolean };
+/** Where the link's photo came from: the form's public copy first, the GHL contact's photo only when the form has none (older submissions), else none. */
+export type GeneratorPhotoSource = "form" | "ghl" | "none";
+export type GeneratorLink = { url: string; /** Longer than `GENERATOR_LINK_MAX`. */ tooLong: boolean; photo: GeneratorPhotoSource };
+/** The photo URLs the portal knows for a player, each null with none. */
+export type GeneratorPhotos = { form: string | null; ghl: string | null };
+
+export function generatorPhoto(photos: GeneratorPhotos): { url: string; source: GeneratorPhotoSource } {
+  const form = photos.form?.trim() ?? "", ghl = photos.ghl?.trim() ?? "";
+  return form ? { url: form, source: "form" } : ghl ? { url: ghl, source: "ghl" } : { url: "", source: "none" };
+}
+
 
 /**
  * A language level as the loader reads it: the generator's level number (`GENERATOR_LANGUAGE_LEVEL`) then a word, "5 — Native or Bilingual" (the issue's own example). The loader takes the
@@ -63,10 +74,9 @@ export function legacyCvPayload(answers: CvAnswers, photo: string): LegacyCvPayl
   };
 }
 
-/** The link for one CV's submitted answers and the photo URL on the player's GHL contact (`null`: none). */
-export function buildGeneratorLink(answers: CvAnswers, ghlPhotoUrl: string | null): GeneratorLink {
-  const photo = ghlPhotoUrl?.trim() ?? "";
-  const payload = legacyCvPayload(answers, photo);
-  const url = `${GENERATOR_PAGE_URL}?cv=${encodeURIComponent(JSON.stringify(payload))}`;
-  return { url, tooLong: url.length > GENERATOR_LINK_MAX, photoMissing: photo === "" };
+/** The link for one CV's submitted answers and the photos the portal knows for the player. */
+export function buildGeneratorLink(answers: CvAnswers, photos: GeneratorPhotos): GeneratorLink {
+  const photo = generatorPhoto(photos);
+  const url = `${GENERATOR_PAGE_URL}?cv=${encodeURIComponent(JSON.stringify(legacyCvPayload(answers, photo.url)))}`;
+  return { url, tooLong: url.length > GENERATOR_LINK_MAX, photo: photo.source };
 }

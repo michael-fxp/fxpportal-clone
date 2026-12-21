@@ -7,7 +7,7 @@ import { CONTACT_ID } from "@/server/own-contact";
 
 /**
  * Issue #182: stable hosted CV file route `/cv/<id>/file` for clubs and partners.
- * Always serves the latest approved CV version so links already sent stay up to date when the CV regenerates.
+ * Always serves the latest approved CV version so links already sent stay up to date when the CV is replaced.
  * Direct browser opens without `?viewer=1` + `X-FXP-Viewer: 1` redirect (303) to `/cv/<id>`.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {

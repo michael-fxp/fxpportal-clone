@@ -30,6 +30,7 @@ Object.assign(globalThis, { Event: window.Event, CustomEvent: window.CustomEvent
 window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { /* no layout in happy-dom */ };
 const { createRoot } = await import("react-dom/client");
 const { PaymentPlanReview } = await import("../src/components/payment-plan-review");
+const { ConfirmProvider } = await import("@fxp/design-system");
 
 // The login link follows the real clock (Better Auth), so the test clock does too; the offer is still open on it.
 const ORIGIN = "https://portal.test", ZONE = "Asia/Manila", NOW = Math.floor(Date.now() / 3_600_000) * 3_600_000, OFFER_EXPIRES_ON = new Date(NOW + 12 * 86_400_000).toISOString().slice(0, 10);
@@ -77,7 +78,7 @@ async function mountFor(flow: FlowDeps, id: string) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
-  await act(async () => root.render(React.createElement(PaymentPlanReview, { initial, invoicing: false, planChange: { book: BOOK, versions: [], approval: WAITING } })));
+  await act(async () => root.render(React.createElement(ConfirmProvider, null, React.createElement(PaymentPlanReview, { initial, invoicing: false, planChange: { book: BOOK, versions: [], approval: WAITING } }))));
   const button = (text: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find(candidate => candidate.textContent === text);
   const decision = () => [...container.querySelectorAll<HTMLButtonElement>("#review-plan-approval button")].map(candidate => candidate.textContent);
   return {

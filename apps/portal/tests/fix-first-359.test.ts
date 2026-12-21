@@ -13,6 +13,7 @@ import { letterSummary } from "../src/lib/payment-flow-mail";
 import type { LetterInput } from "../src/lib/payment-flow-mail";
 import { amountDueMinor, letterPriceProblem, moneyMinor, quoteMinor } from "../src/lib/payment-plan";
 import type { Mail } from "../src/lib/approval-notice";
+import { ConfirmProvider } from "@fxp/design-system";
 import { PaymentScreenView } from "../src/components/payment-screen";
 import { PaymentPlanReview } from "../src/components/payment-plan-review";
 import { PaymentTaskList } from "../src/components/payment-task-list";
@@ -120,7 +121,7 @@ test("a missing price holds the letter and alerts the admins on the record; afte
 
     const review = (await w.review())!;
     assert.match(review.letterPriceMissing ?? "", /the agreed price is missing/);
-    const markup = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false }));
+    const markup = renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentPlanReview, { initial: review, invoicing: false })));
     assert.match(markup, /Letter not sent: price missing/); assert.match(markup, /the agreed price is missing/); assert.match(markup, /Retry setup emails/);
 
     await w.sql("UPDATE payment_plans SET bt_price_minor = 250000 WHERE submission_id = ?", w.id);
@@ -138,7 +139,7 @@ test("admin Payment plan: Full price is the program price, the same for a card (
   try {
     const review = (await w.review())!;
     assert.equal(review.price, "€2,500.00"); assert.equal(review.standardPrice, "€2,500.00");
-    const markup = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false }));
+    const markup = renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentPlanReview, { initial: review, invoicing: false })));
     // Issue #656: each fact once. The price the player pays is the amount due in the summary; the "Full price" and "Price" rows of the closed Plan terms row return only where they differ from it (approval-review-dom-656 opens the row).
     assert.match(markup, /<dt>Amount due now<\/dt><dd>€2,500\.00<\/dd>/); assert.doesNotMatch(markup, /2,625|\(card\)/);
   } finally { await w.proxy.dispose(); }
@@ -172,7 +173,7 @@ test("Request a change to my plan: a staff task in the Payment tasks queue and a
     assert.equal(screen.planChangeRequest?.text, text);
     const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen, embedded: true }));
     assert.match(markup, /Change requested/); assert.doesNotMatch(markup, /Request a change to my plan/);
-    const card = renderToStaticMarkup(createElement(PaymentTaskList, { tasks: [task], approver: false, onAnswer: () => undefined }));
+    const card = renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentTaskList, { tasks: [task], approver: false, onAnswer: () => undefined })));
     assert.match(card, /Plan change request/); assert.match(card, /I&#x27;d like to change my plan: I want to pay in two parts\./); assert.match(card, /Mark as handled/); assert.doesNotMatch(card, /First payment/);
 
     // A funds reviewer marks it handled with a note: the player can ask again.
