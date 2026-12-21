@@ -30,10 +30,13 @@ export function targetsOf({ submissions = [], contacts = [], accounts = [], extr
 
 /**
  * Which tables already hold a row that names one of `ids` in an id-like column (read BEFORE the run creates anything): for the real lead's contact ID these are the tables teardown must not touch.
- * `columns`: rows of COLUMNS_SQL. Answers the SELECT statements to run (the caller runs them and collects the tables with a count above 0).
+ * `columns`: rows of COLUMNS_SQL. Answers one SELECT for each table (all its id-like columns, joined by OR) for the caller to run; the tables with a count above 0 are the ones that hold a row.
  */
-export const preexistingQueries = (columns, ids) => columns.filter(({ t, c }) => safe(t) && safe(c) && t !== "account" && ID_COLUMN.test(c) && ids.length)
-  .map(({ t, c }) => ({ table: t, sql: `SELECT count(*) AS n FROM "${t}" WHERE "${c}" IN (${list(ids)})` }));
+export const preexistingQueries = (columns, ids) => {
+  const byTable = new Map();
+  for (const { t, c } of columns) if (safe(t) && safe(c) && t !== "account" && ID_COLUMN.test(c) && ids.length) byTable.set(t, [...(byTable.get(t) ?? []), c]);
+  return [...byTable].map(([table, cols]) => ({ table, sql: `SELECT count(*) AS n FROM "${table}" WHERE ${cols.map(c => `"${c}" IN (${list(ids)})`).join(" OR ")}` }));
+};
 
 /** DELETE statements for the rows `own` names (table -> conditions) and for every row that points at one of them by a foreign key, children first. */
 function orderedDeletes(fks, own, keep = new Set(["d1_migrations"])) {

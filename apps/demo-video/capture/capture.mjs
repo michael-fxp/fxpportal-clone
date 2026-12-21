@@ -43,7 +43,8 @@ const refuse = why => { console.error(`REFUSED: ${why}`); process.exit(2); };
 { const why = stagingRefusal(B); if (why) refuse(why); }
 // The player's address is a throwaway @example.test one (decision 3): the real lead's email never receives mail. If staging's mail guard breaks the flow for it, the run says so and the owner's
 // test address is used instead (PLAYER_EMAIL=chpecson+demo_player<n>@gmail.com, never the lead's).
-const PLAYER_EMAIL = process.env.PLAYER_EMAIL ?? `demo-player-${crypto.randomBytes(4).toString("hex")}@example.test`;
+const resumedEmail = (process.env.RESUME || process.env.CLEANUP) && fs.existsSync(path.join(process.env.WORK_DIR ?? "/tmp/demo", "state.json")) ? JSON.parse(fs.readFileSync(path.join(process.env.WORK_DIR ?? "/tmp/demo", "state.json"), "utf8")).playerEmail : "";
+const PLAYER_EMAIL = process.env.PLAYER_EMAIL ?? (resumedEmail || `demo-player-${crypto.randomBytes(4).toString("hex")}@example.test`);
 if (!/@example\.test$/i.test(PLAYER_EMAIL) && !/^chpecson\+[\w-]+@gmail\.com$/i.test(PLAYER_EMAIL)) refuse("PLAYER_EMAIL must be a throwaway @example.test address or the owner's chpecson+<label>@gmail.com test address.");
 const EMAILS = { closer: need("CLOSER_EMAIL"), admin: need("ADMIN_EMAIL"), editor: need("EDITOR_EMAIL") };
 const LEAD_QUERY = process.env.LEAD_QUERY ?? "";
@@ -60,6 +61,9 @@ const STATE_FILE = path.join(WORK, "state.json"), PARTIAL = path.join(WORK, "mar
 const CLEANUP = !!process.env.CLEANUP;
 const RESUME = !!process.env.RESUME || CLEANUP, FROM = RESUME && !CLEANUP ? PHASES.indexOf(process.env.FROM ?? "closer") : 0;
 if (FROM < 0) throw new Error(`FROM must be one of ${PHASES.join(", ")}`);
+// UNTIL=<phase> stops after that phase (a partial run: marks.json is not written, and the teardown runs once the phases up to it are verified).
+const LAST = process.env.UNTIL ? PHASES.indexOf(process.env.UNTIL) : PHASES.length - 1;
+if (LAST < 0) throw new Error(`UNTIL must be one of ${PHASES.join(", ")}`);
 const PLAYER = { country: "Philippines", countryCode: "PH", whatsapp: "917 555 0142" };
 const state = RESUME ? JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) : { id: "", reference: "", contactId: "", first: "", last: "", leadEmail: "", playerEmail: PLAYER_EMAIL, accountId: "", checkpoints: {}, verified: {}, blocked: {}, guards: {}, checks: [], protectedTables: [], depositIds: [] };
 const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
@@ -75,7 +79,7 @@ const health = await fetch(`${B}/api/health`).then(r => r.json()).catch(() => nu
 { const why = healthRefusal(health, portalVersion); if (why) refuse(why); }
 state.version = health.version;
 // ---------- Guard 3 (AC 9): the Airwallex phases need the sandbox key file, and only the demo API ever answers (airwallex.mjs refuses any other base) ----------
-const NEEDS_AIRWALLEX = !CLEANUP && PHASES.slice(FROM).some(name => name === "pay1" || name === "pay2");
+const NEEDS_AIRWALLEX = !CLEANUP && PHASES.slice(FROM, LAST + 1).some(name => name === "pay1" || name === "pay2");
 let AW = null;
 if (NEEDS_AIRWALLEX) { try { AW = airwallexSandbox(readSandboxCredentials()); } catch (e) { refuse(e.message); } }
 
@@ -434,13 +438,19 @@ async function findLead() {
   if (!list.length) throw new Error(`the GHL lead search found nobody for "${LEAD_QUERY}"`);
   return list[0];
 }
+/** The tables (named in `queries`, see teardown.mjs) that hold a row: 5 counts in one SELECT (D1 refuses more than 5 compound terms), not one wrangler call each. */
+function tablesHolding(queries) {
+  const held = new Set();
+  for (let i = 0; i < queries.length; i += 5) {
+    for (const r of sql(queries.slice(i, i + 5).map(q => `SELECT '${q.table}' AS t, (${q.sql}) AS n`).join(" UNION ALL "))) if (r.n > 0) held.add(r.t);
+  }
+  return [...held];
+}
 /** The lead has no registration on staging yet, and the tables that already hold a row for their contact ID are remembered: the teardown never touches those. */
 function leadGuard(lead) {
   const rows = sql(`SELECT id FROM onboarding_submissions WHERE ghl_contact_id = '${lead.id.replace(/'/g, "")}'`);
   if (rows.length) throw new Error(`the lead already has ${rows.length} registration(s) on staging: pick a lead that is not onboarded.`);
-  const columns = sql(COLUMNS_SQL), held = [];
-  for (const q of preexistingQueries(columns, [lead.id])) if ((sql(q.sql)[0]?.n ?? 0) > 0) held.push(q.table);
-  state.protectedTables = [...new Set(held)]; save();
+  state.protectedTables = tablesHolding(preexistingQueries(sql(COLUMNS_SQL), [lead.id])); save();
 }
 /** AC 7: a recorded check. The label is what the step proves; a false check stops the phase. */
 function expect(label, ok, detail = "") {
@@ -454,7 +464,7 @@ async function fresh(role, url, fn) {
   const q = await ctx[role].newPage(); await prep(q);
   try { await q.goto(url.startsWith("http") ? url : B + url, { timeout: 60000 }); await settle(q, 900); return await fn(q); } finally { await q.close().catch(() => {}); }
 }
-const planRow = () => sql(`SELECT s.status, s.ghl_contact_id AS cid, p.reference, p.payment_option, p.split_first_minor AS first, p.split_second_minor AS second, p.settlement_currency AS cur, p.funds_received_at, p.paid_in_full_at, p.split_due_date, p.invite_link IS NOT NULL AS inv, p.letter_snapshot_json IS NOT NULL AS snap, x.second_due_picked_at, x.club_outreach_started_at FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id LEFT JOIN payment_plan_extras x ON x.submission_id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0] ?? {};
+const planRow = () => sql(`SELECT s.status, s.ghl_contact_id AS cid, p.lead_contact_id AS lead, p.reference, p.payment_option, p.split_first_minor AS first, p.split_second_minor AS second, p.settlement_currency AS cur, p.funds_received_at, p.paid_in_full_at, p.split_due_date, p.invite_link IS NOT NULL AS inv, p.letter_snapshot_json IS NOT NULL AS snap, x.second_due_picked_at, x.club_outreach_started_at FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id LEFT JOIN payment_plan_extras x ON x.submission_id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0] ?? {};
 const payments = () => sql(`SELECT seq, source, deposit_id, amount_minor, currency, method FROM plan_payments WHERE submission_id = '${state.id}' AND recorded_at IS NOT NULL ORDER BY seq`);
 const cvStatus = () => sql(`SELECT status FROM player_cvs WHERE contact_id = '${state.contactId}'`)[0]?.status ?? null;
 
@@ -522,13 +532,14 @@ async function runTeardown() {
   // The one setting the run changed (the filming guide's link) goes back to what it was.
   if ("guideBefore" in state && setting("filming_guide_video_url") === GUIDE_URL && state.guideBefore !== GUIDE_URL) { await setFilmingGuide(state.guideBefore ?? ""); }
   const accounts = state.accountId ? [state.accountId] : sql(`SELECT id FROM account WHERE lower(email) = '${PLAYER_EMAIL.toLowerCase().replace(/'/g, "")}'`).map(r => r.id);
-  const plans = state.id ? sql(`SELECT id FROM payment_plans WHERE submission_id = '${state.id}'`).map(r => r.id) : [];
+  // A plan is keyed by its submission (it has no id of its own); its invitations are the other ids it holds.
+  const plans = state.id ? sql(`SELECT invite_id AS a, parent_invite_id AS b FROM payment_plans WHERE submission_id = '${state.id}'`).flatMap(r => [r.a, r.b]) : [];
   const targets = targetsOf({ submissions: [state.id], contacts: [state.contactId], accounts, extra: [...plans, ...state.depositIds, state.opportunityId].filter(Boolean) });
   const result = await teardown({ read: sql, write: d1Write, r2Clear }, targets, state.protectedTables);
   // Nothing of the run is left: no row names its ids, the account is gone, the R2 folders are empty. The real lead's other rows (protected tables) are not looked at.
   const columns = sql(COLUMNS_SQL), own = [targets.submissions, targets.accounts, targets.extra].flat(), left = [];
-  for (const q of preexistingQueries(columns, own)) if ((sql(q.sql)[0]?.n ?? 0) > 0) left.push(q.table);
-  for (const q of preexistingQueries(columns, targets.contacts)) if (!state.protectedTables.includes(q.table) && (sql(q.sql)[0]?.n ?? 0) > 0) left.push(`${q.table} (lead)`);
+  left.push(...tablesHolding(preexistingQueries(columns, own)));
+  left.push(...tablesHolding(preexistingQueries(columns, [...targets.contacts, state.leadId].filter(Boolean))).filter(table => !state.protectedTables.includes(table)).map(table => `${table} (lead)`));
   if (targets.accounts.length && sql(`SELECT count(*) AS n FROM account WHERE id IN (${targets.accounts.map(id => `'${id}'`).join(",")})`)[0].n > 0) left.push("account");
   const again = await r2Clear(r2Prefixes(targets));
   if (left.length || again) throw new Error(`the teardown left ${[...new Set(left)].join(", ") || "no rows"} and ${again} R2 object(s)`);
@@ -550,7 +561,7 @@ function drainGuard(name) {
   if (bad.length) throw new Error(`the portal logged ${bad.length} unexpected error(s) in ${name}: ${bad.slice(0, 3).join(" | ").slice(0, 400)}`);
 }
 async function run(name, fn) {
-  if (PHASES.indexOf(name) < FROM || CLEANUP) return;
+  if (PHASES.indexOf(name) < FROM || PHASES.indexOf(name) > LAST || CLEANUP) return;
   current = name;
   await flushSegment(); active = null; checkpoint(name);
   try { await fn(); await sleep(4000); await flushSegment(); active = null; drainGuard(name); state.verified[name] = true; delete state.blocked[name]; save(); writeMarks(); }
@@ -734,7 +745,9 @@ try {
     await hoverIf(p, p.getByText("Registration summary").first(), "Registration summary", 1400);
     // AC 2 and 3: the registration is linked to the GHL lead that was picked, on a split EUR plan of €1,600.00 then €1,000.00 with the second date not chosen yet, the throwaway address on the account.
     const plan = planRow(), mail = sql(`SELECT player_email FROM onboarding_submissions WHERE id = '${state.id}'`)[0]?.player_email;
-    expect("the registration is linked to the GHL lead that was picked", plan.cid === state.leadId, "contact id differs");
+    // With GHL read-only the portal writes no contact: the registration's own contact id is a local placeholder, and the picked lead is kept on the plan (`lead_contact_id`).
+    expect("the plan is linked to the GHL lead that was picked", plan.lead === state.leadId, "lead id differs");
+    expect("no contact was created in GHL: the registration holds a skipped placeholder id", /^skip/i.test(plan.cid ?? ""), "contact id is not a placeholder");
     expect("the plan is a split EUR plan: €1,600.00 then €1,000.00", plan.payment_option === "split" && plan.first === 160000 && plan.second === 100000 && plan.cur === "EUR", `${plan.payment_option} ${plan.first}/${plan.second} ${plan.cur}`);
     expect("the second payment date is not chosen yet (the player picks it)", !plan.second_due_picked_at);
     expect("the registration holds the throwaway address, not the lead's", mail?.toLowerCase() === PLAYER_EMAIL.toLowerCase() && mail?.toLowerCase() !== state.leadEmail.toLowerCase());
@@ -1516,13 +1529,13 @@ try {
   // What the portal logged after the last drained phase (a failed phase never drained its own).
   { const rest = LOG.drain(used); state.guards.rest = { expected: rest.expected.length, unexpected: rest.clean ? 0 : [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors].length, taken: { network: rest.taken.network.length, console: rest.taken.console.length, pageErrors: rest.taken.pageErrors.length } };
     for (const line of [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors]) console.error("UNEXPECTED:", line.slice(0, 300)); }
-  const allDone = PHASES.every(name => state.verified[name]);
+  const allDone = PHASES.slice(0, LAST + 1).every(name => state.verified[name]), wholeRun = LAST === PHASES.length - 1;
   // The teardown (AC 7): after a whole run, or on request (CLEANUP=1). A failed run keeps its rows so that RESUME=1 FROM=<phase> can go on; CLEANUP=1 removes them. NO_TEARDOWN=1 keeps a good run's rows.
   if ((allDone && !process.env.NO_TEARDOWN && !fails.length) || CLEANUP) {
     try { state.teardown = await runTeardown(); console.error("teardown ok:", JSON.stringify(state.teardown)); }
     catch (e) { console.error("TEARDOWN FAILED:", e.message); fails.push(`teardown: ${e.message.split("\n")[0].slice(0, 200)}`); state.teardown = { failed: e.message.split("\n")[0].slice(0, 300) }; }
   }
-  if (allDone && !fails.length) writeMarks(false);
+  if (allDone && wholeRun && !fails.length) writeMarks(false);
   save();
   mailServer?.kill();
   fs.rmSync(FRAMES, { recursive: true, force: true });
