@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Avatar, Icon, JourneyTracker, PlayerContactsCard, PlayerShell, PlayerTabBar, Skeleton, ToastProvider } from "@fxp/design-system";
+import { Avatar, ConfirmProvider, Icon, JourneyTracker, PlayerContactsCard, PlayerShell, PlayerTabBar, Skeleton, ToastProvider } from "@fxp/design-system";
 import type { JourneyStep, JourneySubStep, PlayerContact, PlayerCountry, PlayerPosition, PlayerTab, SidebarGroupData } from "@fxp/design-system";
 import { NotificationsBell } from "./notifications";
 import { useInboxUnread } from "./inbox-live";
@@ -205,8 +205,8 @@ export function PlayerPortalShell({ name, accountId, email, identity, groups, no
         tracker={trackerSlot}
         contacts={contactsCard} live={liveFrame} lean={leanFrame}
         tabs={tabs.length > 1 && <PlayerTabBar tabs={tabs} link={(tab, content, props) => <NavLink href={tab.href} {...props} onClick={tab.href === PLAYER_HOME ? () => setStepped(false) : undefined}>{content}</NavLink>} />}>
-        {frame.node}{who.node}
-        <JourneyLiveContext.Provider value={publish}><SidebarStepsContext.Provider value={frame.pending ? STEPS_PENDING : steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></JourneyLiveContext.Provider>
+        <ConfirmProvider>{frame.node}{who.node}
+        <JourneyLiveContext.Provider value={publish}><SidebarStepsContext.Provider value={frame.pending ? STEPS_PENDING : steps}><FootageDraftOwner.Provider value={email}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></JourneyLiveContext.Provider></ConfirmProvider>
       </PlayerShell>
     </ToastProvider>
   );

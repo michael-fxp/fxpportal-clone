@@ -35,7 +35,7 @@ export function CheckinsView({ rows, zone, onChanged, initialFlagged = false }: 
   const [done, setDone] = useState<{ accountId: string; text: string } | null>(null);
   const shown = flaggedOnly ? rows.filter(row => row.flagged) : rows;
 
-  async function confirm() {
+  async function runPending() {
     if (!pending) return;
     setBusy(true); setError("");
     try {
@@ -84,7 +84,7 @@ export function CheckinsView({ rows, zone, onChanged, initialFlagged = false }: 
           </DataTable>
         )}
       </Card>
-      {pending && <ConfirmModal open tone={pending.action === "complete" ? "danger" : "brand"} busy={busy} error={error} onConfirm={() => void confirm()} onClose={() => setPending(null)}
+      {pending && <ConfirmModal open tone={pending.action === "complete" ? "danger" : "brand"} busy={busy} error={error} onConfirm={() => void runPending()} onClose={() => setPending(null)}
         title={pending.action === "complete" ? CHECKINS_COPY.completeTitle : CHECKINS_COPY.finalTitle}
         description={pending.action === "complete" ? CHECKINS_COPY.completeBody : CHECKINS_COPY.finalBody}
         confirmLabel={pending.action === "complete" ? CHECKINS_COPY.complete : CHECKINS_COPY.finalNotice}>
