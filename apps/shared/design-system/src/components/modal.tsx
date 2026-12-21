@@ -75,12 +75,13 @@ export function Modal({ open, onClose, title, description,  size = "md", footer,
  * One titled part of a modal pane, laid out like a section of a Trello card back: the icon in a narrow gutter, the heading beside it and the content under the heading, in line with it.
  * The icon is decorative; the heading names the part.
  */
-export function ModalSection({ icon, title, variant = "default", children, className }: { title: string; children: ReactNode; className?: string } & ({ variant?: "default"; icon: IconName } | { variant: "plain"; icon?: IconName })) {
+export function ModalSection({ icon, title, variant = "default", aside, children, className }: { title: string; children: ReactNode; className?: string;
+  /** `plain` only: content to the right of the heading, on its row (the carousel's arrows, a count's note). */ aside?: ReactNode } & ({ variant?: "default"; icon: IconName } | { variant: "plain"; icon?: IconName })) {
   // `plain` (plan 0106): a hairline above, then a small text heading and the content under it; no icon tile.
   if (variant === "plain") return (
     <section className={cx("modal-section", "modal-section--plain", className)}>
       <Separator decorative className="modal-section__rule" />
-      <h3 className="modal-section__title">{title}</h3>
+      {aside ? <div className="modal-section__head"><h3 className="modal-section__title">{title}</h3><div className="modal-section__aside">{aside}</div></div> : <h3 className="modal-section__title">{title}</h3>}
       <div className="modal-section__body">{children}</div>
     </section>
   );
@@ -92,6 +93,9 @@ export function ModalSection({ icon, title, variant = "default", children, class
     </section>
   );
 }
+
+/** Issue #700: the footer's buttons side by side (Cancel and the step's action) in an `align="end"` footer, which otherwise stacks its children; a notice goes after this group, under the buttons. */
+export function ModalActions({ children }: { children: ReactNode }) { return <div className="modal__actions">{children}</div>; }
 
 /**
  * Equal-width action buttons at the bottom of a modal. `modal__footer--split` keeps buttons their own width, with a `modal__spacer` pushing the rest right.

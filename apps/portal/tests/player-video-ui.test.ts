@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, LINK_TIMES_NEEDED, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PART_STEPS, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart, withCvPhoto } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
+import { ConfirmProvider } from "@fxp/design-system";
 import { EditorTaskView, VideoDetail } from "../src/components/video-card-modal";
 import { FOOTAGE_LINK_MAX, footageLinkProblem, submissionSchema } from "../src/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
@@ -159,7 +160,7 @@ test("the board and modal never carry staff data: no editor, CapCut link, staff 
 
 const adminVideo: AdminVideo = {
   assignedEditorId: "carla",
-  id: "v", contactId: "c", playerName: "Pia", status: "admin_review", editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionCount: 0, latestNote: null, photos: [], clips: [], finalUrl: "", capcutUrl: "",
+  id: "v", contactId: "c", playerName: "Pia", status: "admin_review", editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "", clipNote: "", missingFilesNote: null, revisionCount: 0, latestNote: null, photos: [], photoNames: [], clips: [], clipNames: [], deliverables: [], finalUrl: "", capcutUrl: "",
 };
 
 test("the admin's card modal says No CV, or links the CV; the editor's shows neither, and no card on a board carries it (acceptance 23; in the modal since plan 0089)", () => {
@@ -168,8 +169,8 @@ test("the admin's card modal says No CV, or links the CV; the editor's shows nei
   const linked = detail("https://example.com/cv.pdf");
   assert.ok(linked.includes("https://example.com/cv.pdf") && !linked.includes("No CV"));
   const item = { ...adminVideo, status: "editing" as const };
-  const editorVideo: EditorVideo = ({ id: item.id, playerName: item.playerName, status: item.status, editorName: item.editorName, assignedAt: item.assignedAt, onScreenLabel: item.onScreenLabel, clipNote: item.clipNote, revisionCount: item.revisionCount, latestNote: item.latestNote, photos: item.photos, clips: item.clips, finalUrl: item.finalUrl, capcutUrl: item.capcutUrl });
-  const editor = renderToStaticMarkup(createElement(EditorTaskView, { video: editorVideo, onDone: () => undefined }));
+  const editorVideo: EditorVideo = ({ id: item.id, playerName: item.playerName, status: item.status, editorName: item.editorName, assignedAt: item.assignedAt, onScreenLabel: item.onScreenLabel, clipNote: item.clipNote, revisionCount: item.revisionCount, latestNote: item.latestNote, photos: item.photos, photoNames: item.photoNames, clips: item.clips, clipNames: item.clipNames, deliverables: item.deliverables, finalUrl: item.finalUrl, capcutUrl: item.capcutUrl });
+  const editor = renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(EditorTaskView, { video: editorVideo, onDone: () => undefined })));
   assert.ok(!editor.includes("CV<") && !editor.includes("No CV"));
   const board = renderToStaticMarkup(createElement(VideoAdminBoardView, { videos: [{ ...adminVideo, cvUrl: "https://example.com/cv.pdf" }], editors: [], onChanged: () => undefined }));
   const editing = renderToStaticMarkup(createElement(VideoEditorBoardView, { videos: [{ ...adminVideo, status: "editing" }], onChanged: () => undefined }));
@@ -183,13 +184,25 @@ test("an uploaded final plays in its tile; a final link stays a link (plan 0094,
   assert.ok(on("done", { finalUrl: "https://example.com/final.mp4" }).includes("Open final video"), "an old link keeps its link");
 });
 
-test("staff modal: an uploaded final plays, an uploaded CapCut zip downloads, links stay links (plan 0094, acceptance 6 and 11)", () => {
+test("staff modal (issue #699): an uploaded final and an uploaded CapCut zip are Deliverables rows with Open and Download, links only Open", () => {
   const id = "c".repeat(32);
-  const render = (finalUrl: string, capcutUrl: string) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: { ...adminVideo, status: "final_review", finalUrl, capcutUrl }, editors: [] }, onDone: () => undefined }));
+  const render = (finalUrl: string, capcutUrl: string) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: { ...adminVideo, status: "final_review", finalUrl, capcutUrl, deliverables: [{ item: "final", url: finalUrl, fileName: "" }, { item: "capcut", url: capcutUrl, fileName: "" }] }, editors: [] }, onDone: () => undefined }));
   const uploads = render(`/api/player/video/files/${id}.mp4`, `/api/player/video/files/${id}.zip`);
-  assert.ok(uploads.includes('aria-label="Final video"') && uploads.includes("Download CapCut project") && uploads.includes(" download=\"\""));
+  assert.ok(uploads.includes('aria-label="Open Final video"') && uploads.includes('aria-label="Download Final video"') && uploads.includes('aria-label="Download CapCut"') && !uploads.includes('aria-label="Open CapCut"') && uploads.includes(' download=""'), "a video opens and downloads; a zip only downloads");
   const links = render("https://example.com/f.mp4", "https://www.capcut.com/s/x");
-  assert.ok(links.includes('aria-label="Final video" title="https://example.com/f.mp4" data-media-kind="link"') && links.includes('aria-label="CapCut" title="https://www.capcut.com/s/x" data-media-kind="link"') && !links.includes("Download CapCut project"), "links are link tiles (plan 0098)");
+  assert.ok(links.includes('href="https://example.com/f.mp4" target="_blank" rel="noopener noreferrer" aria-label="Open Final video"') && links.includes('aria-label="Open CapCut"') && !links.includes('aria-label="Download Final video"') && !links.includes('aria-label="Download CapCut"'), "links stay links: Open only");
+});
+
+test("issue #699: the player's card lists the delivered files from Player Review on, under their stored names, and no other step does", () => {
+  const id = "e".repeat(32), name = "Pia_IG-Reel_Rev1.mov";
+  const files = [{ item: "final" as const, url: `/api/player/video/files/${id}.mp4`, fileName: "Pia_Final-video_Rev1.mp4" }, { item: "capcut" as const, url: "https://www.capcut.com/s/x", fileName: "" }, { item: "ig_reel" as const, url: `/api/player/video/files/${"f".repeat(32)}.mov`, fileName: name }];
+  const html = on("player_review", { deliverables: files, finalUrl: files[0].url });
+  const section = html.slice(html.indexOf('aria-label="Your files"'));
+  assert.ok(html.includes(">Your files</h3>"), "titled Your files");
+  assert.ok(section.includes(name) && section.includes("Pia_Final-video_Rev1.mp4"), "an uploaded file under its stored name");
+  assert.ok(section.includes(`href="${files[0].url}?download=1"`) && section.includes(`href="${files[2].url}?download=1"`), "an uploaded file downloads as its stored name");
+  assert.ok(section.includes('href="https://www.capcut.com/s/x"') && !section.includes("https://www.capcut.com/s/x?download=1"), "a link only opens");
+  assert.ok(!on("editing", { deliverables: undefined }).includes("Your files") && !on("player_review", { deliverables: [] }).includes("Your files"), "nothing to list: no section");
 });
 
 test("plan 0098: the player modal header is the status badge only, no column name", () => {
