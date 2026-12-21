@@ -149,7 +149,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id)).status, 409, "nothing recorded yet");
     // Issue #180: staff see the declared currency and the locked quote; the transfer is recorded in the currency it arrived in (GBP) at the locked rate, its EUR value counting
     // toward the balance; an amount below the quote is flagged and can still be recorded.
-    const quoted = await planReview(database, id, { id: "lore", reviewer: true });
+    const quoted = await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(quoted?.payments[0].declared, "£2,125.00"); assert.equal(quoted?.payments[0].declaredCurrency, "GBP");
     assert.deepEqual(quoted?.quotes.filter(quote => quote.seq === 1).map(quote => [quote.currency, quote.text]), [["EUR", "€2,500.00"], ["GBP", "£2,125.00"], ["USD", "$2,715.00"]]);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2000", currency: "AUD", receivedOn: "2026-11-19" }), flow, REVIEWER, id)).status, 409, "no locked AUD rate");
@@ -159,7 +159,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.deepEqual(await database.prepare("SELECT currency, received_minor, paid_rate, amount_minor FROM plan_payments WHERE submission_id = ? AND recorded_at IS NOT NULL").bind(id).first(),
       { currency: "GBP", received_minor: 200000, paid_rate: "1.1764705882", amount_minor: 235294 }, "£2,000.00 at 0.85 per EUR is €2,352.94, rounded down");
     assert.match((await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'payment_recorded'").bind(id).first<{ detail_json: string }>())!.detail_json, /"currency":"GBP","received":"£2,000.00","quote":"£2,125.00".*"shortOfQuote":"£125.00"/);
-    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.payments[0].received, "£2,000.00");
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.payments[0].received, "£2,000.00");
     const short = await planAction(jsonRequest(`/api/approvals/${id}/plan`, { action: "funds_received" }), flow, REVIEWER, id);
     assert.equal(short.status, 409); assert.equal((await short.json() as { amountStillDue: string }).amountStillDue, "€147.06");
     // Issue #344, #594: more than the tolerance short opens a funds reviewer task and email 28 goes at once, so the payer sees "Balance due".

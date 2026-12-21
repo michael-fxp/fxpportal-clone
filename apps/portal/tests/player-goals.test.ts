@@ -197,7 +197,7 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     const plan = await database.prepare("SELECT goal_key, letter_goal, profile_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ goal_key: string; letter_goal: string; profile_json: string }>();
     assert.deepEqual([plan?.goal_key, plan?.letter_goal], ["back_up", "Get back to a higher level"]);
     // Staff (admins and the owning closer) see the labels.
-    const staff = await planReview(database, id, { id: "closer-1", reviewer: false, owner: "closer-1" });
+    const staff = await planReview(database, id, { id: "closer-1", reviewer: false, owner: "closer-1", approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.deepEqual(staff?.goals, { move: "Get back to a higher level", purposes: ["Get seen by clubs at a higher level", "Other: Make my family proud"], regions: REGIONS.map(item => item.label), struggles: ["Weak or no video", `Other: ${SECRET}`],
       // Issue #200: the saved letter opening, the closer's lines and the review flag.
       opening: "You want to get back to a higher level, so you can get seen by clubs at a higher level and make my family proud. Your current clips do not show your full level, and agents have not replied to you. Both are fixable, and they're where we start.",

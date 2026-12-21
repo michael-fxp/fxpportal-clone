@@ -239,7 +239,7 @@ test("payment, staff and mail: staff read the guardian as the sender; a rejected
     assert.equal((await s.proof(guardian, { secondDueOn: "2026-11-20" })).status, 200);
     const plan = await s.database.prepare("SELECT x.terms_accepted_by, x.second_due_picked_by FROM payment_plan_extras x WHERE x.submission_id = ?").bind(split).first<Record<string, string>>();
     assert.deepEqual(plan, { terms_accepted_by: "parent-pat", second_due_picked_by: "parent-pat" });
-    const viewer = { id: "admin-1", reviewer: true, admin: true }, review = (await planReview(s.database, split, viewer))!;
+    const viewer = { id: "admin-1", reviewer: true, admin: true, approver: false }, review = (await planReview(s.database, split, viewer, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.payments[0].sentBy, "parent");
     assert.equal(`${proofSenderLabel(review.payments[0].sentBy)} ticked they sent`, "Parent ticked they sent");
     assert.equal(review.termsAcceptedBy, GUARDIAN);

@@ -119,7 +119,7 @@ test("part B items 5 and 8: the copy goes to the payer's own contact, the key ho
       const body = await (await evidenceExport(new Request(`${ORIGIN}/api/approvals/${ctx.id}/evidence?format=${format}`, { headers: { host: "portal.test" } }), ctx.flow, reviewer, ctx.id)).text();
       assert.ok(body.length > 0 && !body.includes("reminder_fingerprint"), `no fingerprint in the ${format} export`);
     }
-    assert.ok(!JSON.stringify(await planReview(ctx.database, ctx.id, { id: "lore", reviewer: true })).includes("reminder_fingerprint"), "no fingerprint in the review payload");
+    assert.ok(!JSON.stringify(await planReview(ctx.database, ctx.id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() })).includes("reminder_fingerprint"), "no fingerprint in the review payload");
   } finally { resetFieldCache(); await ctx.proxy.dispose(); }
 });
 

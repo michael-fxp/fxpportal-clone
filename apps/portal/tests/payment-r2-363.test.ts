@@ -300,7 +300,7 @@ test("#452 Revolut USD within the tolerance: the check waits (no task, Funds rec
     const convert = await revolutFirst(w, "1500.00");
     assert.equal((await tasksOf(w, "short_payment")).length, 0, "no short payment task on the estimate");
     assert.equal((await w.events("fx_variance")).length, 0);
-    const review = (await planReview(w.database, w.id, { id: "jaden", reviewer: true, approver: true }))!;
+    const review = (await planReview(w.database, w.id, { id: "jaden", reviewer: true, approver: true }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.revolutPending, true); assert.equal(review.canFundsReceived, false); assert.equal(review.acceptAsPaid, false);
     const blocked = await w.act({ action: "funds_received" }, "jaden");
     assert.equal(blocked.status, 409); assert.match(String(blocked.body.error), /waiting for its EUR amount/);
@@ -334,7 +334,7 @@ test("#452 Revolut USD short beyond the tolerance after entering the EUR amount:
     assert.equal((await w.events("payment_task_opened")).filter(event => event.task === "short_payment")[0]?.short, "€100.00");
     assert.equal((await w.events("fx_variance")).length, 0);
     assert.equal((await w.events("convert_entered"))[0]?.checked, "short");
-    const review = (await planReview(w.database, w.id, { id: "lore", reviewer: true }))!;
+    const review = (await planReview(w.database, w.id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.revolutPending, false); assert.equal(review.canFundsReceived, false); assert.equal(review.amountStillDue, "€100.00");
     assert.equal((await w.act({ action: "funds_received" }, "jaden")).status, 409, "blocked: more than the tolerance short");
   } finally { await w.proxy.dispose(); }

@@ -200,7 +200,7 @@ test("round 4 item 4: a short first payment in Proof uploaded shows the bank blo
     assert.equal((await quietly(async () => uploadProof(await proofRequest(), flow, payer))).status, 409);
     assert.equal((await act("proof_uploaded", { action: "record_payment", seq: 1, method: "bank_transfer", amount: String((due - 50000) / 100), receivedOn: "2026-11-18" })).status, 200);
     assert.equal((await paymentScreen(flow, payer))?.canUpload, false, "covered: no further upload");
-    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.canFundsReceived, true);
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.canFundsReceived, true);
   } finally { await proxy.dispose(); }
 });
 
@@ -214,7 +214,7 @@ test("round 4 item 5: after the activation retries gave up a funds reviewer can 
     assert.ok(await col("awaiting_payment", "activation_failed_at"));
     const notice = await database.prepare("SELECT body FROM notifications WHERE account_id = 'lore' AND kind = 'payment_activation_failed'").first<{ body: string }>();
     assert.ok(notice?.body.includes("Retry setup emails"));
-    assert.ok((await planReview(database, id, { id: "lore", reviewer: true }))?.activationFailedAt);
+    assert.ok((await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.activationFailedAt);
     assert.equal((await act("awaiting_payment", { action: "retry_activation" }, ADA)).status, 403, "funds reviewers only");
     assert.equal((await quietly(() => act("awaiting_payment", { action: "retry_activation" }))).status, 200);
     assert.equal(await count("awaiting_payment", "activation_retried"), 1);
@@ -251,7 +251,7 @@ test("round 4 item 6: the welcome job counts attempts and gives up after 5 with 
     const after = await quietly(() => runPaymentJobs(failing));
     assert.equal(after.welcomeFailures, 0);
     assert.equal(await col("funds_received", "welcome_attempts"), 5, "no more attempts");
-    assert.ok((await planReview(database, id, { id: "lore", reviewer: true }))?.welcomeFailedAt);
+    assert.ok((await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.welcomeFailedAt);
     assert.equal((await act("funds_received", { action: "retry_welcome" }, ADA)).status, 403);
     assert.equal((await quietly(() => act("funds_received", { action: "retry_welcome" }))).status, 200);
     assert.equal(await count("funds_received", "welcome_retried"), 1);

@@ -4,7 +4,7 @@ import type { PlanActionBody } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import { resolveShortPaymentFlags } from "./admin-flags";
 import { paymentRecordedMails, shortPaymentNotices } from "./event-mails";
-import { APPROVER_ONLY, dueOf, eurTolerance, isFundsApprover, judgedOf, judgedPartOf, loadPlan, nameOf, paidInFullStatements, planReview, readTolerance, reviewerGate, runPlanAction, toleranceCheck } from "./payment-flow";
+import { APPROVER_ONLY, dueOf, eurTolerance, isFundsApprover, judgedOf, judgedPartOf, loadPlan, nameOf, paidInFullStatements, readTolerance, reviewerGate, runPlanAction, staffReview, toleranceCheck } from "./payment-flow";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import { canWithSettings } from "./permissions";
@@ -176,7 +176,7 @@ export async function paymentTaskAction(request: Request, deps: FlowDeps, user: 
     if (task.status !== "open") return json({ error: TASK_DONE }, 409);
     if (!rule.kinds.includes(task.kind as PaymentTaskKind)) return json({ error: "That action is not for this task." }, 409);
     const listed = async (message: string, submissionId: string | null) => json({ ok: true, message, tasks: await listPaymentTasks(database, "open"),
-      ...(submissionId ? { review: await planReview(database, submissionId, { id: actor.id, reviewer: true, welcomePack: true, approver }, { zone: deps.zone, nowMs: (deps.now ?? Date.now)() }) } : {}) });
+      ...(submissionId ? { review: await staffReview(deps, actor, submissionId) } : {}) });
     if (body.action === "resolve") return await resolve(deps, actor.id, task, body.reason, listed);
     if (body.action === "match") {
       const matched = await matchByHand(deps, actor.id, task, body.reference);
@@ -187,7 +187,7 @@ export async function paymentTaskAction(request: Request, deps: FlowDeps, user: 
     const plan = task.submission_id ? await loadPlan(database, task.submission_id) : null;
     if (!plan) return json({ error: "This task has no player to act on." }, 409);
     const answer = async (message: string, extra: Record<string, unknown> = {}) => json({ ok: true, message, ...extra, tasks: await listPaymentTasks(database, "open"),
-      review: await planReview(database, plan.submission_id, { id: actor.id, reviewer: true, welcomePack: true, approver }, { zone: deps.zone, nowMs: (deps.now ?? Date.now)() }) });
+      review: await staffReview(deps, actor, plan.submission_id) });
     if (body.action === "override") return await override(deps, actor.id, plan, task, body.reason, answer);
     if (body.action === "refund" || body.action === "credit") return await overpaymentDecision(deps, actor.id, plan, task, body.action, body.reason, answer);
     if (task.kind === "convert" && !task.deposit_id) return await revolutConverted(deps, actor.id, plan, task, toMinor(body.eurAmount), answer);

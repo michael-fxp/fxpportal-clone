@@ -131,8 +131,6 @@ export function addDays(iso: string, days: number): string {
 export function todayIn(zone: string, nowMs: number): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(nowMs));
 }
-/** The offer expires at the end of its expiry date (item 6), in the business time zone. */
-export const offerExpired = (expiresOn: string, zone: string, nowMs: number) => todayIn(zone, nowMs) > expiresOn;
 
 /* ---------- Reference (item 3) ---------- */
 

@@ -179,7 +179,7 @@ test("a new letter uses the fixed price: the lock, the letter, the payment scree
     const user = await w.player("fixed@example.test"), screen = await paymentScreen(w.flow, user);
     // The player can switch currency: GBP is fixed, USD stays on the live rate, EUR is the price.
     assert.deepEqual(screen?.banks.map(block => [block.currency, block.amounts]), [["EUR", ["€699.00", "€800.00"]], ["GBP", ["£600.00", "£690.00"]], ["USD", ["$760.00", "$870.00"]]]);
-    const review = await planReview(w.database, id, { id: "lore", reviewer: true });
+    const review = await planReview(w.database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.deepEqual(review?.lockedRates.find(rate => rate.currency === "GBP"), { currency: "GBP", rate: "0.857756", fixed: true });
     assert.deepEqual(review?.quotes.filter(quote => quote.currency === "GBP").map(quote => quote.text), ["£600.00"]);
 
@@ -194,7 +194,7 @@ test("a new letter uses the fixed price: the lock, the letter, the payment scree
     assert.equal(recorded.status, 200, await recorded.clone().text());
     const payment = await w.database.prepare("SELECT amount_minor, received_minor, currency FROM plan_payments WHERE submission_id = ? AND recorded_at IS NOT NULL").bind(id).first<{ amount_minor: number; received_minor: number; currency: string }>();
     assert.deepEqual([payment?.amount_minor, payment?.received_minor, payment?.currency], [69900, 60000, "GBP"], "£600 counts as exactly €699");
-    const after = await planReview(w.database, id, { id: "lore", reviewer: true });
+    const after = await planReview(w.database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(after?.amountStillDue, null, "the first payment is covered");
   } finally { await w.proxy.dispose(); }
 });

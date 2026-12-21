@@ -5,7 +5,7 @@ import type { DepositRow } from "../src/server/airwallex-deposits";
 import { GHL_RETRY_BASE_MS, GHL_WRITE_TRIES, failedGhlWrites, paymentFacts, runGhlPaymentWrites } from "../src/server/ghl-payment-writes";
 import { resetFieldCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
-import { CUSTOM_APPROVER_ONLY, loadPlan, runPlanAction } from "../src/server/payment-flow";
+import { CUSTOM_APPROVER_ONLY, loadPlan, planAction, runPlanAction } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { paymentTaskAction } from "../src/server/payment-tasks";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
@@ -332,7 +332,10 @@ test("Retry GHL update when GHL's total changed after the failure (QA: 3500 then
     for (let run = 0; run < 6; run++) { w.clock.now += 8 * GHL_RETRY_BASE_MS; await quietly(() => runAirwallexJobs(w.flow)); }
     assert.ok((await w.queued("dep-retry-hand"))?.failed_at);
     w.ghl.state.failPuts = 0; w.ghl.state.paid = 3600; // someone changed GHL by hand meanwhile (it was 3500 when the portal first read it)
-    const retried = await quietly(async () => runPlanAction(w.flow, "lore", (await loadPlan(w.database, id))!, { action: "retry_ghl_write", depositId: "dep-retry-hand" }));
+    // The page's route (POST /api/approvals/[id]/plan), which answers with the review.
+    const onPage = (body: Record<string, unknown>) => planAction(new Request(`${ORIGIN}/api/approvals/${id}/plan`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) }),
+      w.flow, { id: "lore", role: "admin", status: "active", mustChangePassword: false }, id);
+    const retried = await quietly(() => onPage({ action: "retry_ghl_write", depositId: "dep-retry-hand" }));
     assert.equal(retried.status, 200);
     const answer = (await retried.json()) as { ghlMessage: string; ghlFailed: boolean; review: { ghlFailed: { depositId: string; state: string; message: string }[] } };
     const target = `€${(3500 + due / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
@@ -350,7 +353,7 @@ test("Retry GHL update when GHL's total changed after the failure (QA: 3500 then
     w.clock.now += 8 * GHL_RETRY_BASE_MS; await quietly(() => runAirwallexJobs(w.flow));
     assert.equal(w.ghl.state.puts.length, 0);
     // A funds reviewer sets GHL by hand and marks it resolved: closed, off the page, still no Retry.
-    const resolved = await quietly(async () => runPlanAction(w.flow, "lore", (await loadPlan(w.database, id))!, { action: "resolve_ghl_write", depositId: "dep-retry-hand", confirmed: true }));
+    const resolved = await quietly(() => onPage({ action: "resolve_ghl_write", depositId: "dep-retry-hand", confirmed: true }));
     assert.equal(resolved.status, 200);
     assert.deepEqual(((await resolved.json()) as { review: { ghlFailed: unknown[] } }).review.ghlFailed, []);
     assert.equal((await w.database.prepare("SELECT resolved_by FROM ghl_payment_writes WHERE deposit_id = 'dep-retry-hand'").first<{ resolved_by: string }>())?.resolved_by, "lore");
