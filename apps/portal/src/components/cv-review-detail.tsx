@@ -2,11 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
-import { ActionMenu, ActionSteps, Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, Card, Checkbox, ConfirmModal, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
-import type { ActionMenuEntry, TimelineItem } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, Card, Checkbox, ConfirmModal, DetailColumns, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
+import type { TimelineItem } from "@fxp/design-system";
 import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewFile, cvReviewUrl, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { PartnerSection } from "@/lib/cv-redact";
-import type { CvMailResult, CvReview, CvVersionTrigger } from "@/lib/cv";
+import type { CvMailResult, CvReview, CvStatus, CvVersionTrigger } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
 import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 import { eventDate, relativeTime } from "@/lib/player-detail";
@@ -19,9 +19,7 @@ import { CvSteps } from "./cv-steps";
 import { CvAnswersPanel } from "./cv-answers-panel";
 import { CvGeneratorLinkBlock } from "./cv-generator-link-block";
 import { CvPartnerCopy } from "./cv-partner-copy";
-import { createHandoff, generatorLaunchUrl } from "@/lib/cv-generator-handoff";
 import type { GeneratorLink } from "@/lib/cv-generator-link";
-import type { GeneratorEnv } from "@/lib/cv-generator-handoff";
 import { useCrumbTitle } from "./crumb-title";
 import { HEIGHT_CHECK_LABEL, HEIGHT_CHECK_REQUIRED_UPLOAD } from "@/lib/height-flag";
 import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE } from "@/lib/cv-ghl-import";
@@ -53,7 +51,6 @@ export const cvSourceLabel = (review: Pick<CvReview, "source" | "history">) => {
 };
 
 /** Issue #490: the update request panel's words. */
-export const CV_REGENERATE_HELP = "This builds a new PDF from the player's answers and replaces the PDF you uploaded. The uploaded PDF stays under CV versions.";
 export const CV_REPLACE_HELP = "Upload the updated CV as one PDF. It replaces the approved CV straight away and stays approved, so the player's Download CV and Share card keep working. The current file is kept under CV versions. The player gets a notice and an email.";
 export const CV_REPLACED_NOTICE = "CV replaced. It is still approved, and the player was told in the portal and by email.";
 export const CV_DECLINED_NOTICE = "Request declined. The player gets your note in the portal. The CV did not change.";
@@ -78,6 +75,7 @@ export const cvCopyLink = (review: Pick<CvReview, "contactId" | "status" | "hist
   ? (review.portalFlow ? hostedCvPage(review.contactId) : publicCvPage(Math.max(1, review.history.filter(event => event.to === "approved").length), review.contactId))
   : cvReviewFile(review.contactId);
 
+/** Issue #695: the portal makes no PDF now. The first three triggers only name versions it made earlier, which stay in the history; new versions are admin uploads. */
 const VERSION_TRIGGER_LABEL: Record<CvVersionTrigger, string> = {
   form_submit: "Generated from CV form",
   video_approved: "Regenerated with highlight video",
@@ -85,12 +83,18 @@ const VERSION_TRIGGER_LABEL: Record<CvVersionTrigger, string> = {
   admin_upload: "Uploaded by admin",
 };
 
-export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink = null, generatorEnv = "production", partner = null, uploadedCv = null }: { review: CvReview; now: number; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string; /** Issue #334: "intake" for the copy of the pre-call form's CV. */ source?: "intake" } | null; /** Issue #164: CV_GENERATOR_URL, "" when unset. */ generatorUrl?: string; /** Issue #675: the ?cv= link, only for an admin on a CV the generator opens for; null shows nothing. */ generatorLink?: GeneratorLink | null; generatorEnv?: GeneratorEnv; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
+/** The badge on the Generate & Upload CV card: what the admin still owes the player, by status. */
+const GENERATE_BADGE: Partial<Record<CvStatus, { text: string; tone: "warning" }>> = {
+  for_review: { text: "Needs PDF upload", tone: "warning" },
+  revision_requested: { text: "Needs revised PDF", tone: "warning" },
+};
+
+export function CvReviewDetail({ review, now, generatorLink = null, partner = null, uploadedCv = null }: { review: CvReview; now: number; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string; /** Issue #334: "intake" for the copy of the pre-call form's CV. */ source?: "intake" } | null; /** Issues #675 and #695: the ?cv= CV Generator link, only for an admin on a CV the generator link is offered for; null shows nothing. */ generatorLink?: GeneratorLink | null; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
   const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review, portal = Boolean(review.portalFlow);
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
-  const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | "decline" | "regenerate" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | "decline" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
   // Issue #360: a flagged height needs the tick on the approval; it never blocks it.
   const flag = review.heightFlag ?? null, [heightChecked, setHeightChecked] = useState(false), [uploadTick, setUploadTick] = useState(false);
   const openedKey = cvOpenedKey(review.contactId, review.updatedAt);
@@ -118,7 +122,6 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
     finally { setBusy(false); }
   }
   const move = (body: unknown, setFailure?: (message: string) => void) => send(`/api/cv-review/${id}/status`, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, "The CV could not be changed.", setFailure);
-  const regenerate = () => send(`/api/cv-review/${id}/regenerate`, { headers: { "content-type": "application/json" }, body: "{}" }, "The CV could not be regenerated.");
   async function toReview() {
     if (cvReviewUrl(reviewLink) === undefined) { setNotice(null); setError(CV_REVIEW_URL_MESSAGE); return; }
     if (await move({ to: "for_review", ...(reviewLink.trim() ? { reviewUrl: reviewLink.trim() } : {}) })) setReviewLink("");
@@ -157,57 +160,25 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
   useEffect(() => { if (error || notice) message.current?.scrollIntoView({ block: "nearest" }); }, [error, notice]);
   const closeDialog = () => { setDialog(null); setDialogError(""); setHeightChecked(false); };
   useEffect(() => { if (approveBlock) setDialog(current => (current === "approve" ? null : current)); }, [approveBlock]);
-  const [opening, setOpening] = useState(false);
   // Issue #653: what this page offers comes from the CV lifecycle table (`cvReviewActions`), not from status checks here.
   const actions = cvReviewActions({ status, portal, hasFile: review.hasFile, hasAnswers: Boolean(review.answers), ...(review.revisionBy ? { revisionBy: review.revisionBy } : {}) });
   // Issue #654: in For Revision the note comes first, then the steps. The server says who asked: the admin from For Review, the player from Sent to Player.
   const checkLabel = actions.steps ? "Other actions" : actions.failCheck ? "CV check" : "CV accuracy check";
-  // Regenerate builds a new PDF from the answers over the current one; when the current one is a PDF an admin uploaded, the admin confirms first (it stays under CV versions).
-  const uploadedPdf = review.versions?.[0]?.trigger === "admin_upload";
-  const menuItems: ActionMenuEntry[] = actions.regenerate ? [{ label: review.hasFile ? "Regenerate CV" : "Generate FXP CV", icon: "refresh" as const, disabled: busy, onSelect: () => { if (uploadedPdf) setDialog("regenerate"); else void regenerate(); } }] : [];
-  /**
-   * Open CV Generator (issue #164): the tab opens synchronously on the click (a pop-up blocker allows it), then the token is fetched. `createHandoff` sends it to the tab once both the
-   * token and the tab's `cv-ready` are in, in either order. The listener goes after the handoff or after 2 minutes.
-   */
-  async function openGenerator() {
-    setError(""); setNotice(null);
-    const tab = window.open(generatorLaunchUrl(generatorUrl), "_blank");
-    if (!tab) { setError("The generator tab was blocked. Allow pop-ups for the portal, then try again."); return; }
-    const handoff = createHandoff(tab, generatorEnv);
-    const listen = (event: MessageEvent) => { if (handoff.receive(event)) stop(); };
-    const stop = () => { window.removeEventListener("message", listen); clearTimeout(timer); };
-    window.addEventListener("message", listen);
-    const timer = setTimeout(stop, 120_000);
-    setOpening(true);
-    try {
-      const response = await fetch(`/api/cv-review/${id}/generator-token`, { method: "POST" });
-      if (!response.ok) { stop(); tab.close(); setError(await failureMessage(response, "The generator could not be opened.")); return; }
-      if (handoff.setToken((await response.json() as { token: string }).token)) stop();
-    } catch { stop(); tab.close(); setError("Unable to connect. Please try again."); }
-    finally { setOpening(false); }
-  }
-
-  const generatorControls = (
-    <>
-      {(generatorUrl || review.answers?.photoFileId) && (
-        <div className="cv-card__actions">
-          <ButtonGroup label="CV Generator" stack>
-            {generatorUrl && <ButtonGroupItem disabled={opening} onClick={() => void openGenerator()} icon="external-link">Open CV Generator</ButtonGroupItem>}
-            {review.answers?.photoFileId && <ButtonGroupLink href={`/api/cv-review/${id}/photo`} download icon="download">Download photo</ButtonGroupLink>}
-          </ButtonGroup>
-        </div>
-      )}
-      {!generatorUrl && <p className="cv-review__hint">The CV Generator address is not set here (CV_GENERATOR_URL).</p>}
-      {generatorUrl && generatorLink && <CvGeneratorLinkBlock link={generatorLink} />}
-    </>
-  );
+  // Issue #695: the CV Generator link (Copy, Open) is all the page offers to reach the generator. Only admins are sent it, so a Creatives reviewer sees why it is missing.
+  const generatorControls = generatorLink ? <CvGeneratorLinkBlock link={generatorLink} /> : <p className="cv-review__hint"><Icon name="lock" size={14} /> The CV Generator link is for admins.</p>;
+  // In the Generate & Upload CV card, Request changes sits beside Upload PDF (the mockup); everywhere else it stays in the check buttons.
+  const requestInSteps = actions.steps && actions.requestChanges;
   const uploadControls = (
     <>
       <CvDropzone id="cv-review-file" label="Prepared CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setNotice(null); setFiles([]); setError(message); }} disabled={busy} />
       {flag && portal && <Checkbox name="uploadHeightChecked" label={HEIGHT_CHECK_LABEL} description="Logged in the CV history with your name and the time." checked={uploadTick} disabled={busy} onChange={event => { setUploadTick(event.target.checked); setError(""); }} />}
-      <div className="cv-card__actions"><Button type="button" loading={busy} onClick={upload} icon="upload">Upload PDF</Button></div>
+      <div className="cv-card__actions">
+        {requestInSteps && <Button type="button" variant="secondary" disabled={busy} onClick={() => setDialog("revise")} icon="edit">Request changes</Button>}
+        <Button type="button" loading={busy} onClick={upload} icon="upload">Upload PDF</Button>
+      </div>
     </>
   );
+  const badge = actions.steps ? GENERATE_BADGE[status] : undefined;
 
   return (
     <div className="cv-review cv-review--action-first">
@@ -217,19 +188,24 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
       {status === "approved" && partner && <CvPartnerCopy contactId={review.contactId} section={partner} onChange={() => router.refresh()} />}
       <Card>
         <div className="cv-card__head">
-          <h2 className="section-title">Next step</h2>
-          {menuItems.length > 0 && <ActionMenu label="More CV actions" items={menuItems} />}
+          <h2 className="section-title">{actions.steps ? "Generate & Upload CV" : "Next step"}</h2>
+          {badge && <StatusBadge tone={badge.tone}>{badge.text}</StatusBadge>}
         </div>
         <div className="fxp-stack">
           {status === "revision_requested" && review.revisionBy && review.latestNote && <Alert tone="info" title={review.revisionBy === "player" ? "The player asked for a change" : "You asked the player for changes"}>{review.latestNote}</Alert>}
           {actions.text && <p className="cv-card__text">{actions.text}</p>}
           {actions.steps && (
-            <ActionSteps label="CV Generator steps" steps={[
-              { id: "generator", title: "Open CV Generator", description: "It opens with the player's answers and photo filled in.", children: generatorControls },
-              { id: "upload", title: "Upload the generated PDF", description: "Download the CV from the generator, then upload it here. The player is told in the portal and by email.", children: uploadControls },
-            ]} />
+            <DetailColumns aside={(
+              <div className="fxp-stack">
+                <div>
+                  <h3 className="cv-answers__title">Upload generated PDF</h3>
+                  <p className="cv-card__text">Download the CV from the generator, then upload it here. The player is told in the portal and by email.</p>
+                </div>
+                {uploadControls}
+              </div>
+            )}>{generatorControls}</DetailColumns>
           )}
-          {(actions.openPdf || actions.approve || actions.failCheck || actions.requestChanges) && (
+          {(actions.openPdf || actions.approve || actions.failCheck || (actions.requestChanges && !requestInSteps)) && (
             <>
               <div className="cv-card__actions">
                 <ButtonGroup label={checkLabel} stack>
@@ -237,7 +213,7 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
                   {actions.approve && (waiting ? <ButtonGroupItem disabled aria-describedby="cv-approve-funds" icon="clock">{WAITING_FOR_FUNDS}</ButtonGroupItem>
                     : <ButtonGroupItem disabled={busy} aria-disabled={approveBlock ? true : undefined} aria-describedby={approveBlock ? "cv-approve-block" : undefined} onClick={() => { if (!approveBlock) setDialog("approve"); }} icon="check-circle">Approve</ButtonGroupItem>)}
                   {actions.failCheck && <ButtonGroupItem disabled={busy} onClick={() => setDialog("fail")} icon="x-circle">Fail the check</ButtonGroupItem>}
-                  {actions.requestChanges && <ButtonGroupItem disabled={busy} onClick={() => setDialog("revise")} icon="edit">Request changes</ButtonGroupItem>}
+                  {actions.requestChanges && !requestInSteps && <ButtonGroupItem disabled={busy} onClick={() => setDialog("revise")} icon="edit">Request changes</ButtonGroupItem>}
                 </ButtonGroup>
               </div>
               {actions.approve && (waiting ? <p id="cv-approve-funds" className="cv-review__hint"><Icon name="clock" size={14} /> {CV_APPROVE_WAITING_HINT}</p>
@@ -256,7 +232,6 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
               {uploadControls}
             </>
           )}
-          {actions.generator && !actions.steps && generatorControls}
           {status === "approved" && review.updateRequest && (
             <>
               <Alert tone="warning" title={`${CV_UPDATE_REQUESTED} on ${eventDate(review.updateRequest.createdAt)}`}>{review.updateRequest.note}</Alert>
@@ -289,13 +264,34 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
         </div>
       </Card>
       <Card>
-        <div className="cv-card__head"><h2 className="section-title">CV</h2><StatusBadge tone={CV_STATUS_TONE[status]}>{CV_STATUS_LABEL[status]}</StatusBadge></div>
+        <div className="cv-card__head"><h2 className="section-title">CV &amp; Versions</h2><StatusBadge tone={CV_STATUS_TONE[status]}>{CV_STATUS_LABEL[status]}</StatusBadge></div>
         <dl className="player-info">
           <div><dt>Source</dt><dd>{cvSourceLabel(review)}</dd></div>
           <div><dt>CV review link</dt><dd>{review.reviewUrl ? <a className="player-link" href={review.reviewUrl} target="_blank" rel="noopener noreferrer">Open link <Icon name="external-link" size={16} /></a> : <span className="player-info__empty">Not recorded</span>}</dd></div>
           <div><dt>PDF</dt><dd>{review.hasFile ? <a className="player-link" href={fileHref} {...pdfLink}><Icon name="file-pdf" size={16} /> {review.fileName || "Open PDF"}</a> : <span className="player-info__empty">No PDF yet</span>}</dd></div>
           <div><dt>Player</dt><dd><NavLink className="player-link" href={`/players/${id}`}>Open Player Detail <Icon name="arrow-right" size={16} /></NavLink></dd></div>
         </dl>
+        {review.versions && review.versions.length > 0 && (
+          <>
+            <h3 className="cv-answers__title">Versions</h3>
+            <p className="cv-card__text">Earlier versions stay available here. Clubs and partners always see the latest approved version.</p>
+            <dl className="player-info">
+              {review.versions.map((version, index) => (
+                <div key={version.id}>
+                  <dt>v{version.versionNumber}{index === 0 ? " (Latest)" : ""}</dt>
+                  <dd>
+                    {VERSION_TRIGGER_LABEL[version.trigger]} · {eventDate(version.createdAt)}
+                    {version.highlightVideoUrl ? " · Highlight video included" : ""}
+                    {" "}
+                    <a className="player-link" href={`${fileHref}?version=${encodeURIComponent(version.id)}`} target="_blank" rel="noopener noreferrer"><Icon name="file-pdf" size={14} /> Open</a>
+                    {" · "}
+                    <a className="player-link" href={`${fileHref}?version=${encodeURIComponent(version.id)}&download=1`} download><Icon name="download" size={14} /> Download</a>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        )}
       </Card>
       <CvAnswersPanel answers={review.answers} latestNote={review.latestNote} revisionBy={review.revisionBy} generated={review.source === "generated" && !portal} />
       {uploadedCv && (
@@ -305,27 +301,6 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
             ? <>The player uploaded {uploadedCv.fileName} on the pre-call form. The portal kept a copy on {eventDate(uploadedCv.uploadedAt)} when it filled in the CV form.</>
             : <>The player uploaded {uploadedCv.fileName} on {eventDate(uploadedCv.uploadedAt)} to fill in the CV form.</>} It is never shared with partners: their CV is the one made on the FUTXPERFORM template.</p>
           <div className="cv-card__actions"><a className={buttonClass({ variant: "secondary" })} href={`/api/cv-review/${id}/upload`} target="_blank" rel="noopener noreferrer"><Icon name="file-pdf" size={16} /> Open uploaded CV</a></div>
-        </Card>
-      )}
-      {review.versions && review.versions.length > 0 && (
-        <Card>
-          <h2 className="section-title">CV versions</h2>
-          <p className="cv-card__text">Earlier generated versions stay available here. Clubs and partners always see the latest approved version.</p>
-          <dl className="player-info">
-            {review.versions.map((version, index) => (
-              <div key={version.id}>
-                <dt>v{version.versionNumber}{index === 0 ? " (Latest)" : ""}</dt>
-                <dd>
-                  {VERSION_TRIGGER_LABEL[version.trigger]} · {eventDate(version.createdAt)}
-                  {version.highlightVideoUrl ? " · Highlight video included" : ""}
-                  {" "}
-                  <a className="player-link" href={`${fileHref}?version=${encodeURIComponent(version.id)}`} target="_blank" rel="noopener noreferrer"><Icon name="file-pdf" size={14} /> Open</a>
-                  {" · "}
-                  <a className="player-link" href={`${fileHref}?version=${encodeURIComponent(version.id)}&download=1`} download><Icon name="download" size={14} /> Download</a>
-                </dd>
-              </div>
-            ))}
-          </dl>
         </Card>
       )}
       <Card>
@@ -342,8 +317,6 @@ export function CvReviewDetail({ review, now, generatorUrl = "", generatorLink =
           <Checkbox name="heightChecked" label={HEIGHT_CHECK_LABEL} description="Logged in the CV history with your name and the time." checked={heightChecked} disabled={busy} onChange={event => setHeightChecked(event.target.checked)} />
         </> : null}
       </ConfirmModal>}
-      {dialog === "regenerate" && <ConfirmModal open title="Regenerate the CV?" description={CV_REGENERATE_HELP} confirmLabel="Regenerate" busy={busy} error={dialogError}
-        onClose={closeDialog} onConfirm={() => { void send(`/api/cv-review/${id}/regenerate`, { headers: { "content-type": "application/json" }, body: "{}" }, "The CV could not be regenerated.", setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "decline" && <ReasonModal open title="Decline the CV update" label="Note for the player" help="Say why the CV stays as it is. The player reads this note in the portal." placeholder="For example: your CV already shows this club." maxLength={CV_UPDATE_NOTE_MAX} confirmLabel="Decline" busy={busy} error={dialogError}

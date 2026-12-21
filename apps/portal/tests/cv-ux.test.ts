@@ -111,8 +111,9 @@ test("6: the Fail-the-check modal shows helper text and reason chips that fill t
 
 test("7: Next step comes before the CV details, and the result alerts sit under the actions", async () => {
   const source = await readFile("src/components/cv-review-detail.tsx", "utf8");
-  const next = source.indexOf(">Next step<"), info = source.indexOf(">CV</h2>"), history = source.indexOf(">History<");
-  assert.ok(next > 0 && next < info && info < history, "Next step, then CV, then History");
+  // Issue #695: the first card is titled Next step, or Generate & Upload CV when the page offers the CV Generator link and the upload; the CV card is now CV & Versions.
+  const next = source.indexOf('"Next step"'), info = source.indexOf("CV &amp; Versions</h2>"), history = source.indexOf(">History<");
+  assert.ok(next > 0 && next < info && info < history, "Next step, then CV & Versions, then History");
   const actions = source.lastIndexOf("cv-card__actions", source.indexOf("{(error || notice) &&"));
   assert.ok(actions > next && actions < source.indexOf("{(error || notice) &&"), "the alerts follow the buttons");
 });

@@ -1,5 +1,6 @@
 import { ANONYMISED_NAME, EXPORT_FORMAT, EXPORT_RATE_LIMIT, PRIVACY_COPY, PRIVACY_VERSION, anonymisedEmail, exportFileName, playerAnswers, receiptNames } from "@/lib/privacy";
 import type { DeletionStatus } from "@/lib/privacy";
+import { isPublicPhotoKey } from "@/lib/cv-answers";
 import { clearPasswordStatements } from "./credentials";
 import { readGuardian } from "./guardian";
 import { anonymiseSubmissionStatement, deleteFilesUnder } from "./on-hold-purge";
@@ -207,8 +208,12 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
   if (request.role !== "player") throw new PrivacyError("Only player accounts can be anonymised here.", 409);
   if (!deps.files) throw new PrivacyError("Files cannot be deleted right now. Try again later.", 503);
   const accountId = request.account_id, { submissionIds, contactIds, videoIds } = await ownership(database, accountId);
-  try { for (const prefix of personalPrefixes(submissionIds, contactIds)) await deleteFilesUnder(deps.files, prefix); }
-  catch { log("privacy_anonymise_files_failed"); throw new PrivacyError("Some files could not be deleted, so nothing was changed. Try again.", 500); }
+  try {
+    for (const prefix of personalPrefixes(submissionIds, contactIds)) await deleteFilesUnder(deps.files, prefix);
+    // Issue #695: the public copy of the CV form photo lives under `cv-photos/<uuid>`, not in a folder of the player's own, so its key is read from the answers row.
+    const publicKeys = (await rowsIn<{ public_photo_key: string }>(database, "SELECT public_photo_key FROM player_cv_answers WHERE contact_id IN (?ids) AND public_photo_key IS NOT NULL", contactIds)).map(row => row.public_photo_key).filter(isPublicPhotoKey);
+    if (publicKeys.length) await deps.files.delete(publicKeys);
+  } catch { log("privacy_anonymise_files_failed"); throw new PrivacyError("Some files could not be deleted, so nothing was changed. Try again.", 500); }
 
   const at = new Date((deps.now ?? Date.now)()).toISOString(), subs = marks(submissionIds), contacts = marks(contactIds), videos = marks(videoIds);
   const inSubs = (sql: string) => submissionIds.length ? [database.prepare(sql.replace("(?ids)", `(${subs})`)).bind(...submissionIds)] : [];
@@ -224,7 +229,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     // Issue #337, PR D: the plan versions point to letter PDFs under letters/<submission>/, deleted above with the rest of the prefix.
     ...inSubs("DELETE FROM plan_versions WHERE submission_id IN (?ids)"),
     ...inContacts(`UPDATE player_contacts SET first_name = '', last_name = '', email = '', contact_json = '{}', updated_at = '${at}' WHERE contact_id IN (?ids)`),
-    ...inContacts("UPDATE player_cv_answers SET answers = '{}', submitted_answers = NULL WHERE contact_id IN (?ids)"),
+    ...inContacts("UPDATE player_cv_answers SET answers = '{}', submitted_answers = NULL, public_photo_key = NULL WHERE contact_id IN (?ids)"),
     ...inContacts(`UPDATE player_cvs SET player_name = '${ANONYMISED_NAME}', file_key = NULL, file_name = NULL, review_url = NULL, updated_at = '${at}' WHERE contact_id IN (?ids)`),
     ...inContacts("DELETE FROM player_cv_versions WHERE contact_id IN (?ids)"),
     ...inContacts("UPDATE player_cv_events SET note = NULL, height_check = NULL WHERE contact_id IN (?ids)"),

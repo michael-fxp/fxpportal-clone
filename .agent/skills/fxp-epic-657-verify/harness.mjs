@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { GENERATOR_URL, GHL_SWITCH_SQL, LOCAL_DB, NAME_MARK, PREFIX, STAGING_DB, STAGING_URL, classify, ghlSwitchRefusal, isReadOnlySql } from "./lib.mjs";
+import { GHL_SWITCH_SQL, LOCAL_DB, NAME_MARK, PREFIX, STAGING_DB, STAGING_URL, classify, ghlSwitchRefusal, isReadOnlySql } from "./lib.mjs";
 import { CLEANUP_COLUMNS_SQL, FOREIGN_KEYS_SQL, ACCOUNTS_SQL, SUBMISSIONS_SQL, cleanupSql, cleanupTargets, r2Prefixes } from "./cleanup.mjs";
 import { blurPage } from "./page-scripts.mjs";
 
@@ -169,10 +169,8 @@ export async function startServer({ port, mode = "dead", stubPort, logPath, step
   if (keyPresent()) throw new Error("a dotenvx key is present (apps/portal/.env.keys or DOTENV_PRIVATE_KEY*): with it `pnpm dev` talks to live GHL, mail and payments. Refusing.");
   if (listening(port).length) throw new Error(`port ${port} is taken by a process this run did not start; pass --port <free port>. Never stop someone else's server.`);
   const base = mode === "stub" ? `http://127.0.0.1:${port}` : `http://localhost:${port}`, original = join(REPO, ".agent/skills/fxp-qa/scripts/dev-no-key.sh");
-  // A temp copy of dev-no-key.sh with the edits this run needs, each checked: the CV Generator address (the script's http://localhost one is not an https address, so the page would hide Open CV Generator;
-  // the address here is a made-up https one that Playwright answers itself and that nothing resolves), and in "stub" mode the GHL stub and read-write switch.
-  const text = readFileSync(original, "utf8"), edits = [["CV_GENERATOR_URL=http://localhost:$port/", `CV_GENERATOR_URL=${GENERATOR_URL}`],
-    ...(mode === "stub" ? [["GHL_READ_ONLY=true", "GHL_READ_ONLY=false"], ["GHL_API_BASE=http://127.0.0.1:9", `GHL_API_BASE=http://127.0.0.1:${stubPort}`], ["APP_URL=http://localhost:$port", "APP_URL=http://127.0.0.1:$port"]] : [])];
+  // A temp copy of dev-no-key.sh with the edits this run needs, each checked: in "stub" mode the GHL stub and read-write switch. (Issue #695: the CV Generator address is no longer an env value, so there is no edit for it.)
+  const text = readFileSync(original, "utf8"), edits = mode === "stub" ? [["GHL_READ_ONLY=true", "GHL_READ_ONLY=false"], ["GHL_API_BASE=http://127.0.0.1:9", `GHL_API_BASE=http://127.0.0.1:${stubPort}`], ["APP_URL=http://localhost:$port", "APP_URL=http://127.0.0.1:$port"]] : [];
   let changed = text;
   for (const [from, to] of edits) { if (!changed.includes(from)) throw new Error(`dev-no-key.sh no longer has "${from}", which this run rewrites.`); changed = changed.replace(from, to); }
   const temp = mkdtempSync(join(tmpdir(), "fxp-e657-server-")), script = join(temp, "dev-e657.sh");
