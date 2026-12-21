@@ -127,6 +127,39 @@ test("focus goes back to the button that asked, after an answer and after Esc", 
   } finally { await page.unmount(); }
 });
 
+/** A dropdown: its opener names the menu with `aria-controls`; choosing the option closes the menu and asks. */
+function MenuAsker({ answers }: { answers: boolean[] }) {
+  const askConfirm = useConfirm();
+  const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <button type="button" aria-controls="access-menu" aria-expanded={open} onClick={() => setOpen(true)}>Workspace access</button>
+      {open && <div id="access-menu" role="group"><button type="button" onClick={() => { setOpen(false); void askConfirm(SAMPLE).then(answer => { answers.push(answer); }); }}>Editor</button></div>}
+    </>
+  );
+}
+
+test("asked from a menu option that closes, focus goes back to the control that opened the menu, not the page", async () => {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container), answers: boolean[] = [];
+  await act(async () => root.render(<ConfirmProvider><MenuAsker answers={answers} /></ConfirmProvider>));
+  const opener = container.querySelector<HTMLButtonElement>("[aria-controls]")!;
+  try {
+    await act(async () => { opener.click(); });
+    const option = [...container.querySelectorAll("button")].find(button => button.textContent === "Editor")!;
+    option.focus();
+    await act(async () => { option.click(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    assert.ok(document.body.querySelector('[role="dialog"]'), "the question is open");
+    assert.equal(container.querySelector("#access-menu"), null, "the menu closed");
+    await act(async () => { document.activeElement?.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    assert.deepEqual(answers, [false]);
+    assert.equal(document.activeElement, opener, "focus is on Workspace access, not on the page");
+  } finally { await act(async () => { root.unmount(); container.remove(); }); }
+});
+
 test("only one dialog is open at a time: a question asked meanwhile is answered false and the open one stays", async () => {
   const page = await mount({ options: SAMPLE, label: "First" }, { options: { title: "Tick VAT?", confirmLabel: "Tick VAT" }, label: "Second" });
   try {
