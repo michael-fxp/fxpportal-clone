@@ -1,21 +1,14 @@
-// #653, #654 and #655: the CV loop on the real pages. The player fills the CV form and sends it; the admin opens the generator (a stub page answers its address), uploads the PDF; the player gets the
-// in-app notice, asks for a change, the admin uploads again; an invited player and a guardian get theirs. The generator's own page is never loaded: Playwright answers its (made-up) address.
+// #653, #654 and #655: the CV loop on the real pages. The player fills the CV form and sends it; the admin sees the CV Generator link (Copy, Open; issue #695 replaced the token handoff) and uploads the PDF;
+// the player gets the in-app notice, asks for a change, the admin uploads again; an invited player and a guardian get theirs. The generator's own page is never loaded: the check never opens the link.
 import { GENERATOR_URL, accountId, contactId, textPdf } from "../lib.mjs";
 import { openSession, quote, short, textOf, visit } from "../harness.mjs";
 
 export const scene = { id: "cv", scopes: ["653", "654", "655", "signed-out"], rows: [
   "653-ac1", "653-ac2", "653-ac3", "653-ac4", "654-ac1", "654-ac2", "654-ac3", "654-ac4", "655-ac1", "655-ac2", "655-ac3", "655-ac4", "655-ac5"] };
 
-const GENERATOR_HOST = new URL(GENERATOR_URL).hostname, GENERATOR_ORIGIN = new URL(GENERATOR_URL).origin; // futxperform.com: the handoff only talks to that origin
 /** The first bytes of a JPEG: the portal reads the type from them. */
 const JPEG_STUB = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1]);
 const ABOUT = "Left-footed centre back who wins the first ball, steps into midfield with the ball and organises the back line. Comfortable in a back three or four. Looking for regular senior minutes abroad with a club that plays out from the back and trusts young players.";
-const STUB_PAGE = `<!doctype html><html><body><p id="state">waiting</p><script>
-  window.received = [];
-  window.addEventListener("message", event => { window.received.push({ origin: event.origin, data: event.data }); document.getElementById("state").textContent = "token"; });
-  setTimeout(() => { if (window.opener) window.opener.postMessage({ type: "cv-ready" }, "*"); }, 300);
-</script></body></html>`;
-
 /** Opens the bell for an Ardia shot (the button's name starts with Notifications; Ardia's name match is not used for it). Opens a list only. */
 const BELL_OPEN = `document.querySelector('button[aria-label^="Notifications"]')?.click()`;
 const notices = (d1, slot, kind) => d1.read(`SELECT kind, title, body, href, read_at FROM notifications WHERE account_id = ${quote(accountId(slot))}${kind ? ` AND kind = ${quote(kind)}` : ""} ORDER BY created_at`);
@@ -58,17 +51,20 @@ async function fillAndSend(page) {
   await page.locator("#main").getByText("The team is preparing your CV.").waitFor({ timeout: 30_000 });
 }
 
-/** Open CV Generator: the stub page answers the generator's address, the click opens it, the token comes by postMessage. Answers what the tab received, its address, and the token route's status. */
-async function handoff(admin) {
-  const { context, page } = admin;
-  // Every request to the generator's host is answered here, whatever it asks for: nothing reaches the real site.
-  if (!context.e657Generator) { context.e657Generator = true; await context.route(url => url.hostname === GENERATOR_HOST, route => route.fulfill({ status: 200, contentType: "text/html", body: STUB_PAGE })); }
-  const tokenResponse = page.waitForResponse(res => /\/generator-token$/.test(res.url()), { timeout: 30_000 });
-  const [tab] = await Promise.all([context.waitForEvent("page"), page.getByRole("button", { name: "Open CV Generator" }).click()]);
-  await tab.locator("#state").filter({ hasText: "token" }).waitFor({ timeout: 20_000 });
-  const received = await tab.evaluate(() => window.received), url = tab.url();
-  await tab.close();
-  return { received, url, tokenStatus: (await tokenResponse).status() };
+/** The CV Generator link on the page (issue #695): the read-only field, Copy and Open, and none of the controls it replaced. Answers the checks and the link. */
+async function linkChecks(page) {
+  const url = await page.getByRole("textbox", { name: "CV Generator link (team only)" }).inputValue().catch(() => "");
+  const open = page.getByRole("link", { name: "Open the CV Generator link" });
+  const gone = [];
+  for (const name of ["Open CV Generator", "Regenerate CV", "Generate FXP CV", "Download photo", "More CV actions"]) {
+    const count = (await page.getByRole("button", { name }).count()) + (await page.getByRole("link", { name }).count()) + (await page.getByRole("menuitem", { name }).count());
+    if (count) gone.push(name);
+  }
+  return { url, parts: [
+    { label: "the CV Generator link is shown, read-only, and starts with the generator page and ?cv=", ok: url.startsWith(`${GENERATOR_URL}?cv=`), note: url.replace(/\?.*$/, "") },
+    { label: "Copy and Open are there; Open opens a new tab on the same link", ok: (await page.getByRole("button", { name: "Copy" }).count()) === 1 && (await open.getAttribute("target")) === "_blank" && (await open.getAttribute("href")) === url },
+    { label: "Open CV Generator, Regenerate CV, Download photo and the More CV actions menu are gone", ok: gone.length === 0, note: gone.join(", ") || "none found" },
+  ] };
 }
 
 /** Chooses the PDF, ticks the height flag when the page asks for it and presses Upload PDF. Answers the upload request's URL and whether the page said Saved. */
@@ -104,44 +100,31 @@ export async function run(ctx) {
     const parts = [{ label: "the player sent the CV form (D1: For Review)", ok: facts.sent && status() === "for_review", note: facts.sentError ?? `status ${status()}` }];
     try {
       await visit(admin, review);
-      const page = admin.page, steps = page.getByRole("list", { name: "CV Generator steps" }).getByRole("listitem");
-      const texts = await steps.allInnerTexts();
-      parts.push({ label: "steps 1 and 2 are Open CV Generator and Upload the generated PDF, in that order", ok: texts.length === 2 && /Open CV Generator/.test(texts[0]) && /Upload the generated PDF/.test(texts[1]), note: texts.map(text => text.replace(/\s+/g, " ").slice(0, 40)).join(" | ") });
+      const page = admin.page, link = await linkChecks(page);
+      parts.push(...link.parts.slice(0, 2));
       const names = await page.locator("main").evaluate(main => [...main.querySelectorAll("button, a[href]")].map(el => (el.innerText || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ")).filter(Boolean));
-      const at = names.indexOf("Open CV Generator"), up = names.indexOf("Upload PDF");
-      parts.push({ label: "no other action sits above Open CV Generator, and Upload PDF follows it", ok: at >= 0 && up > at && names.slice(0, at).every(name => /^(More CV actions|Open Player Detail)$/.test(name)), note: `above: ${names.slice(0, at).join(", ").slice(0, 80) || "nothing"}` });
+      const at = names.indexOf("Copy"), up = names.indexOf("Upload PDF");
+      parts.push({ label: "no other action sits above Copy, and Upload PDF follows it", ok: at >= 0 && up > at && names.slice(0, at).every(name => /^(Open Player Detail)$/.test(name)), note: `above: ${names.slice(0, at).join(", ").slice(0, 80) || "nothing"}` });
       parts.push({ label: "no Approve button (the admin cannot approve before an upload)", ok: (await page.getByRole("button", { name: "Approve" }).count()) === 0 });
-      const regenerate = { main: await page.getByRole("button", { name: "Regenerate CV" }).count() };
-      await page.getByRole("button", { name: "More CV actions" }).click();
-      regenerate.menu = await page.getByRole("menuitem", { name: "Regenerate CV" }).count();
-      await page.keyboard.press("Escape");
-      parts.push({ label: "Regenerate CV is only in the More CV actions menu", ok: regenerate.main === 0 && regenerate.menu === 1, note: `main ${regenerate.main}, menu ${regenerate.menu}` });
-      const shots = [...await ctx.ev.shot({ issue: "653", label: "admin-for-review", as: "admin", path: review, full: true }),
-        ...await ctx.ev.shot({ issue: "653", label: "admin-more-actions", as: "admin", path: review, steps: [{ click: { role: "button", name: "More CV actions" } }] })];
-      ctx.row("653-ac1", parts.filter(part => !/Regenerate/.test(part.label)), shots.slice(0, 4));
-      ctx.row("653-ac4", [parts[0], parts.at(-1)], shots.slice(4));
+      parts.push(link.parts[2]);
+      const shots = await ctx.ev.shot({ issue: "653", label: "admin-for-review", as: "admin", path: review, full: true });
+      ctx.row("653-ac1", parts.slice(0, -1), shots);
+      ctx.row("653-ac4", [parts[0], parts.at(-1)], []);
     } catch (error) { ctx.row("653-ac1", [...parts, { label: "the review page was read", ok: false, note: short(error) }], []); }
   }
 
-  // ---- #653 AC2: Open CV Generator ----
+  // ---- #653 AC2 (issue #695): the CV Generator link carries the answers and a public photo URL that loads with no cookie ----
   {
     const parts = [];
     try {
       await visit(admin, review);
-      const shot = await handoff(admin);
-      const token = shot.received[0]?.data?.token ?? "";
-      parts.push({ label: "the token route answered 200", ok: shot.tokenStatus === 200, note: `HTTP ${shot.tokenStatus}` });
-      parts.push({ label: "the generator tab got the token once, by message", ok: shot.received.length === 1 && shot.received[0].data?.type === "cv-token" && token.length > 20 });
-      parts.push({ label: "the token is never in the address", ok: /#portal-launch$/.test(shot.url) && !!token && !shot.url.includes(token), note: shot.url.replace(/[?#].*$/, "") });
-      const data = await admin.api("POST", "/api/cv-generator/data", { token }, { origin: GENERATOR_ORIGIN });
-      const text = JSON.stringify(data.json ?? {});
-      parts.push({ label: "the generator data holds the player's answers", ok: data.status === 200 && /E657 Verify Ann/.test(text) && /Philippines/.test(text) && /Manila/.test(text), note: `HTTP ${data.status}, keys ${Object.keys(data.json ?? {}).join(",").slice(0, 80)}` });
-      const photo = data.json?.photo, answers = d1.read(`SELECT submitted_answers AS a FROM player_cv_answers WHERE contact_id = ${quote(ann)}`)[0]?.a ?? "";
-      const fetched = typeof photo === "string" && /\/api\/cv-generator\/photo\/[0-9a-f]+\?sig=/.test(photo) ? await admin.api("GET", new URL(photo).pathname + new URL(photo).search) : null;
-      parts.push({ label: "and the photo, as a signed address that serves the photo", ok: fetched?.status === 200, note: `D1 photoFileId ${/"photoFileId":"[^"]+"/.test(answers) ? "set" : "missing"}, payload photo ${photo === null ? "null" : typeof photo === "string" ? "a signed address" : "absent"}, fetch ${fetched ? `HTTP ${fetched.status}` : "not tried"}` });
-      const again = await admin.api("POST", "/api/cv-generator/data", { token }, { origin: GENERATOR_ORIGIN });
-      parts.push({ label: "the token works once (a second redeem answers 401)", ok: again.status === 401, note: `HTTP ${again.status}` });
-    } catch (error) { parts.push({ label: "the generator handoff ran", ok: false, note: short(error) }); }
+      const { url } = await linkChecks(admin.page), payload = JSON.parse(new URL(url).searchParams.get("cv") ?? "{}"), photo = payload?.personal?.photo ?? "";
+      const text = JSON.stringify(payload);
+      parts.push({ label: "the link holds the player's answers", ok: /E657 Verify Ann/.test(text) && /Philippines/.test(text) && /Manila/.test(text), note: `keys ${Object.keys(payload).join(",").slice(0, 80)}` });
+      parts.push({ label: "the photo in the link is a public address under /cv-photos/ (no signature, no token)", ok: /\/cv-photos\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(photo), note: photo ? new URL(photo).pathname : "no photo in the link" });
+      const fetched = photo ? await fetch(new URL(new URL(photo).pathname, admin.page.url())).catch(() => null) : null;
+      parts.push({ label: "and it loads with no cookie", ok: fetched?.status === 200 && /^image\//.test(fetched.headers.get("content-type") ?? ""), note: fetched ? `HTTP ${fetched.status} ${fetched.headers.get("content-type")}` : "not tried" });
+    } catch (error) { parts.push({ label: "the CV Generator link was read", ok: false, note: short(error) }); }
     ctx.row("653-ac2", parts, []);
   }
 
@@ -228,10 +211,8 @@ export async function run(ctx) {
       await visit(admin, review);
       const page = admin.page;
       parts.push({ label: "the page shows the player's note", ok: (await page.getByRole("status").filter({ hasText: "The player asked for a change" }).getByText("Change my position to LB.").count()) > 0 });
-      const texts = await page.getByRole("list", { name: "CV Generator steps" }).getByRole("listitem").allInnerTexts();
-      parts.push({ label: "then Open CV Generator and Upload the generated PDF", ok: texts.length === 2 && /Open CV Generator/.test(texts[0]) && /Upload the generated PDF/.test(texts[1]) });
-      const shot = await handoff(admin);
-      parts.push({ label: "the generator gets its token in For Revision too (the route answers 200)", ok: shot.tokenStatus === 200 && shot.received.length === 1, note: `HTTP ${shot.tokenStatus}` });
+      const link = await linkChecks(page);
+      parts.push(...link.parts, { label: "and Upload PDF", ok: (await page.getByRole("button", { name: "Upload PDF" }).count()) === 1 });
     } catch (error) { parts.push({ label: "the For Revision page was read", ok: false, note: short(error) }); }
     ctx.row("654-ac2", parts, await ctx.ev.shot({ issue: "654", label: "admin-for-revision", as: "admin", path: review, full: true }));
   }

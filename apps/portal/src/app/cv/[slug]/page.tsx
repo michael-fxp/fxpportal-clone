@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "CV · FUTXPERFORM", robots: { index:
 
 /**
  * Issue #182: stable hosted CV page `/cv/<id>` for clubs and partners.
- * Always serves the latest approved CV version so links already sent stay up to date when the CV regenerates.
+ * Always serves the latest approved CV version so links already sent stay up to date when the CV is replaced.
  * Portal-generated FXP CVs contain no personal contact details and are served directly; legacy CVs fall back to the confirmed redacted copy, and a staff-attached image-only CV is shown as it is (`hostedCv`).
  */
 async function hostedState(id: string): Promise<"available" | "unavailable" | "missing"> {
