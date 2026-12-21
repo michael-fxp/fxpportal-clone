@@ -341,7 +341,7 @@ function fakeAccount(env: ReleaseEnv, options: AccountOptions = {}) {
 }
 const fakeFetch = (routes: Record<string, { status: number; body: string }>, seen: { url: string; init?: RequestInit }[] = []): typeof fetch => (async (url: string | URL | Request, init?: RequestInit) => {
   seen.push({ url: String(url), init });
-  const route = Object.entries(routes).find(([path]) => String(url).endsWith(path));
+  const route = Object.entries(routes).find(([path]) => String(url).split("?")[0].endsWith(path));
   if (!route) throw new Error("no route");
   return new Response(route[1].body, { status: route[1].status });
 }) as typeof fetch;
@@ -609,6 +609,7 @@ test("smoke passes a healthy release and sends the signed event only with the se
   assert.match(result.markdown, /\| 15-minute payment-jobs run \| INFO \| manual: /);
   for (const secret of [SECRET, "access-secret-value"]) assert.equal(result.markdown.includes(secret), false, "no secret is printed");
   assert.ok(withSecret.seen.every(call => call.url.startsWith(PORTAL_ADDRESS.production)), "production's own address");
+  assert.equal(withSecret.seen.find(call => new URL(call.url).pathname === "/api/health")?.url, `${PORTAL_ADDRESS.production}/api/health?check=${NOW}`, "health is read past the edge cache");
   assert.ok(withSecret.seen.every(call => new Headers(call.init?.headers).get("CF-Access-Client-Id") === "id-value"), "the Access headers go with every request");
   const without = smokeFetch(live);
   const plain = await smoke("production", { ...deps, fetch: without.fetchImpl, webhookSecret: undefined, run: undefined });
