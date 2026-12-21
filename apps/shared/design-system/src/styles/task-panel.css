@@ -27,6 +27,7 @@
 .ds-media-strip--grid>.ds-media--square .ds-media__tile{aspect-ratio:16/9}
 .modal__footer.modal__footer--end{flex-direction:column;align-items:flex-end;gap:var(--space-3)}
 .modal__footer--end>*{flex:none}
+.modal__actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-3)}
 .modal__footer--end>.fxp-alert{align-self:stretch;margin:0}
 /* ds-allow-hardcode: #fff is the light modal surface (modal.css), the fallback where --surface is not set. */
 .modal--panel .modal__footer{margin:24px -24px -24px;padding:16px 24px;border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent);position:sticky;bottom:0;z-index:1;background:var(--surface,#fff)}
@@ -35,4 +36,30 @@
 .ds-media--playable .ds-media__neutral{align-items:flex-start;justify-content:flex-end}
 .ds-media--playable .ds-media__neutral>svg{display:none}
 /* ds-allow-hardcode: the play chip is a dark scrim with a white glyph over any frame, as .ds-media__play and .ds-media__duration in review.css. */
-.ds-media-strip--grid .ds-media__play,.ds-file-card .ds-media__play{inset:auto;top:50%;left:50%;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;filter:none;transform:translate(-50%,-50%)}
+.ds-media-strip--grid .ds-media__play,.ds-file-card .ds-media__play,.ds-carousel .ds-media__play{inset:auto;top:50%;left:50%;width:36px;height:36px;border-radius:50%;background:rgba(0,0,0,.62);color:#fff;filter:none;transform:translate(-50%,-50%)}
+/* Issue #700: the section head with an aside (Media: Download all and the arrows; Deliverables: its note), the media carousel and the Deliverables rows. Semantic tokens only. */
+.modal-section__head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-3);min-width:0}
+.modal-section__aside{display:flex;align-items:center;flex:none;gap:var(--space-2);color:var(--muted);font-size:13px;line-height:20px}
+.ds-carousel{display:flex;gap:12px;margin:-4px;padding:4px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scrollbar-width:none}
+.ds-carousel::-webkit-scrollbar{display:none}
+.ds-carousel>.ds-media{flex:0 0 144px;width:144px;scroll-snap-align:start}
+.ds-carousel>.ds-media--square .ds-media__tile{aspect-ratio:16/9}
+.ds-deliverables{display:flex;flex-direction:column;margin:0;padding:0;overflow:hidden;list-style:none;border:1px solid var(--line);border-radius:10px;background:var(--surface-subtle)}
+.ds-deliverable{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-2) var(--space-3);padding:var(--space-3) var(--space-4)}
+.ds-deliverable+.ds-deliverable{border-top:1px solid var(--line)}
+.ds-deliverable__icon{display:inline-flex;color:var(--muted)}
+.ds-deliverable--uploaded .ds-deliverable__icon{color:var(--accent)}
+.ds-deliverable__main{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ds-deliverable__title,.ds-deliverable__status{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px var(--space-2);margin:0;font-size:13px;line-height:20px}
+.ds-deliverable__name{color:var(--ink);font-weight:600}
+.ds-deliverable__formats{color:var(--muted);font-weight:400}
+.ds-deliverable__state{color:var(--muted);font-size:12px;font-weight:500}
+.ds-deliverable--uploaded .ds-deliverable__state{color:var(--success)}
+.ds-deliverable__detail{min-width:0;overflow:hidden;color:var(--muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}
+.ds-deliverable__main .wizard-track{margin-top:var(--space-1)}
+.ds-deliverable__actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:var(--space-2)}
+.ds-deliverable__extra{grid-column:1/-1;min-width:0}
+.ds-deliverable__link{display:flex;align-items:center;gap:var(--space-2)}
+.ds-deliverable__link>.wizard-field{flex:1;min-width:0}
+.ds-deliverable__error{grid-column:1/-1;margin:0;color:var(--error);font-size:13px;line-height:20px}
+@media(max-width:560px){.ds-deliverable{grid-template-columns:auto minmax(0,1fr)}.ds-deliverable__actions{grid-column:1/-1;justify-content:flex-start}}

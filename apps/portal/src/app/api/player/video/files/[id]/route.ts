@@ -5,13 +5,13 @@ import { db } from "@/server/db";
 import { ghlConfig } from "@/server/ghl";
 import { ownContactFromD1, resolveOwnContact } from "@/server/own-contact";
 import { workOpenFor } from "@/server/invoice-details";
-import { footageKeyFor, footageNotFound, serveFootage } from "@/server/video-files";
+import { footageFor, footageNotFound, serveFootage } from "@/server/video-files";
 import type { FootageViewer } from "@/server/video-files";
 import { can } from "@/lib/permissions";
 
 /**
  * Opens an uploaded photo or clip (issue #88). The owning player (from the session's contact, never the URL), an admin, or the video's assigned editor; everyone else, signed out included,
- * gets the same 404 as a missing file, so a file ID tells nothing.
+ * gets the same 404 as a missing file, so a file ID tells nothing. `?download=1` saves it as an attachment, under its stored name when it has one (issue #699: an editor's item, `<Player>_<Item>_Rev<n>.<ext>`).
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -30,7 +30,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     } else if (canManageVideos(user)) viewer = { kind: "admin" };
     else if (canUseEditingBoard(user)) viewer = { kind: "editor", id: user.id };
     if (!viewer) return footageNotFound();
-    return await serveFootage(await cvFiles(), await footageKeyFor(database, viewer, (await params).id), request);
+    return await serveFootage(await cvFiles(), await footageFor(database, viewer, (await params).id), request);
   } catch {
     console.error(JSON.stringify({ event: "video_file_failed" }));
     return footageNotFound();

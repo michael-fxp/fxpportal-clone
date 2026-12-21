@@ -99,7 +99,7 @@ test.describe("an admin", () => {
 const NOW = "2026-11-20T10:00:00.000Z";
 const adminVideo = (id: string, status = "admin_review") => ({
   id, assignedEditorId: null, contactId: `c-${id}`, playerName: `Pia ${id}`, status, editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "Header goal", clipNote: "", missingFilesNote: null,
-  revisionCount: 0, latestNote: null, photos: [], clips: [], finalUrl: "", capcutUrl: "",
+  revisionCount: 0, latestNote: null, photos: [], photoNames: [], clips: [], clipNames: [], deliverables: [], finalUrl: "", capcutUrl: "",
 });
 const notice = (id: string, href: string, title = `Notice ${id}`, readAt: string | null = null, createdAt = NOW) => ({ id, kind: "video_submitted", title, body: null, href, createdAt, readAt });
 type Feed = { unread: number; items: ReturnType<typeof notice>[]; sound: boolean };

@@ -19,6 +19,7 @@ import { GET as activityRoute } from "../src/app/api/videos/[id]/activity/route"
 import type { VideoActivity } from "../src/lib/video";
 import { POST as inviteUser } from "../src/app/api/users/route";
 import { applyMigrationFile, carryOverPasswords, openPortalDb } from "./portal-db";
+import { attachItems } from "./video-items";
 
 /*
  * The staff side of plan 0076 through the real route handlers, with real session cookies from a local D1. A guard on global fetch records anything that tries to leave the process,
@@ -85,6 +86,12 @@ test("a full staff run: review to missing files, assign, start, final, return, f
 
       assert.equal((await post("start", "v", carla)).status, 200);
       assert.equal(await statusOf(database, "v"), "editing");
+      const incomplete = await post("final", "v", carla, { finalUrl: "https://example.com/first.mp4", capcutUrl: "https://example.com/capcut" });
+      assert.equal(incomplete.status, 409, "the IG Reel, IG Thumbnail and YouTube Cover are not there yet");
+      assert.equal((await incomplete.json() as { error: string }).error, "Add the IG Reel, IG Thumbnail and YouTube Cover before sending for final check.");
+      assert.equal(await statusOf(database, "v"), "editing");
+      assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE video_id='v' AND kind IN ('final','capcut')").first<{ n: number }>())?.n, 0, "a refused send saves nothing");
+      await attachItems(database, "v");
       const bad = await post("final", "v", carla, { finalUrl: "not a link" });
       assert.equal(bad.status, 400, "text that is not a link is refused");
       assert.match((await bad.json() as { error: string }).error, /http:\/\/ or https:\/\//);
@@ -202,6 +209,7 @@ test("a wrong move and a double click answer an error and change nothing (accept
       assert.equal((await database.prepare("SELECT count(*) n FROM player_video_files WHERE video_id='v' AND kind<>'photo'").first<{ n: number }>())?.n, 0);
 
       await database.prepare("UPDATE player_videos SET status='editing', assigned_editor_id='carla' WHERE id='v'").run();
+      await attachItems(database, "v");
       const [first, second] = await Promise.all([post("final", "v", carla, { finalUrl: "https://example.com/a", capcutUrl: "https://example.com/c" }), post("final", "v", carla, { finalUrl: "https://example.com/b", capcutUrl: "https://example.com/c" })]);
       assert.deepEqual([first.status, second.status].sort(), [200, 409], "a double click: one wins, the other is a 409");
       assert.equal(await eventCount(database, "v"), 1, "one event");
@@ -600,6 +608,7 @@ test("competing handovers and stale editor writes guard owner on events, files a
     for (const action of ["start", "final", "capcut"] as const) {
       const status = action === "start" ? "ready_for_editing" : "editing";
       await seedVideo(database, action, status, "carla");
+      if (action === "final") await attachItems(database, action);
       const wrapped = beforeBatch(database, () => assignEditor(database, action, boss, handover("dan", "carla", status)));
       const editor = { kind: "editor" as const, id: "carla" };
       await assert.rejects(action === "start" ? startEditing(wrapped, action, editor) : action === "final" ? submitFinal(wrapped, action, editor, { finalUrl: "https://example.com/stale", capcutUrl: "https://example.com/stale" }) : saveCapcut(wrapped, action, editor, "https://example.com/stale"), /not at that step/);

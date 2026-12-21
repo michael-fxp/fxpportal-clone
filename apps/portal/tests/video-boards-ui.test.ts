@@ -4,6 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ConfirmProvider } from "@fxp/design-system";
 import { EagerPlayerDetailView as PlayerDetailView } from "./player-detail-eager-parts";
 import { ADMIN_DROPS, EDITOR_DROPS, VideoAdminBoardView, VideoEditorBoardView, dropFor } from "../src/components/video-boards";
 import { EditorTaskView, VideoActivityPane, VideoDetail } from "../src/components/video-card-modal";
@@ -17,7 +18,7 @@ Object.assign(globalThis, { React });
 
 const video = (status: AdminVideo["status"], extra: Partial<AdminVideo> = {}): AdminVideo => ({
   id: `v-${status}`, assignedEditorId: null, contactId: `c-${status}`, playerName: `Pia ${status}`, status, editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "Header goal", clipNote: "Jersey 9", missingFilesNote: null, revisionCount: 0, latestNote: null,
-  photos: ["https://example.com/p.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "Header goal clip", timestamps: "0:15 - 0:20 Strong finish", durationSeconds: 75 }], finalUrl: "", capcutUrl: "", ...extra,
+  photos: ["https://example.com/p.jpg"], clips: [{ url: "https://example.com/c.mp4", title: "Header goal clip", timestamps: "0:15 - 0:20 Strong finish", durationSeconds: 75 }], finalUrl: "", capcutUrl: "", photoNames: [""], clipNames: [""], deliverables: [], ...extra,
 });
 const admin = (videos: AdminVideo[], editors = [{ id: "e", name: "Carla" }]) => renderToStaticMarkup(createElement(VideoAdminBoardView, { videos, editors, onChanged: () => undefined }));
 const editor = (videos: AdminVideo[]) => renderToStaticMarkup(createElement(VideoEditorBoardView, { videos, onChanged: () => undefined }));
@@ -25,9 +26,9 @@ const card = (html: string, status: string) => html.slice(html.indexOf(`data-car
 const ALL: AdminVideo["status"][] = ["uploaded", "admin_review", "files_missing", "ready_for_editing", "editing", "final_review", "player_review", "revision", "done"];
 // The modal's left pane, as the admin board and the editor board give it. An editor's video never has the contact, the CV or the missing-files note: the server leaves them out (`listEditingVideos`).
 const adminDetail = (item: AdminVideo, editors = [{ id: "e", name: "Carla" }]) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: item, editors }, onDone: () => undefined }));
-const asEditor = (item: AdminVideo): EditorVideo => ({ id: item.id, playerName: item.playerName, status: item.status, editorName: item.editorName, assignedAt: item.assignedAt, onScreenLabel: item.onScreenLabel, clipNote: item.clipNote, revisionCount: item.revisionCount, latestNote: item.latestNote, photos: item.photos, clips: item.clips, finalUrl: item.finalUrl, capcutUrl: item.capcutUrl });
+const asEditor = (item: AdminVideo): EditorVideo => ({ id: item.id, playerName: item.playerName, status: item.status, editorName: item.editorName, assignedAt: item.assignedAt, onScreenLabel: item.onScreenLabel, clipNote: item.clipNote, revisionCount: item.revisionCount, latestNote: item.latestNote, photos: item.photos, clips: item.clips, finalUrl: item.finalUrl, capcutUrl: item.capcutUrl, photoNames: item.photoNames, clipNames: item.clipNames, deliverables: item.deliverables });
 // The Editor Task Modal's body and footer (portal 0.147.1), without the dialog.
-const editorDetail = (item: AdminVideo) => renderToStaticMarkup(createElement(EditorTaskView, { video: asEditor(item), onDone: () => undefined }));
+const editorDetail = (item: AdminVideo) => renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(EditorTaskView, { video: asEditor(item), onDone: () => undefined })));
 const footerOf = (html: string) => { const from = html.indexOf('<div class="modal__footer modal__footer--end">'); return from < 0 ? "" : html.slice(from); };
 const section = (html: string, title: string) => { const from = html.indexOf(`<h3 class="modal-section__title">${title}</h3>`); return html.slice(from, html.indexOf("</section>", from)); };
 
@@ -113,8 +114,9 @@ test("admin modal: Review has assign and missing files, Final Check has pass and
 
 test("admin modal: the sections in order, every fact and link, CV or No CV, and Open player first (acceptance 10)", () => {
   const html = adminDetail(video("revision", { editorName: "Carla", assignedAt: "2026-11-06T02:00:00.000Z", revisionCount: 2, latestNote: "Trim the intro", cvUrl: "https://example.com/cv.pdf", finalUrl: "https://example.com/f.mp4", capcutUrl: "https://example.com/cc",
-    photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"] }));
-  assert.deepEqual([...html.matchAll(/<h3 class="modal-section__title">([^<]*)<\/h3>/g)].map(match => match[1]), ["Details", "Media", "Actions"]);
+    photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], photoNames: ["", ""],
+    deliverables: [{ item: "final", url: "https://example.com/f.mp4", fileName: "" }, { item: "capcut", url: "https://example.com/cc", fileName: "" }] }));
+  assert.deepEqual([...html.matchAll(/<h3 class="modal-section__title">([^<]*)<\/h3>/g)].map(match => match[1]), ["Details", "Media", "Deliverables (2/5 required)", "Actions"]);
   const details = section(html, "Details");
   assert.ok(details.indexOf('href="/players/c-revision"') > 0 && details.indexOf('href="/players/c-revision"') < details.indexOf("<dl"), "Open player comes first");
   assert.ok(details.includes("Open player"));
@@ -125,26 +127,23 @@ test("admin modal: the sections in order, every fact and link, CV or No CV, and 
   assert.match(details, /<dl class="ds-properties" style="--property-label-width:120px" aria-label="Video details">/, "Details are DS property rows (plan 0106)");
   assert.match(details, /<dt>CV<\/dt><dd><a class="player-link" href="https:\/\/example\.com\/cv\.pdf" target="_blank" rel="noopener noreferrer">Open CV/);
   const links = section(html, "Media");
-  for (const [href, label] of [["https://example.com/f.mp4", "Final video"], ["https://example.com/cc", "CapCut"]]) {
-    assert.ok(links.includes(`aria-label="${label}" title="${href}" data-media-kind="link"`), `${label} is a link tile, not a plain link (plan 0098)`);
-    assert.ok(!links.includes(`<a class="player-link" href="${href}"`), `${label} is not an <a>`);
-  }
   for (const [href, label] of [["https://example.com/p1.jpg", "Photo 1"], ["https://example.com/p2.jpg", "Photo 2"], ["https://example.com/c.mp4", "Clip 1: Header goal clip"]]) {
     assert.ok(links.includes(`aria-label="${label}" title="${href}" data-media-kind="link"`), `${label} is a link thumbnail that opens a preview (issue #88)`);
   }
-  assert.ok(links.indexOf("Photo 1") < links.indexOf("Clip 1") && links.indexOf("Clip 1") < links.indexOf("Final video") && links.indexOf("Final video") < links.indexOf("CapCut"), "photos, clips, final, CapCut in one strip");
+  assert.ok(links.indexOf("Photo 1") < links.indexOf("Clip 1"), "photos, then clips, in one strip");
   assert.equal(links.split('class="ds-media-strip"').length - 1, 1, "one strip");
-  // Retro 1: name and preview title say "Final video" once, for a link and an upload; the caption stays.
-  for (const finalUrl of ["https://example.com/f.mp4", `/api/player/video/files/${"a".repeat(32)}.mp4`]) {
-    const media = section(adminDetail(video("revision", { finalUrl })), "Media");
-    assert.ok(!media.includes("Final video: Final video") && !/Final video: /.test(media), `${finalUrl}: no doubled name`);
-    assert.match(media, /aria-label="Final video"/, `${finalUrl}: name is exactly "Final video"`);
-    assert.ok(media.includes('<span class="ds-media__title" title="Final video">Final video</span>'), `${finalUrl}: caption kept`);
-  }
+  assert.ok(!links.includes("Final video") && !links.includes("CapCut"), "the editor's items are in Deliverables (issue #699)");
+  assert.ok(links.includes('href="/api/videos/v-revision/media.zip" download=""') && links.includes("Download all"), "Download all in the Media heading (issue #697)");
+  const items = section(html, "Deliverables (2/5 required)");
+  assert.ok(items.includes('href="https://example.com/f.mp4" target="_blank" rel="noopener noreferrer" aria-label="Open Final video"') && items.includes('aria-label="Open CapCut"'), "a link opens in a new tab");
+  assert.ok(!items.includes('type="file"') && !items.includes("Remove") && !items.includes("Replace"), "the admin's list is read only");
+  assert.deepEqual([...items.matchAll(/ds-deliverable__name">([^<]*)</g)].map(match => match[1]), ["Final video", "CapCut", "IG Reel", "IG Thumbnail", "YouTube Cover"], "all five, the missing ones Pending");
   assert.ok(links.includes('class="ds-media__title" title="Header goal clip">Header goal clip</span>') && links.includes('class="ds-media__duration">1:15</span>') && links.includes("0:15 - 0:20 Strong finish"), "a clip shows its title, length and timestamps with its thumbnail (issue #88)");
   const bare = section(adminDetail(video("admin_review")), "Details");
   assert.ok(bare.includes("<dt>CV</dt><dd>No CV</dd>") && bare.includes("<dt>Editor</dt><dd>Unassigned</dd>"));
   assert.ok(!bare.includes("<dt>Timeline</dt>") && !bare.includes("<dt>Revisions</dt>") && !bare.includes("<dt>Note</dt>") && !bare.includes("<dt>Missing</dt>"));
+  for (const status of ["uploaded", "admin_review", "files_missing", "ready_for_editing"] as const) assert.ok(!adminDetail(video(status)).includes("Deliverables"), `${status}: nothing to list before the editor has the video`);
+  for (const status of ["editing", "final_review", "player_review", "done"] as const) assert.ok(adminDetail(video(status)).includes("Deliverables (0/5 required)"), `${status}: the five rows`);
 });
 
 test("admin modal: a Missing Files video shows its note once, as Missing, with or without an event note; other statuses keep the last note", () => {
@@ -158,27 +157,24 @@ test("admin modal: a Missing Files video shows its note once, as Missing, with o
   assert.ok(!adminDetail(video("admin_review", { missingFilesNote: "Old note" })).includes("Old note"), "a note from an earlier round is not shown once the video is back in Review");
 });
 
-test("editor modal (portal 0.147.1): Start editing in the footer, Send for final check in the footer with the form in Deliverables, the CapCut replacement at Final check and Player review; the label, clip note and links; no CV, no Missing note, no player link (acceptance 7 and 12)", () => {
+test("editor modal (issue #700): Start editing in the footer, Send for final check in the footer with the five rows above it, Close at the steps after; the label, clip note and links; no CV, no Missing note, no player link (acceptance 7 and 12)", () => {
   const ready = editorDetail(video("ready_for_editing"));
-  assert.ok(footerOf(ready).includes(">Start editing</button>") && !section(ready, "Deliverables"), "To Start: Start editing in the footer, no deliverables");
+  assert.ok(footerOf(ready).includes(">Start editing</button>") && !footerOf(ready).includes("Send for final check"), "To Start: Start editing in the footer");
+  assert.ok(section(ready, "Deliverables (0/5 required)").includes("Pending") && !section(ready, "Deliverables (0/5 required)").includes('type="file"'), "five pending rows, nothing to press");
   for (const status of ["editing", "revision"] as const) {
-    const html = editorDetail(video(status)), deliverables = section(html, "Deliverables"), footer = footerOf(html);
-    for (const label of ["Upload the final video", "Paste final video link...", "Upload the CapCut project as a ZIP", "Paste CapCut link..."]) assert.ok(deliverables.includes(label), `${status}: ${label}`);
+    const html = editorDetail(video(status)), deliverables = section(html, "Deliverables (0/5 required)"), footer = footerOf(html);
+    for (const label of ["Choose file for Final video", "Link for Final video", "Choose file for CapCut", "Choose file for IG Reel", "Choose file for IG Thumbnail", "Choose file for YouTube Cover"]) assert.ok(deliverables.includes(`aria-label="${label}"`), `${status}: ${label}`);
     assert.ok(!deliverables.includes("Send for final check") && footer.includes("Send for final check"), `${status}: Send for final check is in the footer`);
-    assert.ok(!html.includes("Save CapCut"), status);
-    assert.ok(footer.includes('<button class="btn btn-primary" disabled="" type="submit" form="editor-task-form">Send for final check</button>'), `${status}: Send (primary) submits the deliverables form and stays off until the final and the CapCut item are there`);
-    assert.ok(deliverables.includes('<form id="editor-task-form"'), status);
-    assert.ok(section(editorDetail(video(status, { capcutUrl: "https://example.com/c" })), "Deliverables").includes("Already added: a new one replaces it"), `${status}: an existing CapCut item makes it optional`);
+    assert.ok(footer.includes('<button class="btn btn-primary" disabled="" type="button">Send for final check</button>'), `${status}: Send (primary) stays off until all 5 are attached`);
+    assert.ok(!html.includes("Save CapCut") && !html.includes('id="editor-task-form"'), `${status}: no separate form, each item saves itself`);
   }
-  for (const status of ["final_review", "player_review"] as const) {
-    const html = editorDetail(video(status, { finalUrl: "https://example.com/f.mp4" })), deliverables = section(html, "Deliverables");
-    assert.ok(deliverables.includes("Paste CapCut link...") && deliverables.includes("Save CapCut"), status);
-    assert.ok(!html.includes("Pass to player") && !html.includes("Return to editor") && !html.includes("Send for final check") && !footerOf(html), `${status}: no primary submit button and no footer`);
+  for (const status of ["final_review", "player_review", "done"] as const) {
+    const html = editorDetail(video(status, { finalUrl: "https://example.com/f.mp4" }));
+    assert.ok(!html.includes("Pass to player") && !html.includes("Return to editor") && !html.includes("Send for final check") && !html.includes("Start editing") && !html.includes("Replace") && !html.includes('type="file"'), `${status}: nothing to change`);
+    assert.ok(footerOf(html).includes(">Close</button>") && !footerOf(html).includes("btn-primary"), `${status}: Close only`);
   }
-  assert.ok(section(editorDetail(video("final_review")), "Deliverables").includes("Submitted for final check"));
-  assert.ok(!section(editorDetail(video("player_review")), "Deliverables").includes("Submitted for final check"));
-  const done = editorDetail(video("done"));
-  assert.ok(!section(done, "Deliverables") && !footerOf(done), "Done: nothing to do");
+  assert.ok(editorDetail(video("final_review")).includes("Submitted for final check"));
+  assert.ok(!editorDetail(video("player_review")).includes("Submitted for final check"));
   const html = editorDetail(video("revision", { latestNote: "Trim the intro", revisionCount: 1, cvUrl: "https://example.com/cv.pdf", missingFilesNote: "Blurred photo" }));
   assert.ok(html.includes("Header goal") && html.includes("https://example.com/p.jpg") && html.includes("<dt>Note</dt><dd>Trim the intro</dd>"));
   for (const gone of ["/players/", "Open player", "<dt>CV</dt>", "cv.pdf", "No CV", "<dt>Missing</dt>", "Blurred photo", "c-revision"]) assert.ok(!html.includes(gone), `no ${gone}`);
@@ -206,18 +202,18 @@ test("the activity pane: a feed (plan 0106) with Manila time, actor and text, th
 
 test("each notice sits under the button that triggers it, in the source order of every form, which moved to the modal unchanged", () => {
   const source = readFileSync("src/components/video-card-modal.tsx", "utf8");
-  const buttons = [...source.matchAll(/<Button [^\n]*>(Mark files missing|Next|Change editor|Pass to player|Return to editor|Start editing|Send for final check|Save CapCut)<\/Button>(.*)/g)];
-  assert.equal(buttons.length, 8);
+  const buttons = [...source.matchAll(/<Button [^\n]*>(Mark files missing|Next|Change editor|Pass to player|Return to editor|Start editing|Send for final check)<\/Button>(.*)/g)];
+  assert.equal(buttons.length, 7);
   for (const match of buttons) {
     const after = match[2] + source.slice((match.index ?? 0) + match[0].length, (match.index ?? 0) + match[0].length + 60);
     assert.match(after, /<Notice text=/, `${match[1]} is followed by its notice`);
   }
-  for (const request of ['/review`, onDone', '/assign`, onDone', "/check`", '/start`, onDone', "/final`", '{ decision: "missing", note }', 'action: "reassign", editorId, expectedEditorId: video.assignedEditorId', '{ decision: "return", note }', "{ finalUrl, ...(capcutUrl ? { capcutUrl } : {}) }", "{ capcutUrl }"]) assert.ok(source.includes(request), `the request is unchanged: ${request}`);
+  for (const request of ['/review`, onDone', '/assign`, onDone', "/check`", '/start`, onDone', "/final`", '{ decision: "missing", note }', 'action: "reassign", editorId, expectedEditorId: video.assignedEditorId', '{ decision: "return", note }', "send.run({})"]) assert.ok(source.includes(request), `the request is unchanged: ${request}`);
   const boards = readFileSync("src/components/video-boards.tsx", "utf8");
   assert.ok(!source.includes("<svg") && !boards.includes("<svg"), "Phosphor icons through Icon only");
   assert.ok(!boards.includes("actions:") && !boards.includes("href:"), "a card carries no actions and no link");
   assert.match(source, /<Modal open size="2xl" title=\{view\.video\.playerName\}/, "titled with the player's name");
-  assert.ok(!source.includes("aside="), "one column, no right-hand pane (plan 0098)");
+  assert.ok(![...source.matchAll(/<Modal [^>]*>/g)].some(match => match[0].includes("aside=")), "one column, no right-hand pane on the modal (plan 0098); Download all sits in the Media heading");
   assert.match(source, /layout="panel"[^\n]*description=\{view\.video\.clipNote \|\| undefined\}/, "the panel layout, with the clip note as the description (plan 0106)");
   assert.match(source, /eyebrow=\{<><span>Videos<\/span><span aria-hidden="true">\/<\/span><StatusBadge>\{VIDEO_STATUS_LABEL\[view\.video\.status\]\}<\/StatusBadge><\/>\}>\s*<VideoDetail view=\{view\} onDone=\{done\} \/>\s*<VideoActivityPane /, "admin: breadcrumb and status badge above the title; Activity after the details (plan 0106)");
   assert.match(source, /eyebrow=\{<><span>\{EDITOR_BOARD_LABEL\}<\/span><span aria-hidden="true">\/<\/span>\{editorStatusBadge\(video\.status\)\}<\/>\}>\s*<EditorTaskBody [^\n]*\/>\s*<VideoActivityPane /, "editor: Editor's Task Board / status above the title; Activity last (portal 0.147.1)");
@@ -267,11 +263,12 @@ test("active assigned admin cards offer handover in the Editor row's ghost picke
   assert.ok(none.includes("No other eligible editors"));
 });
 
-test("plan 0098: Media empty text, and an uploaded CapCut zip stays a download link next to the tiles", () => {
-  const empty = section(adminDetail(video("admin_review", { photos: [], clips: [] })), "Media");
-  assert.ok(empty.includes("No photos, clips or video yet."));
-  const id = "d".repeat(32), zip = section(adminDetail(video("done", { photos: [], clips: [], capcutUrl: `/api/player/video/files/${id}.zip` })), "Media");
-  assert.ok(zip.includes("Download CapCut project") && zip.includes(' download=""') && !zip.includes("ds-media-strip") && !zip.includes("No photos"));
+test("plan 0098: Media empty text, no Download all without media, and an uploaded CapCut zip is a Download button in its Deliverables row", () => {
+  const empty = section(adminDetail(video("admin_review", { photos: [], clips: [], photoNames: [], clipNames: [] })), "Media");
+  assert.ok(empty.includes("No photos or clips yet.") && !empty.includes("Download all"));
+  const id = "d".repeat(32), zip = section(adminDetail(video("done", { photos: [], clips: [], photoNames: [], clipNames: [], deliverables: [{ item: "capcut", url: `/api/player/video/files/${id}.zip`, fileName: "Pia done_CapCut_Rev1.zip" }] })), "Deliverables (1/5 required)");
+  assert.ok(zip.includes(`href="/api/player/video/files/${id}.zip?download=1" download="" aria-label="Download CapCut"`) && !zip.includes('aria-label="Open CapCut"'), "a zip has nothing to open: it downloads");
+  assert.ok(zip.includes("Pia done_CapCut_Rev1.zip"), "under its stored name");
 });
 
 test("both boards have a Refresh board button at the top right of the toolbar that shows 5:00; Reset order is not there until the board is arranged (plan 0100)", () => {

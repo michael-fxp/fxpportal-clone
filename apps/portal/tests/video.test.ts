@@ -106,7 +106,7 @@ test("the editing board is for admins and staff with the hub; the admin board fo
 
 test("forms: a link must be http or https, a missing-files note and a return note are required, nothing else is accepted", () => {
   for (const finalUrl of ["not a link", "javascript:alert(1)", "ftp://example.com/a", "//example.com", ""]) assert.equal(finalSchema.safeParse({ finalUrl }).success, false, finalUrl);
-  assert.equal(finalSchema.safeParse({}).success, false, "nothing to save");
+  assert.ok(finalSchema.safeParse({}).success, "an empty body sends the items already attached (issue #699)");
   assert.equal(finalSchema.parse({ finalUrl: " https://example.com/a " }).finalUrl, "https://example.com/a");
   assert.equal(finalSchema.safeParse({ finalUrl: "https://example.com/a", capcutUrl: "nope" }).success, false);
   assert.ok(finalSchema.safeParse({ capcutUrl: "http://example.com/c" }).success, "a CapCut link alone");

@@ -21,6 +21,7 @@ import { GET as adminBoard } from "../src/app/api/videos/route";
 import type { AdminVideo, PlayerVideoCardData } from "../src/lib/video";
 import { ghlStubAnswer } from "../scripts/verify/ghl-read-stub-answer";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
+import { attachItems } from "./video-items";
 
 /*
  * The player's side of plan 0076 through the real route handlers, with real session cookies from a local D1. GHL is a stub on the loopback address, answered by a fake global fetch.
@@ -49,8 +50,10 @@ test.before(() => {
 });
 test.after(() => { globalThis.fetch = realFetch; });
 
+let current: D1Database;
 async function run<T>(body: (database: D1Database) => Promise<T>) {
   const { proxy, database, files } = await openPortalDb();
+  current = database;
   const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
   global[CONTEXT] = { env: { ...ENV, DB: database, PORTAL_FILES: files }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
   resetFieldCache(); requests.length = 0;
@@ -86,7 +89,11 @@ const decision = (cookie: string, body: unknown, origin = ORIGIN) => decide(requ
 const read = async (cookie: string) => await (await card(request("/api/player/video", { cookie }))).json() as PlayerVideoCardData;
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const STAFF = { review, assign, check, start, final };
-const staff = (action: keyof typeof STAFF, id: string, cookie: string, body: unknown = {}) => STAFF[action](request(`/api/videos/${id}/${action}`, { method: "POST", cookie, body }), params(id));
+/** Since issue #699 a send for final check needs all 5 items; the editor's final video and CapCut come in the body, the three others are attached here, as the editor would have uploaded them. */
+async function staff(action: keyof typeof STAFF, id: string, cookie: string, body: unknown = {}) {
+  if (action === "final" && typeof body === "object" && body && "finalUrl" in body) await attachItems(current, id);
+  return STAFF[action](request(`/api/videos/${id}/${action}`, { method: "POST", cookie, body }), params(id));
+}
 const errorOf = async (response: Response) => (await response.json() as { error: string }).error;
 const rowOf = async (database: D1Database, contactId: string) => database.prepare("SELECT id, status, revision_count, missing_files_note, approved_at, cv_url FROM player_videos WHERE ghl_contact_id = ?").bind(contactId).first<{ id: string; status: string; revision_count: number; missing_files_note: string | null; approved_at: string | null; cv_url: string | null }>();
 const eventsOf = async (database: D1Database, id: string) => (await database.prepare("SELECT from_status, to_status, actor_id FROM player_video_events WHERE video_id = ? ORDER BY created_at, rowid").bind(id).all<{ from_status: string | null; to_status: string; actor_id: string }>()).results;
@@ -134,11 +141,12 @@ test("a full player run across the three boards: submit, missing files, correct,
     await staff("start", row.id, carla);
     await staff("final", row.id, carla, { finalUrl: "https://example.com/final-1.mp4", capcutUrl: "https://example.com/capcut" });
     seen = await read(pia);
-    assert.ok(seen.state === "video" && seen.video.status === "final_review" && seen.video.finalUrl === "", "a link the admin has not checked stays hidden");
+    assert.ok(seen.state === "video" && seen.video.status === "final_review" && seen.video.finalUrl === "" && !seen.video.deliverables, "a link the admin has not checked stays hidden, and so do the other four items (issue #699)");
     await staff("check", row.id, admin, { decision: "pass" });
     seen = await read(pia);
     assert.ok(seen.state === "video" && seen.video.finalUrl === "https://example.com/final-1.mp4" && seen.video.revisionsLeft === 3);
-    assert.ok(!JSON.stringify(seen).includes("capcut") && !JSON.stringify(seen).includes(row.id) && !JSON.stringify(seen).includes("carla"), "no CapCut link, video ID or editor reaches the player");
+    assert.deepEqual(seen.video.deliverables?.map(item => item.item), ["final", "capcut", "ig_reel", "ig_thumbnail", "yt_cover"], "issue #699: from Player Review on the player sees all 5 items");
+    assert.ok(!JSON.stringify(seen).includes(row.id) && !JSON.stringify(seen).includes("carla"), "no video ID or editor reaches the player");
 
     assert.equal((await decision(pia, { decision: "revise", note: "  " })).status, 400, "a revision needs a note");
     assert.equal((await decision(pia, { decision: "revise", note: "Trim the intro" })).status, 200);

@@ -2,8 +2,11 @@ import { guardianActorLabel, isGuardianRole } from "@/lib/portal-context";
 import { cvReviewFile } from "@/lib/cv";
 import { filmingGuideByContact } from "./filming-guide";
 import { cvVersionSql } from "./cv";
-import { editKey, footageIdOf } from "@/lib/video-files";
-import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
+import { editKey, editTooLarge, footageIdOf, maxEditBytes } from "@/lib/video-files";
+import type { EditKind } from "@/lib/video-files";
+import { DELIVERABLE_ITEMS, deliverableFileName, deliverableLabel, deliverablesOf, missingMessage } from "@/lib/video-deliverables";
+import type { DeliverableItem } from "@/lib/video-deliverables";
+import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, ITEM_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
@@ -38,7 +41,7 @@ export const VIDEO_WAITING_FOR_FUNDS = `${WAITING_FOR_FUNDS}: the footage goes t
 
 type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
-  missing_files_note: string | null; revision_count: number; is_update?: number | null; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_version: number; waiting_funds: number;
+  missing_files_note: string | null; revision_count: number; is_update?: number | null; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_version: number; waiting_funds: number; /** Issue #699: when the video last went to Final Check, null before the first time. */ sent_at: string | null;
 } & LabelRow & { label_decided_name?: string | null };
 
 /**
@@ -59,8 +62,10 @@ export function videoLabel(row: LabelRow): string {
 /** The suggestion as the admin (with who decided) or the player (without) sees it; null without one. */
 const suggestionOf = (row: LabelRow & { label_decided_name?: string | null }, admin: boolean): LabelSuggestion | null =>
   row.label_suggestion && row.label_state ? { text: row.label_suggestion, state: row.label_state, ...(admin ? { decidedBy: row.label_state === "suggested" ? null : row.label_decided_name ?? null, decidedAt: row.label_decided_at ?? null } : {}) } : null;
-type FileRow = { video_id: string; kind: "photo" | "clip" | "final" | "capcut"; url: string; title?: string | null; timestamps?: string | null; duration_seconds?: number | null };
+type FileRow = { video_id: string; kind: "photo" | "clip" | EditKind; url: string; title?: string | null; timestamps?: string | null; duration_seconds?: number | null; file_name?: string | null; created_at?: string };
 const FILE_COLUMNS = "kind, url, title, timestamps, duration_seconds";
+/** The boards also need each file's own name and, for the editor's items, when it was added (issue #697, #699). */
+const BOARD_FILE_COLUMNS = `${FILE_COLUMNS}, file_name, created_at`;
 const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url, title: file.title ?? "", timestamps: file.timestamps ?? "", durationSeconds: file.duration_seconds ?? null });
 
 /**
@@ -71,6 +76,7 @@ const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assign
   ${LABEL_COLUMNS("v")}, d.name AS label_decided_name,
   EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved') AS cv_approved, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
   ${waitingForFundsSql("v.ghl_contact_id")} AS waiting_funds,
+  (SELECT MAX(s.created_at) FROM player_video_events s WHERE s.video_id = v.id AND s.to_status = 'final_review' AND s.from_status IS NOT s.to_status) AS sent_at,
   (SELECT n.note FROM player_video_events n WHERE n.video_id = v.id AND n.to_status = v.status AND n.from_status IS NOT n.to_status ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1) AS latest_note`;
 const FROM_BOARD = `FROM player_videos v LEFT JOIN account e ON e.id = v.assigned_editor_id LEFT JOIN account d ON d.id = v.label_decided_by ${LABEL_JOIN("v")}`;
 const NEWEST_FIRST = "ORDER BY v.updated_at DESC, v.rowid DESC";
@@ -82,6 +88,9 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
     const own = byVideo.get(row.id) ?? [], urls = (kind: FileRow["kind"]) => own.filter(file => file.kind === kind).map(file => file.url);
     const clips = own.filter(file => file.kind === "clip").map(clipOf);
     return {
+      // Issue #697, #699: the files' own names, and the editor's items (the newest of each; while the editor works, the final video of an earlier round is marked stale: a revision needs a new one).
+      photoNames: own.filter(file => file.kind === "photo").map(file => file.file_name ?? ""), clipNames: own.filter(file => file.kind === "clip").map(file => file.file_name ?? ""),
+      deliverables: deliverablesOf(own.map(file => ({ kind: file.kind, url: file.url, created_at: file.created_at ?? "", file_name: file.file_name })), ITEM_STATUSES.includes(row.status) ? row.sent_at : null),
       id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
       onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, true), clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
       photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "", ...(row.waiting_funds ? { waitingForFunds: true } : {}),
@@ -95,7 +104,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
 export async function listAdminVideos(database: D1Database): Promise<AdminVideo[]> {
   const [rows, files] = await Promise.all([
     database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${notHeldSql("v.ghl_contact_id")} ${NEWEST_FIRST}`).all<VideoRow>(),
-    database.prepare(`SELECT video_id, ${FILE_COLUMNS} FROM player_video_files ORDER BY created_at, rowid`).all<FileRow>(),
+    database.prepare(`SELECT video_id, ${BOARD_FILE_COLUMNS} FROM player_video_files ORDER BY created_at, rowid`).all<FileRow>(),
   ]);
   // Issue #228: the filming guide line on the admin card, for every player on the board in one read.
   const guides = await filmingGuideByContact(database, [...new Set(rows.results.map(row => row.ghl_contact_id))]);
@@ -109,11 +118,12 @@ export async function listEditingVideos(database: D1Database, actor: VideoActor)
   const bind = <T extends D1PreparedStatement>(statement: T) => (actor.kind === "admin" ? statement : statement.bind(actor.id));
   const [rows, files] = await Promise.all([
     bind(database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${own} ${NEWEST_FIRST}`)).all<VideoRow>(),
-    bind(database.prepare(`SELECT f.video_id, f.kind, f.url, f.title, f.timestamps, f.duration_seconds FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE ${own} ORDER BY f.created_at, f.rowid`)).all<FileRow>(),
+    bind(database.prepare(`SELECT f.video_id, f.kind, f.url, f.title, f.timestamps, f.duration_seconds, f.file_name, f.created_at FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE ${own} ORDER BY f.created_at, f.rowid`)).all<FileRow>(),
   ]);
   return toCards(rows.results, files.results).map(card => ({
     id: card.id, playerName: card.playerName, status: card.status, editorName: card.editorName, assignedAt: card.assignedAt, onScreenLabel: card.onScreenLabel, clipNote: card.clipNote,
     revisionCount: card.revisionCount, latestNote: card.status === "files_missing" ? null : card.latestNote, photos: card.photos, clips: card.clips, finalUrl: card.finalUrl, capcutUrl: card.capcutUrl,
+    photoNames: card.photoNames, clipNames: card.clipNames, deliverables: card.deliverables,
     ...(card.update ? { update: true as const } : {}),
   }));
 }
@@ -190,15 +200,16 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
   };
   return rows.map(row => ({
     id: row.id, at: row.created_at, actor: name(row), text: row.event_kind === "reassigned" ? (admin ? `Editor changed from ${row.previous_editor_name || "Unknown editor"} to ${row.new_editor_name || "Unknown editor"}` : "Editor changed")
-      : row.event_kind === "assigned" ? "Editor assigned" : row.event_kind === "capcut" ? "CapCut link saved" : activityText(row.from_status, row.to_status, row.added_clips ?? 0),
+      // Issue #699: a line about an item ("IG Reel added: …") is a row that does not move the video, and its note is its text.
+      : row.event_kind === "assigned" ? "Editor assigned" : row.event_kind === "capcut" ? "CapCut link saved" : row.from_status === row.to_status && row.note ? row.note : activityText(row.from_status, row.to_status, row.added_clips ?? 0),
     // A CapCut save's note only repeats its text. An editor never reads why files were missing.
     note: row.from_status === row.to_status || (!admin && row.to_status === "files_missing") ? null : row.note,
   }));
 }
 
-type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null; ghl_contact_id?: string };
+type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null; ghl_contact_id?: string; player_name?: string | null };
 /** Staff actions on one video. A held player's video (new flow, before the proof and the invoice details; issue #366) reads as missing, as the boards leave it out (review round 5, item 2). */
-const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<StoredState>();
+const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id, player_name FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<StoredState>();
 
 function checked(state: StoredState | null, action: VideoAction, actor: VideoActor) {
   if (!state) throw new VideoError("Video not found.", 404);
@@ -207,16 +218,17 @@ function checked(state: StoredState | null, action: VideoAction, actor: VideoAct
   return { state, move };
 }
 
-const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string, owner?: string | null, kind: "capcut" | null = null, eventId: string = crypto.randomUUID()) =>
-  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}`).bind(eventId, videoActorId(actor), to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]));
+const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string, owner?: string | null, kind: "capcut" | null = null, eventId: string = crypto.randomUUID(), guard?: SqlGuard) =>
+  database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}${andGuard(guard)}`)
+    .bind(eventId, videoActorId(actor), to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
 /** A file row: a link, or an uploaded file with its R2 key; a clip with its title, timestamps and length (issue #88). */
-type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; fileKey?: string | null };
+type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; fileKey?: string | null; /** Issue #697, #699: the name the file is shown and downloaded as. */ fileName?: string | null };
 /** `guard` adds a SQL condition (issue #163: none of the submission's files was deleted). */
 type SqlGuard = { sql: string; values: unknown[] } | undefined;
 const andGuard = (guard: SqlGuard) => (guard ? ` AND ${guard.sql}` : "");
 const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}, owner?: string | null, fileId: string = crypto.randomUUID(), guard?: SqlGuard) =>
-  database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}${andGuard(guard)}`)
-    .bind(fileId, kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, now, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
+  database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, file_name, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}${andGuard(guard)}`)
+    .bind(fileId, kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, details.fileName || null, now, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
 
 async function finish(database: D1Database, statements: D1PreparedStatement[]) {
   const results = await database.batch(statements);
@@ -298,13 +310,22 @@ export async function startEditing(database: D1Database, id: string, actor: Vide
 /** The editor's bucket as these writes need it (plan 0094): an uploaded file must still be there, and a replaced one is deleted. */
 export type EditFiles = Pick<R2Bucket, "head" | "delete">;
 const GONE = "An uploaded file could not be found. Upload it again.";
-/** The R2 key of an uploaded final or CapCut file of this video's contact, or null for a link. A file of another contact's folder is not found. */
-async function editedKey(files: EditFiles | undefined, contactId: string | undefined, url: string) {
+/**
+ * The R2 key of an uploaded file of this video's contact, or null for a link. A file of another contact's folder is not found. Issue #699: with `item`, the stored object must also be within
+ * that item's size limit (the upload steps check the declared size; this is the last word), or it is deleted and refused (413).
+ */
+async function editedKey(files: (EditFiles) | undefined, contactId: string | undefined, url: string, item?: EditKind) {
   const id = footageIdOf(url);
   if (!id) return null;
-  const key = contactId ? editKey(contactId, id) : "";
-  if (!files || !key || !(await files.head(key).catch(() => null))) throw new VideoError(GONE, 400);
+  const key = contactId ? editKey(contactId, id) : "", head = files && key ? await files.head(key).catch(() => null) : null;
+  if (!files || !key || !head) throw new VideoError(GONE, 400);
+  if (item && head.size > maxEditBytes(item)) { await files.delete(key).catch(() => undefined); throw new VideoError(editTooLarge(item), 413); }
   return key;
+}
+/** What a deliverable row stores besides its link (issue #699): the R2 key of an uploaded file and the name it is downloaded as, `<Player>_<Item>_Rev<n>.<ext>`; a link has neither. */
+async function storedItem(files: EditFiles | undefined, state: StoredState, item: DeliverableItem, url: string) {
+  const fileKey = await editedKey(files, state.ghl_contact_id, url, item), id = footageIdOf(url);
+  return { fileKey, fileName: fileKey && id ? deliverableFileName(state.player_name ?? "", item, state.revision_count + 1, id.split(".").pop() ?? "") : null };
 }
 /** The keys of the uploaded files of these kinds, read before they are replaced. */
 async function storedKeys(database: D1Database, id: string, kinds: readonly FileRow["kind"][]) {
@@ -312,47 +333,107 @@ async function storedKeys(database: D1Database, id: string, kinds: readonly File
   const { results } = await database.prepare(`SELECT file_key FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL AND kind IN (${kinds.map(() => "?").join(",")})`).bind(id, ...kinds).all<{ file_key: string }>();
   return results.map(row => row.file_key);
 }
-/** One final and one CapCut item per video: the rows of these kinds go before the new one is written, in the same conditional batch. */
-const replaceIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], owner: string | null) =>
-  database.prepare("DELETE FROM player_video_files WHERE video_id = ? AND kind = ? AND EXISTS (SELECT 1 FROM player_videos WHERE id = ? AND status = ? AND assigned_editor_id IS ?)").bind(id, kind, id, from, owner);
+/** One row per item and video: the rows of this kind go before the new one is written, in the same conditional batch. */
+const replaceIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], owner: string | null, guard?: SqlGuard) =>
+  database.prepare(`DELETE FROM player_video_files WHERE video_id = ? AND kind = ? AND EXISTS (SELECT 1 FROM player_videos WHERE id = ? AND status = ? AND assigned_editor_id IS ?${andGuard(guard)})`).bind(id, kind, id, from, owner, ...(guard?.values ?? []));
 /** Best effort, after the batch: the replaced uploads of the editor's folder leave the bucket. */
 async function dropReplaced(files: EditFiles | undefined, keys: readonly string[], kept: readonly (string | null)[]) {
   for (const key of keys) if (key.includes("/edits/") && !kept.includes(key)) await files?.delete(key).catch(() => console.error(JSON.stringify({ event: "video_file_delete_failed" })));
 }
 
+/** When the video last went to Final Check, or null before the first time: a final video older than this was sent already, so a revision needs a new one (issue #699). */
+const lastSentAt = async (database: D1Database, id: string) => (await database.prepare("SELECT MAX(created_at) AS at FROM player_video_events WHERE video_id = ? AND to_status = 'final_review' AND from_status IS NOT to_status").bind(id).first<{ at: string | null }>())?.at ?? null;
+/** The items attached for this round (issue #699): one row of each kind, the final video only if it was added after the last send. */
+async function attachedItems(database: D1Database, id: string, sentAt: string | null): Promise<DeliverableItem[]> {
+  const { results } = await database.prepare(`SELECT kind, url, created_at FROM player_video_files WHERE video_id = ? AND kind IN (${DELIVERABLE_ITEMS.map(() => "?").join(",")}) ORDER BY created_at, rowid`).bind(id, ...DELIVERABLE_ITEMS).all<{ kind: string; url: string; created_at: string }>();
+  return deliverablesOf(results, sentAt).filter(row => !row.stale).map(row => row.item);
+}
 /**
- * Steps 5 and 8: a final video (an upload or a link) sends the video to Final Check, for first and revised videos alike (decision 2). A CapCut item is required unless the video
- * already has one (plan 0094); a new one replaces it, and a new final replaces the old final.
+ * The send's last word, repeated on every statement of its batch (issue #699): all 5 items are attached for this round, counting the final video and CapCut item the request itself brings.
+ * An item removed between the read and the batch then writes nothing, and the answer is the stale 409.
  */
-export async function submitFinal(database: D1Database, id: string, actor: VideoActor, input: { finalUrl: string; capcutUrl?: string }, now = new Date().toISOString(), files?: EditFiles) {
+function itemsGuard(sentAt: string | null, input: { finalUrl?: string; capcutUrl?: string }): { sql: string; values: unknown[] } {
+  const has = (kind: DeliverableItem, fresh = false) => `EXISTS (SELECT 1 FROM player_video_files f WHERE f.video_id = player_videos.id AND f.kind = '${kind}'${fresh ? " AND (? IS NULL OR f.created_at > ?)" : ""})`;
+  return {
+    sql: [`(? OR ${has("final", true)})`, `(? OR ${has("capcut")})`, has("ig_reel"), has("ig_thumbnail"), has("yt_cover")].join(" AND "),
+    values: [input.finalUrl ? 1 : 0, sentAt, sentAt, input.capcutUrl ? 1 : 0],
+  };
+}
+
+/**
+ * Steps 5 and 8: the editor's items go to Final Check for first and revised videos alike (decision 2). Issue #699: all 5 must be attached (`DELIVERABLE_ITEMS`), and the final video must be one
+ * added since the last send; the server refuses with 409 otherwise, the button is not the only guard. The items are normally saved one by one (`saveItem`) and `input` is empty. A final video
+ * (an upload or a link) and a CapCut item in `input` are saved in the same move, as before: a new one replaces the old.
+ */
+export async function submitFinal(database: D1Database, id: string, actor: VideoActor, input: { finalUrl?: string; capcutUrl?: string } = {}, now = new Date().toISOString(), files?: EditFiles) {
   const { state, move } = checked(await readState(database, id), "submit_final", actor);
-  if (!input.capcutUrl && !(await database.prepare("SELECT 1 AS one FROM player_video_files WHERE video_id = ? AND kind = 'capcut' LIMIT 1").bind(id).first())) throw new VideoError(CAPCUT_REQUIRED, 400);
-  const finalKey = await editedKey(files, state.ghl_contact_id, input.finalUrl), capcutKey = input.capcutUrl ? await editedKey(files, state.ghl_contact_id, input.capcutUrl) : null;
-  const kinds: FileRow["kind"][] = input.capcutUrl ? ["final", "capcut"] : ["final"], old = await storedKeys(database, id, kinds), owner = state.assigned_editor_id;
+  const final = input.finalUrl ? await storedItem(files, state, "final", input.finalUrl) : null, capcut = input.capcutUrl ? await storedItem(files, state, "capcut", input.capcutUrl) : null;
+  const sentAt = await lastSentAt(database, id), attached = await attachedItems(database, id, sentAt);
+  const missing = DELIVERABLE_ITEMS.filter(item => !attached.includes(item) && !(item === "final" && input.finalUrl) && !(item === "capcut" && input.capcutUrl));
+  if (missing.length) throw new VideoError(missingMessage(missing, sentAt !== null), 409);
+  const kinds: DeliverableItem[] = [...(input.finalUrl ? ["final" as const] : []), ...(input.capcutUrl ? ["capcut" as const] : [])], old = await storedKeys(database, id, kinds), owner = state.assigned_editor_id;
+  const guard = itemsGuard(sentAt, input);
   await finish(database, [
-    eventIf(database, id, state.status, actor, move.status, null, now, owner),
-    ...kinds.map(kind => replaceIf(database, id, state.status, kind, owner)),
-    fileIf(database, id, state.status, "final", input.finalUrl, now, { fileKey: finalKey }, owner),
-    ...(input.capcutUrl ? [fileIf(database, id, state.status, "capcut", input.capcutUrl, now, { fileKey: capcutKey }, owner)] : []),
-    database.prepare("UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(move.status, now, id, state.status, owner),
+    eventIf(database, id, state.status, actor, move.status, null, now, owner, null, undefined, guard),
+    ...kinds.map(kind => replaceIf(database, id, state.status, kind, owner, guard)),
+    ...(input.finalUrl && final ? [fileIf(database, id, state.status, "final", input.finalUrl, now, final, owner, undefined, guard)] : []),
+    ...(input.capcutUrl && capcut ? [fileIf(database, id, state.status, "capcut", input.capcutUrl, now, capcut, owner, undefined, guard)] : []),
+    database.prepare(`UPDATE player_videos SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?${andGuard(guard)}`).bind(move.status, now, id, state.status, owner, ...guard.values),
   ]);
-  await dropReplaced(files, old, [finalKey, capcutKey]);
+  await dropReplaced(files, old, [final?.fileKey ?? null, capcut?.fileKey ?? null]);
   await notifyVideoMove(database, id, move.status, actor, now);
+}
+
+/** The video as an editor's item write needs it: found (404 for a missing video or another editor's), and at one of the `statuses` (409). */
+async function itemTarget(database: D1Database, id: string, actor: VideoActor, statuses: readonly VideoStatus[]) {
+  const state = await readState(database, id);
+  if (!state || (actor.kind !== "admin" && state.assigned_editor_id !== actor.id)) throw new VideoError("Video not found.", 404);
+  if (!statuses.includes(state.status)) throw stale();
+  return state;
 }
 
 /** A CapCut item on its own: no move, and it replaces the one before. Only the assigned editor or an admin, and only while the video is being worked on. */
 export async function saveCapcut(database: D1Database, id: string, actor: VideoActor, url: string, now = new Date().toISOString(), files?: EditFiles) {
-  const state = await readState(database, id);
-  if (!state || (actor.kind !== "admin" && state.assigned_editor_id !== actor.id)) throw new VideoError("Video not found.", 404);
-  if (!CAPCUT_STATUSES.includes(state.status)) throw stale();
-  const key = await editedKey(files, state.ghl_contact_id, url), old = await storedKeys(database, id, ["capcut"]);
+  const state = await itemTarget(database, id, actor, CAPCUT_STATUSES);
+  const stored = await storedItem(files, state, "capcut", url), old = await storedKeys(database, id, ["capcut"]);
   await finish(database, [
     eventIf(database, id, state.status, actor, state.status, "CapCut link saved", now, state.assigned_editor_id, "capcut"),
     replaceIf(database, id, state.status, "capcut", state.assigned_editor_id),
-    fileIf(database, id, state.status, "capcut", url, now, { fileKey: key }, state.assigned_editor_id),
+    fileIf(database, id, state.status, "capcut", url, now, stored, state.assigned_editor_id),
     database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(now, id, state.status, state.assigned_editor_id),
   ]);
-  await dropReplaced(files, old, [key]);
+  await dropReplaced(files, old, [stored.fileKey]);
+}
+
+/**
+ * Issue #699: one item saved (a file uploaded to R2 or, for the final video and CapCut, a typed link), in the editing steps only. It replaces the item's old row, and an old uploaded file leaves
+ * the bucket. Nothing moves; the activity log gets a line ("IG Reel added: Zaire Wharton_IG Reel_Rev1.mov") so older versions stay in the history.
+ */
+export async function saveItem(database: D1Database, id: string, actor: VideoActor, item: DeliverableItem, url: string, now = new Date().toISOString(), files?: EditFiles) {
+  const state = await itemTarget(database, id, actor, ITEM_STATUSES), owner = state.assigned_editor_id;
+  const stored = await storedItem(files, state, item, url), old = await storedKeys(database, id, [item]);
+  const had = !!(await database.prepare("SELECT 1 AS one FROM player_video_files WHERE video_id = ? AND kind = ? LIMIT 1").bind(id, item).first());
+  const note = `${deliverableLabel(item)} ${had ? "replaced" : "added"}${stored.fileName ? `: ${stored.fileName}` : " (link)"}`;
+  await finish(database, [
+    eventIf(database, id, state.status, actor, state.status, note, now, owner),
+    replaceIf(database, id, state.status, item, owner),
+    fileIf(database, id, state.status, item, url, now, stored, owner),
+    database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(now, id, state.status, owner),
+  ]);
+  await dropReplaced(files, old, [stored.fileKey]);
+}
+
+/** Issue #699: removes an item (Editing and Revision only). The row goes, an uploaded file is deleted from R2 (a link is just cleared), and the activity log says so. An item that is not there is a no-op. */
+export async function removeItem(database: D1Database, id: string, actor: VideoActor, item: DeliverableItem, now = new Date().toISOString(), files?: EditFiles) {
+  const state = await itemTarget(database, id, actor, ITEM_STATUSES), owner = state.assigned_editor_id;
+  if (!(await database.prepare("SELECT 1 AS one FROM player_video_files WHERE video_id = ? AND kind = ? LIMIT 1").bind(id, item).first())) return;
+  const old = await storedKeys(database, id, [item]);
+  await finish(database, [
+    eventIf(database, id, state.status, actor, state.status, `${deliverableLabel(item)} removed`, now, owner),
+    replaceIf(database, id, state.status, item, owner),
+    database.prepare("UPDATE player_videos SET updated_at = ? WHERE id = ? AND status = ? AND assigned_editor_id IS ?").bind(now, id, state.status, owner),
+  ]);
+  await dropReplaced(files, old, []);
 }
 
 /**
@@ -386,12 +467,14 @@ export function playerRevisions(moves: readonly MoveRow[], clips: readonly { id:
 export async function readPlayerVideo(database: D1Database, contactId: string, playerId: string): Promise<PlayerVideo | null> {
   const row = await ownRow(database, contactId);
   if (!row) return null;
-  const { results } = await database.prepare(`SELECT id, ${FILE_COLUMNS} FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final') ORDER BY created_at, rowid`).bind(row.id).all<Omit<FileRow, "video_id"> & { id: string }>();
+  const { results } = await database.prepare(`SELECT id, ${FILE_COLUMNS}, file_name FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final','capcut','ig_reel','ig_thumbnail','yt_cover') ORDER BY created_at, rowid`).bind(row.id).all<Omit<FileRow, "video_id"> & { id: string }>();
   const { results: moves } = await database.prepare("SELECT e.id, e.actor_id, a.role AS actor_role, e.from_status, e.to_status, e.note, e.created_at FROM player_video_events e LEFT JOIN account a ON a.id = e.actor_id WHERE e.video_id = ? AND e.from_status IS NOT e.to_status ORDER BY e.created_at, e.rowid").bind(row.id).all<MoveRow>();
   const urls = (kind: FileRow["kind"]) => results.filter(file => file.kind === kind).map(file => file.url);
   return {
     status: row.status, onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, false), clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
     revisionsLeft: Math.max(0, MAX_REVISIONS - row.revision_count), photos: urls("photo"), clips: results.filter(file => file.kind === "clip").map(clipOf), finalUrl: finalLinkVisible(row.status) ? urls("final").at(-1) ?? "" : "",
+    // Issue #699: from Player Review on the player sees all 5 items; before that none of them has passed the admin's check.
+    ...(finalLinkVisible(row.status) ? { deliverables: deliverablesOf(results.map(file => ({ ...file, created_at: "" })), null).map(({ item, url, fileName }) => ({ item, url, fileName })) } : {}),
     revisions: playerRevisions(moves, results, playerId, row.status),
     // Issue #163: the video's ID reaches the player only while they may withdraw it (before an editor has it); otherwise it stays on the server.
     ...(videoWithdrawable({ status: row.status, assignedEditorId: row.assigned_editor_id }) ? { id: row.id, canWithdraw: true } : {}),
@@ -410,7 +493,7 @@ const stepIf = (database: D1Database, id: string, current: VideoStatus, actor: V
  * Sending links again replaces the photos and clips and clears the note. A GHL video link (decision 5), a video in progress or a finished one refuses, and the insert repeats that check, so a race cannot make two.
  */
 /** A checked submission whose uploaded files were matched to the player's own R2 keys (`resolveFootage`): a link has a null key. */
-export type StoredSubmission = Omit<VideoSubmission, "photos" | "clips"> & { photos: { url: string; fileKey: string | null }[]; clips: (VideoClip & { fileKey: string | null })[] };
+export type StoredSubmission = Omit<VideoSubmission, "photos" | "clips"> & { photos: { url: string; fileKey: string | null; fileName?: string | null }[]; clips: (VideoClip & { fileKey: string | null; fileName?: string | null })[] };
 /** Issue #337: each submission that wrote sends email 21 after its batch (at most one a day per player: `footageReceivedMails`). */
 /**
  * Issue #367: `player.label` is the CV label at this send (`cvLabelFor`), stored as the fallback and marking the video as one whose label follows the CV. The player's suggestion waits
@@ -429,7 +512,7 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
   // makes the whole batch write nothing, and the answer is the "upload it again" 400.
   const keys = [...input.photos, ...input.clips].flatMap(item => (item.fileKey ? [item.fileKey] : [])), clean = notDeletedSql(keys);
   const goneOr = async (error: unknown) => { if ((await deletedKeys(database, keys)).size) throw new VideoError(UPLOAD_GONE, 400); throw error; };
-  const links = (id: string, current: VideoStatus) => [...input.photos.map(photo => fileIf(database, id, current, "photo", photo.url, now, { fileKey: photo.fileKey }, undefined, undefined, clean)), ...input.clips.map(clip => fileIf(database, id, current, "clip", clip.url, now, clip, undefined, undefined, clean))];
+  const links = (id: string, current: VideoStatus) => [...input.photos.map(photo => fileIf(database, id, current, "photo", photo.url, now, { fileKey: photo.fileKey, fileName: photo.fileName }, undefined, undefined, clean)), ...input.clips.map(clip => fileIf(database, id, current, "clip", clip.url, now, clip, undefined, undefined, clean))];
   const cv = player.cvUrl || null, label = player.label || player.name, suggestion = input.labelSuggestion || null;
   const keepApproval = Boolean(row && !update && suggestion && row.label_state === "approved" && row.label_suggestion === suggestion);
   const state: LabelState | null = suggestion ? (keepApproval ? "approved" : "suggested") : null;
@@ -489,7 +572,7 @@ export async function decideVideoLabel(database: D1Database, id: string, actor: 
 
 /** Steps 6 to 9 and 6 to 7 (issue #363: 6 to 9 opens the upgrade offer). The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */
 /** Clips added with a revision request (plan 0096) are inserted in the same batch, only while the video is in `player_review`, before the guarded UPDATE, so a stale request stores nothing. */
-export type StoredDecision = { decision: "approve" } | { decision: "revise"; note: string; clips?: (VideoClip & { fileKey: string | null })[] };
+export type StoredDecision = { decision: "approve" } | { decision: "revise"; note: string; clips?: (VideoClip & { fileKey: string | null; fileName?: string | null })[] };
 export async function decidePlayerVideo(database: D1Database, contactId: string, actor: VideoActor, input: StoredDecision | VideoDecision, now = new Date().toISOString(), mail?: PlayerMailDeps) {
   const row = await ownRow(database, contactId);
   if (!row) throw new VideoError("Video not found.", 404);
@@ -505,7 +588,7 @@ export async function decidePlayerVideo(database: D1Database, contactId: string,
   await finish(database, [
     eventIf(database, row.id, row.status, actor, move.status, input.decision === "revise" ? input.note : null, now, undefined, null, eventId),
     // The clip IDs carry the event's ID, so the activity history counts exactly the clips this request added (`added_clips` in `listVideoActivity`).
-    ...clips.map((clip, index) => fileIf(database, row.id, row.status, "clip", clip.url, now, { ...clip, fileKey: "fileKey" in clip ? (clip.fileKey as string | null) : null }, undefined, `${eventId}:clip-${index}`)),
+    ...clips.map((clip, index) => fileIf(database, row.id, row.status, "clip", clip.url, now, { ...clip, fileKey: "fileKey" in clip ? (clip.fileKey as string | null) : null, fileName: "fileName" in clip ? (clip.fileName as string | null) : null }, undefined, `${eventId}:clip-${index}`)),
     input.decision === "approve"
       ? database.prepare("UPDATE player_videos SET status = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, now, row.id, row.status)
       : database.prepare("UPDATE player_videos SET status = ?, revision_count = ?, updated_at = ? WHERE id = ? AND status = ? AND revision_count = ?").bind(move.status, move.revisionCount, now, row.id, row.status, row.revision_count),
@@ -545,15 +628,17 @@ export function seedVideoSql(options: { statuses: readonly VideoStatus[]; editor
     const stage = VIDEO_STATUSES.indexOf(status), id = `seed-${options.suffix}-${status}`, assigned = stage >= VIDEO_STATUSES.indexOf("ready_for_editing");
     const reviewed = status === "player_review" || status === "revision" || status === "done";
     const hasFinal = status === "final_review" || reviewed;
-    const files: [string, string][] = [["photo", "photo-1.jpg"], ["photo", "photo-2.jpg"], ["clip", "clip-1.mp4"], ...(hasFinal ? [["final", "final.mp4"] as [string, string]] : [])];
+    // Issue #699: a video that went to Final Check carries the editor's 5 items, added when it was sent (so the final video of a seeded Revision is already sent: a revision needs a new one).
+    const items: [string, string][] = hasFinal ? [["final", "final.mp4"], ["capcut", "capcut-project"], ["ig_reel", "reel.mp4"], ["ig_thumbnail", "thumbnail.png"], ["yt_cover", "cover.png"]] : [];
+    const files: [string, string][] = [["photo", "photo-1.jpg"], ["photo", "photo-2.jpg"], ["clip", "clip-1.mp4"], ...items];
     const path = seedPath(status), at = (index: number) => new Date(nowMs - (path.length - 1 - index) * 120_000).toISOString();
-    const assignedAt = at(path.findIndex(step => step[1] === "ready_for_editing"));
+    const assignedAt = at(path.findIndex(step => step[1] === "ready_for_editing")), sentAt = at(Math.max(0, path.findIndex(step => step[1] === "final_review")));
     return [
       `INSERT INTO player_videos (id, ghl_contact_id, player_name, status, assigned_editor_id, assigned_at, on_screen_label, clip_note, missing_files_note, revision_count, review_sent_at, approved_at, created_at, updated_at) VALUES (${[
         id, options.contactId ?? `seed-${options.suffix}-${status}`, `${playerName} (${status})`, status, assigned ? editorId : null, assigned && editorId ? assignedAt : null, "Header goal", "Jersey 9, blue", status === "files_missing" ? "Second photo is blurred." : null,
         options.revisions ?? (status === "revision" ? 1 : 0), reviewed ? now : null, status === "done" ? now : null, now, now,
       ].map(quote).join(", ")})`,
-      ...files.map(([kind, name], index) => `INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (${[`${id}-${index}`, id, kind, `https://example.com/seed/${name}`, now].map(quote).join(", ")})`),
+      ...files.map(([kind, name], index) => `INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (${[`${id}-${index}`, id, kind, `https://example.com/seed/${name}`, items.some(item => item[0] === kind) ? sentAt : now].map(quote).join(", ")})`),
       ...path.map(([from, to, byEditor, note], index) => `INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at) VALUES (${[`${id}-e${index}`, id, byEditor && editorId ? editorId : "seed", from, to, note, at(index)].map(quote).join(", ")})`),
     ].join(";\n");
   });
