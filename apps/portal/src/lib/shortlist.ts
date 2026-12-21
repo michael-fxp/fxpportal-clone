@@ -1,3 +1,4 @@
+import { euroText } from "./ghl-balance";
 import { onboardByText } from "./readiness";
 
 /**
@@ -72,6 +73,33 @@ export function youtubePrefill(saved: string, raw: string): { url: string; prefi
   const normalized = normalizeYoutubeUrl(raw.trim());
   return normalized ? { url: saved, prefill: normalized } : { url: saved, invalid: true };
 }
+
+/* ---------- The step after the approved video (issue #701) ---------- */
+export const YOUTUBE_STEP_TITLE = "Upload your video to YouTube";
+export const YOUTUBE_CONFIRM_LABEL = "I've uploaded it";
+export const YOUTUBE_UPLOADED_LABEL = "Uploaded";
+export const YOUTUBE_EDIT_LABEL = "Edit link";
+export const YOUTUBE_SAVED = "Saved. The team can see your link.";
+/**
+ * The how-to between the download and the link, in order. A video approved before the five items (#699) has no YouTube Cover, so its thumbnail line does not name one.
+ */
+export const youtubeHowTo = (hasCover: boolean) => [
+  { id: "channel", title: "Upload the video to your YouTube channel" },
+  { id: "thumbnail", title: hasCover ? "Use the YouTube Cover as its thumbnail" : "Choose a thumbnail for it" },
+  { id: "visibility", title: "Set the visibility to Public or Unlisted" },
+] as const;
+export const SHORTLIST_SOON_TITLE = "Shortlist form: coming soon";
+export const SHORTLIST_SOON_LINE = "We'll notify you when it is ready.";
+
+/** What the link box holds: nothing, a link `normalizeYoutubeUrl` accepts, or text that is not the link of a YouTube video. The button is on only for `valid`; `invalid` also shows the message. */
+export const youtubeFieldState = (value: string): "blank" | "valid" | "invalid" => (!value.trim() ? "blank" : normalizeYoutubeUrl(value) ? "valid" : "invalid");
+
+/** What the settle-date card shows (Home's live screen, the Opportunities lock and the step after the YouTube link): the question, or the agreed date. */
+export type SettleCard = { submissionId: string; agreedOn: string | null; settleOn: string | null; canSet: boolean; min: string; max: string };
+/** Where the player goes after the YouTube link is saved: a balance owing (the settle date, with the amount left when known), or paid in full (the Shortlist form is coming). No third case: nothing shows. */
+export type YoutubeNext = { kind: "settle"; card: SettleCard; owingMinor: number | null } | { kind: "shortlist" };
+/** "When can you settle the remaining €1,200?", or the plain question when the amount left is not known. */
+export const settleRemainingQuestion = (owingMinor: number | null) => (owingMinor && owingMinor > 0 ? `When can you settle the remaining ${euroText(owingMinor)}?` : SETTLE_QUESTION);
 
 /**
  * The #162 rule: https only; youtube.com, www.youtube.com, m.youtube.com or youtu.be; `/watch?v=ID`, `/shorts/ID`, `/embed/ID` or `youtu.be/ID` with an 11-character ID.

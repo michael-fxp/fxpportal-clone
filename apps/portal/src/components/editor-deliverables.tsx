@@ -178,18 +178,25 @@ export function DeliverablesSection({ video, mode, controls, intro }: { video: P
   );
 }
 
-/** The player's card, from Player Review on (issue #699): every file the editor delivered, each with Open or Download. An uploaded file saves under its stored name (`<Player>_<Item>_Rev<n>.<ext>`). */
+/** One row per delivered item, each with Open or Download (a stored file saves under its name, `<Player>_<Item>_Rev<n>.<ext>`). `label` names the list for assistive tech. */
+export function DeliveredRows({ items, label, statusLabel }: { items: readonly PlayerDeliverable[]; label: string; /** Replaces "Uploaded" on every row (the YouTube step's files are "Ready": the player has not uploaded anything yet). */ statusLabel?: string }) {
+  return (
+    <ul className="ds-deliverables" aria-label={label}>
+      {items.map(deliverable => {
+        const spec = DELIVERABLE_SPECS[deliverable.item];
+        return <DeliverableRow key={deliverable.item} icon={spec.icon} name={spec.label} status="uploaded" statusLabel={statusLabel} detail={detailOf(deliverable)} actions={<ViewActions deliverable={deliverable} />} />;
+      })}
+    </ul>
+  );
+}
+
+/** The player's card, from Player Review on (issue #699): every file the editor delivered, each with Open or Download. */
 export function DeliveredFiles({ items }: { items: readonly PlayerDeliverable[] }) {
   if (!items.length) return null;
   return (
     <section className="video-section" aria-label="Your files">
       <h3 className="video-section__title">Your files</h3>
-      <ul className="ds-deliverables" aria-label="Your files">
-        {items.map(deliverable => {
-          const spec = DELIVERABLE_SPECS[deliverable.item];
-          return <DeliverableRow key={deliverable.item} icon={spec.icon} name={spec.label} status="uploaded" detail={detailOf(deliverable)} actions={<ViewActions deliverable={deliverable} />} />;
-        })}
-      </ul>
+      <DeliveredRows items={items} label="Your files" />
     </section>
   );
 }

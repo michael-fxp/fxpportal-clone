@@ -23,8 +23,8 @@ import { postEntries } from "../src/server/payments-ledger";
 import { assignMissingNumbers, playerNumbersFor, readPlayerNumber, setSheetRow } from "../src/server/player-numbers";
 import { runPlayerWorkflow } from "../src/server/player-workflow";
 import {
-  adminShortlist, balanceLock, contactYoutube, markPaymentChecked, paymentCheckRoute, paymentState, playerIdFor, saveSettleDate, saveYoutube, settleCard, settleDateRoute,
-  sheetRowRoute, shortlistEnabled, youtubeLinksFor,
+  adminShortlist, balanceLock, contactYoutube, markPaymentChecked, owingMinor, paymentCheckRoute, paymentState, playerIdFor, saveSettleDate, saveYoutube, settleCard, settleDateRoute,
+  sheetRowRoute, shortlistEnabled, youtubeLinksFor, youtubeNext,
 } from "../src/server/shortlist";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -375,4 +375,56 @@ test("admin card: unknown payment checked by an admin shortlists a live player; 
     assert.equal(await adminShortlist(s.deps, "c-old"), null, "flag off: no card");
     assert.equal((await post(ADMIN, { submissionId: "s-again" })).status, 404);
   } finally { await s.proxy.dispose(); }
+});
+
+/* ---------- The step after the YouTube link (issue #701) ---------- */
+
+const verify = (database: D1Database, entryId: string, amountMinor: number) => postEntries(database, [
+  { submissionId: "s-old", currency: "USD", actorUserId: "closer-1", entryId: `${entryId}-pay`, type: "payment_reported", amountMinor, paidOn: "2026-11-20", at: "2026-11-20T10:00:00.000Z" },
+  { submissionId: "s-old", currency: "USD", actorUserId: "closer-1", entryId: `${entryId}-ver`, type: "payment_verified", relatedEntryId: `${entryId}-pay`, amountMinor, paidOn: "2026-11-20", at: "2026-11-21T10:00:00.000Z" },
+]);
+
+test("youtubeNext, old flow: a balance asks for the settle date and says how much is left; paying in full goes to the Shortlist form; unpaid and no price on record show nothing", async () => {
+  const s = await oldFlowWorld({ priceMinor: 120000, verifiedMinor: 40000 });
+  try {
+    const next = await youtubeNext(s.deps, "p-old");
+    assert.deepEqual(next, { kind: "settle", owingMinor: 80000, card: { submissionId: "s-old", agreedOn: null, settleOn: null, canSet: true, min: "2026-11-26", max: "2027-11-25" } });
+    assert.equal((await saveSettleDate(s.deps, PLAYER, { submissionId: "s-old", settleOn: "2026-12-20" })).ok, true);
+    assert.deepEqual(await youtubeNext(s.deps, "p-old"), { kind: "settle", owingMinor: 80000, card: { submissionId: "s-old", agreedOn: null, settleOn: "2026-12-20", canSet: true, min: "2026-11-26", max: "2027-11-25" } }, "a date already given shows again, to change");
+    await verify(s.database, "rest", 80000);
+    assert.deepEqual(await youtubeNext(s.deps, "p-old"), { kind: "shortlist" });
+  } finally { await s.proxy.dispose(); }
+  const unpaid = await oldFlowWorld({ priceMinor: 120000 });
+  try { assert.equal(await youtubeNext(unpaid.deps, "p-old"), undefined, "nothing paid: neither card"); } finally { await unpaid.proxy.dispose(); }
+  const unknown = await oldFlowWorld();
+  try {
+    assert.equal(await youtubeNext(unknown.deps, "p-old"), undefined, "no price on record: neither card");
+    assert.equal((await markPaymentChecked(unknown.deps, ADMIN, "c-old", { submissionId: "s-old" })).ok, true);
+    assert.deepEqual(await youtubeNext(unknown.deps, "p-old"), { kind: "shortlist" }, "an admin checked it: the same as paid in full");
+  } finally { await unknown.proxy.dispose(); }
+});
+
+test("youtubeNext, new flow: a split with payment 1 in follows its second payment; paid in full goes to the Shortlist form; unpaid shows nothing", async () => {
+  const split = await newFlowWorld("funds_received_split");
+  try {
+    const second = (await split.database.prepare("SELECT split_second_minor AS minor FROM payment_plans WHERE submission_id = ?").bind(split.submission).first<{ minor: number }>())!.minor;
+    const next = await youtubeNext(split.deps, split.accountId);
+    assert.ok(next?.kind === "settle", "a balance follows");
+    assert.equal(next.owingMinor, second, "the amount left is the second payment");
+    assert.equal(await owingMinor(split.database, await paymentState(split.database, split.accountId)), second);
+    assert.ok(next.card.canSet || next.card.agreedOn, "the card asks for a date, or shows the agreed one");
+    await split.database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at")
+      .bind(split.submission, "2026-11-24T10:00:00Z").run();
+    assert.deepEqual(await youtubeNext(split.deps, split.accountId), { kind: "shortlist" });
+  } finally { await split.proxy.dispose(); }
+  const full = await newFlowWorld("funds_received");
+  try {
+    assert.equal((await paymentState(full.database, full.accountId)).plan?.payment_option, "full");
+    // Funds received on a pay-in-full plan stamps it fully paid (the seed does not run that action).
+    await full.database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at")
+      .bind(full.submission, "2026-11-24T10:00:00Z").run();
+    assert.deepEqual(await youtubeNext(full.deps, full.accountId), { kind: "shortlist" }, "a plan paid in full at Funds received");
+  } finally { await full.proxy.dispose(); }
+  const unpaid = await newFlowWorld("awaiting_payment");
+  try { assert.equal(await youtubeNext(unpaid.deps, unpaid.accountId), undefined); } finally { await unpaid.proxy.dispose(); }
 });

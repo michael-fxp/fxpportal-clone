@@ -12,6 +12,7 @@ import { normalizePositions } from "./field-lists";
 import type { Player } from "./players";
 import { YOUTUBE_CLIP_ERROR, isYoutubeClipLink } from "./filming-guide";
 import type { FilmingGuideGate, FilmingGuideStatus } from "./filming-guide";
+import type { YoutubeNext } from "./shortlist";
 
 /**
  * The Video Highlights rules (plan 0076), pure so every move can be tested. `nextStatus` holds every move and the limit of 3, including the player's moves.
@@ -175,7 +176,7 @@ export type PlayerVideoCardData =
    * Issue #297: `youtube` once the video is done and `shortlist_v1` is on: the player's YouTube link ("" until they add it).
    * Issue #455 PR 4: with no saved link, `prefill` is the application's Youtube Link (normalised) and `invalid` marks one that is not a YouTube video link.
    */
-  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string; prefill?: string; invalid?: true }; label?: string };
+  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string; prefill?: string; invalid?: true; /** Issue #701: once the link is saved, where the player goes next (see `YoutubeNext`). */ next?: YoutubeNext }; label?: string };
 
 /**
  * The player's own board on their Home (plan 0091), read only: the player's steps in flow order, titled from `PLAYER_VIDEO_LABEL` so the board and the badge never disagree.

@@ -1,14 +1,14 @@
 import { actorIdOf } from "@/lib/portal-context";
 import { BALANCE_LOCK_TITLE, CONTACT_TEAM_HREF, SETTING_NOT_FOUND, SETTLE_MAX_DAYS, SETTLE_NOT_ASKED, SETTLE_RANGE_ERROR, SETTLE_STALE_ERROR, SHORTLIST_SETTING, YOUTUBE_ERROR, YOUTUBE_NOT_DONE,
   balanceLockMessage, balanceLocks, isShortlisted, normalizeYoutubeUrl } from "@/lib/shortlist";
-import type { PaymentState } from "@/lib/shortlist";
+import type { PaymentState, SettleCard, YoutubeNext } from "@/lib/shortlist";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { addDays, businessToday, paymentStatus, scheduleOf, summarize } from "@/lib/payments";
 import { playerWizardSteps } from "@/lib/player-wizard";
 import { formatPlayerId } from "@/lib/player-id";
 import { loadInstallments, loadLedger } from "./payments-ledger";
-import { playerPlan, secondPayment } from "./payment-flow";
+import { playerPlan, scheduleOf as planSchedule, secondPayment } from "./payment-flow";
 import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
 import { readPlayerNumber, setSheetRow } from "./player-numbers";
 import type { PlayerNumber } from "./player-numbers";
@@ -158,12 +158,42 @@ export async function migratedOwing(deps: Deps, accountId: string): Promise<{ ow
 }
 
 /** What the settle-date card shows (Home's live screen and the Opportunities lock): the question, or the agreed date. Null: no card. */
-export type SettleCard = { submissionId: string; agreedOn: string | null; settleOn: string | null; canSet: boolean; min: string; max: string };
+export type { SettleCard };
 export async function settleCard(deps: Deps, accountId: string): Promise<SettleCard | null> {
   if (!(await shortlistEnabled(deps.database))) return null;
   const view = await balanceView(deps, accountId);
   if (!view.locks || !view.info.submissionId || (!view.canSet && !view.agreedOn)) return null;
   return { submissionId: view.info.submissionId, agreedOn: view.agreedOn, settleOn: view.settleOn, canSet: view.canSet, min: view.min, max: view.max };
+}
+
+/* ---------- The step after the YouTube link (issue #701) ---------- */
+
+/**
+ * What the player still owes, in euros, or null when it is not known. New flow: the instalment now payable less what is recorded toward it, plus every later instalment of a Custom schedule.
+ * Old flow: the ledger's price less the verified money. A balance read from GHL has no instalments here, so its amount is the GHL total less what is paid.
+ */
+export async function owingMinor(database: D1Database, info: PaymentInfo): Promise<number | null> {
+  if (info.state === "clear") return 0;
+  if (info.newFlow) {
+    const second = info.plan ? await secondPayment(database, info.plan) : null;
+    if (!second || !info.plan) return null;
+    const later = (planSchedule(info.plan) ?? []).slice(second.seq).reduce((sum, part) => sum + part.amountMinor, 0);
+    return Math.max(second.amountMinor - second.recordedMinor, 0) + later;
+  }
+  return info.priceMinor > 0 ? Math.max(info.priceMinor - info.verifiedMinor, 0) : null;
+}
+
+/**
+ * Where the player goes once the YouTube link is saved, or undefined (the step ends there). Paid in full, or an unknown payment an admin checked: the Shortlist form is coming.
+ * A balance with the settle-date question open or an agreed date: the settle-date card, with the amount left. Unpaid or no price on record: nothing, so nobody is told a
+ * shortlist is near who is not paid. Computed on every read; nothing is stored.
+ */
+export async function youtubeNext(deps: Deps, accountId: string): Promise<YoutubeNext | undefined> {
+  const database = deps.database, view = await balanceView(deps, accountId), { info } = view;
+  if (info.state === "clear" || (info.state === "unknown" && await checkedFor(database, accountId, info))) return { kind: "shortlist" };
+  if (info.state !== "partial" || !info.submissionId || (!view.canSet && !view.agreedOn)) return undefined;
+  return { kind: "settle", owingMinor: await owingMinor(database, info).catch(() => null),
+    card: { submissionId: info.submissionId, agreedOn: view.agreedOn, settleOn: view.settleOn, canSet: view.canSet, min: view.min, max: view.max } };
 }
 
 /* ---------- Settle date ---------- */

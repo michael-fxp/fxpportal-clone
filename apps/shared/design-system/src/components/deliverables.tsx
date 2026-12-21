@@ -26,8 +26,8 @@ const STATUS_TEXT: Record<DeliverableStatus, string> = { pending: "Pending", upl
  * One item: an icon, its name with its short formats (`formatsHint` is their title tooltip, where the size limit is), a status line (Uploaded in green, Pending, or Uploading with a progress bar)
  * and, on the right, its `actions`. `detail` is a muted line after the status (the file's name, or the link's host), and `hint` explains a Pending row. `error` shows under the row, as an alert.
  */
-export function DeliverableRow({ icon, name, formats, formatsHint, status, progress, detail, hint, actions, error, children, className }: {
-  icon: IconName; name: string; formats?: string; formatsHint?: string; status: DeliverableStatus; progress?: number; detail?: ReactNode; hint?: ReactNode;
+export function DeliverableRow({ icon, name, formats, formatsHint, status, statusLabel, progress, detail, hint, actions, error, children, className }: {
+  icon: IconName; name: string; formats?: string; formatsHint?: string; status: DeliverableStatus; /** Replaces the status word where it reads wrongly: a file the player downloads is "Ready", not "Uploaded" (issue #701). */ statusLabel?: string; progress?: number; detail?: ReactNode; hint?: ReactNode;
   actions?: ReactNode; error?: string; children?: ReactNode; className?: string;
 }) {
   return (
@@ -35,7 +35,7 @@ export function DeliverableRow({ icon, name, formats, formatsHint, status, progr
       <span className="ds-deliverable__icon" aria-hidden="true"><Icon name={icon} size={18} /></span>
       <div className="ds-deliverable__main">
         <p className="ds-deliverable__title"><span className="ds-deliverable__name">{name}</span>{formats && <span className="ds-deliverable__formats" title={formatsHint}>{formats}</span>}</p>
-        <p className="ds-deliverable__status"><span className="ds-deliverable__state">{STATUS_TEXT[status]}</span>{detail && <span className="ds-deliverable__detail">{detail}</span>}{hint && status === "pending" && <span className="ds-deliverable__detail">{hint}</span>}</p>
+        <p className="ds-deliverable__status"><span className="ds-deliverable__state">{statusLabel ?? STATUS_TEXT[status]}</span>{detail && <span className="ds-deliverable__detail">{detail}</span>}{hint && status === "pending" && <span className="ds-deliverable__detail">{hint}</span>}</p>
         {status === "uploading" && progress !== undefined && <Progress value={progress} label={`Uploading ${name}`} />}
       </div>
       {actions && <div className="ds-deliverable__actions">{actions}</div>}
