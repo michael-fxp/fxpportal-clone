@@ -23,6 +23,7 @@ import { footageReceivedMails, totalFootageSeconds, videoReadyMails } from "../s
 import { decidePlayerVideo, finalCheck, seedVideoSql, submitFinal, submitPlayerVideo } from "../src/server/videos";
 import type { StoredSubmission } from "../src/server/videos";
 import { openPortalDb } from "./portal-db";
+import { attachItems } from "./video-items";
 
 Object.assign(globalThis, { React });
 
@@ -207,6 +208,7 @@ test("issue #363: a pass sends email 22 only; the player's approval (delivery) s
     await database.prepare("UPDATE player_videos SET status = 'final_review' WHERE id = ?").bind(VIDEO).run();
     await finalCheck(database, VIDEO, admin, { decision: "return", note: "Wrong clip" }, new Date(NOW + 2 * HOUR).toISOString(), deps);
     assert.equal(sent.length, 1);
+    await attachItems(database, VIDEO);
     await submitFinal(database, VIDEO, editor, { finalUrl: "https://example.com/f2.mp4", capcutUrl: "https://example.com/capcut" }, new Date(NOW + 3 * HOUR).toISOString());
     await finalCheck(database, VIDEO, admin, { decision: "pass" }, new Date(NOW + 4 * HOUR).toISOString(), deps);
     assert.equal(sent.length, 2);

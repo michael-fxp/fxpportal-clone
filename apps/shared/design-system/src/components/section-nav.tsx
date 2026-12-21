@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { focusRegion } from "./focus";
 import { cx } from "./utils";
 
-export type SectionNavItem = { id: string; label: string };
+/** `count` (issue #690) is a small figure after the label, such as the number of events in Activity. */
+export type SectionNavItem = { id: string; label: string; count?: number };
 
 /** The id of the section that is current while the page scrolls: the last one whose top has passed the line a third of the way down the screen. Pure, for the scroll handler and its test. */
 export function currentSection(tops: readonly { id: string; top: number }[], line: number): string | undefined {
@@ -41,7 +42,7 @@ export function SectionNav({ items, label = "On this page", className }: { items
             focusRegion(target);
             window.history.replaceState(window.history.state, "", `#${item.id}`);
             setActive(item.id);
-          }}>{item.label}</a>
+          }}>{item.label}{item.count !== undefined && <span className="ds-section-nav__count">{item.count}</span>}</a>
       ))}
     </nav>
   );

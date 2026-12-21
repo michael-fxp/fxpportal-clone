@@ -1,7 +1,7 @@
 import type { EditKind, EditUpload, EditUploadStart } from "./video-files";
 
 /**
- * The browser side of the editor's chunked uploads (plan 0094): start, send each part in order (each retried up to 3 times with a growing wait), then complete.
+ * The browser side of the editor's chunked uploads (plan 0094, five items since issue #699): start, send each part in order (each retried up to 3 times with a growing wait), then complete.
  * Cancel (the signal) or a refused part aborts the upload on the server, so nothing is stored. Parts already sent are not sent again while the page is open; a reload starts over.
  * `fetcher` and `wait` are parameters so the tests can drive it without a network or a clock.
  */
@@ -21,7 +21,8 @@ export async function uploadInParts(videoId: string, kind: EditKind, file: Blob 
   const started = await fetcher(`${base}?kind=${kind}`, { method: "POST", headers: json, body: JSON.stringify({ size: file.size, name: file.name }), signal });
   if (!started.ok) throw new Error(await problemOf(started));
   const { id, uploadId, partSize } = (await started.json()) as EditUploadStart;
-  const fileBase = `${base}/${encodeURIComponent(id)}`, query = `uploadId=${encodeURIComponent(uploadId)}`;
+  // The ID alone cannot tell a final video from an IG Reel, so every later step names the item.
+  const fileBase = `${base}/${encodeURIComponent(id)}`, query = `uploadId=${encodeURIComponent(uploadId)}&kind=${kind}`;
   const abort = () => fetcher(`${fileBase}?${query}`, { method: "DELETE" }).catch(() => undefined);
   const total = Math.max(1, Math.ceil(file.size / partSize)), parts: { partNumber: number; etag: string }[] = [];
   try {
@@ -39,7 +40,7 @@ export async function uploadInParts(videoId: string, kind: EditKind, file: Blob 
       }
       options.onProgress?.(Math.round((partNumber / total) * 99));
     }
-    const done = await fetcher(`${fileBase}/complete`, { method: "POST", headers: json, body: JSON.stringify({ uploadId, size: file.size, parts }), signal });
+    const done = await fetcher(`${fileBase}/complete?kind=${kind}`, { method: "POST", headers: json, body: JSON.stringify({ uploadId, size: file.size, parts }), signal });
     if (!done.ok) throw new Error(await problemOf(done));
     options.onProgress?.(100);
     return (await done.json()) as EditUpload;

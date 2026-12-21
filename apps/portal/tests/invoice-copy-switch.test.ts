@@ -45,7 +45,7 @@ test("issue #285: player screen, switch on: the copy is unchanged", () => {
   assert.doesNotMatch(html, /Save my invoice details|FXP will send your invoice/);
 });
 
-test("issue #285: the staff Invoices row is closed while nothing waits; its switch lines show when it opens (DOM test)", async () => {
+test("issue #285 (issue #690: Invoices & Letter is a card that is always open): its switch lines show, and the closed Invite parent row prints none of its lines (DOM test)", async () => {
   const opened = await openPortalDb(), { database, proxy } = opened;
   try {
     const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
@@ -53,11 +53,13 @@ test("issue #285: the staff Invoices row is closed while nothing waits; its swit
     await run(seedPlayerSql("awaiting_payment", { passwordHash: "hash", now: "2026-11-24T02:00:00Z", offerExpiresOn: "2026-11-30" }));
     const review = (await planReview(database, seedSubmissionId("awaiting_payment"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.invoices.length, 0);
-    // Issue #656: with nothing to act on, Invoices is one closed row and Invite parent a closed row; the lines each switch state shows when they open are tested in a DOM (approval-review-dom-656.test.ts).
-    for (const invoicing of [false, true]) {
+    // Issue #690: the card says which switch state applies without a press; Invite parent stays a closed row, and the lines of each switch state when it opens are tested in a DOM (approval-review-dom-656.test.ts).
+    for (const [invoicing, line, other] of [[false, /Invoicing is off/, /No invoice yet/], [true, /No invoice yet/, /Invoicing is off/]] as const) {
       const markup = renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentPlanReview, { initial: review, invoicing })));
-      assert.match(markup, /ds-disclosure__title">Invoices<\/span>/);
-      assert.doesNotMatch(markup, /Invoicing is off|No invoice yet|Acceptance Letter and invoices/, "closed rows print none of their lines");
+      assert.match(markup, /class="ds-review-block__title">Invoices &amp; Letter<\/h2>/);
+      assert.match(markup, line);
+      assert.doesNotMatch(markup, other);
+      assert.doesNotMatch(markup, /Acceptance Letter and invoices/, "the closed Invite parent row prints none of its lines");
     }
   } finally { await proxy.dispose(); }
 });

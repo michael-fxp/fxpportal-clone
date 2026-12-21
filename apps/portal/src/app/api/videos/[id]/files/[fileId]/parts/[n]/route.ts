@@ -10,7 +10,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     if (limited) return limited;
     const { id, fileId, n } = await params;
     const contactId = await editTarget(database, id, actor);
-    const part = await uploadEditPart(await cvFiles(), contactId, fileId, /^\d{1,5}$/.test(n) ? Number(n) : NaN, new URL(request.url).searchParams.get("uploadId") ?? "", request);
+    const part = await uploadEditPart(await cvFiles(), contactId, fileId, /^\d{1,5}$/.test(n) ? Number(n) : NaN, new URL(request.url).searchParams.get("uploadId") ?? "", request, new URL(request.url).searchParams.get("kind"));
     return videoAnswer({ partNumber: part.partNumber, etag: part.etag });
   });
 }

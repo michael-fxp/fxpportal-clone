@@ -376,10 +376,8 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 .report-month{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.report-month .form-field{margin:0}
 .card-queue__head{display:grid;gap:4px;margin-bottom:16px}.card-queue__head>*{margin:0}
 .plan-review__head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}.plan-review__head>h2{margin:0}
-.plan-review__payment{display:grid;gap:8px;padding:0}.plan-review__payment+.plan-review__payment{padding-top:var(--space-4);border-top:var(--ds-rule)}.plan-review__payment>p{margin:0}
-.plan-review__section{margin-top:20px;padding-top:20px;border-top:var(--ds-rule)}.plan-review__section>:is(h3,p){margin:0}
 .email-alerts{display:grid;gap:var(--space-2)}.email-alerts__list{margin:var(--space-1) 0;padding-left:18px}.email-alerts__note{margin:0}
-.card-review>.ds-property-list{margin-bottom:20px}.card-review__actions{padding-top:20px;border-top:var(--ds-rule)}
+.card-review__actions{padding-top:20px;border-top:var(--ds-rule)}
 .payment-alt>.btn{border:1px solid color-mix(in srgb,var(--text-secondary) 45%,transparent)}
 .plan-review>.receipt-slip{margin-block:0}.plan-review>.receipt-slip+.detail-columns{margin-top:0}
 /* Payment wizard (UI refresh). One card, the step bar above it; the payment reference keeps its gold slip as the one accent. */
