@@ -1,6 +1,6 @@
 {
   "name": "@fxp/design-system",
-  "version": "0.67.0",
+  "version": "0.69.1",
   "private": true,
   "type": "module",
   "sideEffects": [
@@ -19,6 +19,7 @@
       "types": "./src/components/links.ts",
       "default": "./src/components/links.ts"
     },
+    "./eslint/no-native-dialogs": "./eslint/no-native-dialogs.mjs",
     "./styles.css": "./src/styles/index.css",
     "./base.css": "./src/styles/base.css",
     "./auth-bundle.css": "./src/styles/auth-bundle.css",
@@ -50,7 +51,7 @@
     "css:auth-bundle": "tsx scripts/auth-bundle.ts src/styles/index.css src/styles/auth-bundle.css",
     "build:preview": "vite build && storybook build -o preview/dist/storybook --quiet",
     "build": "tsc -p tsconfig.json --noEmit",
-    "lint": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit && eslint src tests --max-warnings=0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test --test-concurrency=${FXP_TEST_CONCURRENCY:-2} tests/*.test.tsx"
   },
@@ -65,9 +66,12 @@
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.1.0",
+    "eslint": "10.13.0",
+    "happy-dom": "^21.0.4",
     "storybook": "^10.6.3",
     "tsx": "4.21.0",
     "typescript": "6.0.3",
+    "typescript-eslint": "8.72.0",
     "vite": "8.3.4"
   },
   "dependencies": {

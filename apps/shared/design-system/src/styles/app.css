@@ -144,7 +144,7 @@
 .dash-metrics .dash-metric:nth-child(2n+1){padding-left:0;border-left:0}
 .dash-error{display:flex;align-items:flex-start;gap:8px;margin:12px 0 0;color:var(--error);font-size:13px;line-height:1.4}.dash-error svg{flex:none;margin-top:1px}
 .app-avatar--art{padding:0;overflow:hidden;background:var(--surface-subtle)}.app-avatar--art img{display:block;width:100%;height:100%}
-.app-user__badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.app-user__badges .fxp-status{padding:1px 8px;font-size:11px}
+.app-user__badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.app-user__badges .fxp-status{padding:1px 6px;font-size:11px}
 
 /* Notifications: the top bar's bell and the list it shares with the notifications page (issue #89). */
 .fxp-bell{position:relative}

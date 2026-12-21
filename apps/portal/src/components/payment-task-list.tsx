@@ -1,12 +1,19 @@
 "use client";
-import { useState } from "react";
-import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, EmptyState, FormField, Icon, Input, MoneyInput, PropertyList, PropertyRow, StatusBadge, TextareaField } from "@fxp/design-system";
-import type { IconName, StatusTone } from "@fxp/design-system";
+import { useEffect, useState } from "react";
+import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, EmptyState, FormField, Icon, Input, MoneyInput, PropertyList, PropertyRow, StatusBadge, TextareaField, useConfirm } from "@fxp/design-system";
+import type { ConfirmOptions, IconName, StatusTone } from "@fxp/design-system";
 import { longDateTime } from "@/lib/dates";
 import type { PaymentTaskView } from "@/server/payment-tasks";
 import type { PlanReview } from "@/server/payment-flow";
 import { BALANCE_LINK_TEXT, airwallexBalanceUrl } from "@/lib/airwallex-links";
 import type { AirwallexWeb } from "@/lib/airwallex-links";
+
+/** A time in the viewer's zone. The server renders it in UTC (it has no viewer zone), so the first client render matches it and the viewer's zone follows after mount: no hydration mismatch. */
+function LocalDateTime({ iso }: { iso: string }) {
+  const [zone, setZone] = useState<string>("UTC");
+  useEffect(() => setZone(Intl.DateTimeFormat().resolvedOptions().timeZone), []);
+  return <time dateTime={iso}>{longDateTime(iso, zone)}</time>;
+}
 
 /** Issue #363: a convert task with no deposit is Revolut money staff already recorded. Issue #452: the euros entered replace the locked-rate estimate and the tolerance check runs on them. */
 export const REVOLUT_CONVERT_HELP = "The euros Revolut gave after you converted it. The payment counts this amount and the tolerance check runs on it. No second payment is recorded.";
@@ -46,10 +53,10 @@ export function PaymentTaskList({ tasks, approver, onAnswer, showPlayer = true, 
 function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: PaymentTaskView; approver: boolean; onAnswer: (answer: TaskAnswer) => void; showPlayer: boolean; airwallex: AirwallexWeb | null }) {
   // An EUR deposit's amount is known: the form starts with it.
   const known = task.kind !== "convert" && task.currency === "EUR" ? eurText(task.eurMinor) : "";
-  const [reason, setReason] = useState(""), [eur, setEur] = useState(known), [reference, setReference] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "success" | "error"; text: string; action: string } | null>(null);
+  const [reason, setReason] = useState(""), [eur, setEur] = useState(known), [reference, setReference] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "success" | "error"; text: string; action: string } | null>(null), askConfirm = useConfirm();
   const open = task.status === "open";
-  async function act(body: Record<string, unknown>, confirm?: string) {
-    if (confirm && !window.confirm(confirm)) return;
+  async function act(body: Record<string, unknown>, confirmation?: ConfirmOptions) {
+    if (confirmation && !await askConfirm(confirmation)) return;
     const action = String(body.action ?? "");
     setBusy(true); setNotice(null);
     try {
@@ -86,8 +93,8 @@ function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: P
         {balance && <PropertyRow label="Airwallex"><AirwallexLink href={balance}>{BALANCE_LINK_TEXT}</AirwallexLink></PropertyRow>}
         {!deposit && task.eurRecorded && <PropertyRow label="EUR recorded">{task.eurRecorded}{task.difference ? ` (${task.difference})` : ""}</PropertyRow>}
         {task.due && <PropertyRow label="Amount due">{task.due}</PropertyRow>}
-        <PropertyRow label="Opened">{longDateTime(task.createdAt)}</PropertyRow>
-        {!open && <PropertyRow label="Done">{task.doneAt ? longDateTime(task.doneAt) : ""}{task.doneBy ? ` by ${task.doneBy}` : ""}{task.reason ? `. Reason: ${task.reason}` : ""}</PropertyRow>}
+        <PropertyRow label="Opened"><LocalDateTime iso={task.createdAt} /></PropertyRow>
+        {!open && <PropertyRow label="Done">{task.doneAt ? <LocalDateTime iso={task.doneAt} /> : ""}{task.doneBy ? ` by ${task.doneBy}` : ""}{task.reason ? `. Reason: ${task.reason}` : ""}</PropertyRow>}
       </PropertyList>
       {open && <p>{task.todo}</p>}
       {open && task.kind === "short_payment" && approver && (
@@ -95,7 +102,7 @@ function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: P
           <FormField label="Reason (needed to override)" help="Kept on the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
           <ActionStack notice={shown}>
             <ButtonGroup label="Short payment actions">
-              <ButtonGroupItem icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "override", reason }, "Accept this short payment as paid in full?")}>Override</ButtonGroupItem>
+              <ButtonGroupItem icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "override", reason }, { title: "Accept this short payment as paid in full?", confirmLabel: "Accept as paid in full" })}>Override</ButtonGroupItem>
             </ButtonGroup>
           </ActionStack>
         </div>
@@ -131,7 +138,7 @@ function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: P
         <div className="fxp-stack">
           {planRequest && showPlayer && task.submissionId && <p><a className="link" href={`/approvals/${encodeURIComponent(task.submissionId)}`}>Open the registration to change the plan</a></p>}
           <FormField label="Note (needed to mark as handled)" help={planRequest ? "For example: spoke with the player, the plan stays as it is. Kept on the task." : "For example: refunded by hand, or recorded on another player. Kept on the task."}><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
-          <ActionStack notice={shownFor("resolve")}><Button variant="clear" icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "resolve", reason }, planRequest ? "Mark this request as handled? The plan does not change." : "Mark this deposit as handled? No payment is recorded.")}>Mark as handled</Button></ActionStack>
+          <ActionStack notice={shownFor("resolve")}><Button variant="clear" icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "resolve", reason }, planRequest ? { title: "Mark this request as handled?", body: "The plan does not change.", confirmLabel: "Mark as handled" } : { title: "Mark this deposit as handled?", body: "No payment is recorded.", confirmLabel: "Mark as handled" })}>Mark as handled</Button></ActionStack>
         </div>
       )}
       {!open && shown}

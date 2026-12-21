@@ -22,7 +22,7 @@ export type ModalTone = "brand" | "success" | "danger" | "info";
  * With `aside` the body is two panes, after the back of a Trello card (plan 0089): the children on the left, the aside on the right on a tinted surface, under a header that stays put.
  * Each pane scrolls on its own on desktop; under 760px they stack, aside below, and the modal scrolls as one. Use `size="2xl"` and `ModalSection` for the parts of each pane.
  */
-export function Modal({ open, onClose, title, description,  size = "md", footer, footerAlign, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, layout = "default", children }: {
+export function Modal({ open, onClose, title, description,  size = "md", footer, footerAlign, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, layout = "default", onOpenAutoFocus, children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode;
   /** No longer drawn (the header has no featured icon); kept so `ConfirmModal` can pick its confirm button from it. */
   tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl" | "full";
@@ -44,11 +44,13 @@ export function Modal({ open, onClose, title, description,  size = "md", footer,
   truncateTitle?: boolean;
   /** `panel` (plan 0106): an issue panel's type scale, with a larger title, a muted description, roomier padding and a subtle edge in dark theme. Pair with `ModalSection variant="plain"`. */
   layout?: "default" | "panel";
+  /** Runs as the dialog opens, before Radix moves focus to its first control (the close button). `event.preventDefault()` keeps Radix from doing that, so the handler can focus another control. */
+  onOpenAutoFocus?: (event: Event) => void;
 }) {
   const split = aside !== undefined && aside !== null && aside !== false;
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split", layout === "panel" && "modal--panel", className)} overlayClassName="modal__backdrop" {...(description ? {} : { "aria-describedby": undefined })}>
+      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split", layout === "panel" && "modal--panel", className)} overlayClassName="modal__backdrop" onOpenAutoFocus={onOpenAutoFocus} {...(description ? {} : { "aria-describedby": undefined })}>
         <div className="modal__panel">
           <div className="modal__header">
             <div className="modal__heading">
@@ -100,16 +102,19 @@ export function ModalFooter({ children, className, align }: { children: ReactNod
 /**
  * Yes/no confirmation on `Modal`. While `busy` the buttons are disabled and Esc, backdrop and close do nothing; a failure shows inline in `error`.
  * `confirmDisabled` keeps the confirm button off until something in the children is done (for example a required tick); Cancel still works.
+ * `initialFocus` (issue #691) puts focus on Cancel or on the confirm button as the dialog opens; without it Radix focuses the close button, as before.
  */
-export function ConfirmModal({ open, title, description, tone = "brand", confirmLabel, size, busy = false, confirmDisabled = false, error, children, onConfirm, onClose }: {
+export function ConfirmModal({ open, title, description, tone = "brand", confirmLabel, size, busy = false, confirmDisabled = false, initialFocus, error, children, onConfirm, onClose }: {
   open: boolean; size?: "md" | "lg" | "xl" | "2xl" | "full"; title: string; description?: ReactNode; tone?: ModalTone; confirmLabel: string;
-  busy?: boolean; confirmDisabled?: boolean; error?: string; onConfirm: () => void; onClose: () => void;
+  busy?: boolean; confirmDisabled?: boolean; initialFocus?: "cancel" | "confirm"; error?: string; onConfirm: () => void; onClose: () => void;
   /** Structured content under the description (for example an `ItemGroup`), above the error. */
   children?: ReactNode;
 }) {
+  const cancel = useRef<HTMLButtonElement>(null), confirm = useRef<HTMLButtonElement>(null);
+  const focusFirst = initialFocus && ((event: Event) => { event.preventDefault(); (initialFocus === "cancel" ? cancel : confirm).current?.focus(); });
   return (
-    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} tone={tone} size={size}
-      footer={<><Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button><Button type="button" variant={tone === "danger" ? "destructive" : "primary"} loading={busy} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button></>}>
+    <Modal open={open} onClose={() => { if (!busy) onClose(); }} title={title} description={description} tone={tone} size={size} onOpenAutoFocus={focusFirst || undefined}
+      footer={<><Button ref={cancel} type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button><Button ref={confirm} type="button" variant={tone === "danger" ? "destructive" : "primary"} loading={busy} disabled={confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button></>}>
       {children ? <div className="fxp-stack">{children}{error && <Alert tone="error">{error}</Alert>}</div> : error && <Alert tone="error">{error}</Alert>}
     </Modal>
   );

@@ -41,7 +41,7 @@ export const PERMISSIONS = {
   "players.market": { roles: ADMIN, staffHubs: ["creatives"], label: "Market feedback on a player" },
   "opportunities.manage": { roles: ADMIN, staffHubs: ["recruitment"], label: "Opportunities log, Opportunity Bank (pay included), opportunity requests and responses, request pause" },
   "checkins.manage": { roles: ADMIN, staffHubs: ["recruitment"], label: "Check-ins: the list, final notice, Mark complete from the list, holds and the player page card" },
-  "cv.review": { roles: ADMIN, staffHubs: ["creatives"], label: "CV Review: queue, review page, files, redaction, partner copy, regenerate, CV generator" },
+  "cv.review": { roles: ADMIN, staffHubs: ["creatives"], label: "CV Review: queue, review page, files, redaction, partner copy" },
   // Issue #675: the ?cv= link holds the player's email, phone, date of birth and references in the URL, so Creatives staff (who open CV Review) never get it.
   "cv.generatorLink": { roles: ADMIN, label: "CV Review: the ?cv= CV Generator link with the submitted answers in the URL (Copy link and Open)" },
   // Onboarding, closers and approvals
