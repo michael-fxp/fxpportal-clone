@@ -108,7 +108,7 @@ test("round 2 item 2: recorded money cannot be rejected; Void recorded part corr
     assert.equal((await act("proof_uploaded", { action: "void_payment", paymentId: proof, reason: "Typed 250, was 2500" }, ADA)).status, 403);
     assert.deepEqual(codes(await Promise.all([1, 2].map(() => act("proof_uploaded", { action: "void_payment", paymentId: proof, reason: "Typed 250, was 2500" })))), [200, 409]);
     assert.equal(await count("proof_uploaded", "payment_voided"), 1);
-    const review = await planReview(database, sub("proof_uploaded"), { id: "lore", reviewer: true });
+    const review = await planReview(database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(review?.payments[0].voidReason, "Typed 250, was 2500"); assert.ok(review?.payments[0].voidedAt); assert.equal(review?.amountStillDue, null);
     // Round 6, item 7: the only part voided and no proof waiting: back to Awaiting payment. The player sends the proof again (stored directly here), then the right amount is recorded.
     assert.equal(review?.status, "awaiting_payment");
@@ -238,7 +238,7 @@ test("round 2 item 9: in Card link sent only card parts count; a card request is
     assert.equal((await act("card_link_sent", { action: "record_payment", seq: 1, method: "card", amount: "100", receivedOn: "2026-11-18", shopifyOrder: "#9" })).status, 200, "the bank part does not cover the card payment");
     const short = await act("card_link_sent", { action: "funds_received" });
     assert.equal(short.status, 409); assert.match((await short.json() as { error: string }).error, /short/);
-    assert.equal((await planReview(database, sub("card_link_sent"), { id: "lore", reviewer: true }))?.canFundsReceived, false);
+    assert.equal((await planReview(database, sub("card_link_sent"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.canFundsReceived, false);
 
     await bank("bank-2", "awaiting_payment", 50000);
     // Issue #180: the player card API is closed (410), and a funds reviewer cannot issue a card link once a bank part is recorded.

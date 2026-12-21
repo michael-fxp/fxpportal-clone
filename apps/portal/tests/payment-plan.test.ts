@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, TERMS_OF_SERVICE, TERMS_VERSION, addDays, amountDueMinor, bankBlocks, convertUp, defaultSplit, euro, fxCurrencyFor, lockRates, lockedRatesOf, nextPlanStatus, offerExpired, paymentReference,
+  BANK_CURRENCIES, CODE_PATTERN, PAYMENT_CLAUSE, TERMS_OF_SERVICE, TERMS_VERSION, addDays, amountDueMinor, bankBlocks, convertUp, defaultSplit, euro, fxCurrencyFor, lockRates, lockedRatesOf, nextPlanStatus, paymentReference,
   playerGate, quoteMinor, sentTickLabel, toEurMinor, priceLine, pricing, publicCode, secondDueText, settlementCurrency, validateSetup,
 } from "../src/lib/payment-plan";
 import type { BankDetails } from "../src/lib/payment-plan";
@@ -121,12 +121,6 @@ test("gating: a new-flow player sees only the payment screen in Awaiting payment
   // Issue #176: after the payment, the invoice details screen until they are sent. Issue #180: the Terms no longer gate (accepted with the proof).
   for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, invoiceDetails: false }), "/player/invoice-details", status);
   for (const status of ["proof_uploaded", "funds_received"]) assert.equal(playerGate({ flowVersion: 2, status, invoiceDetails: true }), null, status);
-});
-
-test("the offer expires at the end of its date in the business time zone", () => {
-  const zone = "Asia/Manila";
-  assert.equal(offerExpired("2026-11-30", zone, Date.parse("2026-11-30T15:59:00Z")), false, "23:59 in Manila");
-  assert.equal(offerExpired("2026-11-30", zone, Date.parse("2026-11-30T16:00:00Z")), true, "midnight in Manila");
 });
 
 test("amount due: the bank transfer price in full, the first or second amount for a split, the standard price after a card switch", () => {

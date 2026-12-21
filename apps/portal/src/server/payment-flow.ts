@@ -78,6 +78,7 @@ import type { InvoiceDetailsView, InvoiceView, VatView } from "./invoices";
 import { vatState } from "@/lib/invoice";
 import { onboardStateForSubmission } from "./onboard-by";
 import { can } from "@/lib/permissions";
+import type { PermissionUser } from "@/lib/permissions";
 import { canWithSettings } from "./permissions";
 import { tasksForPlan } from "./payment-tasks";
 import { PLAYER_PLAN_CHANGE_REFUSED, openPlanChangeRequest } from "./plan-change-request";
@@ -375,6 +376,13 @@ export const dueInput = (plan: Pick<PlanRow, "split_due_date" | "first_funds_on"
 /** Issue #186: the player picks the second date with the first proof: a plain 2-payment Split that needs the pick, while the first proof can be sent. */
 export const pickApplies = (plan: Pick<PlanRow, "payment_option" | "second_due_pick_required" | "schedule_json" | "paid_in_full_card" | "paid_in_full_at" | "split_second_minor">) =>
   plan.payment_option === "split" && plan.second_due_pick_required === 1 && !plan.schedule_json && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at && (plan.split_second_minor ?? 0) > 0;
+/** Issue #671: now, and the business time zone (BUSINESS_TIME_ZONE, `FlowDeps.zone`) a date-only offer ends in. */
+export type BusinessClock = { zone: string; nowMs: number };
+/**
+ * Issue #671: the one rule for an expired offer, used by the review, the reopen request and its job: unpaid (Awaiting payment, Card requested, Card link sent), no funds in, and its
+ * deadline passed (a timed offer's exact deadline, else midnight after its date in the business time zone).
+ */
+export const offerExpired = (plan: Pick<PlanRow, "status" | "funds_received_at" | "offer_expires_on" | "offer_deadline_at">, clock: BusinessClock) => (PAYMENT_ONLY as readonly string[]).includes(plan.status) && !plan.funds_received_at && deadlinePassed(plan, clock.zone, clock.nowMs);
 /** Issue #186: the offer's day (its zone, else the business zone) at `nowMs`, for the picker bounds and the overdue flag. */
 export const offerToday = (plan: Pick<PlanRow, "offer_zone">, zone: string, nowMs: number) => todayIn(plan.offer_zone ?? zone, nowMs);
 /** Issue #621: the player's time zone as the plan stores it (`offer_zone`: the country's zone, which staff may have corrected on the letter setup); the country's zone only while it is empty. */
@@ -1719,8 +1727,11 @@ const cardView = (row: CardRow): CardRequestView => ({
 });
 const openCard = (database: D1Database, id: string) => database.prepare("SELECT * FROM card_requests WHERE submission_id = ? AND closed_at IS NULL").bind(id).first<CardRow>();
 
-/** The review for a funds reviewer, or a read-only one for other admins and the closer who sent it (owner set). Null when not a new-flow record (or not the closer's own). */
-export async function planReview(database: D1Database, id: string, viewer: { id: string; reviewer: boolean; owner?: string; admin?: boolean; welcomePack?: boolean; /** Issue #344: the funds approver. */ approver?: boolean }, clock: { nowMs?: number; zone?: string } = {}): Promise<PlanReview | null> {
+/**
+ * The review for a funds reviewer, or a read-only one for other admins and the closer who sent it (owner set). Null when not a new-flow record (or not the closer's own).
+ * Pages and routes build it with `staffReview`, which reads the viewer's flags and the business clock.
+ */
+export async function planReview(database: D1Database, id: string, viewer: { id: string; reviewer: boolean; owner?: string; admin?: boolean; welcomePack?: boolean; /** Issue #344: the funds approver. */ approver: boolean }, clock: BusinessClock): Promise<PlanReview | null> {
   if (!ID.test(id)) return null;
   const plan = await loadPlan(database, id);
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
@@ -1738,10 +1749,10 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     database.prepare("SELECT l.*, COALESCE(a.name, a.email, l.issued_by) AS issuer FROM card_links l LEFT JOIN account a ON a.id = l.issued_by WHERE l.submission_id = ? ORDER BY l.issued_at DESC, l.rowid DESC").bind(id).all<CardLinkRow & { issuer: string }>(),
     readPaymentSettings(database),
   ]);
-  const dueDateRequest = dueRequestView(await latestDueRequest(database, id)), today = offerToday(plan, clock.zone ?? "UTC", clock.nowMs ?? Date.now());
-  // Issue #344: the funds approver's buttons (approver-only actions are checked again on the server). Read here when the caller did not say.
-  const approver = viewer.reviewer && (viewer.approver ?? await isFundsApprover(database, viewer.id).catch(() => false));
-  const onboarding = await onboardStateForSubmission(database, id, clock.zone ?? "UTC", clock.nowMs ?? Date.now()).catch(() => { log("onboard_state_failed"); return null; });
+  const dueDateRequest = dueRequestView(await latestDueRequest(database, id)), today = offerToday(plan, clock.zone, clock.nowMs);
+  // Issue #344: the funds approver's buttons (approver-only actions are checked again on the server).
+  const approver = viewer.reviewer && viewer.approver;
+  const onboarding = await onboardStateForSubmission(database, id, clock.zone, clock.nowMs).catch(() => { log("onboard_state_failed"); return null; });
   const login = await loginView(database, plan, viewer.admin ?? viewer.reviewer, events);
   const goals = await loadGoalsView(database, id), pathway = await loadPathwayView(database, id);
   const [sends, packVersion] = await Promise.all([packSends(database, id), currentPackVersion(database)]);
@@ -1811,13 +1822,26 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), 
     second: second ? { amount: euro(second.amountMinor), dueOn: second.dueOn, recorded: !!second.recordedAt, stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second) } : null,
-    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), offerExpired: reopenOpen(plan, clock.zone ?? "UTC", clock.nowMs ?? Date.now()), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
+    canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), offerExpired: offerExpired(plan, clock), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
     secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, today), clubOutreachStartedAt: plan.club_outreach_started_at,
     onboardingOverdue: !!onboarding?.overdue, dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at,
     letterPriceMissing: (() => { if (plan.activated_at) return null; const missing = letterPriceProblem(letterPlan(plan)); return missing ? letterPriceAlert(missing) : null; })(), welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
     ...assets, login, welcomePack, goals, pathway, canClearReview: (!!viewer.admin || viewer.reviewer) && !!goals?.needsReview, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
   };
+}
+
+/** Issue #671: who a staff page or route builds a review for: the signed-in user (role, hubs, status). */
+export type ReviewViewer = PermissionUser & { id: string; status: string };
+/**
+ * Issue #671: the one way a page or route builds the review it shows: the viewer's funds reviewer and funds approver flags (D1), their scope (a closer sees only their own player) and
+ * the business clock (`deps.zone`, `deps.now`). A route that answers with another review would drop the approver's buttons or judge the offer in another time zone.
+ */
+export async function staffReview(deps: Pick<FlowDeps, "database" | "zone" | "now">, viewer: ReviewViewer, id: string): Promise<PlanReview | null> {
+  const reviewer = await canWithSettings(deps.database, viewer, "funds.review"), approver = reviewer && await canWithSettings(deps.database, viewer, "funds.approve");
+  const all = can(viewer, "registrations.all"), active = viewer.status === "active";
+  return planReview(deps.database, id, { id: viewer.id, reviewer, approver, owner: all ? undefined : viewer.id, admin: all && active, welcomePack: can(viewer, "welcomePack.manage") && active },
+    { zone: deps.zone, nowMs: (deps.now ?? Date.now)() });
 }
 
 /** The logins part of the review (plan 0109). Reads statuses only; never a link. */
@@ -1882,7 +1906,9 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
     }
     const plan = await loadPlan(deps.database, id);
     if (!plan) return json({ error: "Registration not found." }, 404);
-    return await runPlanAction(deps, user!.id, plan, parsed.data);
+    const answer = await runPlanAction(deps, user!.id, plan, parsed.data);
+    if (!answer.ok) return answer;
+    return json({ ...(await answer.json() as Record<string, unknown>), review: await staffReview(deps, user!, id) });
   } catch { log("payment_plan_action_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
 }
 
@@ -1893,7 +1919,7 @@ export async function planAction(request: Request, deps: FlowDeps, user: Paramet
  */
 export type PlanActionOptions = { source?: "staff" | "airwallex"; depositId?: string | null; override?: { taskId: string; reason: string } };
 
-/** The actions of `planAction` once the caller is allowed (`actor` is a funds reviewer) and the body parsed. Answers the updated review, or the refusal. May throw. */
+/** The actions of `planAction` once the caller is allowed (`actor` is a funds reviewer) and the body parsed. Answers `ok` (with what the action learned), or the refusal. May throw. */
 export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow, body: PlanActionBody, options: PlanActionOptions = {}): Promise<Response> {
   try {
     const database = deps.database, id = plan.submission_id, at = iso((deps.now ?? Date.now)());
@@ -1910,8 +1936,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
      * Funds received tick; a void that leaves it short clears it again. Runs after the claim (its id is the last bind), before Funds received only.
      */
     const firstFundsStatement = (cardOnly: boolean, eventId: string, tolerance: number) => firstFundsOnStatement(database, plan, { cardOnly, tolerance, at }, eventId);
-    const clock = { nowMs: (deps.now ?? Date.now)(), zone: deps.zone };
-    const review = async () => json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true, welcomePack: true, approver: await isFundsApprover(database, actor) }, clock) });
+    const done = () => json({ ok: true });
     /**
      * Issue #178: "I paid in full" is undone when its first payment goes back to nothing (a rejected proof, a voided part): nothing recorded and no proof waiting. The split
      * comes back (the second payment, its date and reminders apply again). Runs after the claim and the payment update.
@@ -1932,21 +1957,21 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       ]);
       if (results[0].meta.changes !== 1) return stale();
       await later(deps, activatePlan(deps, id));
-      return review();
+      return done();
     }
     if (body.action === "retry_ghl_write") {
       // Issue #506: a funds reviewer retries a GHL write that failed for good; GHL is read again (see retryGhlPaymentWrite).
       const retried = await retryGhlPaymentWrite(deps, actor, id, body.depositId);
       if (!retried.ok) return stale();
       // The page shows what really happened (written, already in GHL, or not written and why), not a fixed text.
-      return json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true, welcomePack: true, approver: await isFundsApprover(database, actor) }, clock), ghlMessage: retried.message, ghlFailed: retried.failed });
+      return json({ ok: true, ghlMessage: retried.message, ghlFailed: retried.failed });
     }
     if (body.action === "resolve_ghl_write") {
       // Issue #506 (QA re-check): GHL was set by hand; the row is closed and Retry is no longer offered. Nothing is sent to GHL.
       // The page asks first (RESOLVE_GHL_CONFIRM); the schema needs `confirmed: true`, checked here too for callers that skip the schema.
       if ((body as { confirmed?: unknown }).confirmed !== true) return json({ error: "Confirm that GHL was set by hand first." }, 400);
       if (!(await resolveGhlPaymentWrite(deps, actor, id, body.depositId))) return stale();
-      return json({ ok: true, review: await planReview(database, id, { id: actor, reviewer: true, welcomePack: true, approver: await isFundsApprover(database, actor) }, clock), ghlMessage: "Marked as set by hand in GHL.", ghlFailed: false });
+      return json({ ok: true, ghlMessage: "Marked as set by hand in GHL.", ghlFailed: false });
     }
     if (body.action === "retry_activation" || body.action === "retry_welcome") {
       // Review round 4, items 5 and 6: the retry job gave up (after 5 tries, or a staff email). The evidence row is the claim; the reset clears the stop and the count, then the
@@ -1963,7 +1988,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       ]);
       if (results[0].meta.changes !== 1) return stale();
       await later(deps, activation ? activatePlan(deps, id) : welcome(deps, id));
-      return review();
+      return done();
     }
     if (body.action === "decline_split") {
       // The evidence row is the claim (review item 4): it goes in only while the split is still undecided, and every other write checks for it, so a second click writes nothing.
@@ -1976,7 +2001,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
           .bind(body.reason, at, actor, at, id, eventId),
       ]);
       if (results[0].meta.changes !== 1) return stale();
-      return review();
+      return done();
     }
     if (body.action === "proof_checked") {
       // Review round 2, item 8: a first-payment proof only at Proof uploaded, a second-payment proof only at Funds received; the stamp and its evidence in one batch.
@@ -1990,7 +2015,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
         database.prepare(`UPDATE plan_payments SET checked_at = ?, checked_by = ? WHERE id = ? AND checked_at IS NULL AND rejected_at IS NULL AND ${claimed}`).bind(at, actor, body.paymentId, eventId),
       ]);
       if (results[0].meta.changes !== 1) return stale();
-      return review();
+      return done();
     }
     if (body.action === "reject_proof") {
       // Review round 2, item 2: only a proof not yet recorded. Recorded money is corrected with Void recorded part, never rejected.
@@ -2019,7 +2044,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
         if (plan.player_account_id) await database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
           .bind(crypto.randomUUID(), plan.player_account_id, "payment_proof_rejected", "We could not confirm your payment", body.reason, "/player/payment", at).run().catch(() => log("payment_notice_failed"));
       })());
-      return review();
+      return done();
     }
     if (body.action === "void_payment") {
       /*
@@ -2075,7 +2100,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       ]);
       if (results[0].meta.changes !== 1) return stale();
       if (results[results.length - 2].meta.changes === 1) await later(deps, invoiceVoidPending(deps, plan, body.paymentId, at));
-      return review();
+      return done();
     }
     if (body.action === "record_payment") {
       const seq = body.seq;
@@ -2156,7 +2181,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       if (task === "short_payment") await later(deps, shortPaymentNotices(deps, plan, { seq, dueMinor: due, eurMinor: total, currency }));
       // Issue #176: a second payment is a confirmed receipt at once (the first waits for Funds received): its invoice.
       if (seq >= 2) await later(deps, processInvoices(deps, id));
-      return json({ ok: true, review: (await planReview(database, id, { id: actor, reviewer: true, welcomePack: true, approver: await isFundsApprover(database, actor) }, clock)),
+      return json({ ok: true,
         ...(shortBy && quote !== undefined ? { shortOfQuote: moneyMinor(shortBy, currency), quote: moneyMinor(quote, currency) } : {}), accepted, ...(task ? { task } : {}) });
     }
     if (body.action === "retry_invoice") {
@@ -2168,15 +2193,15 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       ]);
       if (results[0].meta.changes !== 1) return stale();
       await later(deps, processInvoices(deps, id));
-      return review();
+      return done();
     }
-    if (body.action === "approve_due_date" || body.action === "decline_due_date") return dueDateAction(deps, plan, body, { actor, at, stale, review, claimEvent, claimed });
-    if (body.action === "issue_card_link") return issueCardLink(deps, plan, body, { actor, at, stale, review, claimEvent, claimed });
+    if (body.action === "approve_due_date" || body.action === "decline_due_date") return dueDateAction(deps, plan, body, { actor, at, stale, done, claimEvent, claimed });
+    if (body.action === "issue_card_link") return issueCardLink(deps, plan, body, { actor, at, stale, done, claimEvent, claimed });
     // Issue #180: a staff-issued card link has its own Invoice cancelled and Return to bank transfer (no card request behind it).
     if ((body.action === "invoice_cancelled" || body.action === "return_to_bank") && !(await openCard(database, id)) && await openCardLink(database, id))
-      return cardLinkAction(deps, plan, body, { actor, at, stale, review, claimEvent, claimed });
+      return cardLinkAction(deps, plan, body, { actor, at, stale, done, claimEvent, claimed });
     if (body.action === "approve_card" || body.action === "decline_card" || body.action === "contact_first" || body.action === "invoice_cancelled" || body.action === "return_to_bank")
-      return cardAction(deps, plan, body, { actor, at, stale, review });
+      return cardAction(deps, plan, body, { actor, at, stale, done });
     // funds_received: the recorded parts of the first payment add up to the amount due.
     // Review round 2, item 9: in Card link sent only card parts count (the total, the claim and the event).
     const cardOnly = plan.status === "card_link_sent";
@@ -2234,7 +2259,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
     await later(deps, resolveShortPaymentFlags(database, id, 1, actor, at));
     // Issue #176: the first payment's receipts are confirmed now: their invoices (waiting for the invoice details or the VAT tick if needed).
     await later(deps, welcome(deps, id).then(() => processInvoices(deps, id)));
-    return review();
+    return done();
   } catch { log("payment_plan_action_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
 }
 
@@ -2404,7 +2429,7 @@ async function dueDateAction(deps: FlowDeps, plan: PlanRow, body: DueDateBody, c
       ...notify("We could not change your payment date", body.reason),
     ]);
     if (results[0].meta.changes !== 1) return ctx.stale();
-    return ctx.review();
+    return ctx.done();
   }
   const second = await secondPayment(database, plan);
   if (!second || second.recordedAt || scheduleOf(plan)) return json({ error: "The second payment is recorded in full or not payable, so its date cannot change." }, 409);
@@ -2423,7 +2448,7 @@ async function dueDateAction(deps: FlowDeps, plan: PlanRow, body: DueDateBody, c
     ...notify("Your payment date changed", `Your second payment is now due on ${playerDate(request.requested_on)}.`),
   ]);
   if (results[0].meta.changes !== 1) return ctx.stale();
-  return ctx.review();
+  return ctx.done();
 }
 
 /**
@@ -2489,7 +2514,7 @@ type CardBody = Extract<PlanActionBody, { action: "approve_card" | "decline_card
  * page read, and writes a random `claim_id`. Every other statement of the batch (the status, the split, the events) checks that `claim_id`, so of two actions at the same time
  * the losing one changes nothing. Every card action moves the version, so a page opened before any of them is stale.
  */
-async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { actor: string; at: string; stale: () => Response; review: () => Promise<Response> }): Promise<Response> {
+async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { actor: string; at: string; stale: () => Response; done: () => Response }): Promise<Response> {
   const database = deps.database, id = plan.submission_id, { actor, at } = ctx;
   const card = await openCard(database, id);
   if (!card) return ctx.stale();
@@ -2527,7 +2552,7 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
       await toPlayer(cardLinkMail({ to: plan.player_email, playerName: nameOf(plan), price: euro(fullPriceMinor(plan)), invoiceUrl: body.invoiceUrl, baseUrl: deps.baseUrl, requested: false, covers: "program", program: packageLabel(plan.package) }), "card_link");
       await notify("Your card payment link is ready", "Open your payment screen to pay by card.");
     })());
-    return ctx.review();
+    return ctx.done();
   }
   if (body.action === "decline_card") {
     const next = nextPlanStatus(plan.status, "decline_card");
@@ -2544,13 +2569,13 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
       await toPlayer(cardDeclinedMail({ to: plan.player_email, playerName: nameOf(plan), reason: body.reason, baseUrl: deps.baseUrl }), "card_declined");
       await notify("About your card payment request", told);
     })());
-    return ctx.review();
+    return ctx.done();
   }
   if (body.action === "contact_first") {
     if (plan.status !== "card_requested") return ctx.stale();
     const done = await run([act("contact_first"), toStatus(plan.status), cardEvent("card_contact_first", {})]);
     if (!done) return ctx.stale();
-    return ctx.review();
+    return ctx.done();
   }
   if (body.action === "invoice_cancelled") {
     if (plan.status !== "card_link_sent") return ctx.stale();
@@ -2559,7 +2584,7 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
       toStatus(plan.status), cardEvent("invoice_cancelled", {}),
     ]);
     if (!done) return ctx.stale();
-    return ctx.review();
+    return ctx.done();
   }
   // return_to_bank
   const next = nextPlanStatus(plan.status, "return_to_bank");
@@ -2580,11 +2605,11 @@ async function cardAction(deps: FlowDeps, plan: PlanRow, body: CardBody, ctx: { 
     await toPlayer(cardReturnedMail({ to: plan.player_email, playerName: nameOf(plan), baseUrl: deps.baseUrl }), "card_returned");
     await notify("Pay by bank transfer", "Your bank transfer payment screen is open again.");
   })());
-  return ctx.review();
+  return ctx.done();
 }
 
 type LinkCtx = {
-  actor: string; at: string; stale: () => Response; review: () => Promise<Response>;
+  actor: string; at: string; stale: () => Response; done: () => Response;
   claimEvent: (eventId: string, kind: string, detail: Record<string, unknown>, where: string, binds: unknown[]) => D1PreparedStatement; claimed: string;
 };
 /** The player (and a separate payer) by email, and an in-app notice; for the card link mails. Never throws. */
@@ -2620,7 +2645,7 @@ async function issueCardLink(deps: FlowDeps, plan: PlanRow, body: Extract<PlanAc
   if (results[0].meta.changes !== 1) return json({ error: "A card link cannot be issued now: a payment or a card link is already open, or the registration changed. Reload and check." }, 409);
   await later(deps, tellPlayer(deps, plan, cardLinkMail({ to: plan.player_email, playerName: nameOf(plan), price: euro(price), invoiceUrl: body.invoiceUrl, baseUrl: deps.baseUrl, requested: false, covers: "program", program: packageLabel(plan.package) }), "card_link",
     { title: "Your card payment link is ready", text: "Open your payment screen to pay by card." }, at));
-  return ctx.review();
+  return ctx.done();
 }
 
 /**
@@ -2638,7 +2663,7 @@ async function cardLinkAction(deps: FlowDeps, plan: PlanRow, body: Extract<PlanA
       ctx.claimEvent(eventId, "invoice_cancelled", { linkId: link.id }, `${unchanged} AND EXISTS (SELECT 1 FROM card_links WHERE id = ? AND closed_at IS NULL AND cancelled_at IS NULL)`, [id, plan.version, link.id]),
       database.prepare(`UPDATE card_links SET cancelled_at = ? WHERE id = ? AND ${claimed}`).bind(at, link.id, eventId), bump,
     ]);
-    return results[0].meta.changes === 1 ? ctx.review() : ctx.stale();
+    return results[0].meta.changes === 1 ? ctx.done() : ctx.stale();
   }
   if (!link.cancelled_at) return json({ error: "Cancel the unpaid Shopify invoice first, then record Invoice cancelled. The player can be returned to bank transfer after that." }, 409);
   const cardPaid = "EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND method = 'card' AND recorded_at IS NOT NULL AND rejected_at IS NULL)";
@@ -2654,7 +2679,7 @@ async function cardLinkAction(deps: FlowDeps, plan: PlanRow, body: Extract<PlanA
   if (results[0].meta.changes !== 1) return ctx.stale();
   await later(deps, tellPlayer(deps, plan, cardReturnedMail({ to: plan.player_email, playerName: nameOf(plan), baseUrl: deps.baseUrl }), "card_returned",
     { title: "Pay by bank transfer", text: "Your bank transfer payment screen is open again." }, at));
-  return ctx.review();
+  return ctx.done();
 }
 
 /**
@@ -2837,7 +2862,7 @@ export const REOPEN_DELAY_MS = 25 * 60_000;
  */
 export async function reopenOnRequest(deps: FlowDeps, id: string): Promise<"reopened" | "rates" | "skipped"> {
   const nowMs = (deps.now ?? Date.now)(), plan = await loadPlan(deps.database, id);
-  if (!plan || !plan.reopen_requested_at || plan.reopened_at || !reopenOpen(plan, deps.zone, nowMs)) return "skipped";
+  if (!plan || !plan.reopen_requested_at || plan.reopened_at || !offerExpired(plan, { zone: deps.zone, nowMs })) return "skipped";
   if (nowMs < Date.parse(plan.reopen_requested_at) + REOPEN_DELAY_MS || await proofWaitingOrPaid(deps.database, id)) return "skipped";
   const zone = playerZone(plan), deadline = reopenDeadline(nowMs, zone);
   const done = await changeExpiry(deps, plan, nowMs, { date: deadline.date, time: OFFER_END_TIME, zone, deadlineAt: iso(deadline.ms), actorId: null, trigger: "player_request" });
@@ -2846,8 +2871,6 @@ export async function reopenOnRequest(deps: FlowDeps, id: string): Promise<"reop
   if (done.reason === "rates") { await record(deps, id, "offer_reopen_failed", { reason: "rates", requestedAt: plan.reopen_requested_at }).catch(() => log("payment_event_failed")); return "rates"; }
   return "skipped";
 }
-/** The offer can take or answer a reopen request: unpaid (Awaiting payment, Card requested, Card link sent), no funds in, and its deadline passed. */
-const reopenOpen = (plan: PlanRow, zone: string, nowMs: number) => (PAYMENT_ONLY as readonly string[]).includes(plan.status) && !plan.funds_received_at && deadlinePassed(plan, zone, nowMs);
 const proofWaitingOrPaid = async (database: D1Database, id: string) => !!(await database.prepare("SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL").bind(id).first());
 /** What the expired payment screen offers (issue #185): the request button, the pending message after a request, or "Speak with your closer" once the one reopen is used. */
 export type ReopenState = "available" | "requested" | "used";
@@ -2866,7 +2889,7 @@ export async function requestReopen(request: Request, deps: FlowDeps, user: Play
     if (!plan) return json({ error: "No offer is waiting for you." }, 404);
     const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), id = plan.submission_id;
     if (plan.reopen_requested_at || plan.reopened_at) return json({ error: "Your offer can be reopened only once. Speak with your closer." }, 409);
-    if (!reopenOpen(plan, deps.zone, nowMs) || await proofWaitingOrPaid(deps.database, id)) return json({ error: "Your offer is not expired, so it cannot be reopened." }, 409);
+    if (!offerExpired(plan, { zone: deps.zone, nowMs }) || await proofWaitingOrPaid(deps.database, id)) return json({ error: "Your offer is not expired, so it cannot be reopened." }, 409);
     const eventId = crypto.randomUUID(), unpaid = `(SELECT status FROM onboarding_submissions WHERE id = ?) IN ('awaiting_payment', 'card_requested', 'card_link_sent')
       AND NOT EXISTS (SELECT 1 FROM plan_payments WHERE submission_id = ? AND rejected_at IS NULL)`;
     const results = await deps.database.batch([

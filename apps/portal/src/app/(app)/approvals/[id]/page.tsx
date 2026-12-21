@@ -3,11 +3,10 @@ import { PlayerApprovalDetail } from "@/components/player-approval-detail";
 import { PaymentPlanReview } from "@/components/payment-plan-review";
 import { canViewApprovals } from "@/lib/player-approvals";
 import { db } from "@/server/db";
-import { planReview } from "@/server/payment-flow";
+import { staffReview } from "@/server/payment-flow";
 import { airwallexWebLinks, flowDeps } from "@/server/payment-flow-runtime";
 import { invoicingOn } from "@/server/zoho-books";
 import { can } from "@/lib/permissions";
-import { canWithSettings } from "@/server/permissions";
 import { submissionReadiness } from "@/server/staff-readiness";
 import { StaffReadinessCard } from "@/components/staff-readiness";
 import { bookFor } from "@/server/price-book";
@@ -25,9 +24,8 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   const user = await appPage();
   if (!canViewApprovals(user)) redirect("/forbidden");
   const { id } = await params, database = await db();
-  const reviewer = await canWithSettings(database, user, "funds.review"), zone = (await flowDeps()).zone;
-  const approver = reviewer && await canWithSettings(database, user, "funds.approve");
-  const review = await planReview(database, id, { id: user.id, reviewer, approver, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all") && user.status === "active", welcomePack: can(user, "welcomePack.manage") && user.status === "active" }, { zone });
+  const deps = await flowDeps(), zone = deps.zone;
+  const review = await staffReview(deps, user, id);
   // Issue #285: the invoice copy follows the ZOHO_BOOKS_ENABLED switch (unset or unreadable is off).
   // Issue #337, PR D: "Change plan" for the closer who onboarded the player (planReview already scoped `owner`) or an admin, while the plan waits for payment with no proof.
   const planChange = review && can(user, "plans.change") && user.status === "active" && changeable(review)
@@ -35,7 +33,7 @@ export default async function PlayerApprovalReview({ params }: { params: Promise
   // Issue #250: the player's Window ready score (read only) for the same viewers as the review (admins, the closer who onboarded the player). Old flow or a failed read: nothing.
   const readiness = review ? await submissionReadiness(database, user, id) : null;
   // Issue #448: the Airwallex links (convert task balance, conversion on the evidence log) for funds reviewers only, who see the payment tasks.
-  const airwallex = review && reviewer ? await airwallexWebLinks() : null;
+  const airwallex = review?.reviewer ? await airwallexWebLinks() : null;
   if (review) return <PaymentPlanReview initial={review} invoicing={await invoicingOn()} planChange={planChange} airwallex={airwallex} readiness={readiness ? <StaffReadinessCard view={readiness} zone={zone} /> : undefined} />;
   return <PlayerApprovalDetail id={id} />;
 }

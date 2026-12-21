@@ -128,9 +128,9 @@ test("no version uploaded (decision D2): the welcome goes at once without the pa
     assert.deepEqual(await sends(), ["player:welcome:missing", "parent:welcome:missing"]);
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE submission_id = ? AND kind = 'welcome_pack_missing'").bind(ID).first<{ n: number }>())?.n, 1);
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind = 'welcome_pack_missing'").first<{ n: number }>())?.n, 2, "both active admins");
-    const review = (await planReview(database, ID, { id: "lore", reviewer: true, admin: true, welcomePack: true }))!;
+    const review = (await planReview(database, ID, { id: "lore", reviewer: true, admin: true, welcomePack: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.welcomePack.missing, true); assert.equal(review.welcomePack.noVersion, true); assert.equal(review.welcomePack.canResend, true); assert.equal(review.welcomePack.parent, true);
-    assert.equal((await planReview(database, ID, { id: "lore", reviewer: true, admin: true }))!.welcomePack.canResend, false, "only welcomePack.manage may resend");
+    assert.equal((await planReview(database, ID, { id: "lore", reviewer: true, admin: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!.welcomePack.canResend, false, "only welcomePack.manage may resend");
   } finally { await proxy.dispose(); }
 });
 

@@ -88,8 +88,8 @@ test("issue #180: a funds reviewer issues a card link directly at the full price
   try {
     const split = player("awaiting_payment_split"), id = sub("awaiting_payment_split");
     const issue = { action: "issue_card_link", invoiceUrl: INVOICE, reason: "Bank blocks international transfers; agreed on the call" };
-    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.canIssueCardLink, true);
-    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.standardPrice, "€2,500.00", "the card price is the program price: no card fee");
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.canIssueCardLink, true);
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.standardPrice, "€2,500.00", "the card price is the program price: no card fee");
     assert.equal((await act("awaiting_payment_split", issue, OTHER_ADMIN)).status, 403, "funds reviewers only");
     assert.equal((await act("awaiting_payment_split", { ...issue, invoiceUrl: "http://not-secure.test/x" })).status, 400);
     assert.equal((await act("awaiting_payment_split", { ...issue, reason: " " })).status, 400, "a reason is required");
@@ -108,7 +108,7 @@ test("issue #180: a funds reviewer issues a card link directly at the full price
     assert.deepEqual((({ by, reason, price }) => ({ by, reason, price }))(JSON.parse(event!.detail_json) as Record<string, unknown>), { by: "lore", reason: issue.reason, price: "€2,500.00" });
     assert.equal((await act("awaiting_payment_split", issue)).status, 409, "one link at a time");
     // On the player record: who issued it, why and the price.
-    const review = await planReview(database, id, { id: "lore", reviewer: true });
+    const review = await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(review?.cardLinks.length, 1); assert.equal(review?.cardLinks[0].issuedBy, "Lore"); assert.equal(review?.cardLinks[0].reason, issue.reason); assert.equal(review?.cardLinks[0].price, "€2,500.00");
     assert.equal(review?.canIssueCardLink, false);
     // The player (and the separate payer) get the link: the price, never how it was worked out.
@@ -277,7 +277,7 @@ test("AC13 (a card request made before issue #180): Return to bank transfer from
     assert.equal(await status("awaiting_payment"), "awaiting_payment");
     assert.equal(sent[0].subject, CARD_RETURNED_SUBJECT);
     assert.equal((await database.prepare("SELECT invoice_url FROM card_requests WHERE submission_id = ? AND action = 'returned' AND invoice_cancelled_at IS NOT NULL").bind(sub("awaiting_payment")).first<{ invoice_url: string | null }>())?.invoice_url, null, "the link is removed");
-    const review = await planReview(database, sub("awaiting_payment"), { id: "lore", reviewer: true });
+    const review = await planReview(database, sub("awaiting_payment"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(review?.card?.open, false); assert.equal(review?.paidInFullCard, false);
     const kinds = (await database.prepare("SELECT kind FROM plan_events WHERE submission_id = ?").bind(sub("awaiting_payment")).all<{ kind: string }>()).results.map(row => row.kind);
     for (const kind of ["card_returned", "invoice_cancelled", "invoice_sent"]) assert.ok(kinds.includes(kind), kind);
