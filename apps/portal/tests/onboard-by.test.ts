@@ -172,7 +172,7 @@ test("after the date below 100: the API answers 409, staff see it, one alert and
     const staff = await adminPlayerRequests(s.database, s.contactId, s.deps);
     assert.equal(staff?.locked, STAFF_ONBOARDING_LOCK_LINE);
     assert.equal(staff?.lockReason, "onboarding_overdue");
-    assert.equal((await planReview(s.database, s.submission, { id: "lore", reviewer: true }, { zone: ZONE, nowMs: at("2026-11-28") }))?.onboardingOverdue, true);
+    assert.equal((await planReview(s.database, s.submission, { id: "lore", reviewer: true, approver: false }, { zone: ZONE, nowMs: at("2026-11-28") }))?.onboardingOverdue, true);
 
     assert.equal((await s.jobs()).onboardLocks, 1);
     s.setClock(at("2026-11-28", "10:15:00"));
@@ -190,7 +190,7 @@ test("after the date below 100: the API answers 409, staff see it, one alert and
     await s.goLive();
     assert.deepEqual(await requestLock(s.deps, s.accountId), { locked: false });
     assert.equal((await adminPlayerRequests(s.database, s.contactId, s.deps))?.locked, null);
-    assert.equal((await planReview(s.database, s.submission, { id: "lore", reviewer: true }, { zone: ZONE, nowMs: at("2026-11-29") }))?.onboardingOverdue, false);
+    assert.equal((await planReview(s.database, s.submission, { id: "lore", reviewer: true, approver: false }, { zone: ZONE, nowMs: at("2026-11-29") }))?.onboardingOverdue, false);
     assert.equal((await s.jobs()).onboardLifts, 1);
     s.setClock(at("2026-11-29", "10:15:00"));
     assert.equal((await s.jobs()).onboardLifts, 0);

@@ -156,7 +156,7 @@ test("Gap 4 (AC6): Lore resends from /approvals/[id]; the log shows invite_resen
   try {
     await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)").run();
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
-    const review = await planReview(database, ID, { id: "lore", reviewer: true, admin: true });
+    const review = await planReview(database, ID, { id: "lore", reviewer: true, admin: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(review?.login.player.canResend, true);
     assert.ok(!JSON.stringify(review).includes("accept-invite"), "no link in the payload");
     const request = (body: unknown) => new Request(`${ORIGIN}/api/approvals/${ID}/login`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -213,7 +213,7 @@ test("Gap 5 collisions: the player's own email, another role's email and a disab
       assert.equal((await database.prepare("SELECT parent_account_id FROM payment_plans WHERE submission_id = ?").bind(ID).first<{ parent_account_id: string | null }>())?.parent_account_id, null, label);
       assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM parent_links").first<{ n: number }>())?.n, 0, label);
       assert.ok(!sent.some(isParentLetter), label);
-      const review = await planReview(database, ID, { id: "lore", reviewer: true, admin: true });
+      const review = await planReview(database, ID, { id: "lore", reviewer: true, admin: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
       assert.ok(review?.login.parent?.flag, `${label}: flagged on the page`);
     } finally { await proxy.dispose(); }
   }
@@ -238,7 +238,7 @@ test("Gap 5: a second child with an invited parent links it and sends a fresh li
     await database.prepare("UPDATE onboarding_submissions SET answers_json = json_remove(answers_json, '$.guardianEmail') WHERE id = ?").bind(ID).run();
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
     await database.prepare("UPDATE onboarding_submissions SET answers_json = json_set(answers_json, '$.guardianEmail', 'twice@example.test') WHERE id = ?").bind(ID).run();
-    assert.equal((await planReview(database, ID, { id: "lore", reviewer: true, admin: true }))?.login.parent?.canInvite, true);
+    assert.equal((await planReview(database, ID, { id: "lore", reviewer: true, admin: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.login.parent?.canInvite, true);
     const answer = await quietly(() => loginAction(new Request(`${ORIGIN}/api/approvals/${ID}/login`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify({ action: "invite_parent" }) }), flow, { id: "lore", role: "admin", status: "active" }, ID));
     assert.equal(answer.status, 200, await answer.clone().text());
     const mail = sent.find(item => item.to === "twice@example.test")!;

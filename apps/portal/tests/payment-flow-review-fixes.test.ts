@@ -86,7 +86,7 @@ test("item 2: a short second payment stays due: amount on the screen, reminders,
     const screen = await paymentScreen(flow, player("funds_received_split"));
     // Issue #344, #594: "Balance due" shows on the player's screen once email 28 went (at once, over the tolerance). The scheduled due-date reminders are unchanged.
     assert.equal(screen?.second?.stillDue, "€750.00"); assert.equal(screen?.second?.recorded, false); assert.equal(screen?.second?.canUpload, true);
-    assert.equal((await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true }))?.second?.stillDue, "€750.00");
+    assert.equal((await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.second?.stillDue, "€750.00");
     assert.equal((await act("overdue", { action: "record_payment", seq: 2, method: "bank_transfer", amount: "500", receivedOn: "2026-11-18" })).status, 200);
     // The pending second proof is recorded short.
     assert.equal((await act("second_proof_uploaded", { action: "record_payment", seq: 2, method: "bank_transfer", amount: "1000", receivedOn: "2026-11-18" })).status, 200);

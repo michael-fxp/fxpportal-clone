@@ -323,7 +323,7 @@ test("round 13: the stored link is never in the evidence export or the admin rev
       const body = await (await evidenceExport(new Request(`${ORIGIN}/api/approvals/${ID}/evidence?format=${format}`, { headers: { host: "portal.test" } }), flow, reviewer, ID)).text();
       assert.ok(body.length > 0 && !body.includes(token) && !body.includes("accept-invite"), `no link in the ${format} export`);
     }
-    const review = JSON.stringify(await planReview(database, ID, { id: "lore", reviewer: true }));
+    const review = JSON.stringify(await planReview(database, ID, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }));
     assert.ok(review.length > 2 && !review.includes(token) && !review.includes("accept-invite"), "no link in the review payload");
   } finally { resetFieldCache(); await proxy.dispose(); }
 });

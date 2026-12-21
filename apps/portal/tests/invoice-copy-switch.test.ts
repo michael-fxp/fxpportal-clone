@@ -50,7 +50,7 @@ test("issue #285: the staff Invoices row is closed while nothing waits; its swit
     const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
     await run(seedSettingsSql("2026-11-01T00:00:00Z"));
     await run(seedPlayerSql("awaiting_payment", { passwordHash: "hash", now: "2026-11-24T02:00:00Z", offerExpiresOn: "2026-11-30" }));
-    const review = (await planReview(database, seedSubmissionId("awaiting_payment"), { id: "lore", reviewer: true }))!;
+    const review = (await planReview(database, seedSubmissionId("awaiting_payment"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.invoices.length, 0);
     // Issue #656: with nothing to act on, Invoices is one closed row and Invite parent a closed row; the lines each switch state shows when they open are tested in a DOM (approval-review-dom-656.test.ts).
     for (const invoicing of [false, true]) {

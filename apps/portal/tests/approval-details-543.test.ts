@@ -21,7 +21,7 @@ async function render(state: SeedState, reviewer: boolean) {
   try {
     await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
     await run(database, seedPlayerSql(state, { passwordHash: "hash", now: "2026-11-24T02:00:00.000Z", offerExpiresOn: "2026-11-30" }));
-    const review = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer }))!;
+    const review = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     return { review, html: renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false })) };
   } finally { await opened.proxy.dispose(); }
 }

@@ -181,7 +181,7 @@ test("a first payment €10 short is accepted as paid in full: \"Accept as paid 
   try {
     const due = await w.due("proof_uploaded");
     assert.equal((await record(w, "proof_uploaded", due - 1000)).status, 200);
-    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!;
+    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.canFundsReceived, true);
     assert.equal(review.acceptAsPaid, true, "the button reads Accept as paid in full");
     assert.deepEqual(await w.tasks("proof_uploaded"), []);
@@ -199,7 +199,7 @@ test("a first payment €10 over is accepted too, logged as FX variance (+€10.
   try {
     const due = await w.due("proof_uploaded");
     assert.equal((await record(w, "proof_uploaded", due + 1000)).status, 200);
-    assert.equal((await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!.acceptAsPaid, true);
+    assert.equal((await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!.acceptAsPaid, true);
     assert.equal((await w.act("proof_uploaded", { action: "funds_received" })).status, 200);
     assert.equal((await w.events("proof_uploaded", "fx_variance"))[0]?.variance, "+€10.00");
     assert.deepEqual(await w.tasks("proof_uploaded"), []);
@@ -210,7 +210,7 @@ test("an exact payment logs no FX variance and keeps the plain Funds received bu
   const w = await world(["proof_uploaded"]);
   try {
     assert.equal((await record(w, "proof_uploaded", await w.due("proof_uploaded"))).status, 200);
-    assert.equal((await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!.acceptAsPaid, false);
+    assert.equal((await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!.acceptAsPaid, false);
     assert.equal((await w.act("proof_uploaded", { action: "funds_received" })).status, 200);
     assert.deepEqual(await w.events("proof_uploaded", "fx_variance"), []);
   } finally { await w.proxy.dispose(); }
@@ -229,7 +229,7 @@ test("a later instalment €10 short is paid in full at once (the instalment adv
     assert.equal((await w.events("funds_received_split", "club_outreach_started")).length, 1, "the plan is fully paid");
     assert.equal(w.sent.filter(mail => /fully paid/.test(mail.subject)).length, 1);
     const plan = (await loadPlan(w.database, sub("funds_received_split")))!;
-    const review = (await planReview(w.database, sub("funds_received_split"), { id: "lore", reviewer: true }))!;
+    const review = (await planReview(w.database, sub("funds_received_split"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.second?.recorded, true, "the second payment shows as recorded in full");
     assert.equal(plan.next_due_allowance_minor, 1000);
     assert.equal((await record(w, "funds_received_split", 1000, 2)).status, 409, "already recorded in full");
@@ -288,7 +288,7 @@ test("a first payment €20 short (over the tolerance) makes a task and sends em
     assert.deepEqual(flag.results.map(row => [row.kind, JSON.parse(row.details_json), row.resolved_at]), [["short_payment_over_tolerance", { due_minor: due, received_minor: due - 2000, balance_minor: 2000 }, null]]);
     assert.equal((await w.events("proof_uploaded", "payment_task_opened")).length, 1, "logged");
     assert.equal((await w.act("proof_uploaded", { action: "funds_received" })).status, 409);
-    assert.equal((await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!.canFundsReceived, false);
+    assert.equal((await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!.canFundsReceived, false);
     const player = { id: "seed-pay-proof_uploaded", role: "player", status: "active" };
     assert.equal((await paymentScreen(w.flow, player))!.amountStillDue, "€20.00", "the balance shows on the player's screen");
     // The notice is once per shortfall: a second pass sends and raises nothing.
@@ -355,7 +355,7 @@ test("a payment €20 over: paid in full, and a task for the funds approver to r
     const recorded = await record(w, "proof_uploaded", due + 2000);
     assert.equal(recorded.body.task, "over_payment");
     assert.equal((await w.act("proof_uploaded", { action: "funds_received" })).status, 200, "paid in full");
-    assert.equal((await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!.acceptAsPaid, false, "over the tolerance: the plain button");
+    assert.equal((await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!.acceptAsPaid, false, "over the tolerance: the plain button");
     const [task] = await w.tasks("proof_uploaded");
     assert.equal(task?.kind, "over_payment");
     assert.equal((await w.task(task!.id, { action: "refund", reason: "Asked" }, "lore")).status, 403);
@@ -500,7 +500,7 @@ test("tolerance test: €2,486.00 received on €2,500.00 is marked paid with �
     assert.equal(await w.due("proof_uploaded"), 250000);
     assert.equal((await record(w, "proof_uploaded", 248600)).status, 200);
     assert.deepEqual(await writtenOff(w, "proof_uploaded"), [{ seq: 1, written_off_minor: 1400, written_off_currency: "EUR" }]);
-    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!;
+    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.payments.find(payment => payment.writtenOff)?.writtenOff, "€14.00", "staff see it on the payment, to book it in Zoho");
     assert.equal(review.acceptAsPaid, true);
     assert.equal((await w.act("proof_uploaded", { action: "funds_received" })).status, 200);
@@ -584,7 +584,7 @@ test("issue #594: a family that sends GBP 2,125.00 (the quote of EUR 2,500.00) i
     assert.equal(recorded.body.accepted, true); assert.equal(recorded.body.task, undefined);
     assert.equal(smallBalance(w).length, 0, "no email 28"); assert.deepEqual(await flags(w), [], "no flag"); assert.deepEqual(await w.tasks("proof_uploaded"), [], "no task");
     assert.deepEqual((await writtenOff(w, "proof_uploaded")).map(row => row.written_off_minor), [2500], "Zoho books euros: the euros that did not arrive are written off, though the family paid what was shown");
-    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!;
+    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.canFundsReceived, true); assert.equal(review.amountStillDue, null);
     assert.equal((await w.act("proof_uploaded", { action: "funds_received" })).status, 200);
     assert.equal(await w.status("proof_uploaded"), "funds_received");
@@ -770,7 +770,7 @@ test("issue #594: Void recorded part clears the write-off on the instalment's ot
     const first = await w.database.prepare("SELECT id FROM plan_payments WHERE submission_id = ? AND amount_minor = 248000").bind(sub("proof_uploaded")).first<{ id: string }>();
     assert.equal((await w.act("proof_uploaded", { action: "void_payment", paymentId: first!.id, reason: "Wrong amount" })).status, 200);
     assert.deepEqual((await writtenOff(w, "proof_uploaded")).map(row => row.written_off_minor), [null, null], "the €14.00 write-off is gone with the part it completed (the voided part and the top-up)");
-    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!;
+    const review = (await planReview(w.database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
     assert.equal(review.payments.some(payment => payment.writtenOff), false);
   } finally { await w.proxy.dispose(); }
 });

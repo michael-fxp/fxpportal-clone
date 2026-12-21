@@ -33,7 +33,7 @@ test("staff invite a parent by email for a registration with no guardian answer,
     const post = (body: Record<string, unknown>, user: Parameters<typeof loginAction>[2] = admin) => quietly(() => loginAction(new Request(`${ORIGIN}/api/approvals/${id}/login`, {
       method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) }), s.flow, user, id));
     const events = async (kind: string) => (await s.database.prepare("SELECT detail_json, actor_user_id FROM plan_events WHERE submission_id = ? AND kind = ? ORDER BY at, rowid").bind(id, kind).all<{ detail_json: string; actor_user_id: string | null }>()).results;
-    const before = await planReview(s.database, id, { id: "admin-1", reviewer: false, admin: true });
+    const before = await planReview(s.database, id, { id: "admin-1", reviewer: false, admin: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.deepEqual([before?.login.parent?.email, before?.login.parent?.canInvite, before?.login.parent?.canRemove], [null, true, false], "no guardian answer: staff can still invite");
 
     assert.equal((await post({ action: "invite_parent" })).status, 400, "an email is needed without a guardian answer");
@@ -50,7 +50,7 @@ test("staff invite a parent by email for a registration with no guardian answer,
     assert.equal(linked[0].actor_user_id, "admin-1");
     assert.deepEqual(JSON.parse(linked[0].detail_json), { status: "created", entered: true });
     assert.ok(!linked[0].detail_json.includes("@"), "no address in the evidence");
-    const after = await planReview(s.database, id, { id: "admin-1", reviewer: false, admin: true });
+    const after = await planReview(s.database, id, { id: "admin-1", reviewer: false, admin: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.deepEqual([after?.login.parent?.email, after?.login.parent?.linked, after?.login.parent?.canInvite, after?.login.parent?.canRemove], ["new.parent@example.test", true, false, true]);
 
     assert.equal((await post({ action: "remove_parent" }, { id: "closer-x", role: "closer", status: "active" })).status, 403, "admins only");
@@ -65,7 +65,7 @@ test("staff invite a parent by email for a registration with no guardian answer,
     assert.ok(await s.database.prepare("SELECT 1 FROM account WHERE id = ?").bind(parent!.id).first(), "the parent account stays");
     assert.equal((await resolvePortalContext(async () => s.database, { id: parent!.id, name: "Nia Parent", email: "new.parent@example.test", role: "parent", status: "active", emailVerified: 1, hubs: [], mustChangePassword: false, isPlayerApprover: false }, child("funds_received"))).kind, "refused", "the parent acts for nobody at the next request");
     assert.equal((await post({ action: "remove_parent" })).status, 409, "nothing left to remove");
-    const reset = await planReview(s.database, id, { id: "admin-1", reviewer: false, admin: true });
+    const reset = await planReview(s.database, id, { id: "admin-1", reviewer: false, admin: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.deepEqual([reset?.login.parent?.canInvite, reset?.login.parent?.flag], [true, null]);
   } finally { await s.proxy.dispose(); }
 });

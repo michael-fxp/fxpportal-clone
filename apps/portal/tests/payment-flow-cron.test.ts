@@ -140,7 +140,7 @@ test("AC15: reminders stop at a proof upload; an expired offer shows Offer expir
     const reopened = await paymentScreen(flow, player("expired"));
     assert.equal(reopened?.expired, false); assert.equal(reopened?.canUpload, true);
     assert.deepEqual((await events("expired", "offer_expiry_changed")).map(event => event.to), ["2026-11-30"]);
-    assert.equal((await planReview(database, sub("expired"), { id: "cl", reviewer: false, owner: "cl" }))?.canSetExpiry, true);
+    assert.equal((await planReview(database, sub("expired"), { id: "cl", reviewer: false, owner: "cl", approver: false }, { zone: "UTC", nowMs: Date.now() }))?.canSetExpiry, true);
 
     // Card link sent at expiry: the admins are told to cancel the invoice (once); Invoice cancelled removes the link from the screen.
     await run(database, "UPDATE payment_plans SET offer_expires_on = '2026-11-17' WHERE submission_id = 'seed-sub-card-link-sent'");
@@ -168,7 +168,7 @@ test("AC16: the second split payment: upload from the payment screen, own alert,
     assert.equal((await uploadProof(await proofRequest(), flow, player("funds_received_split"))).status, 409, "one open second proof");
 
     // Reject the second proof: access kept, a new proof can be sent.
-    const review = await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true });
+    const review = await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     const secondProof = review!.payments.find(payment => payment.seq === 2)!;
     assert.equal((await act("funds_received_split", { action: "reject_proof", paymentId: secondProof.id, reason: "Wrong amount" })).status, 200);
     assert.equal(await status("funds_received_split"), "funds_received");

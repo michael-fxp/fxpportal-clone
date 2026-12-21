@@ -23,8 +23,8 @@ async function reviews(state: SeedState): Promise<{ staff: PlanReview; viewer: P
   try {
     await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
     await run(database, seedPlayerSql(state, { passwordHash: "hash", now: NOW, offerExpiresOn: "2026-11-30" }));
-    const staff = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer: true }, CLOCK))!;
-    const viewer = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer: false }, CLOCK))!;
+    const staff = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer: true, approver: false }, CLOCK))!;
+    const viewer = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer: false, approver: false }, CLOCK))!;
     return { staff, viewer };
   } finally { await opened.proxy.dispose(); }
 }

@@ -12,7 +12,7 @@ import { offerTargets } from "./event-mails";
 import { lockWithFixedPrices } from "./fixed-prices";
 import { sendOnce } from "./mail-once";
 import type { MailGuard } from "./mail-once";
-import { APPROVER_ONLY, agreedFirstDue, isFundsApprover, dueOf, eurTolerance, fullToSplitChange, letterSender, loadPlan, nameOf, planReview, readTolerance, scheduleOf, sendLogged, signedEuro, versionLetter } from "./payment-flow";
+import { APPROVER_ONLY, agreedFirstDue, isFundsApprover, dueOf, eurTolerance, fullToSplitChange, letterSender, loadPlan, nameOf, readTolerance, scheduleOf, sendLogged, signedEuro, staffReview, versionLetter } from "./payment-flow";
 import type { FlowDeps, PlanRow } from "./payment-flow";
 import { bookFor } from "./price-book";
 import { canWithSettings } from "./permissions";
@@ -201,7 +201,7 @@ export async function changePlan(request: Request, deps: FlowDeps, user: Staff |
       return await askApproval(deps, user, plan, { change, windows, before, after, fromVersion: latest?.version ?? 1 }, nowMs);
     const saved = await applyChange(deps, plan, { change, windows, before, after, latestVersion: latest?.version ?? 1 }, { actor: user.id, by: can(user, "registrations.all") ? "admin" : "closer" }, nowMs);
     if (!saved.done) return json({ error: PLAN_CHANGE_STALE }, 409);
-    return json({ ok: true, version: saved.version, letterStored: saved.letterStored, ...(await reviewAnswer(deps, user, id, nowMs)) });
+    return json({ ok: true, version: saved.version, letterStored: saved.letterStored, ...(await reviewAnswer(deps, user, id)) });
   } catch { log("plan_change_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
 }
 
@@ -326,7 +326,7 @@ async function askApproval(deps: FlowDeps, user: Staff, plan: PlanRow, proposed:
   const saved = await database.prepare("SELECT id FROM plan_change_approvals WHERE id = ?").bind(approvalId).first<{ id: string }>();
   if (!saved) return json({ error: PLAN_CHANGE_APPROVAL_OPEN }, 409);
   log("plan_change_approval_requested");
-  return json({ ok: true, pending: true, ...(await reviewAnswer(deps, user, id, nowMs)) });
+  return json({ ok: true, pending: true, ...(await reviewAnswer(deps, user, id)) });
 }
 
 /**
@@ -361,7 +361,7 @@ export async function decidePlanChangeApproval(request: Request, deps: FlowDeps,
       ]);
       if (results[0].meta.changes !== 1) return json({ error: PLAN_CHANGE_APPROVAL_GONE }, 409);
       log("plan_change_approval_declined");
-      return json({ ok: true, declined: true, ...(await reviewAnswer(deps, user, id, nowMs)) });
+      return json({ ok: true, declined: true, ...(await reviewAnswer(deps, user, id)) });
     }
     let stored: Proposed;
     try { stored = JSON.parse(row.change_json) as Proposed; } catch { return json({ error: PLAN_CHANGE_APPROVAL_GONE }, 409); }
@@ -376,14 +376,13 @@ export async function decidePlanChangeApproval(request: Request, deps: FlowDeps,
     const saved = await applyChange(deps, plan, { ...stored, latestVersion: latest?.version ?? 1 }, { actor: user.id, by: "approver", approval: { id: row.id, requestedBy: row.requested_by } }, nowMs);
     if (!saved.done) return json({ error: PLAN_CHANGE_STALE }, 409);
     log("plan_change_approval_approved");
-    return json({ ok: true, version: saved.version, letterStored: saved.letterStored, ...(await reviewAnswer(deps, user, id, nowMs)) });
+    return json({ ok: true, version: saved.version, letterStored: saved.letterStored, ...(await reviewAnswer(deps, user, id)) });
   } catch { log("plan_change_approval_decide_failed"); return json({ error: "The decision could not be saved. Try again." }, 500); }
 }
 
 /** The updated review and the version list, as the card shows them after a save. */
-async function reviewAnswer(deps: FlowDeps, user: Staff, id: string, nowMs: number) {
-  const reviewer = await canWithSettings(deps.database, user, "funds.review"), approver = reviewer && await canWithSettings(deps.database, user, "funds.approve");
-  const review = await planReview(deps.database, id, { id: user.id, reviewer, approver, owner: can(user, "registrations.all") ? undefined : user.id, admin: can(user, "registrations.all"), welcomePack: can(user, "welcomePack.manage") }, { zone: deps.zone, nowMs });
+async function reviewAnswer(deps: FlowDeps, user: Staff, id: string) {
+  const review = await staffReview(deps, user, id);
   return { review, versions: await planVersions(deps.database, id), approval: await openPlanChangeApproval(deps.database, id) };
 }
 
@@ -401,7 +400,7 @@ async function retryLetter(deps: FlowDeps, user: Staff, id: string, version: num
     const work = updatedLetterMails(deps, id, version, letter);
     if (deps.defer) deps.defer(work); else await work;
   }
-  return json({ ok: true, version, retried: true, letterStored: !!letter, ...(await reviewAnswer(deps, user, id, nowMs)) });
+  return json({ ok: true, version, retried: true, letterStored: !!letter, ...(await reviewAnswer(deps, user, id)) });
 }
 
 export const ADJUST_TOO_BIG = (tolerance: string, agreed: string) =>
@@ -486,6 +485,6 @@ export async function adjustAmountDue(request: Request, deps: FlowDeps, user: St
       const work = updatedLetterMails(deps, id, version, letter);
       if (deps.defer) deps.defer(work); else await work;
     }
-    return json({ ok: true, version, letterStored: !!letter, ...(await reviewAnswer(deps, user, id, nowMs)) });
+    return json({ ok: true, version, letterStored: !!letter, ...(await reviewAnswer(deps, user, id)) });
   } catch { log("adjust_due_failed"); return json({ error: "The change could not be saved. Try again." }, 500); }
 }
