@@ -4,6 +4,7 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Mail } from "../src/lib/approval-notice";
+import { ConfirmProvider } from "@fxp/design-system";
 import { PaymentScreenView, PAY_BALANCE_TITLE, VERIFYING_LINE, balanceDueTitle } from "../src/components/payment-screen";
 import { PlanChangeCard } from "../src/components/plan-change-card";
 import { PaymentTaskList, REVOLUT_CONVERT_HELP } from "../src/components/payment-task-list";
@@ -246,7 +247,7 @@ test("Revolut: a USD payment opens one convert task (counted on the dashboard); 
     assert.equal(open.length, 1);
     assert.deepEqual([open[0].submissionId, open[0].seq, open[0].received, open[0].eurRecorded, open[0].depositId], [w.id, 1, "$1,728.00", "€1,600.00", null]);
     assert.match(open[0].todo, /landed in Revolut/);
-    const card = renderToStaticMarkup(createElement(PaymentTaskList, { tasks: [open[0]], approver: false, onAnswer: () => undefined }));
+    const card = renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentTaskList, { tasks: [open[0]], approver: false, onAnswer: () => undefined })));
     assert.ok(card.includes(REVOLUT_CONVERT_HELP)); assert.doesNotMatch(card, /converted it in Airwallex/, "QA of PR #387: Revolut help, not Airwallex");
     assert.equal(await openTaskCount(w.database), 1, "it counts on the dashboard");
     // The same save again (a double click): stale, no second task.

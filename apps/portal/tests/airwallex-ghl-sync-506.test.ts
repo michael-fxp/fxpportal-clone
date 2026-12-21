@@ -612,9 +612,10 @@ test("a target match whose last payment is another one (another payment note) is
 });
 
 test("Mark resolved by hand has a confirm step: the page asks with what it does, and the action is refused without the confirmation", async () => {
-  assert.equal(RESOLVE_GHL_CONFIRM.startsWith("GHL was set by hand; this closes the update for good."), true);
+  assert.equal(RESOLVE_GHL_CONFIRM.title, "GHL was set by hand; this closes the update for good.");
+  assert.match(RESOLVE_GHL_CONFIRM.body, /^The portal will not send this payment to GHL again, and Retry is no longer offered\./);
   const page = readFileSync(new URL("../src/components/payment-plan-review.tsx", import.meta.url), "utf8");
-  assert.match(page, /if \(window\.confirm\(RESOLVE_GHL_CONFIRM\)\) void act\(\{ action: "resolve_ghl_write", depositId: item\.depositId, confirmed: true \}/, "the button asks first");
+  assert.match(page, /if \(await askConfirm\(\{ \.\.\.RESOLVE_GHL_CONFIRM, confirmLabel: "Mark resolved by hand" \}\)\) void act\(\{ action: "resolve_ghl_write", depositId: item\.depositId, confirmed: true \}/, "the button asks first");
   const w = await world(["awaiting_payment"]);
   try {
     w.ghl.state.failPuts = 99;

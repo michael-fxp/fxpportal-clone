@@ -59,5 +59,5 @@ export function lastPaymentOf(defs: FieldDefs, contact: GhlContact, facts: GhlPa
   return { same: note === paymentNote(facts.seq, facts.of) && amount === facts.amountMinor, note };
 }
 
-/** What Mark resolved by hand does, shown before it acts (the plan page asks for confirmation; the action needs `confirmed: true`). */
-export const RESOLVE_GHL_CONFIRM = "GHL was set by hand; this closes the update for good. The portal will not send this payment to GHL again, and Retry is no longer offered. Continue?";
+/** What Mark resolved by hand does, shown before it acts (the plan page asks for confirmation; the action needs `confirmed: true`). The title and the body of that question. */
+export const RESOLVE_GHL_CONFIRM = { title: "GHL was set by hand; this closes the update for good.", body: "The portal will not send this payment to GHL again, and Retry is no longer offered. Continue?" } as const;
