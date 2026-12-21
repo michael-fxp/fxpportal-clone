@@ -1,3 +1,4 @@
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { canManageVideos, canUseEditingBoard, videoProblem } from "@/lib/video";
 import type { VideoActor } from "@/lib/video";
 import type { z } from "zod";
@@ -6,8 +7,11 @@ import { getAuth } from "./auth";
 import type { PlayerMailDeps } from "./player-event-mail";
 import { envValue } from "./runtime-env";
 import { db } from "./db";
+import { appEnvironment } from "./environment";
+import { ghlConfig } from "./ghl";
 import { requireSameOrigin } from "./security";
 import { VideoError } from "./videos";
+import { runVideoGhlWrite } from "./video-ghl-writes";
 import { can } from "@/lib/permissions";
 
 export const videoAnswer = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -45,4 +49,17 @@ export async function parsedBody<T extends z.ZodType>(request: Request, schema: 
 export async function videoMailDeps(request: Request): Promise<PlayerMailDeps> {
   const [mailer, context, base, zone] = await Promise.all([approvalMailer().catch(() => undefined), mailContext(), appBaseUrl().catch(() => undefined), envValue("BUSINESS_TIME_ZONE").catch(() => undefined)]);
   return { mailer, ...context, baseUrl: base || new URL(request.url).origin, zone: zone || "Asia/Manila" };
+}
+
+/**
+ * Issue #696: after an Assign has been saved, the GHL job of that video (tags, contact type and Owner; `video-ghl-writes.ts`) runs once in the background (the Worker's `waitUntil`), so the
+ * answer never waits for GHL and a GHL problem never changes it. The job is already queued by the assignment; if this run cannot start or fails, the 15-minute cron retries it.
+ */
+export async function runAssignGhl(database: D1Database, videoId: string): Promise<void> {
+  try {
+    const { ctx } = await getCloudflareContext({ async: true });
+    ctx.waitUntil(runVideoGhlWrite({ database, ghl: ghlConfig, environment: await appEnvironment() }, videoId));
+  } catch {
+    console.error(JSON.stringify({ event: "video_ghl_defer_failed" }));
+  }
 }

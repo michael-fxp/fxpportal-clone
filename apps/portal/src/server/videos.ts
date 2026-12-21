@@ -3,7 +3,7 @@ import { cvReviewFile } from "@/lib/cv";
 import { filmingGuideByContact } from "./filming-guide";
 import { cvVersionSql } from "./cv";
 import { editKey, footageIdOf } from "@/lib/video-files";
-import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, REASSIGN_STATUSES, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
+import { CAPCUT_REQUIRED, CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
@@ -15,6 +15,9 @@ import type { PlayerMailDeps } from "./player-event-mail";
 import { upgradeOfferOnDelivery } from "./upgrade-offers";
 import { footageReceivedMails, videoReadyMails } from "./video-mails";
 import { NEW_FOOTAGE_NOT_READY, canSendNewFootage } from "@/lib/live-self-service";
+import { nextInRotation } from "@/lib/editor-rotation";
+import { queueVideoGhlWrite } from "./video-ghl-writes";
+import { OWNER_UNMATCHED, ownerWarning } from "./video-ghl-payload";
 
 /**
  * D1 side of the Video Highlights workflow (plan 0076). No GHL call here. Issue #337 (PR C): a submission and a pass to Player review send the player's emails 21, 22 and 23
@@ -39,6 +42,8 @@ export const VIDEO_WAITING_FOR_FUNDS = `${WAITING_FOR_FUNDS}: the footage goes t
 type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
   missing_files_note: string | null; revision_count: number; is_update?: number | null; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_version: number; waiting_funds: number;
+  /** Issue #696: the editor's portal email while no GHL user matches it (the Owner could not be set). Admin only. */
+  owner_unmatched_email: string | null;
 } & LabelRow & { label_decided_name?: string | null };
 
 /**
@@ -71,6 +76,7 @@ const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assign
   ${LABEL_COLUMNS("v")}, d.name AS label_decided_name,
   EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved') AS cv_approved, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
   ${waitingForFundsSql("v.ghl_contact_id")} AS waiting_funds,
+  (SELECT e.email FROM video_ghl_writes w WHERE w.video_id = v.id AND w.editor_id = v.assigned_editor_id AND w.owner_done_at IS NULL AND instr(w.last_error, '${OWNER_UNMATCHED}') > 0) AS owner_unmatched_email,
   (SELECT n.note FROM player_video_events n WHERE n.video_id = v.id AND n.to_status = v.status AND n.from_status IS NOT n.to_status ORDER BY n.created_at DESC, n.rowid DESC LIMIT 1) AS latest_note`;
 const FROM_BOARD = `FROM player_videos v LEFT JOIN account e ON e.id = v.assigned_editor_id LEFT JOIN account d ON d.id = v.label_decided_by ${LABEL_JOIN("v")}`;
 const NEWEST_FIRST = "ORDER BY v.updated_at DESC, v.rowid DESC";
@@ -85,6 +91,8 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
       id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.cv_url ?? "",
       onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, true), clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
       photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "", ...(row.waiting_funds ? { waitingForFunds: true } : {}),
+      // Issue #696: no GHL user has the editor's email, so the Owner is not set in GHL.
+      ...(row.owner_unmatched_email ? { ownerWarning: ownerWarning(row.owner_unmatched_email) } : {}),
       // Issue #490: new footage from a live player, badged "Update" on both boards.
       ...(row.is_update === 1 ? { update: true as const } : {}),
     };
@@ -121,16 +129,6 @@ export async function listEditingVideos(database: D1Database, actor: VideoActor)
 /** Who can be assigned: active staff holding the Highlight Editors hub. */
 export async function listEditors(database: D1Database): Promise<VideoEditor[]> {
   return (await database.prepare("SELECT a.id, a.name FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.role = 'staff' AND a.status = 'active' ORDER BY a.name COLLATE NOCASE, a.id").all<VideoEditor>()).results;
-}
-
-/** Plan 0093: the eligible editor with the fewest open videos (Ready for editing, Editing, Revision), random among equals; null without one. */
-export async function pickEditor(database: D1Database, random: () => number = Math.random): Promise<string | null> {
-  const rows = (await database.prepare(`SELECT a.id, COUNT(v.id) AS open FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors'
-    LEFT JOIN player_videos v ON v.assigned_editor_id = a.id AND v.status IN (${REASSIGN_STATUSES.map(() => "?").join(", ")})
-    WHERE a.role = 'staff' AND a.status = 'active' GROUP BY a.id ORDER BY open, a.id`).bind(...REASSIGN_STATUSES).all<{ id: string; open: number }>()).results;
-  if (!rows.length) return null;
-  const group = rows.filter(row => row.open === rows[0].open);
-  return group[Math.floor(random() * group.length)].id;
 }
 
 /** The newest video of a contact, for the Assets tab of Player Detail. Read only. */
@@ -233,37 +231,54 @@ export async function markFilesMissing(database: D1Database, id: string, actor: 
   await notifyVideoMove(database, id, move.status, actor, now);
 }
 
-/** Initial review picks the eligible editor with the fewest open videos, random among equals (plan 0093); handovers keep the original deadline and workflow stage. */
-export async function assignEditor(database: D1Database, id: string, actor: VideoActor, input: VideoAssignment = {}, now = new Date().toISOString(), random: () => number = Math.random) {
+const ROTATION_TRIES = 5;
+/**
+ * Issue #696: the initial assignment picks the next active Highlight Editor by true round robin (`nextInRotation`): the pointer, `video_editor_rotation.last_editor_id`, is written in the
+ * same batch as the assignment, and that batch writes nothing when the pointer moved since it was read. Two Assigns at once therefore never take the same "next": the loser looks again
+ * and takes the one after. This replaces plan 0093's fewest-open rule. Handovers keep the original deadline and workflow stage and leave the pointer alone.
+ * The batch also queues the GHL job (`queueVideoGhlWrite`: tags, contact type and Owner on the first assignment, Owner on a handover); the caller runs it after the answer.
+ */
+export async function assignEditor(database: D1Database, id: string, actor: VideoActor, input: VideoAssignment = {}, now = new Date().toISOString()) {
+  for (let round = 1; ; round++) {
+    if (await assignOnce(database, id, actor, input, now)) return;
+    // Only the round robin can lose to another Assign for a reason that a second look fixes (the pointer moved). A handover that wrote nothing is stale.
+    if ("action" in input || round >= ROTATION_TRIES) throw stale();
+  }
+}
+
+async function assignOnce(database: D1Database, id: string, actor: VideoActor, input: VideoAssignment, now: string): Promise<boolean> {
   const reassign = "action" in input;
   const { state, move } = checked(await readState(database, id), reassign ? "reassign" : "assign", actor);
   // Issue #366: footage is seen from Proof uploaded, but goes to an editor only once the funds are confirmed. The disabled button is not the only guard.
   if (state.ghl_contact_id && await waitingForFunds(database, state.ghl_contact_id)) throw new VideoError(VIDEO_WAITING_FOR_FUNDS, 409);
   if (reassign && (state.assigned_editor_id !== input.expectedEditorId || state.status !== input.expectedStatus)) throw stale();
   if (reassign && state.assigned_editor_id === input.editorId) throw new VideoError("Choose a different editor.", 409);
-  let editorId: string;
+  const editors = await listEditors(database);
+  if (!editors.length) throw new VideoError(NO_EDITORS, 409);
+  let editorId: string, pointer: string | null = null;
   if (reassign) {
-    const editors = await listEditors(database);
-    if (!editors.length) throw new VideoError(NO_EDITORS, 409);
     if (!editors.some(editor => editor.id === input.editorId)) throw new VideoError("Choose someone with Highlight Editors access.", 409);
     editorId = input.editorId;
   } else {
-    const picked = await pickEditor(database, random);
-    if (!picked) throw new VideoError(NO_EDITORS, 409);
-    editorId = picked;
+    pointer = (await database.prepare("SELECT last_editor_id FROM video_editor_rotation WHERE id = 1").first<{ last_editor_id: string | null }>())?.last_editor_id ?? null;
+    editorId = nextInRotation(editors.map(editor => editor.id), pointer)!;
   }
-  // Identical predicates on event and update: a changed owner/stage or lost eligibility writes neither.
+  // Identical predicates on event and update: a changed owner/stage or lost eligibility writes neither. The round robin adds the pointer it read.
   const guard = `id = ? AND status = ? AND assigned_editor_id IS ?
     AND EXISTS (SELECT 1 FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.id = ? AND a.role = 'staff' AND a.status = 'active')`;
-  const expected = [id, state.status, state.assigned_editor_id, editorId];
-  await finish(database, [
+  const expected = [id, state.status, state.assigned_editor_id, editorId], eventId = crypto.randomUUID(), moved = "EXISTS (SELECT 1 FROM player_video_events WHERE id = ?)";
+  const results = await database.batch([
+    // The event is the one place the guard and the pointer are checked; the statements after it run only when it was written.
     database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, created_at, event_kind, previous_editor_id, new_editor_id)
-      SELECT ?, id, ?, status, ?, ?, ?, assigned_editor_id, ? FROM player_videos WHERE ${guard}`)
-      .bind(crypto.randomUUID(), actor.id, move.status, now, reassign ? "reassigned" : "assigned", editorId, ...expected),
+      SELECT ?, id, ?, status, ?, ?, ?, assigned_editor_id, ? FROM player_videos WHERE ${guard}${reassign ? "" : " AND (SELECT last_editor_id FROM video_editor_rotation WHERE id = 1) IS ?"}`)
+      .bind(eventId, actor.id, move.status, now, reassign ? "reassigned" : "assigned", editorId, ...expected, ...(reassign ? [] : [pointer])),
+    ...(reassign ? [] : [database.prepare(`INSERT INTO video_editor_rotation (id, last_editor_id, updated_at) SELECT 1, ?, ? WHERE ${moved} ON CONFLICT(id) DO UPDATE SET last_editor_id = excluded.last_editor_id, updated_at = excluded.updated_at`).bind(editorId, now, eventId)]),
+    queueVideoGhlWrite(database, { videoId: id, editorId, withTags: !reassign, at: now, eventId }),
     reassign
-      ? database.prepare(`UPDATE player_videos SET assigned_editor_id = ?, updated_at = ? WHERE ${guard}`).bind(editorId, now, ...expected)
-      : database.prepare(`UPDATE player_videos SET status = ?, assigned_editor_id = ?, assigned_at = ?, missing_files_note = NULL, updated_at = ? WHERE ${guard}`).bind(move.status, editorId, now, now, ...expected),
+      ? database.prepare(`UPDATE player_videos SET assigned_editor_id = ?, updated_at = ? WHERE ${guard} AND ${moved}`).bind(editorId, now, ...expected, eventId)
+      : database.prepare(`UPDATE player_videos SET status = ?, assigned_editor_id = ?, assigned_at = ?, missing_files_note = NULL, updated_at = ? WHERE ${guard} AND ${moved}`).bind(move.status, editorId, now, now, ...expected, eventId),
   ]);
+  return (results.at(-1)?.meta.changes ?? 0) === 1;
 }
 
 /**
