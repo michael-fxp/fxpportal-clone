@@ -19,6 +19,8 @@ for (const name of Object.getOwnPropertyNames(window)) {
 Object.assign(globalThis, { Event: window.Event, CustomEvent: window.CustomEvent, NodeFilter: window.NodeFilter });
 const { createRoot } = await import("react-dom/client");
 const { ConfirmProvider, useConfirm } = await import("../src/components/confirm");
+// The provider loads the dialog's code lazily; load it once up front so a slow first import does not race the fixed wait below.
+await import("../src/components/modal");
 type Options = Parameters<ReturnType<typeof useConfirm>>[0];
 
 const SAMPLE: Options = { title: "Remove this parent?", body: "They stop seeing this player at once.", confirmLabel: "Remove parent", tone: "danger" };

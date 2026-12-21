@@ -1,5 +1,5 @@
 "use client";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Component, createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 /** What one confirmation asks. `title` is the question, `body` the rest of the message, `confirmLabel` the action itself. */
@@ -17,7 +17,16 @@ export type ConfirmOptions = {
 export type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
 
 /** The dialog loads on the first confirmation, so a shell that mounts the provider does not carry Radix Dialog for the pages that never ask. */
-const ConfirmModal = lazy(() => import("./modal").then(module => ({ default: module.ConfirmModal })));
+const loadModal = () => import("./modal");
+const ConfirmModal = lazy(() => loadModal().then(module => ({ default: module.ConfirmModal })));
+
+/** If the dialog's code cannot load (a tab left open across a deploy), the question is answered `false` and the page keeps working. */
+class LoadFailed extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onFail(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 /** The one dialog that is open: its question, and how to answer it. */
 type Asking = { id: number; options: ConfirmOptions; answer: (confirmed: boolean) => void };
@@ -44,17 +53,19 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       setAsking(question);
     });
   }, []);
-  useEffect(() => () => open.current?.answer(false), []);
+  useEffect(() => { void loadModal().catch(() => undefined); return () => open.current?.answer(false); }, []);
 
   const tone = asking?.options.tone ?? "brand";
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
       {asking && (
-        <Suspense fallback={null}>
-          <ConfirmModal key={asking.id} open title={asking.options.title} description={asking.options.body} tone={tone} confirmLabel={asking.options.confirmLabel}
-            initialFocus={tone === "danger" ? "cancel" : "confirm"} onConfirm={() => asking.answer(true)} onClose={() => asking.answer(false)} />
-        </Suspense>
+        <LoadFailed key={asking.id} onFail={() => asking.answer(false)}>
+          <Suspense fallback={null}>
+            <ConfirmModal key={asking.id} open title={asking.options.title} description={asking.options.body} tone={tone} confirmLabel={asking.options.confirmLabel}
+              initialFocus={tone === "danger" ? "cancel" : "confirm"} onConfirm={() => asking.answer(true)} onClose={() => asking.answer(false)} />
+          </Suspense>
+        </LoadFailed>
       )}
     </ConfirmContext.Provider>
   );
