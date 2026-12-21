@@ -9,6 +9,8 @@ import type { GhlField } from "@/lib/players";
  * so the player lands in the Onboarding tab of Players. Nothing else is sent: the other answers stay in D1.
  */
 export const APPROVAL_TAG = "pro_pathway";
+/** Issue #696: added with `APPROVAL_TAG` when an admin assigns a player's video highlights to an editor (src/server/video-ghl-payload.ts). */
+export const CV_COMPLETE_TAG = "cv_complete";
 
 /**
  * GHL custom-field labels, matched like the Players columns (see matchLabels). The only custom field approval writes is the parent's email, for a guardian.

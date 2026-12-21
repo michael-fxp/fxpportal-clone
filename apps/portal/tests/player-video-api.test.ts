@@ -92,9 +92,13 @@ const rowOf = async (database: D1Database, contactId: string) => database.prepar
 const eventsOf = async (database: D1Database, id: string) => (await database.prepare("SELECT from_status, to_status, actor_id FROM player_video_events WHERE video_id = ? ORDER BY created_at, rowid").bind(id).all<{ from_status: string | null; to_status: string; actor_id: string }>()).results;
 const count = async (database: D1Database, sql: string) => (await database.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).first<{ n: number }>())!.n;
 const snapshot = async (database: D1Database) => JSON.stringify([(await database.prepare("SELECT * FROM player_videos ORDER BY id").all()).results, (await database.prepare("SELECT id FROM player_video_files ORDER BY id").all()).results, await count(database, "player_video_events")]);
-/** Nothing went to GHL except reads, and nothing anywhere else. */
+/**
+ * Nothing went to GHL except reads, and nothing anywhere else. Issue #696: the one write the video workflow makes is the Assign job's, on the player's own contact: the tags (POST) and the
+ * contact type and Owner (PUT). The bodies are proved in video-round-robin-696.test.ts.
+ */
 function assertOnlyGhlReads() {
-  assert.deepEqual(requests.filter(call => call.method !== "GET"), [], "no GHL write");
+  const assignWrite = (call: { method: string; url: string }) => (call.method === "POST" && /^http:\/\/127\.0\.0\.1:9\/contacts\/c-[^/]+\/tags$/.test(call.url)) || (call.method === "PUT" && /^http:\/\/127\.0\.0\.1:9\/contacts\/c-[^/]+$/.test(call.url));
+  assert.deepEqual(requests.filter(call => call.method !== "GET" && !assignWrite(call)), [], "no GHL write");
   assert.deepEqual(requests.filter(call => !call.url.startsWith(STUB)), [], "no Resend call or any other host");
 }
 async function staffSide(database: D1Database) { return { admin: await signedIn(database, "boss", "admin"), carla: await signedIn(database, "carla", "staff", ["highlight_editors"]) }; }
