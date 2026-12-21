@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { planReview } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
+import { ConfirmProvider } from "@fxp/design-system";
 import { FUNDS_REVIEWERS_NOTE, PaymentPlanReview, planDetails, rateLabel } from "../src/components/payment-plan-review";
 import { openPortalDb } from "./portal-db";
 
@@ -22,7 +23,7 @@ async function render(state: SeedState, reviewer: boolean) {
     await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
     await run(database, seedPlayerSql(state, { passwordHash: "hash", now: "2026-11-24T02:00:00.000Z", offerExpiresOn: "2026-11-30" }));
     const review = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
-    return { review, html: renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false })) };
+    return { review, html: renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentPlanReview, { initial: review, invoicing: false }))) };
   } finally { await opened.proxy.dispose(); }
 }
 /** The zone titles in page order. Issue #656: the Payment and Player titles are read by a screen reader only (the section nav names them on screen). */

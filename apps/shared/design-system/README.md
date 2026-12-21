@@ -49,7 +49,7 @@ Exports: [components](src/index.ts), [phone helpers](src/phone.ts), [tokens](src
 | Choices and filters | `Dropdown`, `SelectionDropdown`, `ChoiceGroup`, `Switch`, `SegmentedControl`, `RangeSlider`, `TagInput`, `SearchField` |
 | Navigation and layout | `AppShell`, `SidebarNav`, `SidebarUser`, `Navbar`, `Breadcrumbs`, `Tabs`, `Card`, `DetailHeader`, `DetailColumns`, `Divider` |
 | Forms and flows | `WizardProgress`, `ProgressSteps`, `ReviewCard`, `ReviewSections`, `DecisionHistory`, `SuggestionChips` |
-| Feedback and dialogs | `Alert`, `Badge`, `Tooltip`, `Modal`, `ModalFooter`, `ModalSection`, `ConfirmModal`, `ReasonModal`, `ToastProvider`, `useToast`, loading/error/empty states |
+| Feedback and dialogs | `Alert`, `Badge`, `Tooltip`, `Modal`, `ModalFooter`, `ModalSection`, `ConfirmModal`, `ReasonModal`, `ConfirmProvider`, `useConfirm`, `ToastProvider`, `useToast`, loading/error/empty states |
 | Records and activity | `RecordDataTable`, `Pagination`, `ReceiptSlip`, `Figure`, `FigureText`, `Timeline`, `ActivityTable` |
 | Authentication | `AuthLayout`, `AuthCard`, `AuthForm`, `PasswordForm`, `PasswordField` |
 | Dashboards | Charts, KPI cards, lists, avatars, people panels and Kanban boards |
@@ -72,7 +72,7 @@ Use `Tabs variant="underline"` for flat detail navigation, `Divider` between blo
 
 `Modal` supports an `aside` for a two-pane layout. Use `size="2xl"` and `ModalSection` for detailed record views. Mount it only when open. Put `ModalFooter` inside the form when its buttons submit.
 
-Mount `ToastProvider` once in the app shell and call `useToast()`. Use `Tooltip` for icon-only controls and `ActivityTable` for tabular events. `Timeline` suits short dated lists.
+Mount `ToastProvider` once in the app shell and call `useToast()`. Mount `ConfirmProvider` beside it and ask with `const askConfirm = useConfirm(); if (await askConfirm({ title, body, confirmLabel, tone }))` instead of the browser's `confirm`, `alert` or `prompt` (the lint fails on those). Name the action on `confirmLabel`; use `tone: "danger"` for a delete or remove, which also starts focus on Cancel. Use `Tooltip` for icon-only controls and `ActivityTable` for tabular events. `Timeline` suits short dated lists.
 
 ### Dashboards and Kanban
 

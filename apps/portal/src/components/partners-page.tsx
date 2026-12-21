@@ -135,7 +135,7 @@ export function PartnersPage({ initial, imported }: { initial: Partner[]; import
       : enabled === "invited" ? `The login of ${partner.name} is enabled. It never set a password, so a new set-password link was sent.` : `The login of ${partner.name} is enabled. They can sign in again.`);
     router.refresh();
   }
-  async function confirm() {
+  async function runConfirming() {
     if (!confirming || busy) return;
     const { partner, action } = confirming;
     setBusy(true); setError("");
@@ -252,7 +252,7 @@ export function PartnersPage({ initial, imported }: { initial: Partner[]; import
           </form>
         </Modal>
       )}
-      {confirming && <ConfirmModal open tone="danger" busy={busy} error={error} onConfirm={() => void confirm()} onClose={() => setConfirming(null)}
+      {confirming && <ConfirmModal open tone="danger" busy={busy} error={error} onConfirm={() => void runConfirming()} onClose={() => setConfirming(null)}
         title={confirming.action === "archive" ? `Archive ${confirming.partner.name}?` : `Disable the login of ${confirming.partner.name}?`}
         confirmLabel={confirming.action === "archive" ? "Archive" : "Disable login"}
         description={confirming.action === "archive"
