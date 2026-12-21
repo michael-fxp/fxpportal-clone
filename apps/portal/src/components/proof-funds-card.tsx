@@ -60,6 +60,8 @@ export function ProofFundsCard({ api, today }: { api: ReviewApi; today: string }
     const recorded = await act(body, plan.done, "funds", { quiet: true });
     if (!recorded) return;
     setTyped(null);
+    // The question said "Record only": a total the server finds covering waits for its own press, never ticked (and You're in sent) unasked.
+    if (recorded.review.canFundsReceived && plan.ends !== "funds") { say({ tone: "success", text: "Payment recorded. It now covers what is due: press Funds Received to finish.", at: "funds" }); return; }
     if (recorded.review.canFundsReceived) {
       // The server's answer decides whether the total is within the tolerance, so the notice follows it, not the guess the question was asked with.
       const said = recorded.review.acceptAsPaid ? RECORDED_AND_ACCEPTED : RECORDED_AND_TICKED;

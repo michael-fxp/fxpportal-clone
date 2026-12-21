@@ -2125,8 +2125,6 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       const { results: rows } = await database.prepare(`SELECT id, seq, amount_minor, currency, received_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ? AND rejected_at IS NULL${cardOnly ? " AND (recorded_at IS NULL OR method = 'card')" : ""}`)
         .bind(id, seq).all<PaymentPart & JudgedPart & { id: string }>();
       const due = seq >= 2 ? plan.next_due_minor ?? plan.split_second_minor ?? 0 : dueOf(plan, seq), before = recordedMinor(rows, seq), pending = rows.find(row => !row.recorded_at);
-      // Issue #690: whether the proof being recorded was already checked (its own read: the query above is the one the race tests hook).
-      const proofCheckedAt = pending?.uploaded_at ? (await database.prepare("SELECT checked_at FROM plan_payments WHERE id = ?").bind(pending.id).first<{ checked_at: string | null }>())?.checked_at ?? null : null;
       if (!pending && instalmentCovered(rows, seq, plan, due, seq >= 2 ? plan.next_due_allowance_minor ?? 0 : 0)) return json({ error: "This payment is already recorded in full." }, 409);
       // Issue #176 (decision Q4): the currency and the amount actually received go on the payment (`currency`, `received_minor`) for the invoice; `amount_minor` stays the euro value
       // that counts toward the price. Two ways to record it:
@@ -2165,14 +2163,15 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
           currency, received: moneyMinor(receivedMinor, currency), ...(quote !== undefined ? { quote: moneyMinor(quote, currency) } : {}), ...(paidRate ? { rate: paidRate } : {}),
           ...(shortBy ? { shortOfQuote: moneyMinor(shortBy, currency) } : {}), totalRecorded: euro(total), ...(covered ? {} : { stillDue: euro(due - judged) }),
           ...(source !== "staff" ? { source } : {}), ...(depositId ? { depositId } : {}), ...(receivedIn ? { receivedIn } : {}) }, unchanged, [id, plan.status, ...(pending ? [paymentId] : [id]), id, before]),
+        // Issue #690 (decision 6): recording the payment stamps the proof it records as checked (the UPDATE below, by the same person at the same time), and the evidence log still gets `proof_checked`
+        // as its own event, as the separate Proof checked button wrote it. Only for an uploaded proof still unchecked inside this batch, so a check landing meanwhile is never logged twice.
+        ...(pending?.uploaded_at ? [database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM plan_events WHERE id = ?) AND EXISTS (SELECT 1 FROM plan_payments WHERE id = ? AND checked_at IS NULL)")
+          .bind(crypto.randomUUID(), id, at, "proof_checked", actor, JSON.stringify({ paymentId, seq, via: "record_payment" }), eventId, paymentId)] : []),
         pending
           ? database.prepare(`UPDATE plan_payments SET method = ?, amount_minor = ?, currency = ?, received_minor = ?, paid_rate = ?, received_on = ?, shopify_order = ?, recorded_at = ?, recorded_by = ?, checked_at = COALESCE(checked_at, ?), checked_by = COALESCE(checked_by, ?),
               source = ?, deposit_id = ?, received_in = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND ${claimed}`).bind(body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, source, depositId, receivedIn, paymentId, eventId)
           : database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, currency, received_minor, paid_rate, received_on, shopify_order, recorded_at, recorded_by, checked_at, checked_by, created_at, source, deposit_id, received_in) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${claimed}`)
             .bind(paymentId, id, seq, body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, at, source, depositId, receivedIn, eventId),
-        // Issue #690 (decision 6): recording the payment stamps the proof it records as checked (the UPDATE above, by the same person at the same time), and the evidence log still gets `proof_checked`
-        // as its own event, as the separate Proof checked button wrote it. Only for a proof that was uploaded and not yet checked (money recorded with no proof has nothing to check).
-        ...(pending?.uploaded_at && !proofCheckedAt ? [afterClaim(database, { submissionId: id, kind: "proof_checked", at, actor, detail: { paymentId, seq, via: "record_payment" } }, eventId)] : []),
         ...(revolutConvert ? revolutConvertStatements(database, { submissionId: id, seq, paymentId, currency, amountMinor: receivedMinor, eurMinor: eurAmount, dueMinor: due, at, actor }, eventId) : []),
         // Issue #344: Airwallex money with no proof moves the player to Proof uploaded (their reminders stop as after an upload).
         ...(fromAwaiting ? [database.prepare(`UPDATE onboarding_submissions SET status = 'proof_uploaded', version = version + 1, updated_at = ? WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2 AND ${claimed}`).bind(at, id, eventId)] : []),

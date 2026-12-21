@@ -181,6 +181,22 @@ test("a payment short by more than the tolerance only records it: the question s
   } finally { server.restore(); await page.unmount(); }
 });
 
+test("the question said Record only but the server finds the total covers what is due: the press stops at the record, and the button that is left only ticks", async () => {
+  const base = await review("proof_uploaded");
+  const server = fakeFetch({ review: recordedAnswer(base) });
+  const page = await mount(base);
+  try {
+    await page.type(page.field("amount"), "2400.00");
+    await page.submit(page.container.querySelector('form[aria-label="Funds Received"]'));
+    assert.match((await page.dialog())?.textContent ?? "", /Record €2,400\.00 only\?/);
+    await page.answer("Record payment");
+    await page.settle();
+    assert.deepEqual(server.sent.map(call => call.body.action), ["record_payment"], "Funds Received (and You're in) is never sent unasked");
+    assert.match(page.text(), /Payment recorded\. It now covers what is due: press Funds Received to finish\./);
+    assert.ok(page.button("Funds Received", page.card()!), "the tick-only button is left");
+  } finally { server.restore(); await page.unmount(); }
+});
+
 test("the payment went in and the tick failed: the notice says so, and the next press only ticks (the payment is not recorded twice)", async () => {
   const base = await review("proof_uploaded"), recorded = recordedAnswer(base), paid = paidAnswer(base);
   const server = fakeFetch({ review: recorded }, { error: "The mail service is down." }, { review: paid });
