@@ -8,6 +8,7 @@ import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/
 import { invoicingOn } from "../src/server/zoho-books";
 import { INVOICE_CONFIRM_TEXT, INVOICE_SCREEN_TITLE, INVOICE_SUBMIT_LABEL, parentInviteLine } from "../src/lib/invoice";
 import { InvoiceDetailsScreen } from "../src/components/invoice-details-screen";
+import { ConfirmProvider } from "@fxp/design-system";
 import { PaymentPlanReview } from "../src/components/payment-plan-review";
 import { openPortalDb } from "./portal-db";
 
@@ -54,7 +55,7 @@ test("issue #285: the staff Invoices row is closed while nothing waits; its swit
     assert.equal(review.invoices.length, 0);
     // Issue #656: with nothing to act on, Invoices is one closed row and Invite parent a closed row; the lines each switch state shows when they open are tested in a DOM (approval-review-dom-656.test.ts).
     for (const invoicing of [false, true]) {
-      const markup = renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing }));
+      const markup = renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentPlanReview, { initial: review, invoicing })));
       assert.match(markup, /ds-disclosure__title">Invoices<\/span>/);
       assert.doesNotMatch(markup, /Invoicing is off|No invoice yet|Acceptance Letter and invoices/, "closed rows print none of their lines");
     }

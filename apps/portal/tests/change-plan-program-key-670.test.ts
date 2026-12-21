@@ -29,6 +29,7 @@ Object.assign(globalThis, { Event: window.Event, CustomEvent: window.CustomEvent
 
 const { createRoot } = await import("react-dom/client");
 const { PaymentPlanReview } = await import("../src/components/payment-plan-review");
+const { ConfirmProvider } = await import("@fxp/design-system");
 
 const ORIGIN = "https://portal.test", NOW = "2026-11-24T02:00:00.000Z", NOW_MS = Date.parse(NOW), CLOCK = { nowMs: NOW_MS, zone: "UTC" };
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
@@ -86,7 +87,7 @@ test("opening Change plan for a Two Window player shows Program = Two Window and
       return originalFetch(url, init);
     }) as typeof fetch;
 
-    await act(async () => root.render(React.createElement(PaymentPlanReview, { initial: review, invoicing: false, planChange: { book, versions: [], approval: null } })));
+    await act(async () => root.render(React.createElement(ConfirmProvider, null, React.createElement(PaymentPlanReview, { initial: review, invoicing: false, planChange: { book, versions: [], approval: null } }))));
     const changeRow = [...container.querySelectorAll<HTMLButtonElement>("button.ds-disclosure__trigger")].find(button => button.querySelector(".ds-disclosure__title")?.textContent === "Change plan");
     assert.ok(changeRow, "Change plan row is on the page");
     await act(async () => { changeRow.click(); });

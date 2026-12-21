@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionMenu, ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardColumns, CardHeader, CardZone, DatePicker, Disclosure, Dropdown, FactGrid, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, RecordSummary, SectionNav, Select, StatusBadge, TextareaField, buttonClass, focusRegion } from "@fxp/design-system";
+import { ActionMenu, ActionStack, Alert, Button, ButtonGroup, ButtonGroupItem, Card, CardColumns, CardHeader, CardZone, DatePicker, Disclosure, Dropdown, FactGrid, FormField, Input, MoneyInput, PropertyList, PropertyRow, ReceiptSlip, RecordDataTable, RecordSummary, SectionNav, Select, StatusBadge, TextareaField, buttonClass, focusRegion, useConfirm } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
-import type { ActionMenuEntry, RecordField, StatusTone } from "@fxp/design-system";
+import type { ActionMenuEntry, ConfirmOptions, RecordField, StatusTone } from "@fxp/design-system";
 import { FORMS, LANDINGS, TARGETS, nextStep, planStart, splitWaits } from "@/lib/approval-review";
 import type { FormId, ReviewTarget } from "@/lib/approval-review";
 import { PAYMENT_METHODS, RECEIVED_IN, countryName, moneyMinor } from "@/lib/payment-plan";
@@ -45,6 +45,8 @@ const FIRST_FIELD = "input:not([type=hidden]):not([disabled]), textarea:not([dis
 /** The sections the page navigation links to (one constant, so the nav does not rebind its scroll listeners on every render). */
 const SECTIONS = [{ id: "review-payment", label: "Payment" }, { id: "review-player", label: "Player" }, { id: "review-activity", label: "Activity" }] as const;
 const when = (iso: string | null) => iso ? longDateTime(iso) : "Not yet";
+/** Issue #691: the question both Invoice cancelled buttons (the card and the card link) ask. */
+const INVOICE_CANCELLED_ASK: ConfirmOptions = { title: "Record that you cancelled the unpaid Shopify invoice?", confirmLabel: "Invoice cancelled", tone: "danger" };
 /** Issue #363: the save message names the convert task when Revolut money in another currency was recorded. */
 const revolutNote = (done: string, revolut: boolean, currency: string) => revolut && currency !== "EUR" ? `${done} A convert task is open: convert it in Revolut, then enter the EUR amount. The tolerance check runs on it.` : done;
 
@@ -55,7 +57,7 @@ const revolutNote = (done: string, revolut: boolean, currency: string) => revolu
 /** Issue #285: `invoicing` is the ZOHO_BOOKS_ENABLED switch, read on the server; off, the Invoices card says "Invoicing is off". */
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
 export function PaymentPlanReview({ initial, invoicing, planChange, readiness, airwallex = null }: { initial: PlanReview; invoicing: boolean; /** Issue #448: the Airwallex web app for the staff links (funds reviewers only; the page passes null to anyone else). */ airwallex?: AirwallexWeb | null; planChange?: { book: readonly PriceRow[]; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode }) {
-  const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "warning" | "error"; text: string; at: Spot; row?: string } | null>(null), [busy, setBusy] = useState(false);
+  const [review, setReview] = useState(initial), [message, setMessage] = useState<{ tone: "success" | "warning" | "error"; text: string; at: Spot; row?: string } | null>(null), [busy, setBusy] = useState(false), askConfirm = useConfirm();
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState(""), [method, setMethod] = useState(initial.status === "card_link_sent" ? "card" : "bank_transfer"), [amount, setAmount] = useState(""), [receivedOn, setReceivedOn] = useState(""), [order, setOrder] = useState("");
@@ -335,7 +337,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {reviewer && review.card.open && review.status === "card_link_sent" && (
               <ActionStack notice={notice("card")}>
                 <ButtonGroup label="Card link actions">
-                  {!review.card.invoiceCancelledAt && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Record that you cancelled the unpaid Shopify invoice?")) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "card"); }}>Invoice cancelled</ButtonGroupItem>}
+                  {!review.card.invoiceCancelledAt && <ButtonGroupItem disabled={busy} onClick={async () => { if (await askConfirm(INVOICE_CANCELLED_ASK)) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "card"); }}>Invoice cancelled</ButtonGroupItem>}
                   <ButtonGroupItem disabled={busy || !review.card.invoiceCancelledAt} onClick={() => void act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.", "card")}>Return to bank transfer</ButtonGroupItem>
                 </ButtonGroup>
               </ActionStack>
@@ -360,7 +362,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {reviewer && review.status === "card_link_sent" && review.cardLinks[0]?.open && !review.card?.open && (
               <ActionStack notice={notice("cardLink")}>
                 <ButtonGroup label="Card link actions">
-                  {!review.cardLinks[0].cancelledAt && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Record that you cancelled the unpaid Shopify invoice?")) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "cardLink"); }}>Invoice cancelled</ButtonGroupItem>}
+                  {!review.cardLinks[0].cancelledAt && <ButtonGroupItem disabled={busy} onClick={async () => { if (await askConfirm(INVOICE_CANCELLED_ASK)) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "cardLink"); }}>Invoice cancelled</ButtonGroupItem>}
                   <ButtonGroupItem disabled={busy || !review.cardLinks[0].cancelledAt} onClick={() => void act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.", "cardLink")}>Return to bank transfer</ButtonGroupItem>
                 </ButtonGroup>
               </ActionStack>
@@ -407,7 +409,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
               <ButtonGroup label="Login actions">
                 {review.login.player.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_player")}>Resend login link</ButtonGroupItem>}
                 {review.login.parent?.canResend && <ButtonGroupItem disabled={busy} onClick={() => void login("resend_parent")}>Resend parent login link</ButtonGroupItem>}
-                {review.login.parent?.canRemove && <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm("Remove this parent? They stop seeing this player at once. Their login stays for any other child.")) void login("remove_parent"); }}>Remove parent</ButtonGroupItem>}
+                {review.login.parent?.canRemove && <ButtonGroupItem disabled={busy} onClick={async () => { if (await askConfirm({ title: "Remove this parent?", body: "They stop seeing this player at once. Their login stays for any other child.", confirmLabel: "Remove parent", tone: "danger" })) void login("remove_parent"); }}>Remove parent</ButtonGroupItem>}
               </ButtonGroup>
             </ActionStack>
           ) : notice("login")}
@@ -437,7 +439,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
                 {reviewer && payment.writtenOff && <p className="muted">{payment.writtenOff} written off: accepted as paid in full within the tolerance. Book it as a write-off in Zoho.</p>}
                 {reviewer && voidable(payment) && (
                   <ButtonGroup label="Recorded part actions">
-                    <ButtonGroupItem disabled={busy || !reason.trim()} onClick={() => { if (window.confirm(`Void the recorded ${payment.amount ?? "amount"}? It stops counting; record the right amount after.`)) void act({ action: "void_payment", paymentId: payment.id, reason }, "Recorded part voided. Record the right amount.", "proof"); }}>Void recorded part</ButtonGroupItem>
+                    <ButtonGroupItem disabled={busy || !reason.trim()} onClick={async () => { if (await askConfirm({ title: `Void the recorded ${payment.amount ?? "amount"}?`, body: "It stops counting; record the right amount after.", confirmLabel: "Void recorded part", tone: "danger" })) void act({ action: "void_payment", paymentId: payment.id, reason }, "Recorded part voided. Record the right amount.", "proof"); }}>Void recorded part</ButtonGroupItem>
                   </ButtonGroup>
                 )}
                 {reviewer && payment.uploadedAt && !payment.rejectedAt && (
@@ -475,7 +477,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
               {review.revolutPending && <Alert tone="info" title="Waiting for the EUR amount">Revolut money in another currency is recorded at the locked rate for now. Enter the EUR amount on its convert task below: the tolerance check runs on it, and Funds received waits for it.</Alert>}
               {review.acceptAsPaid && <Alert tone="info" title="Within the tolerance">{review.amountStillDue ? `${review.amountStillDue} short` : "A little over"}, within the {review.tolerance} tolerance. Accept it as paid in full; the difference is logged as FX variance.</Alert>}
               {review.amountStillDue && !review.acceptAsPaid && !review.revolutPending && <Alert tone="warning" title="Short transfer">{review.amountStillDue} is still due, more than the {review.tolerance} tolerance. The player and the payer were emailed the balance. Funds received stays blocked until it arrives{review.approver ? ", or override it in the payment task below" : ", or the funds approver overrides it"}.</Alert>}
-              <ActionStack notice={notice("funds")}><Button disabled={busy || !review.canFundsReceived} onClick={() => { if (window.confirm(`${review.acceptAsPaid ? "Accept as paid in full and tick Funds received" : "Tick Funds received"}? The player gets "You're in" and the Welcome Pack.`)) void act({ action: "funds_received" }, review.acceptAsPaid ? "Accepted as paid in full. Funds received: the player is in." : "Funds received. The player is in.", "funds"); }}>{review.acceptAsPaid ? "Accept as paid in full" : "Funds received"}</Button></ActionStack>
+              <ActionStack notice={notice("funds")}><Button disabled={busy || !review.canFundsReceived} onClick={async () => { if (await askConfirm({ title: `${review.acceptAsPaid ? "Accept as paid in full and tick Funds received" : "Tick Funds received"}?`, body: `The player gets "You're in" and the Welcome Pack.`, confirmLabel: review.acceptAsPaid ? "Accept as paid in full" : "Funds received" })) void act({ action: "funds_received" }, review.acceptAsPaid ? "Accepted as paid in full. Funds received: the player is in." : "Funds received. The player is in.", "funds"); }}>{review.acceptAsPaid ? "Accept as paid in full" : "Funds received"}</Button></ActionStack>
             </div>
           )}
           {!recordable && notice("record")}{!recordable && notice("funds")}
@@ -579,7 +581,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
                 {item.state !== "waiting" && (
                   <ButtonGroup label="GHL update actions">
                     {item.state === "failed" && <ButtonGroupItem disabled={busy} onClick={() => void act({ action: "retry_ghl_write", depositId: item.depositId }, "GHL update retried.", "ghl", item.depositId)}>Retry GHL update</ButtonGroupItem>}
-                    <ButtonGroupItem disabled={busy} onClick={() => { if (window.confirm(RESOLVE_GHL_CONFIRM)) void act({ action: "resolve_ghl_write", depositId: item.depositId, confirmed: true }, "Marked as set by hand in GHL.", "ghl", item.depositId); }}>Mark resolved by hand</ButtonGroupItem>
+                    <ButtonGroupItem disabled={busy} onClick={async () => { if (await askConfirm({ ...RESOLVE_GHL_CONFIRM, confirmLabel: "Mark resolved by hand" })) void act({ action: "resolve_ghl_write", depositId: item.depositId, confirmed: true }, "Marked as set by hand in GHL.", "ghl", item.depositId); }}>Mark resolved by hand</ButtonGroupItem>
                   </ButtonGroup>
                 )}
                 {notice("ghl", item.depositId)}
@@ -627,7 +629,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
         )}
         {review.canIssueCardLink && (
           <Disclosure title="Issue a card link" summary="Only when the team agrees" {...formProps("card-link")} notice={openForms.has("card-link") ? undefined : notice("cardLink")}>
-            <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={event => { event.preventDefault(); if (window.confirm(`Issue a card link at ${review.standardPrice}, paid in full? The player is told by email.`)) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
+            <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={async event => { event.preventDefault(); if (await askConfirm({ title: `Issue a card link at ${review.standardPrice}, paid in full?`, body: "The player is told by email.", confirmLabel: "Issue card link" })) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
               <Alert tone="info" title="Card payment is not offered on request">Only when the team agrees. Create the Shopify draft order by hand at {review.standardPrice} (the full price, the same as a bank transfer, paid in full; a split becomes one payment) and paste its invoice link.</Alert>
               <FormField label="Shopify invoice link" required><Input name="cardLinkUrl" type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" /></FormField>
               <FormField label="Why card" required help="Kept on the player record and in the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={linkReason} onChange={event => setLinkReason(event.target.value)} /></FormField>

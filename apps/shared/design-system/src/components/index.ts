@@ -70,6 +70,7 @@ export * from "./navbar";
 export * from "./search-field";
 export * from "./email-lookup-field";
 export * from "./modal";
+export * from "./confirm";
 export * from "./activity-table";
 export * from "./activity-feed";
 export * from "./property-list";
