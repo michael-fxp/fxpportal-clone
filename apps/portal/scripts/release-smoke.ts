@@ -11,7 +11,7 @@
  * Staff login and the test payment stay manual. Exit code 1 on any FAIL.
  */
 import pkg from "../package.json";
-import { PORTAL_ADDRESS, cronCheck, cronSkipped, exitCode, healthChecks, pageCheck, parseHealth, paymentJobsStep, releaseEnvOf, renderReport, runAt, signedSmokeRequest, signedWebhookCheck, unsignedWebhookCheck } from "../src/lib/release-checks";
+import { PORTAL_ADDRESS, cronCheck, healthUrl, cronSkipped, exitCode, healthChecks, pageCheck, parseHealth, paymentJobsStep, releaseEnvOf, renderReport, runAt, signedSmokeRequest, signedWebhookCheck, unsignedWebhookCheck } from "../src/lib/release-checks";
 import type { Check, CronRun, ReleaseEnv, Section } from "../src/lib/release-checks";
 import { isEntry, runMain } from "./lib/staging-target";
 import { accessHeaders, d1Rows, optionOf, releaseDatabases, request, wranglerRunner } from "./lib/release-target";
@@ -49,7 +49,7 @@ async function latestRun(run: Runner, target: ReleaseDatabase, env: ReleaseEnv, 
 /** The whole smoke check as Markdown, and the exit code. */
 export async function smoke(env: ReleaseEnv, deps: SmokeDeps): Promise<{ markdown: string; code: number }> {
   const base = (deps.baseUrl ?? PORTAL_ADDRESS[env]).replace(/\/+$/, ""), headers = deps.headers ?? {};
-  const health = await request(deps.fetch, `${base}/api/health`, { headers });
+  const health = await request(deps.fetch, healthUrl(base, deps.now()), { headers });
   const portal: Check[] = [...healthChecks(env, health.status, health.status === null ? null : parseHealth(health.text), deps.version, "smoke"), pageCheck("sign-in page", (await request(deps.fetch, `${base}/login`, { headers })).status)];
   const unsigned = await request(deps.fetch, `${base}/api/webhooks/airwallex`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: "{}" });
   const webhook: Check[] = [unsignedWebhookCheck(unsigned.status)];

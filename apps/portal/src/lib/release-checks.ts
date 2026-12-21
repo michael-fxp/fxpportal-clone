@@ -332,6 +332,13 @@ export function resourceChecks(resources: Resource[], lists: AccountLists): Chec
 
 /* ---------- Health ---------- */
 
+/**
+ * The health URL a release check reads. The unique `check` query makes the URL miss Cloudflare's cache in front of the Worker (Workers Caching, issue #660): on the
+ * 0.212.2 release the Frankfurt colo kept the old Worker's `/api/health` answer (no cache header, so stored by default) after the deploy, and the smoke check read version
+ * 0.196.5 from it. A query the cache has never seen always reaches the Worker.
+ */
+export const healthUrl = (base: string, now: number) => `${base.replace(/\/+$/, "")}/api/health?check=${now}`;
+
 export type Health = { ready: boolean; version: string; environment: string; appUrl: string | null };
 
 /** The body of GET /api/health. `appUrl` is null on a build older than 0.89.0. Anything that is not a health body gives null. */

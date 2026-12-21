@@ -18,7 +18,7 @@ import { parse } from "@dotenvx/dotenvx";
 import pkg from "../package.json";
 import {
   ACTIVE_ADMINS_SQL, CHAT_APP, ENV_APPS, ENV_WORKERS, PORTAL_ADDRESS, RELEASE_WORKERS, adminCheck, codeKeyChecks, codeKeysOf, d1List, envKeyNames, exitCode, ghlStagingWritesCheck, hasPublicKeyHeader,
-  chatKeyCheck, chatKeyEqualCheck, healthChecks, keyParity, migrationCheck, onHoldCheck, onHoldSql, parseHealth, pendingMigrations, privateChecks, releaseEnvOf, renderReport, resourceChecks, resourcesOf, secretCheck,
+  chatKeyCheck, chatKeyEqualCheck, healthChecks, healthUrl, keyParity, migrationCheck, onHoldCheck, onHoldSql, parseHealth, pendingMigrations, privateChecks, releaseEnvOf, renderReport, resourceChecks, resourcesOf, secretCheck,
   secretNames, timeTravelCheck, workerVersionCheck, requiredKeyChecks,
 } from "../src/lib/release-checks";
 import type { Check, EnvApp, OpenedSettings, ReleaseEnv, Resource, Section } from "../src/lib/release-checks";
@@ -152,7 +152,7 @@ async function dataSection(env: ReleaseEnv, deps: PreflightDeps, portal: Release
 }
 
 async function healthSection(env: ReleaseEnv, deps: PreflightDeps): Promise<Section> {
-  const base = deps.baseUrl ?? PORTAL_ADDRESS[env], answer = await request(deps.fetch, `${base}/api/health`, { headers: deps.headers });
+  const base = deps.baseUrl ?? PORTAL_ADDRESS[env], answer = await request(deps.fetch, healthUrl(base, deps.now()), { headers: deps.headers });
   return { heading: "Live portal", checks: healthChecks(env, answer.status, answer.status === null ? null : parseHealth(answer.text), deps.version, "preflight"), note: `${base}/api/health. The live version is older than the release until the release runs.` };
 }
 
