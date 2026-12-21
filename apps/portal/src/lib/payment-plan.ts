@@ -329,6 +329,7 @@ export const fxCurrencyFor = (settlement: string, stored: Partial<Record<BankCur
 
 export const PACKAGES = [{ value: "one_window", label: "One Window" }, { value: "two_window", label: "Two Window" }] as const;
 export const packageLabel = (value: string) => PACKAGES.find(item => item.value === value)?.label ?? value;
+export const packageKey = (value: string) => PACKAGES.find(item => item.value === value || item.label === value)?.value ?? value;
 /** The old form's program for each package, so the answers keep their shape for GHL and the lists. */
 export const PACKAGE_PROGRAM: Record<string, string> = { one_window: "Single Window", two_window: "Double Window" };
 /** Issue #174: Full (one payment at the full price), Split (the Price Book's two payments) and Custom (the closer enters every amount and date; needs approval). */
