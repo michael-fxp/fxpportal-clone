@@ -51,6 +51,10 @@ test("the allow-list excuses only listed responses, and a console echo of one", 
   assert.equal(bad.unexpected.console.length, 1);
   assert.deepEqual(bad.unexpected.pageErrors, ["[p] boom"]);
   assert.equal(classify({ network: ["POST /api/opportunities/requests failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
+  // A save the server answered before the page reloaded is excused for the two forms that reload on success, and only for them.
+  assert.equal(classify({ network: ["POST /api/player/payment/proof answered 200 then net::ERR_ABORTED", "POST /api/player/invoice-details answered 201 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
+  assert.equal(classify({ network: ["POST /api/player/payment/proof failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
+  assert.equal(classify({ network: ["POST /api/opportunities/requests answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
 });
 
 const COLUMNS = [{ t: "onboarding_submissions", c: "id" }, { t: "payment_plans", c: "submission_id" }, { t: "payments", c: "submission_id" }, { t: "player_contacts", c: "contact_id" }, { t: "account", c: "id" },

@@ -54,6 +54,7 @@ export const ALLOWED_RESPONSES = [
 /** Failed requests the browser reports without a status. */
 export const ALLOWED_FAILURES = [
   { text: /^GET \/api\/notifications(\?|\s).*(ERR_ABORTED|aborted)/i, reason: "the bell's poll is cancelled when a page navigates away" },
+  { text: /^POST \/api\/player\/(payment\/proof|invoice-details) answered 2\d\d then net::ERR_ABORTED$/, reason: "the page reloads (`location.reload()` after `response.ok`) as soon as the server has answered OK, before it reads the body, so the browser reports the finished POST as cancelled; the step's database check proves the save" },
   { text: /^GET \S+ failed net::ERR_ABORTED$/, reason: "the browser cancels a GET the page no longer needs (a fetch aborted when a modal closes or the page navigates away); a cancelled POST, PUT or PATCH is never allowed" },
 ];
 /** Console errors that are the browser's own notice for an allowed response above. */
@@ -92,8 +93,10 @@ export function makeLog(host) {
     watch(page, label = "page") {
       const own = url => { try { return new URL(url).host === host; } catch { return false; } };
       const path = url => { const u = new URL(url); return u.pathname + u.search; };
-      page.on("response", r => { if (r.status() >= 400 && own(r.url())) entries.network.push(`${r.request().method()} ${path(r.url())} ${r.status()}`); });
-      page.on("requestfailed", r => { if (own(r.url())) entries.network.push(`${r.method()} ${path(r.url())} failed ${r.failure()?.errorText ?? ""}`.trim()); });
+      // A write the server answered before the page went away is remembered: if the browser then reports it as cancelled, the line says so (the allow-list names the few it excuses).
+      const answered = new WeakMap();
+      page.on("response", r => { if (!own(r.url())) return; if (r.status() >= 400) entries.network.push(`${r.request().method()} ${path(r.url())} ${r.status()}`); else if (r.request().method() !== "GET") answered.set(r.request(), r.status()); });
+      page.on("requestfailed", r => { if (!own(r.url())) return; const status = answered.get(r), error = r.failure()?.errorText ?? ""; entries.network.push(status ? `${r.method()} ${path(r.url())} answered ${status} then ${error}` : `${r.method()} ${path(r.url())} failed ${error}`.trim()); });
       page.on("console", m => { if (m.type() === "error" && own(page.url())) entries.console.push(`error: [${label}] ${m.text().slice(0, 300)}`); });
       page.on("pageerror", e => { if (own(page.url())) entries.pageErrors.push(`[${label}] ${String(e?.message ?? e).slice(0, 300)}`); });
     },

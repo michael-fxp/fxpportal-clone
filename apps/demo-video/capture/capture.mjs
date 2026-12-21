@@ -56,7 +56,7 @@ const DESKTOP = { w: 1480, h: 832, dpr: 1 }, PHONE = { w: 414, h: 896, dpr: 2 };
 for (const d of [WORK, MAIL_DIR, SHOTS, CV_DIR]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
 // ---------- State, checkpoints ----------
-const PHASES = ["closer", "letter", "password", "unpaid", "payment", "proof", "ready", "cv", "pay1", "youre", "generator", "bell", "footage", "footage2", "videos", "review", "assign", "editdone", "finalcheck", "playerreview", "live", "shortlist", "pay2", "portal", "request", "next"];
+const PHASES = ["closer", "letter", "password", "unpaid", "payment", "proof", "ready", "cv", "cvreview", "pay1", "youre", "generator", "bell", "footage", "footage2", "videos", "review", "assign", "editdone", "finalcheck", "playerreview", "live", "shortlist", "pay2", "portal", "request", "next"];
 const STATE_FILE = path.join(WORK, "state.json"), PARTIAL = path.join(WORK, "marks-partial.json");
 const CLEANUP = !!process.env.CLEANUP;
 const RESUME = !!process.env.RESUME || CLEANUP, FROM = RESUME && !CLEANUP ? PHASES.indexOf(process.env.FROM ?? "closer") : 0;
@@ -924,7 +924,9 @@ try {
     await hover(p, p.getByRole("button", { name: /Remove photo/ }).first(), "Photo added", 600);
     const val = async sel => (await p.locator(sel).first().inputValue().catch(() => "")).trim();
     if (!(await val('[name="personal.pob"]'))) await type(p, p.locator('[name="personal.pob"]'), "Manila, Philippines", "Place of birth");
-    if (!(await val('[name="personal.height"]'))) await type(p, p.locator('[name="personal.height"]'), "181 cm", "Height");
+    // Issue #622: Height and Weight are numbers in a unit box (cm, kg); the form stores "<cm> cm" and "<kg> kg", and Send to team needs both.
+    if (!(await val('[name="personal.height"]'))) await type(p, p.locator('[name="personal.height"]'), "181", "Height");
+    if (!(await val('[name="personal.weight"]'))) await type(p, p.locator('[name="personal.weight"]'), "74", "Weight");
     if (!(await value(p, "personal.foot"))) await choose(p, "personal.foot", "Right", "Preferred foot");
     if (!(await val('[name="clubs.0.name"]'))) await type(p, p.locator('[name="clubs.0.name"]'), "Limassol Lions FC", "Club");
     if (!(await val('[name="clubs.0.country"]'))) await type(p, p.locator('[name="clubs.0.country"]'), "Cyprus, amateur league", "Division");
@@ -947,16 +949,23 @@ try {
     await hoverIf(p, p.getByRole("button", { name: /Preview my CV/ }), "Preview my CV", 900);
     expect("the CV is For Review in the database", cvStatus() === "for_review", cvStatus());
     await fresh("player", "/player/home?step=cv", async q => { expect("after a reload the CV is still generated and with the team", await shows(q, /has been generated/)); });
+  });
+
+  // 6 (cont.). CV Review: the CV is in and the admin can already work on it with the generator (#675). Only the player's Approve waits for the funds (#366), which the bell phase shows.
+  await run("cvreview", async () => {
     const a = admin;
     await offCamera(() => go(a, "/cv-review"));
     await focus(a, portal("/cv-review", "CV Review · FUTXPERFORM"));
-    role("Admin", "CV Review: the CV is in, Approve waits for the funds");
+    role("Admin", "CV Review: the CV is in, and the admin opens it with the generator");
     const row = a.getByRole("link", { name: NAME(), exact: true }).first();
     await hover(a, row, "CV Review queue", 1300);
     await click(a, row, "Open the CV");
     await wait("cv detail", async () => { await a.waitForURL(u => /\/cv-review\/.+/.test(u.pathname)); await settle(a, 900); });
     setChrome(`${HOST}${new URL(a.url()).pathname}`, `CV Review · ${NAME()}`);
-    await hover(a, a.getByRole("button", { name: "Waiting for funds" }).first(), "Waiting for funds", 2600);
+    await hover(a, a.getByRole("heading", { name: "Next step" }).first(), "Next step", 1500);
+    await hoverIf(a, a.getByRole("button", { name: "Open CV Generator" }).first(), "Open CV Generator", 1800);
+    expect("the admin sees the CV Generator steps while the funds are still out", await shows(a, /Open CV Generator/) && await shows(a, /Upload the generated PDF/));
+    expect("the funds are not in yet: Funds received is not set", !planRow().funds_received_at);
   });
 
   // 7. Payment 1 (AC 4 and 9): a simulated EUR deposit in the Airwallex Sandbox with the plan's payment reference. Staging's own `deposit.settled` webhook records it and sets Funds received; nobody ticks it by hand.
