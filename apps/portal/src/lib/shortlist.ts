@@ -1,4 +1,5 @@
 import { euroText } from "./ghl-balance";
+import { formatMinor } from "./payments";
 import { onboardByText } from "./readiness";
 
 /**
@@ -79,7 +80,6 @@ export const YOUTUBE_STEP_TITLE = "Upload your video to YouTube";
 export const YOUTUBE_CONFIRM_LABEL = "I've uploaded it";
 export const YOUTUBE_UPLOADED_LABEL = "Uploaded";
 export const YOUTUBE_EDIT_LABEL = "Edit link";
-export const YOUTUBE_SAVED = "Saved. The team can see your link.";
 /**
  * The how-to between the download and the link, in order. A video approved before the five items (#699) has no YouTube Cover, so its thumbnail line does not name one.
  */
@@ -97,9 +97,11 @@ export const youtubeFieldState = (value: string): "blank" | "valid" | "invalid" 
 /** What the settle-date card shows (Home's live screen, the Opportunities lock and the step after the YouTube link): the question, or the agreed date. */
 export type SettleCard = { submissionId: string; agreedOn: string | null; settleOn: string | null; canSet: boolean; min: string; max: string };
 /** Where the player goes after the YouTube link is saved: a balance owing (the settle date, with the amount left when known), or paid in full (the Shortlist form is coming). No third case: nothing shows. */
-export type YoutubeNext = { kind: "settle"; card: SettleCard; owingMinor: number | null } | { kind: "shortlist" };
-/** "When can you settle the remaining €1,200?", or the plain question when the amount left is not known. */
-export const settleRemainingQuestion = (owingMinor: number | null) => (owingMinor && owingMinor > 0 ? `When can you settle the remaining ${euroText(owingMinor)}?` : SETTLE_QUESTION);
+export type YoutubeNext = { kind: "settle"; card: SettleCard; owingMinor: number | null; /** The ledger's currency (an old-flow plan may be in USD, GBP...); EUR for a new-flow plan or a GHL balance; "" when not known. */ currency: string } | { kind: "shortlist" };
+/** The amount left in its own currency ("€800", "$800"), or null when the amount or its currency is not known. */
+export const owingText = (owingMinor: number | null, currency: string) => (owingMinor && owingMinor > 0 && currency ? (currency === "EUR" ? euroText(owingMinor) : formatMinor(owingMinor, currency)) : null);
+/** "When can you settle the remaining €1,200?" (in the plan's currency), or the plain question when the amount left is not known. */
+export const settleRemainingQuestion = (owingMinor: number | null, currency = "EUR") => { const owing = owingText(owingMinor, currency); return owing ? `When can you settle the remaining ${owing}?` : SETTLE_QUESTION; };
 
 /**
  * The #162 rule: https only; youtube.com, www.youtube.com, m.youtube.com or youtu.be; `/watch?v=ID`, `/shorts/ID`, `/embed/ID` or `youtu.be/ID` with an 11-character ID.

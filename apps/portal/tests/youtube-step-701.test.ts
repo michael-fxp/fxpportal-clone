@@ -75,6 +75,8 @@ test("the files for YouTube are the final video then the YouTube Cover; a video 
 test("the question after the link names the amount left, and falls back to the plain question without one", () => {
   assert.equal(settleRemainingQuestion(80000), "When can you settle the remaining €800?");
   assert.equal(settleRemainingQuestion(125050), "When can you settle the remaining €1,250.50?");
+  assert.equal(settleRemainingQuestion(80000, "USD"), "When can you settle the remaining $800.00?", "an old-flow plan in USD asks in dollars");
+  assert.equal(settleRemainingQuestion(80000, ""), settleRemainingQuestion(null), "no currency known: the plain question");
   assert.equal(settleRemainingQuestion(null), "When will you settle your balance?");
   assert.equal(settleRemainingQuestion(0), "When will you settle your balance?");
 });
@@ -169,12 +171,12 @@ test("after the link: paid in full gets the Shortlist form's coming-soon card; a
     assert.ok(!shortlist.text().includes("settle"), "no settle date question");
   } finally { await shortlist.unmount(); }
   const card = { submissionId: "s-1", agreedOn: null, settleOn: null, canSet: true, min: "2026-12-23", max: "2027-12-22" };
-  const settle = await mount({ url: LINK, next: { kind: "settle", owingMinor: 80000, card } });
+  const settle = await mount({ url: LINK, next: { kind: "settle", owingMinor: 80000, currency: "EUR", card } });
   try {
     assert.ok(settle.text().includes("When can you settle the remaining €800?") && !settle.text().includes(SHORTLIST_SOON_TITLE));
     assert.ok(settle.text().indexOf("Uploaded") < settle.text().indexOf("When can you settle"), "it follows the link");
   } finally { await settle.unmount(); }
-  const agreed = await mount({ url: LINK, next: { kind: "settle", owingMinor: 80000, card: { ...card, canSet: false, agreedOn: "2027-01-15" } } });
+  const agreed = await mount({ url: LINK, next: { kind: "settle", owingMinor: 80000, currency: "EUR", card: { ...card, canSet: false, agreedOn: "2027-01-15" } } });
   try {
     assert.ok(agreed.text().includes("€800 remaining") && agreed.text().includes("Agreed due date") && !agreed.text().includes("When can you settle"), "an agreed date is shown with the amount left, not asked");
   } finally { await agreed.unmount(); }

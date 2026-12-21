@@ -2,8 +2,7 @@
 import { useState } from "react";
 import { ActionSteps, Alert, Button, StatusBadge, WaitingCard } from "@fxp/design-system";
 import type { ActionStepItem } from "@fxp/design-system";
-import { SHORTLIST_SOON_LINE, SHORTLIST_SOON_TITLE, YOUTUBE_EDIT_LABEL, YOUTUBE_STEP_TITLE, YOUTUBE_UPLOADED_LABEL, agreedDueLine, settleRemainingQuestion, youtubeHowTo } from "@/lib/shortlist";
-import { euroText } from "@/lib/ghl-balance";
+import { SHORTLIST_SOON_LINE, SHORTLIST_SOON_TITLE, YOUTUBE_EDIT_LABEL, YOUTUBE_STEP_TITLE, YOUTUBE_UPLOADED_LABEL, agreedDueLine, owingText, settleRemainingQuestion, youtubeHowTo } from "@/lib/shortlist";
 import type { YoutubeNext } from "@/lib/shortlist";
 import type { PlayerDeliverable } from "@/lib/video";
 import { DeliveredRows } from "./editor-deliverables";
@@ -14,10 +13,10 @@ import { YoutubeLinkField } from "./youtube-link-field";
 /** Where the player goes once the link is saved: the settle date for a balance (with the amount left), or the Shortlist form's coming-soon card for paid in full. */
 function Next({ next, onChanged }: { next: YoutubeNext; onChanged: () => void }) {
   if (next.kind === "shortlist") return <WaitingCard icon="star" title={SHORTLIST_SOON_TITLE} line={SHORTLIST_SOON_LINE} />;
-  const { card, owingMinor } = next;
+  const { card, owingMinor, currency } = next, owing = owingText(owingMinor, currency);
   // A date already agreed (a split plan's second payment) is shown with what is left, not asked again.
-  if (!card.canSet) return card.agreedOn ? <Alert tone="info" title={owingMinor ? `${euroText(owingMinor)} remaining` : "Balance remaining"}>{agreedDueLine(card.agreedOn)}</Alert> : null;
-  return <SettleDateCard card={card} title={card.settleOn ? undefined : settleRemainingQuestion(owingMinor)} onSaved={onChanged} />;
+  if (!card.canSet) return card.agreedOn ? <Alert tone="info" title={owing ? `${owing} remaining` : "Balance remaining"}>{agreedDueLine(card.agreedOn)}</Alert> : null;
+  return <SettleDateCard card={card} title={card.settleOn ? undefined : settleRemainingQuestion(owingMinor, currency)} onSaved={onChanged} />;
 }
 
 /**

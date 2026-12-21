@@ -11,7 +11,7 @@ import { SettleDateCard } from "../src/components/settle-date-card";
 import { LOCK_ACTION, PAYMENT_HREF, lockActionLabel } from "../src/lib/opportunities";
 import {
   BALANCE_LOCK_TITLE, CONTACT_TEAM_HREF, SETTLE_NOT_ASKED, SETTLE_RANGE_ERROR, SETTLE_STALE_ERROR, STAFF_BALANCE_LOCK_BODY, STAFF_BALANCE_LOCK_LINE, YOUTUBE_ERROR,
-  balanceLockMessage, balanceLocks, isShortlisted, normalizeYoutubeUrl,
+  balanceLockMessage, balanceLocks, isShortlisted, normalizeYoutubeUrl, settleRemainingQuestion,
 } from "../src/lib/shortlist";
 import type { PaymentState } from "../src/lib/shortlist";
 import { PLAYER_ID_PENDING, formatPlayerId, parseSheetRow, playerIdText } from "../src/lib/player-id";
@@ -134,7 +134,7 @@ test("paymentState, old flow: unknown without a price, unpaid at 0, partial belo
   }
   const s = await oldFlowWorld();
   try {
-    assert.deepEqual(await paymentState(s.database, "nobody"), { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0, source: "none", migrated: false });
+    assert.deepEqual(await paymentState(s.database, "nobody"), { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0, source: "none", migrated: false, currency: "" });
     // A correction replaces the registration: the newest one that is not replaced counts.
     await s.database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,submitted_by_user_id,submitted_by_email,player_account_id,resubmitted_from)
       VALUES ('s-fix','2026-09-03T10:00:00.000Z','2026-09-03T10:00:00.000Z','2026-09-03T10:00:00.000Z','old@example.test','c-old','{}','[]','pending_review','closer-1','closer@example.test','p-old','s-old')`).run();
@@ -388,9 +388,11 @@ test("youtubeNext, old flow: a balance asks for the settle date and says how muc
   const s = await oldFlowWorld({ priceMinor: 120000, verifiedMinor: 40000 });
   try {
     const next = await youtubeNext(s.deps, "p-old");
-    assert.deepEqual(next, { kind: "settle", owingMinor: 80000, card: { submissionId: "s-old", agreedOn: null, settleOn: null, canSet: true, min: "2026-11-26", max: "2027-11-25" } });
+    assert.deepEqual(next, { kind: "settle", owingMinor: 80000, currency: "USD", card: { submissionId: "s-old", agreedOn: null, settleOn: null, canSet: true, min: "2026-11-26", max: "2027-11-25" } });
+    assert.ok(next?.kind === "settle");
+    assert.equal(settleRemainingQuestion(next.owingMinor, next.currency), "When can you settle the remaining $800.00?", "a USD ledger asks in dollars, not euros");
     assert.equal((await saveSettleDate(s.deps, PLAYER, { submissionId: "s-old", settleOn: "2026-12-20" })).ok, true);
-    assert.deepEqual(await youtubeNext(s.deps, "p-old"), { kind: "settle", owingMinor: 80000, card: { submissionId: "s-old", agreedOn: null, settleOn: "2026-12-20", canSet: true, min: "2026-11-26", max: "2027-11-25" } }, "a date already given shows again, to change");
+    assert.deepEqual(await youtubeNext(s.deps, "p-old"), { kind: "settle", owingMinor: 80000, currency: "USD", card: { submissionId: "s-old", agreedOn: null, settleOn: "2026-12-20", canSet: true, min: "2026-11-26", max: "2027-11-25" } }, "a date already given shows again, to change");
     await verify(s.database, "rest", 80000);
     assert.deepEqual(await youtubeNext(s.deps, "p-old"), { kind: "shortlist" });
   } finally { await s.proxy.dispose(); }
@@ -412,7 +414,9 @@ test("youtubeNext, new flow: a split with payment 1 in follows its second paymen
     assert.ok(next?.kind === "settle", "a balance follows");
     assert.equal(next.owingMinor, second, "the amount left is the second payment");
     assert.equal(await owingMinor(split.database, await paymentState(split.database, split.accountId)), second);
-    assert.ok(next.card.canSet || next.card.agreedOn, "the card asks for a date, or shows the agreed one");
+    assert.equal(next.currency, "EUR");
+    assert.equal(next.card.canSet, false, "a new-flow split has an agreed second payment date, so nothing is asked (#297 item 2)");
+    assert.match(String(next.card.agreedOn), /^\d{4}-\d{2}-\d{2}$/, "the agreed date is shown instead");
     await split.database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at")
       .bind(split.submission, "2026-11-24T10:00:00Z").run();
     assert.deepEqual(await youtubeNext(split.deps, split.accountId), { kind: "shortlist" });
