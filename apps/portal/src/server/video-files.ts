@@ -31,7 +31,6 @@ export function originalFileName(header: string | null): string {
   if (!header) return "";
   let name = header;
   try { name = decodeURIComponent(header); } catch { return ""; }
-  // eslint-disable-next-line no-control-regex -- control characters and the ones a file name may not hold are what is stripped
   name = name.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
   if (name.length > 150) { const dot = name.lastIndexOf("."); name = dot > 0 && name.length - dot <= 10 ? name.slice(0, 150 - (name.length - dot)) + name.slice(dot) : name.slice(0, 150); }
   return name;

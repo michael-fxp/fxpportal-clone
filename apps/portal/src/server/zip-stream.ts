@@ -151,7 +151,6 @@ export function zipText(name: string, text: string): ZipEntry {
  * `taken` holds the lower-cased names used so far (the caller keeps one set for the archive).
  */
 export function zipName(wanted: string, taken: Set<string>): string {
-  // eslint-disable-next-line no-control-regex -- control characters and the ones a file name may not hold are what is stripped
   let name = wanted.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "");
   if (!name) name = "file";
   const dot = name.lastIndexOf("."), ext = dot > 0 && name.length - dot <= 10 ? name.slice(dot) : "", stem = (ext ? name.slice(0, dot) : name).slice(0, 150 - ext.length);

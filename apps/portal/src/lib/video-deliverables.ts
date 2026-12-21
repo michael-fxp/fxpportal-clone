@@ -64,7 +64,6 @@ export function missingMessage(missing: readonly DeliverableItem[], revised = fa
 
 /** The name a deliverable is stored and downloaded as, `<Player>_<Item>_Rev<n>.<ext>` (`Zaire Wharton_IG Reel_Rev1.mov`); `round` is the revision round, 1 for the first delivery. */
 export function deliverableFileName(player: string, item: DeliverableItem, round: number, ext: string): string {
-  // eslint-disable-next-line no-control-regex -- the control characters (and the ones a file name may not hold) are what is stripped
   const clean = player.replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Player";
   return `${clean}_${deliverableLabel(item)}_Rev${Math.max(1, round)}.${ext}`;
 }
