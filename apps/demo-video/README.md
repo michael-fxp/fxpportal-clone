@@ -7,11 +7,11 @@ A narrated walkthrough of the whole player lifecycle, recorded on the staging po
 3. Set password: the unified auth shell (#646), then the unpaid Home (Spot held, welcome video, Waiting for you inside, portal preview).
 4. Payment: the wizard for the first payment (€1,600.00), the bank details with the reference, the second payment date the player picks (tomorrow to 6 weeks, issue #186), proof, review.
 5. Proof sent: the tick, Send proof, the invoice details, the player's details, then CV and footage open at once.
-6. CV: the FXP CV form, generated and sent to the team (For Review); CV Review shows Waiting for funds.
+6. CV: the FXP CV form (height and weight are numbers, #622), generated and sent to the team (For Review); CV Review opens on the generator steps while the funds are still out (only the player's own Approve waits for them, #366).
 7. Payment 1: a simulated EUR deposit of €1,600.00 in the Airwallex Sandbox with the plan's payment reference. Staging receives `deposit.settled`, records it (`source = 'airwallex'`) and sets Funds received. Nobody ticks it.
 8. You're in: the email, then the You're in screen.
 9. CV Generator (#675): the admin's `?cv=` link opens the live generator (the production website's page, loaded only to fill from the link), exports the PDF in the browser, and uploads it (Sent to Player).
-10. CV approved (#653 to #655): the player's bell, Ask for a change (note only), the admin's revised PDF, the bell again, Approve; the hosted `/cv/<contactId>` page answers.
+10. CV approved (#653 to #655): the player's bell (in the top bar of Messages: before the profile is live no other page draws it, #563), Ask for a change (note only), the admin's revised PDF, the bell again, Approve; the hosted `/cv/<contactId>` page answers.
 11. Footage: the filming guide gate (#228), two clips past 2:00 (#367), the on-screen label, In review; Next is open in Videos.
 12. Team review: Next sends the footage to the demo editor, who starts editing.
 13. Editing done: the Editor Portal (#476), Send for final check, the admin's Pass to player.
@@ -57,9 +57,9 @@ The capture drives the staging portal with one headless Chromium-family profile 
 ### Setup
 
 1. Health: `curl https://portal-staging.futxperform1.workers.dev/api/health` must report staging, ready and the version of `apps/portal` on `main`. A staging deploy restarts the Workers: do not capture during one.
-2. Accounts on staging: a closer on the Main price list, an admin who is a funds reviewer (and may manage opportunities), and a staff editor in `highlight_editors` only, all with one password. Settings: `payment_flow_v2` on, `shortlist_v1` on, GHL sync off. The player is a throwaway `demo-player-<hex>@example.test` address (`PLAYER_EMAIL`); if staging's mail guard breaks the flow for it, use the owner's `chpecson+demo_player<n>@gmail.com` and say so in the PR. The lead's own address never receives mail.
+2. Accounts on staging: a closer on the Main price list, an admin who is a funds reviewer (and may manage opportunities), and a staff editor in `highlight_editors` only, all with one password. Settings: `payment_flow_v2` on, `shortlist_v1` on, GHL sync off. The player is a throwaway `demo-player-<hex>@example.test` address (`PLAYER_EMAIL`); if staging's mail guard breaks the flow for it, use the owner's `chpecson+demo_player<n>@gmail.com` and say so in the PR. The lead's own address never receives mail. With GHL read-only the portal writes no contact: the registration's contact ID is a local `skip…` placeholder and the picked lead is kept on the plan (`payment_plans.lead_contact_id`).
 3. Secrets: `STAFF_ENV` is a private env file outside the repo with `DEMO_STAFF_PASSWORD`; the Airwallex key file is `AIRWALLEX_SANDBOX_ENV_FILE`. Never read or edit the repo's env files or `.env.keys`.
-4. The Airwallex Sandbox account's webhook must point at staging (`deposit.settled`) and its EUR global account must be the one whose IBAN the Payment wizard shows (the capture compares them and stops if they differ).
+4. The Airwallex Sandbox account's webhook must point at staging (`deposit.settled`) and its EUR global account must be the one whose IBAN the Payment wizard shows (the capture compares them and stops if they differ). A key scoped to Deposits (read) and Simulations (write) cannot list the global accounts: then the key file also holds `AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID` (not a secret) and the run gets `EUR_IBAN_LAST4` (the last four characters of that account's IBAN, from step 0's report); the capture stops unless they are the last four characters the wizard shows.
 5. Cloudflare access for the teardown and the D1 reads: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the shell (or wrangler's own login).
 6. Run:
 
@@ -70,7 +70,8 @@ The capture drives the staging portal with one headless Chromium-family profile 
    ```
 
    - `REHEARSE=1` runs the closer form (lead search, prefill) and stops before the save, with every write aborted.
-   - Each phase is a checkpoint: `closer`, `letter`, `password`, `unpaid`, `payment`, `proof`, `ready`, `cv`, `pay1`, `youre`, `generator`, `bell`, `footage`, `footage2`, `videos`, `review`, `assign`, `editdone`, `finalcheck`, `playerreview`, `live`, `shortlist`, `pay2`, `portal`, `request`, `next`. `RESUME=1 FROM=<phase>` records that phase again from its start. The portal only moves forward, so a resume skips an action that is already done (the invite link works once, a proof or a deposit is sent once, "You are live to clubs" shows once).
+   - `UNTIL=<phase>` stops after that phase (a partial run: no `marks.json`; the teardown runs once the phases up to it are verified). `SKIP=<phase>,<phase>` leaves phases out of a partial run, to rehearse later phases while a step they depend on cannot run (it never writes `marks.json` either).
+   - Each phase is a checkpoint: `closer`, `letter`, `password`, `unpaid`, `payment`, `proof`, `ready`, `cv`, `cvreview`, `pay1`, `youre`, `generator`, `bell`, `footage`, `footage2`, `videos`, `review`, `assign`, `editdone`, `finalcheck`, `playerreview`, `live`, `shortlist`, `pay2`, `portal`, `request`, `next`. `RESUME=1 FROM=<phase>` records that phase again from its start. The portal only moves forward, so a resume skips an action that is already done (the invite link works once, a proof or a deposit is sent once, "You are live to clubs" shows once).
    - `NO_TEARDOWN=1` keeps a good run's rows. A failed run keeps its rows for `RESUME=1`; `CLEANUP=1` runs no phase and tears down what `state.json` says the run made.
    - `capture/samples.mjs` makes two photos, two 65-second clips and the editor's 20-second final MP4 in `WORK_DIR` at run time. The CV Generator PDFs are made in the browser and kept in `WORK_DIR/cv`. The CapCut item is a made-up `example.test` link.
    - The mail builder `capture/mail-builder.ts` is copied to `apps/portal/scripts/.demo-mails.tmp.ts` for a moment (the portal's `@/` imports resolve only there) and deleted at once.
@@ -86,8 +87,9 @@ Every step calls `expect(label, ok)`: the screen, the same screen in a second, u
 | `GET /api/auth/get-session` 401 (and the browser's echo of it) | signed-out pages | the set-password page asks for a session once and is told there is none |
 | `POST /api/web-vitals` 401 or 403 | signed-out pages | the beacon is refused while no session cookie fits it |
 | `GET … ERR_ABORTED` (a cancelled GET only) | any page | the browser cancels a GET the page no longer needs when it navigates away or closes a modal; a cancelled POST, PUT or PATCH is never allowed |
+| `POST /api/player/payment/proof`, `/api/player/invoice-details`, `/api/player/tasks`, `/api/player/cv/decision`, `/api/notifications/read`: `answered 2xx then net::ERR_ABORTED` | player pages | the page reloads or navigates as soon as the server has answered OK, before it reads the body, so the browser reports the finished POST as cancelled; the run saw the 2xx first, and the step's database check proves the save. The same POST with no answer, or with a 4xx or 5xx, fails the phase |
 
-Requests to other hosts (the CV Generator page, the local mail view) are not the portal's and are not counted; their failures never fail a phase.
+Requests to other hosts (the CV Generator page, the local mail view) are not the portal's and are not counted; their failures never fail a phase. The generator tab is watched for something else: every request of that tab is looked at for the player's name (as typed, or percent-encoded once or twice). Only the store's own storefront analytics on `futxperform.com` (`POST /.well-known/shopify/monorail/…`, `POST /api/event/collect`) may hold it, because they record the page address, which carries the answers, exactly as when an admin clicks Open; any other host or path fails the step.
 
 ### Teardown (AC 7)
 
