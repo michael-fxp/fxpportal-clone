@@ -94,7 +94,7 @@ function fakeFetch(...answers: Record<string, unknown>[]) {
 test("the rarely used forms are closed rows; pressing a row opens its form and pressing again closes it", async () => {
   const page = await mount(await review("awaiting_payment"));
   try {
-    assert.deepEqual(page.rows().map(button => button.querySelector(".ds-disclosure__title")?.textContent), ["Plan terms", "Invoices", "Issue a card link", "Set a new offer expiry", "Invite parent"]);
+    assert.deepEqual(page.rows().map(button => button.querySelector(".ds-disclosure__title")?.textContent), ["Issue a card link", "Set a new offer expiry", "Invite parent"], "Plan terms and Invoices are cards that are always open (issue #690), not closed rows");
     assert.ok(page.rows().every(button => button.getAttribute("aria-expanded") === "false"), "every row starts closed");
     assert.equal(page.container.querySelectorAll("form").length, 0, "no form is in the page while the rows are closed");
     for (const [title, form] of [["Issue a card link", "Issue card link"], ["Set a new offer expiry", "New expiry date"], ["Invite parent", "Invite parent"]]) {
@@ -122,15 +122,20 @@ test("issue #285 with #270: the Invite parent row promises invoices only with th
   }
 });
 
-test("issue #285: the Invoices row opens on its own once there is something to act on, and says no invoice is made with the switch off", async () => {
+test("issue #285 (issue #690: a card, always open): Invoices & Letter says no invoice is made with the switch off, and what a waiting VAT decision does", async () => {
   const base = await review("awaiting_payment");
-  const closed = await mount(base);
-  try { assert.equal(closed.row("Invoices")?.getAttribute("aria-expanded"), "false"); assert.doesNotMatch(closed.text(), /Invoicing is off/); } finally { await closed.unmount(); }
-  const waiting = { ...base, vat: { ...base.vat, state: "potential" as const, decision: null } };
+  const off = await mount(base);
+  try {
+    assert.match(off.text(), /Invoices & Letter/);
+    assert.match(off.text(), /Invoicing is off\./, "there is no row to open: the card is the answer");
+    assert.doesNotMatch(off.text(), /Its invoices wait for the VAT reviewer/, "no VAT decision waits");
+  } finally { await off.unmount(); }
+  const waiting = { ...base, vat: { ...base.vat, state: "potential" as const, stateLabel: "Potential VAT", decision: null, decisionLabel: "Not decided" } };
   for (const [invoicing, line] of [[false, /Invoicing is off\./], [true, /No invoice yet\. One is made for each confirmed receipt/]] as const) {
     const page = await mount(waiting, invoicing);
     try {
-      assert.equal(page.row("Invoices")?.getAttribute("aria-expanded"), "true", "a VAT decision waits, so the row is open");
+      assert.match(page.text(), /Its invoices wait for the VAT reviewer's tick in Approvals, VAT tab\./, "a VAT decision waits");
+      assert.match(page.text(), invoicing ? /Invoicing on · Potential VAT · Not decided/ : /Invoicing off · Potential VAT · Not decided/);
       assert.match(page.text(), line);
       assert.doesNotMatch(page.text(), invoicing ? /Invoicing is off/ : /One is made for each confirmed receipt/);
     } finally { await page.unmount(); }
@@ -167,7 +172,8 @@ test("a proof waits: the next action scrolls to the proofs card and no form is o
   const page = await mount(await review("proof_uploaded"));
   try {
     const button = page.container.querySelector<HTMLButtonElement>("button[data-next-action]");
-    assert.equal(button?.textContent, "Check the proof");
+    assert.equal(button?.textContent, "Review");
+    assert.match(page.text(), /Verify proof & confirm deposit/, "the tile says what to do; the button only leads to the card");
     scrolled.length = 0;
     await page.press(button);
     assert.deepEqual(scrolled, ["review-proofs"]);
@@ -344,19 +350,18 @@ test("a split or custom price waits for a decision: Plan terms is open and lists
   const waiting = { ...base, price: "€2,500.00", amountDue: "€1,000.00", priceList: "Test list", priceOverride: true, paymentOption: "split", split: SPLIT };
   const page = await mount(waiting);
   try {
-    assert.equal(page.row("Plan terms")?.getAttribute("aria-expanded"), "true", "open without a press");
+    assert.ok(page.container.querySelector('section[aria-labelledby] [aria-label="Plan terms"]'), "the terms are a card that is always open (issue #690): nothing to press");
     for (const line of [/Payment optionCustom|Payment optionSplit/, /First amount\s*€1,000\.00/, /Second amount\s*10 January 2027/, /Price\s*€2,500\.00/, /Price list\s*Test list · custom amount, needs approval/]) assert.match(page.text(), line);
     assert.ok(page.container.querySelector("#review-split"), "next to the decision");
   } finally { await page.unmount(); }
   const dated = await mount({ ...waiting, split: { ...SPLIT, schedule: [{ seq: 1, amount: "€900.00", dueOn: "2026-12-01" }, { seq: 2, amount: "€1,600.00", dueOn: "2027-02-01" }] } });
   try {
-    assert.equal(dated.row("Plan terms")?.getAttribute("aria-expanded"), "true");
     assert.match(dated.text(), /Payment optionCustom/);
     assert.match(dated.text(), /Instalment 1\s*€900\.00 by December 1, 2026/);
     assert.match(dated.text(), /Instalment 2\s*€1,600\.00 by February 1, 2027/);
   } finally { await dated.unmount(); }
   const decided = await mount({ ...waiting, split: { ...SPLIT, approvedAt: "2026-11-24T03:00:00Z" } });
-  try { assert.equal(decided.row("Plan terms")?.getAttribute("aria-expanded"), "false", "once decided the terms are a closed row again"); } finally { await decided.unmount(); }
+  try { assert.doesNotMatch(decided.text(), /Needs action/, "once decided the approval card says Approved"); assert.match(decided.container.querySelector("#review-split")?.textContent ?? "", /Approved/); } finally { await decided.unmount(); }
 });
 
 test("Issue a card link succeeds: its row goes, and focus lands on the Card link card that holds the link", async () => {
@@ -395,32 +400,27 @@ test("the section navigation moves focus to the section it scrolled to", async (
   } finally { await page.unmount(); }
 });
 
-test("the plan terms are a closed row, open by themselves when a payment is being recorded; the row's summary says the option, the currency and the terms", async () => {
-  const closed = await mount(await review("awaiting_payment"));
-  try {
-    assert.equal(closed.row("Plan terms")?.getAttribute("aria-expanded"), "false");
-    assert.match(closed.row("Plan terms")?.querySelector(".ds-disclosure__summary")?.textContent ?? "", /^Full · USD · Terms accepted /);
-    assert.doesNotMatch(closed.text(), /Settlement currency/, "the terms are not in the page while the row is closed");
-    await closed.press(closed.row("Plan terms"));
-    assert.match(closed.text(), /Settlement currency/);
-  } finally { await closed.unmount(); }
-  const open = await mount(await review("proof_uploaded"));
-  try {
-    assert.equal(open.row("Plan terms")?.getAttribute("aria-expanded"), "true", "Record payment needs the terms next to it");
-    assert.match(open.text(), /Settlement currency/);
-  } finally { await open.unmount(); }
+test("the plan terms are a card that is always open (issue #690): the facts, the locked rates strip and, as the pill, whether the terms were accepted", async () => {
+  for (const state of ["awaiting_payment", "proof_uploaded"] as const) {
+    const page = await mount(await review(state));
+    try {
+      assert.match(page.text(), /Plan Terms & Locked Rates/);
+      assert.match(page.text(), /Settlement currency/, `${state}: the terms are on the page without a press`);
+      assert.match(page.text(), /Locked rates \(per 1 EUR\)/);
+      assert.match(page.text(), /Terms accepted [A-Z][a-z]+ \d+|Terms not accepted yet/, "the pill");
+      assert.equal(page.rows().some(button => button.textContent?.includes("Plan terms")), false, "and no row to open");
+    } finally { await page.unmount(); }
+  }
 });
 
 test("Plan terms lists the Full price only where it differs from the agreed price the summary shows as the amount due", async () => {
   const base = await review("awaiting_payment");
   const same = await mount(base);
   try {
-    await same.press(same.row("Plan terms"));
     assert.doesNotMatch(same.text(), /Full price/, "each fact once: the amount due in the summary is the price");
   } finally { await same.unmount(); }
   const listed = await mount({ ...base, standardPrice: "€3,000.00" });
   try {
-    await listed.press(listed.row("Plan terms"));
     assert.match(listed.text(), /Full price[\s\S]*?€3,000\.00/, "a program price above the agreed one is still listed");
   } finally { await listed.unmount(); }
 });
@@ -428,8 +428,8 @@ test("Plan terms lists the Full price only where it differs from the agreed pric
 test("issue #391: the fully paid date is a row of the Plan terms, labelled Fully paid, never Club outreach started", async () => {
   const page = await mount({ ...(await review("funds_received")), clubOutreachStartedAt: "2026-11-20T09:00:00.000Z" });
   try {
-    await page.press(page.row("Plan terms"));
-    assert.match(page.text(), /Fully paid\s*Fully paid \S/, "label Fully paid, value Fully paid {date}");
+    assert.match(page.text(), /Fully paid\s*November 20, 2026/, "label Fully paid, value the date (issue #694: not the words twice)");
+    assert.doesNotMatch(page.text(), /Fully paid\s*Fully paid/);
     assert.doesNotMatch(page.text(), /club outreach/i);
   } finally { await page.unmount(); }
 });

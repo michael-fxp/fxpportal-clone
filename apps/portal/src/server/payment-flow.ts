@@ -1595,7 +1595,8 @@ export async function planProofUpload(request: Request, deps: FlowDeps, plan: Pl
 /* ---------- Reviewer: the plan at /approvals/[id] ---------- */
 
 export type PlanPayment = { id: string; seq: number; fileType: string | null; fileSize: number | null; uploadedAt: string | null; checkedAt: string | null; rejectedAt: string | null; rejectReason: string | null;
-  method: string | null; methodLabel: string; amount: string | null; amountMinor: number | null; receivedOn: string | null; shopifyOrder: string | null; recordedAt: string | null;
+  /** Issue #690: `channel` is where a bank transfer landed ("Airwallex", "Revolut"), null until it is recorded or for a card. */
+  method: string | null; methodLabel: string; channel: string | null; amount: string | null; amountMinor: number | null; receivedOn: string | null; shopifyOrder: string | null; recordedAt: string | null;
   /** Review round 2, item 2: a recorded part voided by a funds reviewer (it no longer counts), with the reason. */
   voidedAt: string | null; voidReason: string | null;
   /**
@@ -1792,7 +1793,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     termsAcceptedBy: logged.find(event => event.kind === "terms_accepted")?.actor ?? null,
     duePickedBy: logged.filter(event => event.kind === "instalment_due_set" && typeof event.detail.source === "string" && event.detail.source.endsWith("_pick")).at(-1)?.actor ?? null,
     payments: payments.map(row => ({ id: row.id, seq: row.seq, fileType: row.file_type, fileSize: row.file_size, uploadedAt: row.uploaded_at, checkedAt: row.checked_at, rejectedAt: row.rejected_at, rejectReason: row.reject_reason,
-      method: row.method, methodLabel: `${methodLabel(row.method)}${row.received_in ? ` (${receivedInLabel(row.received_in)})` : ""}`, amount: row.amount_minor ? euro(row.amount_minor) : null, amountMinor: row.amount_minor, receivedOn: row.received_on, shopifyOrder: row.shopify_order, recordedAt: row.recorded_at,
+      method: row.method, methodLabel: `${methodLabel(row.method)}${row.received_in ? ` (${receivedInLabel(row.received_in)})` : ""}`, channel: row.received_in ? receivedInLabel(row.received_in) : null, amount: row.amount_minor ? euro(row.amount_minor) : null, amountMinor: row.amount_minor, receivedOn: row.received_on, shopifyOrder: row.shopify_order, recordedAt: row.recorded_at,
       voidedAt: row.voided_at, voidReason: row.void_reason,
       declaredCurrency: row.declared_currency, declared: row.declared_currency && row.declared_amount_minor !== null ? moneyMinor(row.declared_amount_minor, row.declared_currency) : null, sentBy: proofSender(row.uploader_role),
       receivedCurrency: row.currency && row.currency !== "EUR" && row.received_minor ? row.currency : null,
@@ -2124,6 +2125,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       const { results: rows } = await database.prepare(`SELECT id, seq, amount_minor, currency, received_minor, rejected_at, reject_reason, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ? AND rejected_at IS NULL${cardOnly ? " AND (recorded_at IS NULL OR method = 'card')" : ""}`)
         .bind(id, seq).all<PaymentPart & JudgedPart & { id: string }>();
       const due = seq >= 2 ? plan.next_due_minor ?? plan.split_second_minor ?? 0 : dueOf(plan, seq), before = recordedMinor(rows, seq), pending = rows.find(row => !row.recorded_at);
+      // Issue #690: whether the proof being recorded was already checked (its own read: the query above is the one the race tests hook).
+      const proofCheckedAt = pending?.uploaded_at ? (await database.prepare("SELECT checked_at FROM plan_payments WHERE id = ?").bind(pending.id).first<{ checked_at: string | null }>())?.checked_at ?? null : null;
       if (!pending && instalmentCovered(rows, seq, plan, due, seq >= 2 ? plan.next_due_allowance_minor ?? 0 : 0)) return json({ error: "This payment is already recorded in full." }, 409);
       // Issue #176 (decision Q4): the currency and the amount actually received go on the payment (`currency`, `received_minor`) for the invoice; `amount_minor` stays the euro value
       // that counts toward the price. Two ways to record it:
@@ -2167,6 +2170,9 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
               source = ?, deposit_id = ?, received_in = ? WHERE id = ? AND rejected_at IS NULL AND recorded_at IS NULL AND ${claimed}`).bind(body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, source, depositId, receivedIn, paymentId, eventId)
           : database.prepare(`INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, currency, received_minor, paid_rate, received_on, shopify_order, recorded_at, recorded_by, checked_at, checked_by, created_at, source, deposit_id, received_in) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${claimed}`)
             .bind(paymentId, id, seq, body.method, eurAmount, currency, receivedMinor, paidRate, body.receivedOn, shopify, at, actor, at, actor, at, source, depositId, receivedIn, eventId),
+        // Issue #690 (decision 6): recording the payment stamps the proof it records as checked (the UPDATE above, by the same person at the same time), and the evidence log still gets `proof_checked`
+        // as its own event, as the separate Proof checked button wrote it. Only for a proof that was uploaded and not yet checked (money recorded with no proof has nothing to check).
+        ...(pending?.uploaded_at && !proofCheckedAt ? [afterClaim(database, { submissionId: id, kind: "proof_checked", at, actor, detail: { paymentId, seq, via: "record_payment" } }, eventId)] : []),
         ...(revolutConvert ? revolutConvertStatements(database, { submissionId: id, seq, paymentId, currency, amountMinor: receivedMinor, eurMinor: eurAmount, dueMinor: due, at, actor }, eventId) : []),
         // Issue #344: Airwallex money with no proof moves the player to Proof uploaded (their reminders stop as after an upload).
         ...(fromAwaiting ? [database.prepare(`UPDATE onboarding_submissions SET status = 'proof_uploaded', version = version + 1, updated_at = ? WHERE id = ? AND status = 'awaiting_payment' AND flow_version = 2 AND ${claimed}`).bind(at, id, eventId)] : []),
