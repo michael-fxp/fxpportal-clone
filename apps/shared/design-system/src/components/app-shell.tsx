@@ -99,14 +99,34 @@ export function SidebarToggle() {
   );
 }
 
-/** Avatar, name, and the role plus any `badges` (for example Approver) as pills. The chip opens a menu (for example Workspaces and Sign out). With `email` the avatar is the Lorelei drawing seeded by it, else initials. */
+/** Width, in letters, that one row of pills holds on the sidebar card (see `sidebarPills`). */
+export const SIDEBAR_PILL_UNITS = 26;
+/** A pill costs its letters plus 3 letters of padding and gap. */
+const pillUnits = (pill: string) => pill.length + 3;
+
+/**
+ * The pills the sidebar card shows (issue #698): the role and every badge while they fit one row. When they do not, the role and the first badge with the number of
+ * badges left out after it ("CV & Profiles +2", in the same pill so the card keeps one row), and `more` is that number. One badge never collapses, so a card with a single badge
+ * (Admin and Approver, Staff and Editor) is unchanged.
+ */
+export function sidebarPills(role: string, badges: readonly string[], units = SIDEBAR_PILL_UNITS): { shown: string[]; more: number } {
+  const all = [role, ...badges];
+  if (badges.length < 2 || all.reduce((sum, pill) => sum + pillUnits(pill), 0) <= units) return { shown: all, more: 0 };
+  const more = badges.length - 1;
+  return { shown: [role, `${badges[0]} +${more}`], more };
+}
+
+/**
+ * Avatar, name, and the role plus any `badges` (for example Approver, or a staff member's workspaces) as pills; too many for one row show the first badge and "+n",
+ * with the full list in the pills' title and the button's name. The chip opens a menu (for example Workspaces and Sign out). With `email` the avatar is the Lorelei drawing seeded by it, else initials.
+ */
 export function SidebarUser({ name, role, email, badges = [], menu }: { name: string; role: string; email?: string; badges?: readonly string[]; menu: readonly ActionMenuItem[] }) {
-  const pills = [role, ...badges];
+  const pills = [role, ...badges], { shown, more } = sidebarPills(role, badges);
   return (
     <div className="app-user">
       <ActionMenu label={`${initials(name)} ${name} ${pills.join(" ")}, account menu`} items={menu} placement="start" className="app-user__trigger">
         <span className={cx("app-avatar", email?.trim() && "app-avatar--art")} aria-hidden="true">{email?.trim() ? <img src={avatarArt(email)} alt="" /> : initials(name)}</span>{" "}
-        <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<span className="app-user__badges">{pills.map((pill, index) => <span key={pill}>{index > 0 && " "}<StatusBadge tone={index === 0 ? "neutral" : "info"}>{pill}</StatusBadge></span>)}</span></span>
+        <span className="app-user__text app-sidebar__label"><strong>{name}</strong>{" "}<span className="app-user__badges" title={more ? pills.join(", ") : undefined}>{shown.map((pill, index) => <span key={pill}>{index > 0 && " "}<StatusBadge tone={index === 0 ? "neutral" : "info"}>{pill}</StatusBadge></span>)}</span></span>
       </ActionMenu>
     </div>
   );

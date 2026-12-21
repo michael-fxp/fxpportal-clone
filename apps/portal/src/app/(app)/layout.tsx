@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { PortalShell } from "@/components/portal-shell";
 import { PlayerPortalShell } from "@/components/player-portal-shell";
-import { roleLabels } from "@/lib/hubs";
+import { hubBadges, roleLabels } from "@/lib/hubs";
 import type { Role } from "@/lib/hubs";
 import { canDecide } from "@/lib/player-approvals";
 import { COUNTS_PENDING, buildNav } from "@/lib/nav";
@@ -84,5 +84,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const counted = locked ? undefined : countedNavSection(fundsReviewer);
   // Issue #329: on staging, every staff page shows a tag while GHL sync is on, so a tester sees that writes reach GHL (streamed).
   const ghlSync = environment === "staging" ? ghlSyncSection() : undefined;
-  return <FullIconMap><InboxLiveProvider inbox={inbox}><PortalShell ghlSyncUntil={ghlSync} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges: canDecide(user) ? ["Approver"] : [] }} groups={groups} counted={counted} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={locked ? paymentGateSteps() : undefined}>{page}</PortalShell><WebVitalsReporter /></InboxLiveProvider></FullIconMap>;
+  // Issue #698: the profile card shows an admin's Approver badge, or a staff member's hubs (Editor, CV & Profiles ...) after the role.
+  const badges = [...(canDecide(user) ? ["Approver"] : []), ...hubBadges(user.role, user.hubs)];
+  return <FullIconMap><InboxLiveProvider inbox={inbox}><PortalShell ghlSyncUntil={ghlSync} user={{ name: user.name, email: user.email, role: roleLabels[user.role as Role] ?? user.role, key: user.role, hubs: user.hubs, badges }} groups={groups} counted={counted} defaultCollapsed={collapsed} notifications={canUseNotifications(user)} steps={locked ? paymentGateSteps() : undefined}>{page}</PortalShell><WebVitalsReporter /></InboxLiveProvider></FullIconMap>;
 }
