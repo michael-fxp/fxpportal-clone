@@ -1,5 +1,6 @@
 import type { PriceFieldAnswers } from "@/components/payment-setup-section";
 import type { PlanReview } from "@/server/payment-flow";
+import { packageKey } from "./payment-plan";
 
 /**
  * Issue #656: the model behind the scannable Approvals review page (/approvals/<id>). Pure: no React, no clock. The page keeps the forms that are rarely used closed and shows the one
@@ -101,7 +102,7 @@ export function nextStep(review: PlanReview, context: StepContext): NextStep {
 export function planStart(review: Pick<PlanReview, "package" | "priceRowId" | "paymentOption" | "split">): PriceFieldAnswers {
   const schedule = review.split?.schedule ?? [], custom = schedule.length > 0;
   return {
-    package: review.package, priceRowId: review.priceRowId ?? "", paymentOption: custom ? "custom" : review.paymentOption === "split" ? "split" : "full", customAmount: "", splitFirst: "", splitSecond: "",
+    package: packageKey(review.package), priceRowId: review.priceRowId ?? "", paymentOption: custom ? "custom" : review.paymentOption === "split" ? "split" : "full", customAmount: "", splitFirst: "", splitSecond: "",
     instalments: custom ? JSON.stringify(schedule.map(item => ({ amount: item.amount.replace(/[^0-9.]/g, ""), dueOn: item.dueOn }))) : "",
   };
 }

@@ -3,7 +3,7 @@ import { packageLabel } from "@/lib/payment-plan";
 import { youreInMail } from "@/lib/payment-flow-mail";
 import { can } from "@/lib/permissions";
 import { claimPackSend, readCurrentPack, releasePackSend } from "./welcome-pack";
-import { isFundsReviewer, loadPlan, nameOf, planReview, record, sendLoggedResult } from "./payment-flow";
+import { loadPlan, nameOf, record, sendLoggedResult, staffReview } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
 
@@ -44,7 +44,7 @@ export async function packResendRoute(request: Request, deps: FlowDeps, user: { 
       return result === "skipped" ? json({ error: mailRefusalMessage(deps.environment) }, 422) : json({ error: "The email could not be sent. Try again." }, 502);
     }
     await record(deps, id, "welcome_pack_resent", { recipient, versionId: pack.versionId }, user.id);
-    const review = await planReview(deps.database, id, { id: user.id, reviewer: await isFundsReviewer(deps.database, user.id), admin: can(user, "registrations.all"), welcomePack: true });
+    const review = await staffReview(deps, user, id);
     return json({ message: recipient === "parent" ? "The Welcome Pack is on its way to the parent." : "The Welcome Pack is on its way to the player.", review });
   } catch { log("welcome_pack_resend_failed"); return json({ error: "The Welcome Pack could not be sent. Try again." }, 500); }
 }

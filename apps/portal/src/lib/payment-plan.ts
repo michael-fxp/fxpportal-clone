@@ -131,8 +131,6 @@ export function addDays(iso: string, days: number): string {
 export function todayIn(zone: string, nowMs: number): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(nowMs));
 }
-/** The offer expires at the end of its expiry date (item 6), in the business time zone. */
-export const offerExpired = (expiresOn: string, zone: string, nowMs: number) => todayIn(zone, nowMs) > expiresOn;
 
 /* ---------- Reference (item 3) ---------- */
 
@@ -329,6 +327,7 @@ export const fxCurrencyFor = (settlement: string, stored: Partial<Record<BankCur
 
 export const PACKAGES = [{ value: "one_window", label: "One Window" }, { value: "two_window", label: "Two Window" }] as const;
 export const packageLabel = (value: string) => PACKAGES.find(item => item.value === value)?.label ?? value;
+export const packageKey = (value: string) => PACKAGES.find(item => item.value === value || item.label === value)?.value ?? value;
 /** The old form's program for each package, so the answers keep their shape for GHL and the lists. */
 export const PACKAGE_PROGRAM: Record<string, string> = { one_window: "Single Window", two_window: "Double Window" };
 /** Issue #174: Full (one payment at the full price), Split (the Price Book's two payments) and Custom (the closer enters every amount and date; needs approval). */

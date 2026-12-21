@@ -77,7 +77,7 @@ test("the picker runs from tomorrow to 6 weeks (4 weeks highlighted); the server
     assert.equal((await upload({ secondDueOn: "2026-11-19" })).status, 200, "tomorrow");
     assert.equal((await plan())?.split_due_date, "2026-11-19");
     assert.ok((await plan())?.second_due_picked_at);
-    const proof = (await planReview(database, sub("awaiting_payment_split"), { id: "lore", reviewer: true }))!.payments.find(payment => payment.seq === 1 && !payment.rejectedAt)!;
+    const proof = (await planReview(database, sub("awaiting_payment_split"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!.payments.find(payment => payment.seq === 1 && !payment.rejectedAt)!;
     assert.equal((await act({ action: "reject_proof", paymentId: proof.id, reason: "No transfer yet" })).status, 200);
     assert.equal((await screen())?.secondPick?.value, "2026-11-19", "prefilled after the rejection");
     assert.equal((await upload({ secondDueOn: "2026-12-30" })).status, 200, "6 weeks");
@@ -123,7 +123,7 @@ test("an admin-approved date change moves the due date, resets the reminders and
     assert.equal((await ask({ date: "2026-12-10", reason: "" })).status, 400, "a reason is required");
     assert.equal((await ask({ date: "2026-12-10", reason: "My salary arrives on the 9th." })).status, 200);
     assert.equal((await ask({ date: "2026-12-12", reason: "Another one" })).status, 409, "one open request at a time");
-    const review = await planReview(database, id, { id: "lore", reviewer: true }, { nowMs: NOW, zone: "UTC" });
+    const review = await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { nowMs: NOW, zone: "UTC" });
     assert.equal(review?.dueDateRequest?.status, "open"); assert.equal(review?.canActDueDate, true);
     assert.equal((await act({ action: "approve_due_date", requestId: review!.dueDateRequest!.id })).status, 200);
     assert.deepEqual(await plan(), { split_due_date: "2026-12-10", second_due_picked_at: null, second_reminder_7d_at: null, second_reminder_2d_at: null, overdue_flag_at: null });
@@ -147,8 +147,8 @@ test("the second payment is overdue from the day after its due date until it is 
     assert.equal((await screen())?.second?.overdue, false);
     setClock(NOW + 5 * DAY);
     assert.equal((await screen())?.second?.overdue, true);
-    assert.equal((await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true }, { nowMs: NOW + 5 * DAY, zone: "UTC" }))?.secondOverdue, true);
+    assert.equal((await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true, approver: false }, { nowMs: NOW + 5 * DAY, zone: "UTC" }))?.secondOverdue, true);
     assert.equal((await act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: "1250", receivedOn: "2026-11-23" })).status, 200);
-    assert.equal((await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true }, { nowMs: NOW + 5 * DAY, zone: "UTC" }))?.secondOverdue, false);
+    assert.equal((await planReview(database, sub("funds_received_split"), { id: "lore", reviewer: true, approver: false }, { nowMs: NOW + 5 * DAY, zone: "UTC" }))?.secondOverdue, false);
   } finally { await proxy.dispose(); }
 });

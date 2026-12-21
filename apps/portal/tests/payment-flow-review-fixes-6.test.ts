@@ -189,7 +189,7 @@ test("round 6 item 7: voiding the only recorded part with no proof waiting goes 
     assert.equal(await status("proof_uploaded"), "awaiting_payment");
     const screen = await paymentScreen(flow, payer);
     assert.equal(screen?.canUpload, true);
-    assert.equal((await planReview(database, id, { id: "lore", reviewer: true }))?.canIssueCardLink, true, "nothing paid or waiting: staff may issue a card link again");
+    assert.equal((await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.canIssueCardLink, true, "nothing paid or waiting: staff may issue a card link again");
   } finally { await proxy.dispose(); }
 });
 

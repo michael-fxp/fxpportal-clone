@@ -206,7 +206,7 @@ test("AC8: after a first-payment proof is rejected, the CV information and foota
       videoFiles: (await database.prepare("SELECT * FROM player_video_files WHERE video_id = 'vid-ac8' ORDER BY id").all()).results,
     });
     const before = await snapshot();
-    const proof = (await planReview(database, sub("proof_uploaded"), { id: "lore", reviewer: true }))!.payments.find(payment => payment.seq === 1)!;
+    const proof = (await planReview(database, sub("proof_uploaded"), { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))!.payments.find(payment => payment.seq === 1)!;
     assert.equal((await act("proof_uploaded", { action: "reject_proof", paymentId: proof.id, reason: "No transfer with this reference" })).status, 200);
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(sub("proof_uploaded")).first<{ status: string }>())?.status, "awaiting_payment");
     assert.deepEqual(await snapshot(), before, "registration answers, CV row, video row and file links unchanged");

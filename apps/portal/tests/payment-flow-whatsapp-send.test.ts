@@ -170,7 +170,7 @@ test("issue #155 item 3: setup sends the letter's link; the record of that invit
       const body = await (await evidenceExport(new Request(`${ORIGIN}/api/approvals/${id}/evidence?format=${format}`, { headers: { host: "portal.test" } }), flow, reviewer, id)).text();
       assert.ok(body.length > 0 && !body.includes("letter_invite") && !body.includes(invitation), `no internal record in the ${format} export`);
     }
-    const review = JSON.stringify(await planReview(database, id, { id: "lore", reviewer: true }));
+    const review = JSON.stringify(await planReview(database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }));
     assert.ok(!review.includes("letter_invite") && !review.includes(invitation), "no internal record in the review payload");
   } finally { resetFieldCache(); await proxy.dispose(); }
 });

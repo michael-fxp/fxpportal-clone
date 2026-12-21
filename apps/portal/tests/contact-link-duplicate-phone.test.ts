@@ -116,7 +116,7 @@ test("issue #355, criteria 1, 6 and 7: the number on another contact: the email 
     assert.ok(told.every(row => row.href === `/approvals/${ID}` && row.title.includes("Pay") && row.body.includes("WhatsApp number is on another GHL contact")));
     await quietly(() => runPaymentJobs(flow));
     assert.equal((await notices("payment_contact_phone_elsewhere")).length, 2, "not one per run");
-    const review = await planReview(database, ID, { id: "lore", reviewer: true });
+    const review = await planReview(database, ID, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(review?.contactNotice?.title, "WhatsApp not sent to this player");
     assert.ok(review?.events.some(event => event.kind === "contact_linked" && String(event.detail.summary).includes("WhatsApp number is on another GHL contact")), "the reason is in the evidence log");
 
@@ -200,7 +200,7 @@ test("issue #355, criteria 3, 5 and 6: another 400 is not retried in the run; th
     flow.now = () => NOW + 10 * 61 * MIN; await quietly(() => runPaymentJobs(flow));
     assert.equal(fake.contactWrites().length, CONTACT_LINK_MAX_TRIES, "stopped: no more writes");
     assert.equal((await notices("payment_contact_link_failed")).length, 2, "and no second notice");
-    const review = await planReview(database, ID, { id: "lore", reviewer: true });
+    const review = await planReview(database, ID, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(review?.contactNotice?.tone, "error");
     assert.match(review?.contactNotice?.body ?? "", /^GHL error 400\. The portal stopped trying after 5 tries/);
     assert.ok(review?.events.some(event => event.kind === "contact_link_stopped" && String(event.detail.summary).includes("GHL error 400")), "the reason is in the evidence log");

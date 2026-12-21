@@ -2,7 +2,7 @@ import { mailRefusalMessage } from "@/lib/mail-guard";
 import { sendLoginLink } from "./login-link";
 import { guardianOf } from "./parent-accounts";
 import type { Guardian } from "./parent-accounts";
-import { inviteDepsOf, isFundsReviewer, loadPlan, planReview, setupParent, unlinkParent } from "./payment-flow";
+import { inviteDepsOf, loadPlan, setupParent, staffReview, unlinkParent } from "./payment-flow";
 import type { FlowDeps, ParentSetupOutcome } from "./payment-flow";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
@@ -36,7 +36,7 @@ export async function loginAction(request: Request, deps: FlowDeps, user: { id: 
     if (action !== "resend_player" && action !== "resend_parent" && action !== "invite_parent" && action !== "remove_parent") return json({ error: "Choose an action." }, 400);
     const plan = await loadPlan(deps.database, id);
     if (!plan) return json({ error: "Not found." }, 404);
-    const review = async (message: string, status = 200) => json({ message, review: await planReview(deps.database, id, { id: user.id, reviewer: await isFundsReviewer(deps.database, user.id), admin: true, welcomePack: can(user, "welcomePack.manage") }) }, status);
+    const review = async (message: string, status = 200) => json({ message, review: await staffReview(deps, user, id) }, status);
     // Issue #270: removing a link works on hold too (it only takes access away).
     if (action === "remove_parent") {
       if (!plan.parent_account_id) return json({ error: "No parent is linked." }, 409);

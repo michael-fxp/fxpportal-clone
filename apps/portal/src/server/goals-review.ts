@@ -1,4 +1,4 @@
-import { isFundsReviewer, planReview } from "./payment-flow";
+import { staffReview } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
@@ -23,7 +23,7 @@ export async function clearGoalsReview(request: Request, deps: FlowDeps, user: {
       deps.database.prepare("UPDATE player_goals SET needs_review = 0, updated_at = ? WHERE submission_id = ? AND needs_review = 1 AND EXISTS (SELECT 1 FROM plan_events WHERE id = ?)").bind(at, id, eventId),
     ]);
     if (results[0].meta.changes !== 1) return json({ error: "This plan has nothing waiting for review. Reload the page." }, 409);
-    return json({ ok: true, review: await planReview(deps.database, id, { id: user.id, reviewer: await isFundsReviewer(deps.database, user.id), admin: true, welcomePack: can(user, "welcomePack.manage") }) });
+    return json({ ok: true, review: await staffReview(deps, user, id) });
   } catch (error) {
     if (error instanceof Response) return error;
     console.error(JSON.stringify({ event: "goals_review_clear_failed" }));

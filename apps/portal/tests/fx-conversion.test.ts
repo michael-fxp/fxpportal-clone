@@ -139,7 +139,7 @@ test("rates are locked on the offer and shown on the admin record; every amount 
     assert.equal(locked.takenAt, new Date(NOW).toISOString());
     // The offer: Kaz One Window split, €699 + €800. A later rate change does not move it.
     w.setSource(fakeSource({ ...FAKE_RATES, USD: "0.5", GBP: "0.5" }));
-    const review = await planReview(w.database, id, { id: "lore", reviewer: true });
+    const review = await planReview(w.database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(review?.ratesLockedAt, new Date(NOW).toISOString()); assert.equal(review?.ratesSource, "test");
     assert.deepEqual(review?.lockedRates.find(row => row.currency === "USD"), { currency: "USD", rate: "1.086957" }, "1 ÷ 0.92, units per EUR");
     assert.equal(review?.lockedRates.length, 9, "every currency FXP can receive");
@@ -153,7 +153,7 @@ test("rates are locked on the offer and shown on the admin record; every amount 
     // Instalment 1 (€699): a short £300 transfer (€350.99 at 0.854701 per EUR), then the rest topped up in USD at the quoted amount for the remaining €348.01.
     assert.equal((await w.proof(user)).status, 200);
     assert.equal((await w.act(id, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "300", currency: "GBP", receivedOn: "2026-11-19" })).status, 200);
-    const short = await planReview(w.database, id, { id: "lore", reviewer: true });
+    const short = await planReview(w.database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(short?.amountStillDue, "€348.01"); assert.equal(short?.canFundsReceived, false);
     const part = short?.payments.find(payment => payment.recordedAt);
     assert.deepEqual([part?.receivedCurrency, part?.received, part?.paidRate, part?.amount], ["GBP", "£300.00", invertRate("0.854701"), "€350.99"]);
@@ -161,14 +161,14 @@ test("rates are locked on the offer and shown on the admin record; every amount 
     assert.deepEqual(rest?.banks.find(block => block.currency === "USD")?.amounts, ["$380.00"], "the remaining €348.01 at the locked rate, rounded up");
     assert.equal((await w.proof(user)).status, 200);
     assert.equal((await w.act(id, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "379.99", currency: "USD", receivedOn: "2026-11-20" })).status, 200);
-    assert.equal((await planReview(w.database, id, { id: "lore", reviewer: true }))?.amountStillDue, null, "$379.99 is €349.58, which covers the €348.01 left");
+    assert.equal((await planReview(w.database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.amountStillDue, null, "$379.99 is €349.58, which covers the €348.01 left");
     assert.equal((await w.act(id, { action: "funds_received" })).status, 200);
 
     // Instalment 2 (€800), switched to GBP: the exact quoted £685 clears it (€801.45); a cent less in EUR terms would not.
     assert.equal((await w.proof(user)).status, 200);
     assert.equal((await w.act(id, { action: "record_payment", seq: 2, method: "bank_transfer", amount: "683.76", currency: "GBP", receivedOn: "2026-12-10" })).status, 200);
     // Issue #344: £683.76 is €799.99, a cent short: within the €15 tolerance, so the instalment is paid in full and the cent is logged as FX variance.
-    const second = (await planReview(w.database, id, { id: "lore", reviewer: true }))?.second;
+    const second = (await planReview(w.database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() }))?.second;
     assert.equal(second?.recorded, true); assert.equal(second?.stillDue, null);
     assert.equal(JSON.parse((await w.database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'fx_variance' AND json_extract(detail_json, '$.seq') = 2").bind(id).first<{ detail_json: string }>())!.detail_json).variance, "-€0.01");
     const event = await w.database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = 'payment_recorded' AND json_extract(detail_json, '$.currency') = 'GBP' AND json_extract(detail_json, '$.seq') = 2").bind(id).first<{ detail_json: string }>();
@@ -188,7 +188,7 @@ test("a quoted payment in the offer currency clears exactly; a currency without 
     assert.equal((await w.act(id, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "1525", currency: "USD", receivedOn: "2026-11-19" })).status, 409, "no locked USD rate");
     await w.database.prepare("UPDATE payment_plans SET fx_rates_json = ? WHERE submission_id = ?").bind(lockJson(FAKE_RATES), id).run();
     assert.equal((await w.act(id, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "1525", currency: "USD", receivedOn: "2026-11-19" })).status, 200);
-    const review = await planReview(w.database, id, { id: "lore", reviewer: true });
+    const review = await planReview(w.database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(review?.amountStillDue, null); assert.equal(review?.canFundsReceived, true);
     assert.equal(review?.payments.find(payment => payment.recordedAt)?.amount, "€1,402.99");
   } finally { await w.proxy.dispose(); }
