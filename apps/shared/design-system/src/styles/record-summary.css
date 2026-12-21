@@ -46,3 +46,14 @@
 .ds-card-zone__title{margin:0;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
 .ds-card-header__count{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 var(--space-2);border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font-family:var(--font-mono);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
 .ds-card-header__title{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);min-width:0}.ds-card-header__title>h2{margin:0}
+
+/* Issue #690: a hint under a fact's value, and the next-action tile: text and button side by side, neutral with green text once nothing is left to do. */
+/* ds-allow-hardcode:start - the design system's type scale is literal px in every stylesheet; these rules follow that scale */
+.ds-fact-grid dd:has(>.ds-fact-grid__hint){flex-wrap:wrap}
+.ds-fact-grid__hint{flex-basis:100%;color:var(--muted);font-family:var(--font);font-size:12px;font-weight:400;font-variant-numeric:normal;line-height:1.4}
+.ds-fact-grid--stats>.ds-fact-grid__item--action dd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-3)}
+.ds-fact-grid--stats>.ds-fact-grid__item--action dd>span{flex:1 1 160px}
+.ds-fact-grid--stats>.ds-fact-grid__item--done{border-color:var(--line);background:var(--surface-subtle)}
+.ds-fact-grid--stats>.ds-fact-grid__item--done dd{color:var(--success)}
+.ds-fact-grid--stats>.ds-fact-grid__item--action dt{font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+/* ds-allow-hardcode:end */
