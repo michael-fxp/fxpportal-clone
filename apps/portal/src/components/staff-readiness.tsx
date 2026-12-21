@@ -1,4 +1,4 @@
-import { Card, ReadinessSummary, StatusBadge } from "@fxp/design-system";
+import { ReadinessSummary, ReviewBlock } from "@fxp/design-system";
 import { activityTime } from "@/lib/activity-log";
 import { READINESS_TOTAL } from "@/lib/readiness";
 import type { ReadinessRowId } from "@/lib/readiness";
@@ -23,12 +23,11 @@ export function StaffReadinessSummary({ view, zone }: { view: StaffReadiness; zo
   );
 }
 
-/** `/approvals/[id]`: the summary in its own card, with the same head as the review's other cards. */
+/** `/approvals/[id]`: the summary in its own card, a `ReviewBlock` with the same head (title, status pill) as the review's other cards (issue #690). */
 export function StaffReadinessCard({ view, zone }: { view: StaffReadiness; zone?: string }) {
   return (
-    <Card className="plan-readiness">
-      <div className="plan-review__head"><h2>{STAFF_READINESS_TITLE}</h2><StatusBadge tone={view.liveAt ? "success" : "neutral"}>{staffReadinessSummary(view)}</StatusBadge></div>
+    <ReviewBlock className="plan-readiness" title={STAFF_READINESS_TITLE} status={{ label: staffReadinessSummary(view), tone: view.liveAt ? "success" : "neutral" }}>
       <StaffReadinessSummary view={view} zone={zone} />
-    </Card>
+    </ReviewBlock>
   );
 }

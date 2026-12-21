@@ -53,12 +53,13 @@ const ROWS: readonly Row[] = [
     expected: { tone: "wait", title: "A setup email did not send. A funds reviewer retries it." } },
   { name: "the welcome email did not send and the viewer is not a funds reviewer: the same", state: "awaiting_payment", viewer: "viewer", change: review => ({ ...review, welcomeFailedAt: "2026-11-24T01:00:00Z" }),
     expected: { tone: "wait", title: "A setup email did not send. A funds reviewer retries it." } },
-  { name: "first payment proof unchecked: check it in the proofs card", state: "proof_uploaded", expected: { tone: "act", title: "A proof of payment waits to be checked.", action: { label: "Check the proof", target: TARGETS.proofs } } },
-  { name: "first payment proof checked: Record payment is in the proofs card", state: "proof_uploaded", change: checked,
-    expected: { tone: "act", title: "A proof is checked. Record the amount that arrived.", action: { label: "Record the payment", target: TARGETS.proofs } } },
-  { name: "second payment proof unchecked: checked in the proofs card too", state: "second_proof_uploaded", expected: { tone: "act", title: "A proof of payment waits to be checked.", action: { label: "Check the proof", target: TARGETS.proofs } } },
-  { name: "second payment proof checked: it is recorded in the second payment card, not the first-payment form", state: "second_proof_uploaded", change: checked,
-    expected: { tone: "act", title: "A proof is checked. Record the amount that arrived.", action: { label: "Record the payment", target: TARGETS.second } } },
+  // Issue #690: there is no Proof checked button any more (Funds Received stamps the proof), so a proof that waits is one next action, checked or not.
+  { name: "first payment proof waits: Verify proof & confirm deposit, in the Proof & Funds Received card", state: "proof_uploaded", expected: { tone: "act", title: "Verify proof & confirm deposit", action: { label: "Review", target: TARGETS.proofs } } },
+  { name: "first payment proof already checked: the same next action", state: "proof_uploaded", change: checked,
+    expected: { tone: "act", title: "Verify proof & confirm deposit", action: { label: "Review", target: TARGETS.proofs } } },
+  { name: "second payment proof waits: it is recorded in the second payment card, not the first-payment form", state: "second_proof_uploaded", expected: { tone: "act", title: "Verify proof & record the payment", action: { label: "Review", target: TARGETS.second } } },
+  { name: "second payment proof already checked: the same next action", state: "second_proof_uploaded", change: checked,
+    expected: { tone: "act", title: "Verify proof & record the payment", action: { label: "Review", target: TARGETS.second } } },
 ];
 
 test("the next action over every state: the standing, who has to act, and where the button leads", async () => {
@@ -77,16 +78,16 @@ test("a viewer without the right gets no expiry button on an open offer, and the
 
 test("a proof waits: a funds reviewer is led to the proofs card, anyone else is told who handles it and gets no button", async () => {
   const { staff, viewer } = await reviews("proof_uploaded");
-  assert.deepEqual(nextStep(staff, NOTHING_WAITS), { tone: "act", title: "A proof of payment waits to be checked.", action: { label: "Check the proof", target: TARGETS.proofs } });
+  assert.deepEqual(nextStep(staff, NOTHING_WAITS), { tone: "act", title: "Verify proof & confirm deposit", action: { label: "Review", target: TARGETS.proofs } });
   assert.deepEqual(nextStep(viewer, NOTHING_WAITS), { tone: "wait", title: "A funds reviewer handles the payment." });
 });
 
-test("a checked proof asks for the amount; a recorded payment asks for Funds received, or Accept as paid in full inside the tolerance", async () => {
+test("a checked proof is still a proof that waits; a recorded payment asks for Funds Received, or Accept as paid in full inside the tolerance", async () => {
   const { staff } = await reviews("proof_uploaded");
   const checked = { ...staff, payments: staff.payments.map(payment => ({ ...payment, checkedAt: payment.checkedAt ?? "2026-11-24T03:00:00Z" })) };
-  assert.deepEqual(nextStep(checked, NOTHING_WAITS).action, { label: "Record the payment", target: TARGETS.proofs });
+  assert.deepEqual(nextStep(checked, NOTHING_WAITS).action, { label: "Review", target: TARGETS.proofs });
   const recorded = { ...staff, payments: staff.payments.map(payment => ({ ...payment, recordedAt: "2026-11-24T03:00:00Z" })), canFundsReceived: true };
-  assert.deepEqual(nextStep(recorded, NOTHING_WAITS).action, { label: "Tick Funds received", target: TARGETS.funds });
+  assert.deepEqual(nextStep(recorded, NOTHING_WAITS).action, { label: "Funds Received", target: TARGETS.funds });
   assert.deepEqual(nextStep({ ...recorded, acceptAsPaid: true }, NOTHING_WAITS), { tone: "act", title: "The payment is within the tolerance.", action: { label: "Accept as paid in full", target: TARGETS.funds } });
 });
 
@@ -113,8 +114,12 @@ test("the rule order: a failed email, a failed GHL update and a split decision o
   assert.deepEqual(nextStep(emailFailed, NOTHING_WAITS).action, { label: "Retry the email", target: TARGETS.needsAction });
   assert.deepEqual(nextStep({ ...staff, ghlFailed: both.ghlFailed }, NOTHING_WAITS).action, { label: "Fix the GHL update", target: TARGETS.ghl });
   assert.equal(nextStep(both, NOTHING_WAITS).action?.label, "Retry the email", "the email rule is earlier in the table than the GHL rule");
-  const splitWaiting = { ...both, split: { custom: true, approvedAt: null, declinedAt: null } as PlanReview["split"] };
-  assert.equal(nextStep(splitWaiting, NOTHING_WAITS).action?.label, "Decide on the split");
+  const splitWaiting = { ...both, split: { custom: true, approvedAt: null, declinedAt: null, schedule: [] } as unknown as PlanReview["split"] };
+  assert.deepEqual(nextStep(splitWaiting, NOTHING_WAITS), { tone: "act", title: "Approve split", action: { label: "Review", target: TARGETS.split } });
+  // A Custom plan (a dated schedule) is approved by the funds approver only: a funds reviewer is told so, and can still open the card to read it and decline it.
+  const custom = { ...splitWaiting, split: { ...splitWaiting.split!, schedule: [{ seq: 1, amount: "€900.00", dueOn: "2026-12-01" }] } };
+  assert.equal(nextStep(custom, NOTHING_WAITS).title, "A split plan waits for the funds approver.");
+  assert.equal(nextStep({ ...custom, approver: true }, NOTHING_WAITS).title, "Approve split");
 });
 
 test("never empty: a status no rule names says so in words, with no button, for staff and viewer alike", async () => {

@@ -141,7 +141,7 @@ const VIEW: StaffReadiness = {
 
 test("the staff markup: score ring, the four rows in the team's words with their state, onboard-by, and the live time once set", () => {
   const html = renderToStaticMarkup(createElement(StaffReadinessCard, { view: VIEW, zone: "UTC" }));
-  assert.match(html, /<h2>Window readiness<\/h2><span class="fxp-status fxp-status--neutral">60 of 100<\/span>/);
+  assert.match(html, /class="ds-review-block__title">Window readiness<\/h2><span class="fxp-status fxp-status--neutral">60 of 100<\/span>/);
   assert.match(html, /aria-label="Window ready, 60 of 100"/);
   assert.deepEqual([...html.matchAll(/ds-readiness-summary__label">([^<]+)</g)].map(match => match[1]), ["Agreement and payment", "Player details", "CV", "Highlights video"]);
   assert.deepEqual([...html.matchAll(/fxp-status--\w+">(Done|With the team|To do)</g)].map(match => match[1]), ["Done", "Done", "With the team", "To do"]);

@@ -254,6 +254,8 @@ const STAFF_OR_ALLOWED: Record<string, RegExp> = {
   "src/lib/payment-plan.ts": /WISE_OR_REVOLUT = "Pay with Wise or Revolut|RECEIVED_IN = \[.*"revolut"|RECEIVED_IN_VALUES = \[.*"revolut"/,
   "src/components/payment-help.tsx": /WISE_OR_REVOLUT/,
   "src/components/payment-plan-review.tsx": /.*/, "src/components/payment-task-list.tsx": /.*/, "src/server/payment-tasks.ts": /.*/,
+  // Issue #690: the Funds Received card, its model and the save notice moved out of payment-plan-review.tsx; they are the same staff surface.
+  "src/components/proof-funds-card.tsx": /.*/, "src/lib/funds-received.ts": /.*/, "src/lib/review-format.ts": /.*/,
   // Issue #452: `revolutPending` (the staff review's "Waiting for the EUR amount") and `REVOLUT_PENDING` (the funds reviewer's 409 on Funds received) are staff surfaces too.
   "src/server/payment-flow.ts": /revolutConvert|receivedIn === "revolut"|receivedIn: "revolut"|landed in Revolut|revolutPending|REVOLUT_PENDING/,
 };

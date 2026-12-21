@@ -1,4 +1,5 @@
 import type { PriceFieldAnswers } from "@/components/payment-setup-section";
+import type { StatusTone } from "@fxp/design-system";
 import type { PlanReview } from "@/server/payment-flow";
 import { packageKey } from "./payment-plan";
 
@@ -21,6 +22,13 @@ export const FORMS = {
   "card-link": { row: "review-form-card-link", dialog: false },
   "invite-parent": { row: "review-form-invite-parent", dialog: false },
 } as const satisfies Record<FormId, { row: string; dialog: boolean }>;
+/** The status pill of each plan status. */
+export const STATUS_TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
+/** Where an action's result shows: under the button group that caused it. */
+export type Spot = "adjustDue" | "planChange" | "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invite" | "planApproval" | "invoice" | "dueDate" | "ghl";
+/** The result of an action, as the page keeps it until the next one: its tone, its words, the button group it shows under (`at`) and, for a list row, the row. */
+export type ReviewMessage = { tone: "success" | "warning" | "error"; text: string; at: Spot; row?: string };
+
 /** Where a "go to" button leads: the element to scroll to and the form to open there, if any. */
 export type ReviewTarget = { anchor: string; open?: FormId };
 
@@ -56,16 +64,17 @@ const act = (title: string, label: string, target: ReviewTarget): NextStep => ({
 
 /** Funds reviewers only: what waits for them. In this order the first that holds is the one next action. */
 const REVIEWER_RULES: readonly Rule[] = [
-  review => splitWaits(review) ? act("A split plan waits for a decision.", "Decide on the split", TARGETS.split) : null,
+  // Issue #690: a funds approver (or anyone, on a plain split) approves; a funds reviewer on a Custom plan can only read it and decline it.
+  review => splitWaits(review) ? act((review.split!.schedule.length === 0 || review.approver) ? "Approve split" : "A split plan waits for the funds approver.", "Review", TARGETS.split) : null,
   // Issue #656 (review of #666): the funds approver's own decision, on the page, not inside the Change plan dialog.
   (review, context) => review.approver && context.planChangeWaiting ? act("A plan change waits for your decision.", "Decide on the plan change", TARGETS.planApproval) : null,
   review => review.activationFailedAt || review.welcomeFailedAt ? act("An email did not send.", "Retry the email", TARGETS.needsAction) : null,
   review => review.ghlFailed.length > 0 ? act("A GHL update did not go through.", "Fix the GHL update", TARGETS.ghl) : null,
   review => review.status === "card_requested" ? act("The player asked to pay by card.", "Answer the card request", TARGETS.card) : null,
-  review => pending(review).some(payment => !payment.checkedAt) ? act("A proof of payment waits to be checked.", "Check the proof", TARGETS.proofs) : null,
-  // The Record payment form of the proofs card takes the first payment only; a later payment is recorded in its own card.
-  review => { const checked = pending(review).find(payment => payment.checkedAt); return checked ? act("A proof is checked. Record the amount that arrived.", "Record the payment", checked.seq >= 2 ? TARGETS.second : TARGETS.proofs) : null; },
-  review => review.canFundsReceived ? act(review.acceptAsPaid ? "The payment is within the tolerance." : "The payment is recorded.", review.acceptAsPaid ? "Accept as paid in full" : "Tick Funds received", TARGETS.funds) : null,
+  // Issue #690: the separate Proof checked button is gone, so one rule covers a proof that waits (Funds Received stamps it as checked). The first payment is recorded in the Proof & Funds Received card;
+  // a later payment is recorded in its own card.
+  review => { const waiting = pending(review)[0]; return waiting ? act(waiting.seq >= 2 ? "Verify proof & record the payment" : "Verify proof & confirm deposit", "Review", waiting.seq >= 2 ? TARGETS.second : TARGETS.proofs) : null; },
+  review => review.canFundsReceived ? act(review.acceptAsPaid ? "The payment is within the tolerance." : "The payment is recorded.", review.acceptAsPaid ? "Accept as paid in full" : "Funds Received", TARGETS.funds) : null,
   review => review.status === "card_link_sent" && pending(review).length === 0 ? { tone: "wait", title: "Waiting for the player to pay by card." } : null,
   review => review.dueDateRequest?.status === "open" && review.canActDueDate ? act("The player asked for a new due date.", "Decide on the date", TARGETS.second) : null,
   review => review.second && !review.second.recorded ? act("The second payment is not recorded yet.", "Record the second payment", TARGETS.second) : null,
