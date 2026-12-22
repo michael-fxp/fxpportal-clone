@@ -1,7 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
 import test from "node:test";
 import { ABOUT_ME_COPY, CV_REQUIRED_MESSAGES, aboutMeCount, compactCvAnswers, cvDraftSchema, cvSubmitErrors, emptyCvAnswers, readCvAnswers } from "../src/lib/cv-answers";
 import { buildCvPrefill } from "../src/lib/cv-prefill";
@@ -9,7 +6,7 @@ import type { CvAnswers } from "../src/lib/cv-answers";
 import { videoUnlocked } from "../src/lib/video-gate";
 import { sectionOf } from "../src/components/cv-answers-form";
 
-/* Issue #164 (plan 0112): the pure rules of Create CV with us and the Shopify theme module. Issue #695 removed the token handoff; the `?cv=` link is tested in cv-generator-link.test.ts. */
+/* Issue #164 (plan 0112): the pure rules of Create CV with us. The `?cv=` CV Generator link is tested in cv-generator-link.test.ts. */
 
 /** Issue #365: About me must be 200 to 400 characters to send. */
 const ABOUT = "Strong in the air. Left-footed centre back who wins the first ball, steps into midfield with the ball and organises the back line. Comfortable in a back three or four. Looking for regular senior minutes at semi pro level in Europe.";
@@ -84,51 +81,6 @@ test("the video gate (issue #182): footage upload opens alongside the CV form wi
   assert.equal(videoUnlocked({ videoUrl: "", cvUrl: "https://example.test/cv.pdf" }, null, null), "form");
   assert.equal(videoUnlocked({ videoUrl: "https://example.test/v.mp4", cvUrl: "" }, null, null), "complete", "a GHL video link, as today");
   assert.equal(videoUnlocked(none, null, { id: "v1" }), "video", "a started video is never blocked");
-});
-
-type Launch = {
-  HASH: string; PORTALS: Record<string, string>; MESSAGES: Record<string, string>;
-  isLaunch: (win: unknown) => boolean; blankData: (defaults: unknown) => Record<string, unknown>; buildEditorData: (defaults: unknown, payload: unknown) => Record<string, unknown> & { personal: Record<string, string>; languages: { level: number | null }[] };
-  missingPaths: (data: unknown) => string[]; selectorOf: (path: string) => string; start: (hooks: unknown) => void;
-};
-const launch = createRequire(import.meta.url)("../../shopify-theme/cv-generator/portal-launch.js") as Launch;
-
-test("Shopify module: start posts cv-ready to the portal origins only, ignores a token from another window or origin, and clears the editor with the timeout message when nothing comes", async () => {
-  const posted: string[] = [], listeners: ((event: unknown) => void)[] = [], timers: (() => void)[] = [], fetched: string[] = [];
-  const opener = { postMessage: (_message: unknown, origin: string) => posted.push(origin) };
-  const element = { setAttribute: () => undefined, style: {} as Record<string, string>, textContent: "", appendChild: () => undefined };
-  const root = { insertBefore: () => undefined, firstChild: null, querySelectorAll: () => [], querySelector: () => null, addEventListener: () => undefined };
-  const win = {
-    opener, location: { hash: "#portal-launch" }, console: { warn: () => undefined }, document: { createElement: () => element },
-    addEventListener: (_type: string, listener: (event: unknown) => void) => listeners.push(listener), removeEventListener: () => undefined,
-    setTimeout: (run: () => void) => { timers.push(run); return 1; }, clearTimeout: () => undefined, fetch: (url: string) => { fetched.push(url); return Promise.reject(new Error("off")); },
-  };
-  const set: unknown[] = [];
-  launch.start({ win, root, defaults: {}, setData: (data: unknown) => set.push(data), getData: () => set.at(-1) });
-  assert.deepEqual(posted.sort(), Object.values(launch.PORTALS).sort(), "cv-ready goes only to the known portal origins");
-  assert.equal(set.length, 1, "the editor is cleared first, so no earlier draft shows");
-  listeners[0]({ source: {}, origin: launch.PORTALS.staging, data: { type: "cv-token", token: "t", env: "staging" } });
-  listeners[0]({ source: opener, origin: "https://evil.test", data: { type: "cv-token", token: "t", env: "staging" } });
-  listeners[0]({ source: opener, origin: launch.PORTALS.production, data: { type: "cv-token", token: "t", env: "staging" } });
-  assert.deepEqual(fetched, [], "no token accepted from another window or origin");
-  timers[0]();
-  assert.equal(element.textContent, launch.MESSAGES.timeout);
-  assert.equal(set.length, 2, "cleared again");
-});
-
-test("Shopify patch: the original editor script is kept for rollback, and every change in the patched copy sits behind portalLaunch", () => {
-  const original = readFileSync(resolve("../shopify-theme/cv-generator/live-editor.original.html"), "utf8");
-  const patched = readFileSync(resolve("../shopify-theme/cv-generator/live-editor.patched.html"), "utf8");
-  const module = readFileSync(resolve("../shopify-theme/cv-generator/portal-launch.js"), "utf8");
-  assert.ok(patched.startsWith(`<script>\n${module}</script>\n`), "the module first, as it is in the repo");
-  const editor = patched.slice(`<script>\n${module}</script>\n`.length);
-  const before = original.split("\n"), after = editor.split("\n");
-  const added = after.filter(line => !before.includes(line));
-  assert.ok(added.length > 0 && added.length < 40, "a small patch");
-  for (const line of ["localStorage.setItem(STORAGE_KEY, JSON.stringify(data));", "const workflowPayload = readWorkflowPayloadFromUrl();", " const stored = localStorage.getItem(STORAGE_KEY);"]) assert.ok(editor.includes(line), `unchanged: ${line.trim()}`);
-  assert.ok(editor.includes(" if (!portalLaunch) localStorage.removeItem(STORAGE_KEY);"));
-  assert.ok(editor.includes(" if (portalLaunch) { saveStatus.textContent = 'Portal mode: not saved in this browser'; return; }"));
-  assert.deepEqual(before.filter(line => !after.includes(line)).map(line => line.trim()), ["localStorage.removeItem(STORAGE_KEY);"]);
 });
 
 test("issue #365: language levels by name; an old 1 to 5 is read as its name (1 and 2 Basic, 3 Conversational, 4 Fluent, 5 Native) and the stored text is left as it is", () => {

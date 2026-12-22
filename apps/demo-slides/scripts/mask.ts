@@ -68,9 +68,6 @@ export const DOM_CLEANUP_SCRIPT = `(() => {
     for (const box of document.querySelectorAll('.email-alerts')) {
       if (!box.querySelector('.fxp-alert--error')) box.style.display = 'none';
     }
-    for (const p of document.querySelectorAll('p')) {
-      if (/CV_GENERATOR_URL/.test(p.textContent || '')) p.style.display = 'none';
-    }
   };
 
   const maskBankText = (raw) => {

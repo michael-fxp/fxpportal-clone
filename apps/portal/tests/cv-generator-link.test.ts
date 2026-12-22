@@ -24,7 +24,7 @@ import { openPortalDb } from "./portal-db";
 Object.assign(globalThis, { React });
 
 /*
- * Issue #675, changed by issue #695: the ?cv= CV Generator link on CV Review. The builder is pure; the loader it feeds is the Shopify page's own (`live-editor.patched.html`), run here in a `node:vm` context.
+ * Issue #675, changed by issue #695: the ?cv= CV Generator link on CV Review. The builder is pure; the loader it feeds is the Shopify page's own (`live-editor.original.html`, the editor script of the live page), run here in a `node:vm` context.
  * The photo is a URL: the public copy of the form photo first, the GHL contact's photo only when the form has none.
  */
 const ABOUT = "Box to box midfielder who wins the ball back and plays forward quickly. Strong in duels, comfortable on both feet and calm under pressure. Looking for regular senior minutes at semi pro level in Europe.";
@@ -139,14 +139,14 @@ test("a resubmission is a new link: new answers, new URL", () => {
  * The generator's own `?cv=` loader, run as it is in the page: the functions from `deepClone` to `clamp` (the loader, `loadInitialData` and `normalizeData`) plus the defaults and
  * the achievement check they call, in a vm context with a fake `window.location.search`. The anchors are asserted, so a change to the page that moves them fails here, not silently.
  */
-const GENERATOR_HTML = readFileSync(resolve("../shopify-theme/cv-generator/live-editor.patched.html"), "utf8");
+const GENERATOR_HTML = readFileSync(resolve("../shopify-theme/cv-generator/live-editor.original.html"), "utf8");
 const slice = (from: string, to: string) => {
   const start = GENERATOR_HTML.indexOf(from), end = GENERATOR_HTML.indexOf(to, start + from.length);
   assert.ok(start >= 0 && end > start, `the generator page has ${JSON.stringify(from)} before ${JSON.stringify(to)}`);
   return GENERATOR_HTML.slice(start, end);
 };
 const LOADER = [
-  "const STORAGE_KEY = 'x'; const portalLaunch = false; let initialLoadSource = 'default';",
+  "const STORAGE_KEY = 'x'; let initialLoadSource = 'default';",
   slice("const LIMITS = {", "let initialLoadSource"),
   slice("function deepClone(value)", "function getByPath("),
   slice("function isMissingAchievementValue(", "function getVisibleAchievements"),
@@ -160,6 +160,11 @@ function loadEditor(url: string): EditorData {
   assert.deepEqual(warnings, [], "the loader found the cv parameter and read it as JSON");
   return data;
 }
+
+test("issue #709: the generator page has no #portal-launch token handoff; only the ?cv= loader feeds it", () => {
+  assert.doesNotMatch(GENERATOR_HTML, /portal-launch|FXPCvPortalLaunch|portalLaunch|cv-token|cv-ready|\/api\/cv-generator\//);
+  assert.match(GENERATOR_HTML, /function readWorkflowPayloadFromUrl\(/, "the ?cv= loader is there");
+});
 
 test("the generator's own loader reads the link: name, positions, date of birth, clubs, languages with levels, achievements, references, About me as the summary, photo", () => {
   const editor = loadEditor(buildGeneratorLink(answers(), ghl(PHOTO)).url);
