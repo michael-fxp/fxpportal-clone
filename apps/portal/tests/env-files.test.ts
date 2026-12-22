@@ -20,12 +20,11 @@ const APPS = { portal: resolve("."), "portal-search-engine": resolve("../portal-
 const SETTINGS = {
   portal: {
     // Plan 0090: production signs sessions with its own BETTER_AUTH_SECRET, required for the release.
-    // Plan 0112 (issue #164): the CV Generator page and the key that signs its 5-minute photo URLs, in both environments.
     // Issue #217: ZOHO_BOOKS_ENABLED, the Zoho Books switch (off unless `true`), required in both files so the choice is explicit; both carry false.
-    production: ["APP_URL", "BETTER_AUTH_SECRET", "BUSINESS_TIME_ZONE", "CHAT_SIGNING_KEY", "CV_GENERATOR_URL", "CV_PHOTO_SIGNING_KEY", "DEFAULT_INVITE_PASSWORD", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET", "ZOHO_BOOKS_ENABLED"],
+    production: ["APP_URL", "BETTER_AUTH_SECRET", "BUSINESS_TIME_ZONE", "CHAT_SIGNING_KEY", "DEFAULT_INVITE_PASSWORD", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "RESEND_API_KEY", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET", "ZOHO_BOOKS_ENABLED"],
     // DEFAULT_INVITE_PASSWORD (PR #617): the shared first password for invited and reset accounts, rotated after the v0.187.2 leak, in both environments.
     // Issue #375: CHAT_SIGNING_KEY, the HMAC key shared with apps/portal-chat (the same value, each app's own key pair), in both environments.
-    staging: ["APP_URL", "BUSINESS_TIME_ZONE", "CHAT_SIGNING_KEY", "CV_GENERATOR_URL", "CV_PHOTO_SIGNING_KEY", "DEFAULT_INVITE_PASSWORD", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "GHL_READ_ONLY", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET", "ZOHO_BOOKS_ENABLED"],
+    staging: ["APP_URL", "BUSINESS_TIME_ZONE", "CHAT_SIGNING_KEY", "DEFAULT_INVITE_PASSWORD", "GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "GHL_READ_ONLY", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN", "SYNC_CRON_SECRET", "ZOHO_BOOKS_ENABLED"],
   },
   "portal-search-engine": {
     production: ["GHL_LOCATION_ID", "GHL_PAGE_LIMIT", "GHL_PRIVATE_TOKEN", "REQUIRED_CONTACT_TYPE", "SEARCH_ENGINE_TOKEN"],

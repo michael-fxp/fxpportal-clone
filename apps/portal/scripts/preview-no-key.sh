@@ -9,8 +9,8 @@ if [ -n "${DOTENV_PRIVATE_KEY_PRODUCTION:-}" ] || [ -n "${DOTENV_PRIVATE_KEY:-}"
 port=${PORT:-8787}; fake=perf-local-$(openssl rand -hex 16)
 settings=(APP_URL=http://localhost:$port GHL_READ_ONLY=true GHL_API_BASE=http://127.0.0.1:9 GHL_PRIVATE_TOKEN=$fake GHL_LOCATION_ID=local REQUIRED_CONTACT_TYPE=player
   GHL_PAGE_LIMIT=100 SEARCH_ENGINE_TOKEN=$fake RESEND_API_KEY=$fake SYNC_CRON_SECRET=$fake RESEND_MAIL_FROM=qa@localhost LETTER_MAIL_FROM=qa@localhost
-  BETTER_AUTH_SECRET=$(openssl rand -hex 32) BETTER_AUTH_API_KEY=$fake BETTER_AUTH_SENTINEL=off CV_FORM_URL=http://localhost:$port/ CV_GENERATOR_URL=http://localhost:$port/
-  CV_PHOTO_SIGNING_KEY=$(openssl rand -hex 32) ZOHO_BOOKS_ENABLED=false AIRWALLEX_CLIENT_ID=$fake AIRWALLEX_API_KEY=$fake AIRWALLEX_WEBHOOK_SECRET=$fake
+  BETTER_AUTH_SECRET=$(openssl rand -hex 32) BETTER_AUTH_API_KEY=$fake BETTER_AUTH_SENTINEL=off CV_FORM_URL=http://localhost:$port/
+  ZOHO_BOOKS_ENABLED=false AIRWALLEX_CLIENT_ID=$fake AIRWALLEX_API_KEY=$fake AIRWALLEX_WEBHOOK_SECRET=$fake
   DEFAULT_INVITE_PASSWORD=$fake SUPPORT_CONTACT=qa@localhost CHAT_SIGNING_KEY=$(openssl rand -hex 32) MESSAGES_V2=false)
 vars=(); for setting in "${settings[@]}"; do vars+=(--var "${setting%%=*}:${setting#*=}"); done
 exec node_modules/.bin/wrangler dev --port "$port" --ip 127.0.0.1 "${vars[@]}" </dev/null
