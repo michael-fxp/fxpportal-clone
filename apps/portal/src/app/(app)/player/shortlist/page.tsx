@@ -49,7 +49,7 @@ export default async function PlayerShortlist() {
     }
     if (!access.open) return wrap(<Alert tone="info">{SHORTLIST_NOT_OPEN}</Alert>);
     const cvUrl = (await readCv(database, own.contactId).catch(() => null))?.status === "approved" ? CV_OWN_FILE : own.player.cvUrl;
-    return <ShortlistFormPage view={await shortlistView(database, own.contactId, player.id, own, cvUrl)} />;
+    return <ShortlistFormPage view={await shortlistView(database, own.contactId, player.id, access.video, own, cvUrl)} />;
   } catch {
     console.error(JSON.stringify({ event: "shortlist_page_failed" }));
     return wrap(<Alert tone="error">Your Shortlist form could not be loaded. Try again.</Alert>);

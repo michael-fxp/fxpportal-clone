@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "0.222.3",
+  "version": "0.222.4",
   "private": true,
   "type": "module",
   "scripts": {
