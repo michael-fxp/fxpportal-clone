@@ -14,7 +14,7 @@ import { issuePaymentLink, uploadReceipt } from "../src/server/payment-links";
 import type { Mailer } from "../src/server/approval-notice";
 import { purgeOnHold } from "../src/server/on-hold-purge";
 import { PrivacySettingsCard } from "../src/components/privacy-settings-card";
-import { PrivacyRequestsView } from "../src/components/privacy-requests-page";
+import { KeptContacts, PrivacyRequestsView } from "../src/components/privacy-requests-page";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId, seedContactId, seedEmail } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { receiptFile, validAnswers } from "./onboarding-fixtures";
@@ -235,6 +235,103 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
   } finally { await proxy.dispose(); }
 });
 
+// Issue #722. "login link": B owns its contact through the login link. "registration only": no login links (the normal invite and new-flow accounts), so each contact is
+// told apart by its email, and B also has an old guardian-matched registration on A's contact. "no account yet": no login links and B's registration has no account (an invite
+// not yet accepted).
+for (const owner of ["login link", "registration only", "no account yet"] as const) test(`issue #722 (${owner}): A's old guardian-matched registration on B's contact never reaches B's CV, video, contact or files, in the export or the anonymise; A's own contact still goes`, async () => {
+  const { proxy, database, files } = await seeded();
+  try {
+    const contactA = seedContactId(A), contactB = seedContactId(B), photo = (n: number) => `cv-photos/0000000${n}-0000-4000-8000-000000000000.jpg`;
+    const oldRegistration = (id: string, state: SeedState, contact: string) => database.prepare(`INSERT INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email,
+      answers_json, files_json, status, version, submitted_by_email, player_account_id, ghl_contact_id, flow_version) VALUES (?1, ?2, ?2, ?2, ?3, '{}', '[]', 'rejected', 1, 'seed', ?4, ?5, 2)`)
+      .bind(id, "2026-01-01T00:00:00Z", seedEmail(state), `seed-pay-${state}`, contact).run();
+    await oldRegistration("old-a-on-b", A, contactB);
+    if (owner !== "login link") await database.prepare("DELETE FROM player_account_contacts").run();
+    if (owner === "registration only") await oldRegistration("old-b-on-a", B, contactA);
+    if (owner === "no account yet") await database.prepare("UPDATE onboarding_submissions SET player_account_id = NULL WHERE id = ?").bind(seedSubmissionId(B)).run();
+    for (const [contact, n] of [[contactA, 1], [contactB, 2]] as const) {
+      await database.prepare("UPDATE player_cv_answers SET public_photo_key = ? WHERE contact_id = ?").bind(photo(n), contact).run();
+      await files.put(photo(n), "photo");
+    }
+    const keys = async (prefix: string) => (await files.list({ prefix })).objects.map(object => object.key);
+    const rowsOf = async (contact: string) => ({
+      contact: await database.prepare("SELECT first_name, last_name, email FROM player_contacts WHERE contact_id = ?").bind(contact).first(),
+      answers: await database.prepare("SELECT answers, public_photo_key FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(),
+      cv: await database.prepare("SELECT player_name, file_key, file_name FROM player_cvs WHERE contact_id = ?").bind(contact).first(),
+      cvEvents: (await database.prepare("SELECT note FROM player_cv_events WHERE contact_id = ?").bind(contact).all()).results,
+      videos: (await database.prepare("SELECT player_name, clip_note FROM player_videos WHERE ghl_contact_id = ?").bind(contact).all()).results,
+      videoFiles: (await database.prepare("SELECT f.id FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE v.ghl_contact_id = ?").bind(contact).all()).results,
+    });
+    const bBefore = await rowsOf(contactB), bFilesBefore = [...(await Promise.all(personalPrefixes([], [contactB]).map(keys))).flat(), ...await keys(photo(2))];
+    assert.equal(bFilesBefore.length, 6, "B has a file in each CV and video folder, and a public photo");
+
+    const exported = JSON.stringify(await exportPlayerData(database, `seed-pay-${A}`, NOW));
+    assert.ok(exported.includes(`MARK-${A}-club`) && !exported.includes(`MARK-${B}`), "A's export holds A's CV answers and none of B's");
+
+    await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    const request = (await listDeletionRequests(database))[0];
+    const done = await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id);
+    assert.equal(done.status, 200);
+    assert.deepEqual((await done.json() as { keptContacts: string[] }).keptContacts, [contactB], "the admin is told which contact was left as is");
+
+    assert.deepEqual(await rowsOf(contactB), bBefore, "B's contact, CV answers, CV, CV events, video and video files are unchanged");
+    assert.deepEqual([...(await Promise.all(personalPrefixes([], [contactB]).map(keys))).flat(), ...await keys(photo(2))], bFilesBefore, "B's R2 files stay");
+    const a = await rowsOf(contactA);
+    assert.deepEqual([a.contact, a.answers, a.cv], [{ first_name: "", last_name: "", email: "" }, { answers: "{}", public_photo_key: null }, { player_name: "Deleted player", file_key: null, file_name: null }]);
+    assert.deepEqual([a.cvEvents, a.videos, a.videoFiles], [[{ note: null }], [{ player_name: "Deleted player", clip_note: "" }], []], "A's own CV events and video are cleaned");
+    assert.deepEqual([...(await Promise.all(personalPrefixes(["old-a-on-b"], [contactA]).map(keys))).flat(), ...await keys(photo(1))], [], "A's own files and public photo are gone");
+    assert.deepEqual(await database.prepare("SELECT answers_json, player_email FROM onboarding_submissions WHERE id = 'old-a-on-b'").first(), { answers_json: "{}", player_email: "" }, "A's old registration itself is anonymised");
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #722: a contact that is not provably A's is left as is, kept on the event and named to the admin; A's own Shortlist row on it is still exported", async () => {
+  const { proxy, database, files } = await seeded();
+  try {
+    // Both siblings registered on the parent's contact, on one with a blank email and on one with no stored copy; only A registered on a sibling's contact that has no
+    // account (an imported sibling sharing the parent's email gets none) and on a phone-only contact (blank email).
+    const kept = [["parent-contact", "guardian@example.test", [A, B]], ["blank-contact", "", [A, B]], ["no-copy-contact", null, [A, B]], ["sibling-contact", "sibling@example.test", [A]], ["phone-only-contact", "", [A]]] as const;
+    for (const [contact, email, states] of kept) {
+      if (email !== null) await database.prepare("INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, added_by, created_at, updated_at) VALUES (?1, 'Other', 'Person', ?2, 'active', 'test', ?3, ?3)").bind(contact, email, AT).run();
+      await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES (?, '{\"club\":\"KEPT-club\"}', 1, ?)").bind(contact, AT).run();
+      await files.put(`cv/${contact}/own.pdf`, "kept");
+      for (const state of states) await database.prepare(`INSERT INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email,
+        player_account_id, ghl_contact_id, flow_version) VALUES (?1, ?2, ?2, ?2, ?3, '{}', '[]', 'rejected', 1, 'seed', ?4, ?5, 2)`).bind(`old-${state}-on-${contact}`, "2026-01-01T00:00:00Z", seedEmail(state), `seed-pay-${state}`, contact).run();
+    }
+    // Still A's: no stored copy and only A registered on it; no stored copy and a registration with no account yet under A's own email.
+    const owned = ["own-no-copy-contact", "own-pending-contact"] as const;
+    for (const contact of owned) {
+      await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES (?, '{\"club\":\"OWN-club\"}', 1, ?)").bind(contact, AT).run();
+      for (const [id, account] of [[`old-a-on-${contact}`, `seed-pay-${A}`], ...(contact === "own-pending-contact" ? [[`pending-on-${contact}`, null]] : [])] as const) await database.prepare(`INSERT INTO onboarding_submissions
+        (id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email, player_account_id, ghl_contact_id, flow_version)
+        VALUES (?1, ?2, ?2, ?2, ?3, '{}', '[]', 'rejected', 1, 'seed', ?4, ?5, 2)`).bind(id, "2026-01-01T00:00:00Z", seedEmail(A), account, contact).run();
+    }
+    await database.prepare("INSERT INTO shortlist_forms(contact_id, account_id, answers_json, updated_at, updated_by) VALUES ('parent-contact', ?, '{\"currentClub\":\"A-SHORTLIST\"}', 'x', 'x')").bind(`seed-pay-${A}`).run();
+    const exported = JSON.stringify(await exportPlayerData(database, `seed-pay-${A}`, NOW));
+    assert.ok(exported.includes("A-SHORTLIST") && !exported.includes("KEPT-club"), "A's own Shortlist row is exported; the kept contacts' CV answers are not");
+
+    await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    const request = (await listDeletionRequests(database))[0];
+    const done = await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id);
+    const ids = kept.map(([contact]) => contact);
+    assert.deepEqual((await done.json() as { keptContacts: string[] }).keptContacts, ids);
+    for (const [contact, email] of kept) {
+      assert.deepEqual(await database.prepare("SELECT first_name, email FROM player_contacts WHERE contact_id = ?").bind(contact).first(), email === null ? null : { first_name: "Other", email }, `${contact} stays`);
+      assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: '{"club":"KEPT-club"}' }, `${contact} CV answers stay`);
+      assert.equal((await files.list({ prefix: `cv/${contact}/` })).objects.length, 1, `${contact} CV file stays`);
+    }
+    for (const contact of [seedContactId(A), ...owned]) assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: "{}" }, `A's own ${contact} is still cleaned`);
+    const detail = await database.prepare("SELECT detail_json FROM deletion_request_events WHERE request_id = ? AND kind = 'anonymised'").bind(request.id).first<{ detail_json: string }>();
+    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 8, contacts: 3, keptContacts: ids }, "GHL contact ids only, no names or emails");
+    assert.deepEqual((await listDeletionRequests(database)).find(row => row.id === request.id)?.keptContacts, ids, "the Privacy requests page reads them back");
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #722: the kept-contacts notice links each contact's Player Detail", () => {
+  const html = renderToStaticMarkup(createElement(KeptContacts, { ids: ["parent-contact", "c/2"], requestedAt: AT }));
+  assert.match(html, /Contacts left as is/);
+  assert.ok(html.includes('href="/players/parent-contact">parent-contact</a>') && html.includes('href="/players/c%2F2">c/2</a>'), html);
+});
+
 test("the On hold purge still blanks only old On hold rows through the shared statement", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
@@ -288,9 +385,11 @@ test("the Settings card and the admin page: download and ask buttons, the policy
   const sentCard = renderToStaticMarkup(createElement(PrivacySettingsCard, { requestedAt: AT }));
   assert.match(sentCard, /Deletion request sent/); assert.doesNotMatch(sentCard, /Ask to delete my account/);
   const page = renderToStaticMarkup(createElement(PrivacyRequestsView, { onChanged: () => undefined, rows: [
-    { id: "r1", accountId: "p1", name: "Ana Player", email: "ana@example.test", status: "open", requestedAt: AT, handledAt: null, handledBy: null },
-    { id: "r2", accountId: "p2", name: "Deleted player", email: "deleted-p2@deleted.invalid", status: "anonymised", requestedAt: AT, handledAt: AT, handledBy: "Ada Admin" },
+    { id: "r1", accountId: "p1", name: "Ana Player", email: "ana@example.test", status: "open", requestedAt: AT, handledAt: null, handledBy: null, keptContacts: [] },
+    { id: "r2", accountId: "p2", name: "Deleted player", email: "deleted-p2@deleted.invalid", status: "anonymised", requestedAt: AT, handledAt: AT, handledBy: "Ada Admin", keptContacts: ["parent-contact"] },
   ] }));
   assert.equal(page.split("Anonymise player").length - 1, 1, "one button, on the open request");
   assert.match(page, /by Ada Admin/);
+  assert.equal(page.split("Contacts left as is").length - 1, 1, "issue #722: the kept contacts show on the anonymised request, after a reload too");
+  assert.ok(page.indexOf("Contacts left as is") > page.indexOf("</table>"), "under the table, at the card's full width (the table scrolls sideways on a phone)");
 });

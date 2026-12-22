@@ -33,13 +33,28 @@ const parsed = (text: string | null | undefined): unknown => { try { return text
 export type FileEntry = { name: string; kind: string; href: string | null };
 export type PlayerExport = { format: string; exportedAt: string; privacyVersion: string; [section: string]: unknown };
 
-/** The registrations, contacts and videos that belong to this account. Shared by the export and the anonymise, so both see the same player. */
+/**
+ * The registrations, contacts and videos that belong to this account. Shared by the export and the anonymise, so both see the same player.
+ * Issue #722: a registration matched by guardian email or phone points at a contact that may be a sibling's, and the match keeps the contact's own email. So a contact on
+ * this account's registrations is its own only when this account has its login link, or no account has the login link and either the contact's stored email is this
+ * account's (the email check of `resolveOwnContact`), or no copy of it is stored and no other player registered on it (another account, or a registration with no account
+ * yet under another player email). A stored copy with a blank email (a phone-only contact; a match writes no email) is not provably the account's. Not `accountForContact`'s newest-registration fallback: the newest registration on a contact can be the guardian match itself.
+ * `keptContactIds`: the other contacts on its registrations, which the anonymise leaves as is and names to the admin.
+ */
+const OWN_CONTACTS_SQL = `SELECT c.value AS contact_id FROM json_each(?1) c JOIN account me ON me.id = ?2 LEFT JOIN player_contacts p ON p.contact_id = c.value
+  WHERE EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value AND l.account_id = ?2)
+    OR (NOT EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value) AND (
+      (trim(coalesce(p.email, '')) <> '' AND lower(trim(p.email)) = lower(trim(me.email)))
+      OR (p.contact_id IS NULL AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.value
+        AND (s.player_account_id <> ?2 OR (s.player_account_id IS NULL AND lower(trim(s.player_email)) <> lower(trim(me.email))))))))`;
 async function ownership(database: D1Database, accountId: string) {
   const { results: submissions } = await database.prepare("SELECT id, ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?").bind(accountId).all<{ id: string; ghl_contact_id: string | null }>();
   const linked = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();
-  const contactIds = [...new Set([...(linked ? [linked.contact_id] : []), ...submissions.map(row => row.ghl_contact_id).filter((id): id is string => !!id)])];
+  const candidates = [...new Set([...(linked ? [linked.contact_id] : []), ...submissions.map(row => row.ghl_contact_id).filter((id): id is string => !!id)])];
+  const own = new Set((await database.prepare(OWN_CONTACTS_SQL).bind(JSON.stringify(candidates), accountId).all<{ contact_id: string }>()).results.map(row => row.contact_id));
+  const contactIds = candidates.filter(id => own.has(id)), keptContactIds = candidates.filter(id => !own.has(id));
   const videoIds = (await rowsIn<{ id: string }>(database, "SELECT id FROM player_videos WHERE ghl_contact_id IN (?ids)", contactIds)).map(row => row.id);
-  return { submissionIds: submissions.map(row => row.id), contactIds, videoIds };
+  return { submissionIds: submissions.map(row => row.id), contactIds, videoIds, keptContactIds };
 }
 
 /**
@@ -83,10 +98,10 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     readGuardian(database, accountId),
   ]);
   // Issue #375: the player's own group messages (their text only, never another member's), with the group's name; a deleted one shows as deleted, with no text.
-  // Issue #702: the player's own Shortlist form answers and their dates: only a row this account owns (`account_id`) on one of its own contacts. An old registration can point at
-  // a contact shared through guardian matching, so a match on the contact alone could be another player's row.
+  // Issue #702: the player's own Shortlist form answers and their dates: only a row this account owns (`account_id`), the rows the anonymise deletes. An old registration can
+  // point at a contact shared through guardian matching, so a match on the contact alone could be another player's row.
   const { results: shortlistForms } = await database.prepare(`SELECT answers_json, submitted_at, grandfathered_at, updated_at FROM shortlist_forms
-    WHERE account_id = ? AND contact_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at`).bind(accountId, JSON.stringify(contactIds))
+    WHERE account_id = ? ORDER BY updated_at`).bind(accountId)
     .all<{ answers_json: string; submitted_at: string | null; grandfathered_at: string | null; updated_at: string }>();
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
@@ -185,13 +200,18 @@ export async function deletionRequestRoute(request: Request, deps: { database: D
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Admin: list and anonymise
 
-export type DeletionRequestRow = { id: string; accountId: string; name: string; email: string; status: DeletionStatus; requestedAt: string; handledAt: string | null; handledBy: string | null };
+/** `keptContacts` (issue #722): the shared contacts the anonymise left as is, read from its event. */
+export type DeletionRequestRow = { id: string; accountId: string; name: string; email: string; status: DeletionStatus; requestedAt: string; handledAt: string | null; handledBy: string | null; keptContacts: readonly string[] };
+const keptContactsOf = (detail: string | null): string[] => { const kept = (parsed(detail) as { keptContacts?: unknown } | null)?.keptContacts; return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : []; };
 
 export async function listDeletionRequests(database: D1Database): Promise<DeletionRequestRow[]> {
-  const { results } = await database.prepare(`SELECT r.id, r.account_id, a.name, a.email, r.status, r.requested_at, r.handled_at, h.name AS handled_by
+  const { results } = await database.prepare(`SELECT r.id, r.account_id, a.name, a.email, r.status, r.requested_at, r.handled_at, h.name AS handled_by,
+      (SELECT e.detail_json FROM deletion_request_events e WHERE e.request_id = r.id AND e.kind = 'anonymised' LIMIT 1) AS anonymised_detail
     FROM deletion_requests r JOIN account a ON a.id = r.account_id LEFT JOIN account h ON h.id = r.handled_by
-    ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.requested_at DESC`).all<{ id: string; account_id: string; name: string; email: string; status: DeletionStatus; requested_at: string; handled_at: string | null; handled_by: string | null }>();
-  return results.map(row => ({ id: row.id, accountId: row.account_id, name: row.name, email: row.email, status: row.status, requestedAt: row.requested_at, handledAt: row.handled_at, handledBy: row.handled_by }));
+    ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.requested_at DESC`)
+    .all<{ id: string; account_id: string; name: string; email: string; status: DeletionStatus; requested_at: string; handled_at: string | null; handled_by: string | null; anonymised_detail: string | null }>();
+  return results.map(row => ({ id: row.id, accountId: row.account_id, name: row.name, email: row.email, status: row.status, requestedAt: row.requested_at, handledAt: row.handled_at, handledBy: row.handled_by,
+    keptContacts: keptContactsOf(row.anonymised_detail) }));
 }
 
 export class PrivacyError extends Error { constructor(message: string, readonly status: number) { super(message); } }
@@ -215,7 +235,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
   if (request.status !== "open") throw new PrivacyError("This request is already handled.", 409);
   if (request.role !== "player") throw new PrivacyError("Only player accounts can be anonymised here.", 409);
   if (!deps.files) throw new PrivacyError("Files cannot be deleted right now. Try again later.", 503);
-  const accountId = request.account_id, { submissionIds, contactIds, videoIds } = await ownership(database, accountId);
+  const accountId = request.account_id, { submissionIds, contactIds, videoIds, keptContactIds } = await ownership(database, accountId);
   try {
     for (const prefix of personalPrefixes(submissionIds, contactIds)) await deleteFilesUnder(deps.files, prefix);
     // Issue #695: the public copy of the CV form photo lives under `cv-photos/<uuid>`, not in a folder of the player's own, so its key is read from the answers row.
@@ -259,11 +279,11 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     database.prepare("UPDATE group_messages SET body = '', sender_name = NULL, deleted_at = COALESCE(deleted_at, ?), deleted_by = COALESCE(deleted_by, ?) WHERE sender_account_id = ?").bind(at, admin.id, accountId),
     database.prepare("UPDATE account SET name = ?, email = ?, image = NULL, whatsapp = NULL, status = 'disabled', updatedAt = ? WHERE id = ?").bind(ANONYMISED_NAME, anonymisedEmail(accountId), at, accountId),
     database.prepare("INSERT INTO deletion_request_events(id, request_id, at, kind, actor_account_id, detail_json) VALUES (?, ?, ?, 'anonymised', ?, ?)")
-      .bind(crypto.randomUUID(), requestId, at, admin.id, JSON.stringify({ registrations: submissionIds.length, contacts: contactIds.length })),
+      .bind(crypto.randomUUID(), requestId, at, admin.id, JSON.stringify({ registrations: submissionIds.length, contacts: contactIds.length, keptContacts: keptContactIds })),
     ...inSubs(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT lower(hex(randomblob(16))), id, '${at}', 'privacy_anonymised', '${admin.id.replaceAll("'", "''")}', '{}' FROM onboarding_submissions WHERE id IN (?ids)`),
     database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'player.anonymised', ?, '{}')").bind(crypto.randomUUID(), admin.id, accountId),
   ]);
-  return { anonymisedAt: at };
+  return { anonymisedAt: at, keptContacts: keptContactIds };
 }
 
 /** POST /api/privacy-requests/<id>/anonymise: admins only, same origin. */
