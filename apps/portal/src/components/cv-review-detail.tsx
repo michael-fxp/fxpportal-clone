@@ -33,10 +33,10 @@ export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
   failed: "Saved, but the email could not be sent. Tell the player another way.",
 };
 
-/** The history as `Timeline` rows, newest first: admins only, so names and notes are shown. */
+/** The history as `Timeline` rows, newest first: admins only, so names and notes are shown. Each row names only the status the CV moved to. */
 export const cvHistoryItems = (history: CvReview["history"], now: number, prefillUploads: CvReview["prefillUploads"] = []): TimelineItem[] => [...history.map(event => ({
   id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: event.firstUpload ? "neutral" : CV_STATUS_TONE[event.to],
-  title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.from]} to ${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}${event.heightCheck ? ` · Height flag checked (${event.heightCheck})` : ""}`,
+  title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}${event.heightCheck ? ` · Height flag checked (${event.heightCheck})` : ""}`,
 })), ...prefillUploads.map(upload => ({
   // Issue #619: the player's or their guardian's PDF that prefills the form; it moves no status.
   id: `prefill-${upload.id}`, date: eventDate(upload.at), dateTime: upload.at, time: relativeTime(upload.at, now), tone: "neutral" as const,
