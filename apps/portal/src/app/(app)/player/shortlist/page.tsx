@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { Alert } from "@fxp/design-system";
+import { Alert, Item, buttonClass } from "@fxp/design-system";
 import { SettleDateCard } from "@/components/settle-date-card";
 import { ShortlistFormPage } from "@/components/shortlist-form";
 import { CV_OWN_FILE } from "@/lib/cv";
 import { SHORTLIST_NOT_OPEN } from "@/lib/shortlist-form";
-import { settleRemainingQuestion } from "@/lib/shortlist";
+import { PLAYER_VIDEO_STEP } from "@/lib/migrated-access";
+import { YOUTUBE_STEP_TITLE, settleRemainingQuestion } from "@/lib/shortlist";
 import { pageHeld } from "@/server/app-gate";
 import { readCv } from "@/server/cv";
 import { db } from "@/server/db";
 import { ownPlayerContact } from "@/server/own-player-page";
 import { envValue } from "@/server/runtime-env";
-import { shortlistEnabled, youtubeNext } from "@/server/shortlist";
-import { shortlistView } from "@/server/shortlist-form";
+import { shortlistEnabled } from "@/server/shortlist";
+import { YOUTUBE_FIRST, shortlistFormAccess, shortlistView } from "@/server/shortlist-form";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Shortlist form · FUTXPERFORM" };
@@ -21,8 +22,9 @@ export const metadata: Metadata = { title: "Shortlist form · FUTXPERFORM" };
 const wrap = (children: ReactNode) => <div className="admin-grid"><h1 className="sr-only">Shortlist form</h1>{children}</div>;
 
 /**
- * Issue #702: the player's Shortlist form. 404 while `shortlist_v1` is off. The form shows only when `youtubeNext` is `{ kind: "shortlist" }` (paid in full, or an unknown payment
- * an admin checked); a balance gets the settle-date card instead, as after the YouTube link. The contact is the session's own. A failed read shows an error.
+ * Issue #702: the player's Shortlist form. 404 while `shortlist_v1` is off. The form shows only when `shortlistFormAccess` opens it (the same check as Home and the API): a player
+ * with a portal video and no #701 YouTube link gets the YouTube step's card, a balance gets the settle-date card, as after the YouTube link. The contact is the session's own.
+ * A failed read shows an error.
  */
 export default async function PlayerShortlist() {
   // Issue #537 (PRD #535, decision 11): while a gate holds the pages the layout shows the gate, not this page: read nothing.
@@ -33,13 +35,19 @@ export default async function PlayerShortlist() {
   if (own.status !== "ready") return wrap(<Alert tone="info">Your profile is being set up. Try again later.</Alert>);
   try {
     const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || undefined;
-    const next = await youtubeNext({ database, zone }, player.id);
-    if (next?.kind === "settle") {
+    const access = await shortlistFormAccess({ database, zone }, player.id, own.contactId);
+    if (access.reason === "off") notFound();
+    if (access.reason === "youtube") {
+      return wrap(<Item variant="outline" tone="warning" icon="youtube-logo" title={YOUTUBE_STEP_TITLE} description={YOUTUBE_FIRST}
+        actions={<a className={buttonClass({ size: "small" })} href={PLAYER_VIDEO_STEP}>Go to your video</a>} />);
+    }
+    if (access.reason === "settle") {
+      const { next } = access;
       return wrap(next.card.canSet || next.card.agreedOn
         ? <SettleDateCard card={next.card} title={next.card.settleOn ? undefined : settleRemainingQuestion(next.owingMinor, next.currency)} />
         : <Alert tone="info">{SHORTLIST_NOT_OPEN}</Alert>);
     }
-    if (next?.kind !== "shortlist") return wrap(<Alert tone="info">{SHORTLIST_NOT_OPEN}</Alert>);
+    if (!access.open) return wrap(<Alert tone="info">{SHORTLIST_NOT_OPEN}</Alert>);
     const cvUrl = (await readCv(database, own.contactId).catch(() => null))?.status === "approved" ? CV_OWN_FILE : own.player.cvUrl;
     return <ShortlistFormPage view={await shortlistView(database, own.contactId, player.id, own, cvUrl)} />;
   } catch {

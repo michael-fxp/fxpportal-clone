@@ -1,4 +1,5 @@
 import { SETTING_NOT_FOUND } from "@/lib/shortlist";
+import type { YoutubeNext } from "@/lib/shortlist";
 import {
   SHORTLIST_NOT_OPEN, changedFields, parseShortlistAnswers, shortlistPrefill, storedAnswers,
 } from "@/lib/shortlist-form";
@@ -8,17 +9,19 @@ import type { IntakeSection } from "@/lib/intake-fields";
 import { CV_OWN_FILE, cvReviewFile } from "@/lib/cv";
 import { passportName } from "@/lib/field-lists";
 import { can } from "@/lib/permissions";
+import { customValue, matchLabels } from "@/lib/players";
 import { actorIdOf } from "@/lib/portal-context";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import { readCv } from "./cv";
+import { countedDatabase } from "./d1-query-count";
 import { copiedProfile } from "./ghl-copy";
 import { readOnlyRefusal } from "./migrated-access";
 import { withinRateLimit } from "./onboarding";
 import type { OwnContact } from "./own-contact";
-import { accountForContact } from "./player-stage";
+import { accountForContact, readLiveState } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
-import { contactYoutube, shortlistEnabled, shortlistedBeforeForm, youtubeNext, youtubeStatements } from "./shortlist";
+import { GRANDFATHER_DONE_KEY, contactYoutube, portalVideoStatus, shortlistEnabled, shortlistedBeforeForm, youtubeNext, youtubeStatements } from "./shortlist";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 
@@ -39,6 +42,30 @@ export const FORM_RATE_LIMIT = 30;
 export const SHORTLIST_NOTICE_KIND = "shortlist_submitted";
 /** Where the bell notice opens: Player Detail with its Shortlist card open and in view. */
 export const shortlistNoticeHref = (contactId: string) => `/players/${encodeURIComponent(contactId)}?open=shortlist#shortlist`;
+
+/* ---------- Who can open the form ---------- */
+
+/**
+ * The one check behind Home's card, /player/shortlist and /api/player/shortlist. `off`: `shortlist_v1` is off (404). `youtube`: the player has a portal video (every new-flow
+ * player does) and no #701 YouTube link saved yet, so the YouTube step comes first and cannot be skipped. `settle`: a balance (the settle-date card). `closed`: not paid. Open:
+ * `youtubeNext` is `{ kind: "shortlist" }` (paid in full, or an unknown payment an admin checked). An older (migrated or old-flow) player with no portal video has no YouTube
+ * step: paid is enough, and their video link stays in the form's answers only (`linksVideoStep` false).
+ */
+export type ShortlistFormAccess =
+  | { open: false; reason: "off" | "youtube" | "closed" }
+  | { open: false; reason: "settle"; next: Extract<YoutubeNext, { kind: "settle" }> }
+  | { open: true; reason: "open"; form: ShortlistFormState; linksVideoStep: boolean };
+export async function shortlistFormAccess(deps: Deps, accountId: string, contactId: string): Promise<ShortlistFormAccess> {
+  const database = deps.database;
+  if (!(await shortlistEnabled(database))) return { open: false, reason: "off" };
+  const [live, video, youtube] = await Promise.all([readLiveState(database, accountId), portalVideoStatus(database, contactId), contactYoutube(database, contactId)]);
+  if ((live.newFlow || video) && !youtube) return { open: false, reason: "youtube" };
+  const next = await youtubeNext(deps, accountId);
+  if (next?.kind === "settle") return { open: false, reason: "settle", next };
+  if (next?.kind !== "shortlist") return { open: false, reason: "closed" };
+  return { open: true, reason: "open", form: next.form ?? null, linksVideoStep: video === "done" };
+}
+export const YOUTUBE_FIRST = "Save your YouTube link on the video step first. The Shortlist form opens after it.";
 
 /* ---------- Reads ---------- */
 
@@ -66,7 +93,10 @@ export function profileFields(profile: ContactProfile | undefined, cvUrl: string
   };
 }
 
-/** The prefill's inputs: the account's newest new-flow plan (onboarding), the contact (GHL copy or live) and the #701 link. */
+/** The GHL Full Match Link (`contact.full_match_link`), the legacy link the GHL Shortlist form asked for. */
+const FULL_MATCH_LABELS = { fullMatch: ["Full Match Link", "Additional Info > Full Match Link", "Full Match"] } as const;
+
+/** The prefill's inputs: the account's newest new-flow plan (onboarding), the contact (GHL copy or live, with its legacy video and full match links) and the #701 link. */
 export async function shortlistSources(database: D1Database, contactId: string, accountId: string, profile: ContactProfile | undefined, youtube?: string): Promise<ShortlistSources> {
   const plan = await database.prepare(JOURNEY_PLAN_SQL).bind(accountId).first<JourneyPlan>().catch(() => null);
   const lead = planProfile(plan?.profile_json), ghl = profile ? shortlistGhlValues(profile.contact, profile.fields) : {}, player = profile?.player;
@@ -77,6 +107,7 @@ export async function shortlistSources(database: D1Database, contactId: string, 
     ghl: {
       positions: ghlPositions, passports: ghl["Passports Held"] ?? player?.passportCountry ?? [], preferredCountries: ghl["Preferred Countries"] ?? player?.preferredCountries ?? [],
       contractExpiry: ghl["Contract Expiry Date"], visasHeld: ghl["Visas Held"], availableDate: ghl["Available Date"],
+      videoUrl: player?.videoUrl ?? "", fullMatch: profile ? customValue(profile.contact, matchLabels(profile.fields, FULL_MATCH_LABELS).fullMatch) : "",
     },
   };
 }
@@ -86,47 +117,61 @@ export async function shortlistSources(database: D1Database, contactId: string, 
  * equal; a later change on the video step wins).
  */
 export async function shortlistView(database: D1Database, contactId: string, accountId: string, profile: ContactProfile | undefined, cvUrl: string, fallback?: ProfileFallback): Promise<ShortlistView> {
-  const [stored, youtube] = await Promise.all([readShortlistForm(database, contactId), contactYoutube(database, contactId)]);
+  const [stored, youtube, video] = await Promise.all([readShortlistForm(database, contactId), contactYoutube(database, contactId), portalVideoStatus(database, contactId)]);
   const answers = stored ? { ...stored.answers, videoHighlight: youtube || stored.answers.videoHighlight } : shortlistPrefill(await shortlistSources(database, contactId, accountId, profile, youtube));
-  return { profile: profileFields(profile, cvUrl, fallback), answers, saved: !!stored, submittedAt: stored?.submittedAt ?? null, grandfatheredAt: stored?.grandfatheredAt ?? null, updatedAt: stored?.updatedAt ?? null };
+  return {
+    profile: profileFields(profile, cvUrl, fallback), answers, saved: !!stored, submittedAt: stored?.submittedAt ?? null, grandfatheredAt: stored?.grandfatheredAt ?? null,
+    updatedAt: stored?.updatedAt ?? null, linksVideoStep: video === "done",
+  };
 }
 
 /* ---------- Saves ---------- */
 
 export type SaveWho = { contactId: string; accountId: string; /** The account that pressed Save (an admin, a guardian, or the player). */ actorId: string; admin: boolean; playerName: string };
-export type SaveResult = { ok: true; submittedAt: string; kind: "submitted" | "edited" | "admin_edited" } | { ok: false; status: 400; errors: ShortlistErrors };
+/**
+ * `submittedAt`: the stored first submit (from the row the batch wrote). `youtubeSynced`: the save also set the #701 YouTube link (a finished portal video and a changed link).
+ */
+export type SaveResult = { ok: true; submittedAt: string; kind: "submitted" | "edited" | "admin_edited"; youtubeSynced: boolean } | { ok: false; status: 400; errors: ShortlistErrors };
 
+/** The condition, against the stored row, that the form was never submitted. Every statement that uses it runs before the row's upsert in the same batch. */
+const NEVER_SUBMITTED = "NOT EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = ? AND f.submitted_at IS NOT NULL)";
 /** The bell notice for every active admin, only while the form has never been submitted: the condition runs inside the save's batch, so two racing first saves notify once. */
 function noticeStatement(database: D1Database, who: SaveWho, at: string): D1PreparedStatement {
   return database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
-    SELECT lower(hex(randomblob(16))), a.id, ?1, ?2, ?3, ?4, ?5 FROM account a
-    WHERE a.role = 'admin' AND a.status = 'active' AND NOT EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = ?6 AND f.submitted_at IS NOT NULL)`)
+    SELECT lower(hex(randomblob(16))), a.id, ?, ?, ?, ?, ? FROM account a WHERE a.role = 'admin' AND a.status = 'active' AND ${NEVER_SUBMITTED}`)
     .bind(SHORTLIST_NOTICE_KIND, `${who.playerName || "A player"} submitted the Shortlist form`, "Open their answers on Player Detail.", shortlistNoticeHref(who.contactId), at, who.contactId);
+}
+/** One event row; with `when`, only if that condition (on the stored row, bound to the contact) holds. */
+function eventStatement(database: D1Database, who: SaveWho, at: string, kind: string, detail: string, when?: string): D1PreparedStatement {
+  return database.prepare(`INSERT INTO shortlist_form_events (id, contact_id, at, actor_user_id, kind, detail_json) SELECT ?, ?, ?, ?, ?, ?${when ? ` WHERE ${when}` : ""}`)
+    .bind(crypto.randomUUID(), who.contactId, at, who.actorId, kind, detail, ...(when ? [who.contactId] : []));
 }
 
 /**
- * One save: the server's check of every field (400 with the errors), then one batch: the bell notice (a player's first submit only), the row (`submitted_at` set once and kept),
- * one event naming the changed fields, and the #701 YouTube link when it changed and the video is done. An admin's save is `admin_edited` and sends no notice. No GHL call.
+ * One save: the server's check of every field (400 with the errors), then one batch. A player's save decides inside the batch, against the stored row, whether it is the first
+ * submit: if so, the admins' bell notice and a `submitted` event; else an `edited` event. Then the row (`submitted_at` set once and kept), and the #701 YouTube link when the
+ * contact has a finished portal video and the link changed. An older player with no portal video keeps the link in the answers only (`youtubeSynced` false: no #701 claim).
+ * An admin's save is `admin_edited` and sends no notice. No GHL call. Two racing first saves give one notice per admin and one `submitted` event.
  */
 export async function saveShortlistForm(deps: Deps, who: SaveWho, body: unknown): Promise<SaveResult> {
   const parsed = parseShortlistAnswers(body);
   if (!parsed.ok) return { ok: false, status: 400, errors: parsed.errors };
   const database = deps.database, at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
-  const [before, youtube] = await Promise.all([readShortlistForm(database, who.contactId), contactYoutube(database, who.contactId)]);
-  const kind = who.admin ? "admin_edited" : before?.submittedAt ? "edited" : "submitted";
-  const fields = changedFields(before && { ...before.answers, videoHighlight: youtube || before.answers.videoHighlight }, answers);
+  const [before, youtube, video] = await Promise.all([readShortlistForm(database, who.contactId), contactYoutube(database, who.contactId), portalVideoStatus(database, who.contactId)]);
+  const detail = JSON.stringify({ fields: changedFields(before && { ...before.answers, videoHighlight: youtube || before.answers.videoHighlight }, answers) });
   const actor = { id: who.accountId, ...(who.actorId !== who.accountId ? { by: who.actorId } : {}) };
-  const link = answers.videoHighlight !== youtube ? await youtubeStatements(database, who.contactId, actor, answers.videoHighlight, at) ?? [] : [];
-  await database.batch([
-    ...(who.admin || before?.submittedAt ? [] : [noticeStatement(database, who, at)]),
+  const link = video === "done" && answers.videoHighlight !== youtube ? await youtubeStatements(database, who.contactId, actor, answers.videoHighlight, at) : null;
+  const decide = who.admin ? [eventStatement(database, who, at, "admin_edited", detail)]
+    : [noticeStatement(database, who, at), eventStatement(database, who, at, "submitted", detail, NEVER_SUBMITTED), eventStatement(database, who, at, "edited", detail, `NOT ${NEVER_SUBMITTED}`)];
+  const results = await database.batch([
+    ...decide,
     database.prepare(`INSERT INTO shortlist_forms (contact_id, account_id, answers_json, submitted_at, grandfathered_at, updated_at, updated_by) VALUES (?, ?, ?, ?, NULL, ?, ?)
       ON CONFLICT(contact_id) DO UPDATE SET account_id = excluded.account_id, answers_json = excluded.answers_json, submitted_at = COALESCE(shortlist_forms.submitted_at, excluded.submitted_at),
-      updated_at = excluded.updated_at, updated_by = excluded.updated_by`).bind(who.contactId, who.accountId, JSON.stringify(answers), at, at, who.actorId),
-    database.prepare("INSERT INTO shortlist_form_events (id, contact_id, at, actor_user_id, kind, detail_json) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(crypto.randomUUID(), who.contactId, at, who.actorId, kind, JSON.stringify({ fields })),
-    ...link,
+      updated_at = excluded.updated_at, updated_by = excluded.updated_by RETURNING submitted_at`).bind(who.contactId, who.accountId, JSON.stringify(answers), at, at, who.actorId),
+    ...(link ?? []),
   ]);
-  return { ok: true, submittedAt: before?.submittedAt ?? at, kind };
+  const stored = (results[decide.length].results as { submitted_at: string | null }[])[0]?.submitted_at ?? at;
+  return { ok: true, submittedAt: stored, kind: who.admin ? "admin_edited" : results[1].meta.changes ? "submitted" : "edited", youtubeSynced: !!link };
 }
 
 /* ---------- Routes ---------- */
@@ -135,9 +180,9 @@ const invalid = (errors: ShortlistErrors) => answer({ error: "Check the fields m
 const ownCvUrl = async (database: D1Database, contactId: string, player: GhlPlayerDetail) => ((await readCv(database, contactId).catch(() => null))?.status === "approved" ? CV_OWN_FILE : player.cvUrl);
 
 /**
- * GET or PUT /api/player/shortlist: `player.self`; PUT also same origin, the read-only guard and at most 30 an hour. 404 while `shortlist_v1` is off. The contact is the session's
- * own (`own`), never from the request. The form is open only when `youtubeNext` is `{ kind: "shortlist" }` (paid in full, or an unknown payment an admin checked): GET says so
- * (`open: false`), PUT answers 409.
+ * GET or PUT /api/player/shortlist: `player.self`; PUT also same origin, the read-only guard and at most 30 an hour. 404 while `shortlist_v1` is off, and 404 while a player
+ * with a portal video has no #701 YouTube link (`shortlistFormAccess`). The contact is the session's own (`own`), never from the request. Not paid yet: GET says so
+ * (`open: false`, with the settle-date step when there is one), PUT answers 409.
  */
 export async function playerShortlistRoute(request: Request, deps: Deps & { own: (user: Viewer) => Promise<OwnContact> }, user: Viewer | null | undefined): Promise<Response> {
   const write = request.method !== "GET";
@@ -154,11 +199,13 @@ export async function playerShortlistRoute(request: Request, deps: Deps & { own:
     }
     const own = await deps.own(viewer);
     if (own.status !== "ready") return answer({ error: "Your profile is being set up. Try again later." }, 409);
-    const next = await youtubeNext(deps, viewer.id);
-    if (next?.kind !== "shortlist") return write ? answer({ error: SHORTLIST_NOT_OPEN }, 409) : answer({ open: false, next: next ?? null });
+    const access = await shortlistFormAccess(deps, viewer.id, own.contactId);
+    if (access.reason === "off") return answer({ error: SETTING_NOT_FOUND }, 404);
+    if (access.reason === "youtube") return answer({ error: YOUTUBE_FIRST }, 404);
+    if (!access.open) return write ? answer({ error: SHORTLIST_NOT_OPEN }, 409) : answer({ open: false, next: access.reason === "settle" ? access.next : null });
     if (!write) return answer({ open: true, view: await shortlistView(database, own.contactId, viewer.id, own, await ownCvUrl(database, own.contactId, own.player)) });
     const result = await saveShortlistForm(deps, { contactId: own.contactId, accountId: viewer.id, actorId: actorIdOf(viewer), admin: false, playerName: own.player.name }, await request.json().catch(() => undefined));
-    return result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind }) : invalid(result.errors);
+    return result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind, youtubeSynced: result.youtubeSynced }) : invalid(result.errors);
   } catch { log("shortlist_form_failed"); return answer({ error: "Your form could not be saved. Try again." }, 500); }
 }
 
@@ -173,7 +220,7 @@ export async function adminShortlistFormRoute(request: Request, deps: Deps, user
     const accountId = await accountForContact(deps.database, contactId);
     if (!accountId) return answer({ error: "This player has no portal account." }, 404);
     const result = await saveShortlistForm(deps, { contactId, accountId, actorId: user!.id, admin: true, playerName: "" }, await request.json().catch(() => undefined));
-    return result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind }) : invalid(result.errors);
+    return result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind, youtubeSynced: result.youtubeSynced }) : invalid(result.errors);
   } catch { log("shortlist_admin_form_failed"); return answer({ error: "The form could not be saved. Try again." }, 500); }
 }
 
@@ -200,53 +247,80 @@ export async function adminShortlistForm(database: D1Database, contactId: string
 
 /* ---------- Grandfathering (owner decision 7: shortlisted on release day stays shortlisted) ---------- */
 
-export const GRANDFATHER_DONE_KEY = "shortlist_grandfather_done", GRANDFATHER_CURSOR_KEY = "shortlist_grandfather_cursor", GRANDFATHER_BATCH = 25;
-export type GrandfatherCounts = { shortlistGrandfatherChecked: number; shortlistGrandfathered: number; shortlistGrandfatherDone: boolean };
+export { GRANDFATHER_DONE_KEY };
+export const GRANDFATHER_CURSOR_KEY = "shortlist_grandfather_cursor", GRANDFATHER_BATCH = 25;
+/**
+ * The bounds of one call: at most `maxBatches` pages of `GRANDFATHER_BATCH` contacts, and at most `queryBudget` D1 queries. A Worker invocation may make 1,000 D1 queries
+ * (Workers Paid; one `batch` counts as one). The 15-minute cron shares its invocation with every other scheduled job, so it spends at most 400 here; the on-demand route runs
+ * alone and spends at most 800.
+ */
+export const GRANDFATHER_CRON = { maxBatches: 8, queryBudget: 400 } as const, GRANDFATHER_ON_DEMAND = { maxBatches: 20, queryBudget: 800 } as const;
+/** Kept free before each contact: more than one contact's check and its writes take (measured in tests/shortlist-form-702.test.ts). */
+export const CONTACT_QUERY_RESERVE = 30;
+export type GrandfatherCounts = { shortlistGrandfatherChecked: number; shortlistGrandfathered: number; shortlistGrandfatherDone: boolean; shortlistGrandfatherBatches: number };
 const setting = (database: D1Database, key: string, value: string, at: string) => database.prepare(`INSERT INTO portal_settings (key, value, updated_at, updated_by) VALUES (?, ?, ?, 'shortlist-grandfather')
   ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`).bind(key, value, at);
-/** Every contact with a portal account (a login link or a registration), in contact ID order after `cursor`. */
+/** Every contact with a portal account (a login link or a registration) and no form row yet, in contact ID order after `cursor`. */
 const CANDIDATES_SQL = `SELECT contact_id FROM (SELECT contact_id FROM player_account_contacts UNION SELECT ghl_contact_id FROM onboarding_submissions
-  WHERE player_account_id IS NOT NULL AND ghl_contact_id IS NOT NULL AND ghl_contact_id <> '') WHERE contact_id > ? ORDER BY contact_id LIMIT ?`;
+  WHERE player_account_id IS NOT NULL AND ghl_contact_id IS NOT NULL AND ghl_contact_id <> '') c
+  WHERE contact_id > ? AND NOT EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = c.contact_id) ORDER BY contact_id LIMIT ?`;
 
 /**
- * A one-time snapshot, bounded per run. Each contact after the cursor that the rule before the form (live and paid, `shortlistedBeforeForm`) calls shortlisted and that has no form
- * row gets one: `grandfathered_at` set, `submitted_at` NULL, the answers prefilled from its GHL Shortlist answers (the D1 copy; never GHL live), and a `grandfathered` event. The
- * row insert does nothing when a row exists and the event has a fixed ID, so a repeat or a concurrent run adds nothing twice. The cursor moves past each contact checked; a failed
- * check stops the run there (the next run retries it). A run that reaches the end writes the done marker, and every later run returns at once. Only while `shortlist_v1` is on.
+ * A one-time snapshot, run in bounded calls. Each contact after the cursor that the rule before the form (live and paid, `shortlistedBeforeForm`) calls shortlisted and that has
+ * no form row gets one: `grandfathered_at` set, `submitted_at` NULL, the answers prefilled from its GHL Shortlist answers and legacy links (the D1 copy; never GHL live), and a
+ * `grandfathered` event. The row insert does nothing when a row exists and the event has a fixed ID, so a repeat or a concurrent run adds nothing twice. The cursor moves past
+ * each contact checked; a failed check stops the call there (the next call retries it). A page shorter than the batch is the end: the done marker is written, every later call
+ * returns at once, and from then on the Shortlist needs the form (`formRequired`). Only while `shortlist_v1` is on.
+ * Late enablement: the job grandfathers whoever is live and paid when it reaches them, so turning `shortlist_v1` on long after a deploy also grandfathers the players who became
+ * paid in between. `shortlist_v1` is already on in staging and production, so the job starts with the first cron call after the deploy.
  */
-export async function runShortlistGrandfather(deps: Deps & { batch?: number }): Promise<GrandfatherCounts> {
-  const database = deps.database, counts: GrandfatherCounts = { shortlistGrandfatherChecked: 0, shortlistGrandfathered: 0, shortlistGrandfatherDone: false };
+export async function runShortlistGrandfather(deps: Deps & { batch?: number; maxBatches?: number; queryBudget?: number }): Promise<GrandfatherCounts> {
+  const counts: GrandfatherCounts = { shortlistGrandfatherChecked: 0, shortlistGrandfathered: 0, shortlistGrandfatherDone: false, shortlistGrandfatherBatches: 0 };
+  const counted = countedDatabase(deps.database), database = counted.database;
   if (!(await shortlistEnabled(database))) return counts;
   const read = async (key: string) => (await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(key).first<{ value: string }>())?.value ?? null;
   if (await read(GRANDFATHER_DONE_KEY)) return { ...counts, shortlistGrandfatherDone: true };
-  const batch = Math.max(1, Math.min(deps.batch ?? GRANDFATHER_BATCH, 200)), cursor = (await read(GRANDFATHER_CURSOR_KEY)) ?? "";
-  const { results } = await database.prepare(CANDIDATES_SQL).bind(cursor, batch).all<{ contact_id: string }>();
-  let last = cursor, failed = false;
-  for (const { contact_id: contactId } of results) {
-    try {
-      const accountId = await accountForContact(database, contactId);
-      if (accountId && !(await database.prepare("SELECT 1 AS found FROM shortlist_forms WHERE contact_id = ?").bind(contactId).first())) {
-        const videoUrl = (await database.prepare("SELECT json_extract(list_json, '$.videoUrl') AS url FROM player_contacts WHERE contact_id = ? AND json_valid(list_json)").bind(contactId).first<{ url: string | null }>())?.url ?? "";
-        if (await shortlistedBeforeForm(deps, contactId, accountId, typeof videoUrl === "string" ? videoUrl : "")) {
-          const at = new Date((deps.now ?? Date.now)()).toISOString(), profile = await copiedProfile(database, contactId).catch(() => undefined);
-          const answers = shortlistPrefill(await shortlistSources(database, contactId, accountId, profile));
-          const [inserted] = await database.batch([
-            database.prepare(`INSERT INTO shortlist_forms (contact_id, account_id, answers_json, submitted_at, grandfathered_at, updated_at, updated_by) VALUES (?, ?, ?, NULL, ?, ?, 'shortlist-grandfather')
-              ON CONFLICT(contact_id) DO NOTHING`).bind(contactId, accountId, JSON.stringify(answers), at, at),
-            database.prepare(`INSERT OR IGNORE INTO shortlist_form_events (id, contact_id, at, actor_user_id, kind, detail_json) SELECT ?, ?, ?, 'shortlist-grandfather', 'grandfathered', '{"fields":[]}'
-              WHERE EXISTS (SELECT 1 FROM shortlist_forms WHERE contact_id = ? AND grandfathered_at = ?)`).bind(`grandfathered:${contactId}`, contactId, at, contactId, at),
-          ]);
-          if (inserted.meta.changes) counts.shortlistGrandfathered += 1;
-        }
-      }
-      counts.shortlistGrandfatherChecked += 1;
-      last = contactId;
-    } catch { log("shortlist_grandfather_contact_failed"); failed = true; break; }
+  const batch = Math.max(1, Math.min(deps.batch ?? GRANDFATHER_BATCH, 200)), maxBatches = Math.max(1, deps.maxBatches ?? GRANDFATHER_CRON.maxBatches);
+  const budget = deps.queryBudget ?? GRANDFATHER_CRON.queryBudget, room = () => counted.used() + CONTACT_QUERY_RESERVE <= budget;
+  const start = (await read(GRANDFATHER_CURSOR_KEY)) ?? "";
+  let last = start, stopped = false;
+  while (!stopped && !counts.shortlistGrandfatherDone && counts.shortlistGrandfatherBatches < maxBatches && room()) {
+    const { results } = await database.prepare(CANDIDATES_SQL).bind(last, batch).all<{ contact_id: string }>();
+    counts.shortlistGrandfatherBatches += 1;
+    for (const { contact_id: contactId } of results) {
+      if (!room()) { stopped = true; break; }
+      try {
+        if (await grandfatherOne({ ...deps, database }, contactId)) counts.shortlistGrandfathered += 1;
+        counts.shortlistGrandfatherChecked += 1;
+        last = contactId;
+      } catch { log("shortlist_grandfather_contact_failed"); stopped = true; break; }
+    }
+    if (!stopped && results.length < batch) counts.shortlistGrandfatherDone = true;
   }
   const at = new Date((deps.now ?? Date.now)()).toISOString();
-  const done = !failed && results.length < batch;
-  await database.batch([...(last !== cursor ? [setting(database, GRANDFATHER_CURSOR_KEY, last, at)] : []), ...(done ? [setting(database, GRANDFATHER_DONE_KEY, at, at)] : [])]);
-  return { ...counts, shortlistGrandfatherDone: done };
+  const writes = [...(last !== start ? [setting(database, GRANDFATHER_CURSOR_KEY, last, at)] : []), ...(counts.shortlistGrandfatherDone ? [setting(database, GRANDFATHER_DONE_KEY, at, at)] : [])];
+  if (writes.length) await database.batch(writes);
+  return counts;
+}
+
+/** One contact: true when it got a grandfathered row. */
+async function grandfatherOne(deps: Deps, contactId: string): Promise<boolean> {
+  const database = deps.database, accountId = await accountForContact(database, contactId);
+  if (!accountId) return false;
+  const videoUrl = async () => {
+    const url = (await database.prepare("SELECT json_extract(list_json, '$.videoUrl') AS url FROM player_contacts WHERE contact_id = ? AND json_valid(list_json)").bind(contactId).first<{ url: unknown }>())?.url;
+    return typeof url === "string" ? url : "";
+  };
+  if (!(await shortlistedBeforeForm(database, contactId, accountId, videoUrl))) return false;
+  const at = new Date((deps.now ?? Date.now)()).toISOString(), profile = await copiedProfile(database, contactId).catch(() => undefined);
+  const answers = shortlistPrefill(await shortlistSources(database, contactId, accountId, profile));
+  const [inserted] = await database.batch([
+    database.prepare(`INSERT INTO shortlist_forms (contact_id, account_id, answers_json, submitted_at, grandfathered_at, updated_at, updated_by) VALUES (?, ?, ?, NULL, ?, ?, 'shortlist-grandfather')
+      ON CONFLICT(contact_id) DO NOTHING`).bind(contactId, accountId, JSON.stringify(answers), at, at),
+    database.prepare(`INSERT OR IGNORE INTO shortlist_form_events (id, contact_id, at, actor_user_id, kind, detail_json) SELECT ?, ?, ?, 'shortlist-grandfather', 'grandfathered', '{"fields":[]}'
+      WHERE EXISTS (SELECT 1 FROM shortlist_forms WHERE contact_id = ? AND grandfathered_at = ?)`).bind(`grandfathered:${contactId}`, contactId, at, contactId, at),
+  ]);
+  return !!inserted.meta.changes;
 }
 
 /** The anonymise statements for one account and its contacts: the events, the form rows and the admins' bell notices about them. */

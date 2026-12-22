@@ -15,9 +15,9 @@ import { newFitCountFor, requestLock } from "./opportunity-requests";
 import { ONBOARDING_ACTION } from "@/lib/onboard-by";
 import { CONTACT_TEAM_LABEL } from "@/lib/shortlist";
 import { PAYMENT_HREF } from "@/lib/opportunities";
-import { contactYoutube, settleCard, shortlistEnabled, youtubeNext } from "./shortlist";
+import { settleCard } from "./shortlist";
+import { shortlistFormAccess } from "./shortlist-form";
 import { ownContactId } from "./own-contact";
-import { formCounts } from "@/lib/shortlist-form";
 import type { ShortlistFormState } from "@/lib/shortlist-form";
 import type { SettleCard } from "./shortlist";
 import type { LockReason } from "./opportunity-requests";
@@ -44,8 +44,8 @@ export type PaidHome = {
   /** Issue #502: the "To unlock Apply" card's rows, only what is missing (approved CV, linked video), each with its link; [] or missing: no card. */ unlock?: UnlockItem[];
   /** Issue #502 QA fix: why the unlock rows have no links (the read-only membership line); missing otherwise. */ unlockNote?: string;
   /**
-   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlist_v1` on, paid, the YouTube link saved) and not submitted or grandfathered: its state.
-   * Missing: no card.
+   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlistFormAccess`: `shortlist_v1` on, paid, and the #701 YouTube link saved when the player
+   * has a portal video), in all three states: not stored yet, submitted, or grandfathered. Missing: no card.
    */
   shortlist?: { form: ShortlistFormState };
   oneThing: OneThing | null;
@@ -129,11 +129,10 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   };
 }
 
-/** Issue #702: Home's Shortlist card, or null: the setting on, the YouTube link saved, the form open (`youtubeNext`) and not counted yet (submitted or grandfathered). */
+/** Issue #702: Home's Shortlist card with the form's state, or null while the form is not open to the player (`shortlistFormAccess`, the page's and the API's check). */
 async function shortlistCardFor(deps: { database: D1Database; zone: string; now: () => number }, accountId: string): Promise<{ form: ShortlistFormState } | null> {
-  if (!(await shortlistEnabled(deps.database))) return null;
   const contactId = await ownContactId(deps.database, accountId);
-  if (!contactId || !(await contactYoutube(deps.database, contactId))) return null;
-  const next = await youtubeNext(deps, accountId);
-  return next?.kind === "shortlist" && !formCounts(next.form ?? null) ? { form: next.form ?? null } : null;
+  if (!contactId) return null;
+  const access = await shortlistFormAccess(deps, accountId, contactId);
+  return access.open ? { form: access.form } : null;
 }

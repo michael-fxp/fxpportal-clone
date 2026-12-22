@@ -187,6 +187,17 @@ export async function owingMinor(database: D1Database, info: PaymentInfo): Promi
   return info.priceMinor > 0 ? Math.max(info.priceMinor - info.verifiedMinor, 0) : null;
 }
 
+/** Issue #702: the grandfathering's done marker (`portal_settings`), written once the job has checked every contact (server/shortlist-form.ts). */
+export const GRANDFATHER_DONE_KEY = "shortlist_grandfather_done";
+/**
+ * Issue #702: whether the Shortlist needs the form yet. Not until the grandfathering's done marker is written: until then a live and paid player counts as shortlisted with
+ * no form row (the rule before the form), so nobody loses the status while the job is still working through the contacts. A failed read counts as not yet.
+ */
+export async function formRequired(database: D1Database): Promise<boolean> {
+  try { return !!(await database.prepare("SELECT 1 AS found FROM portal_settings WHERE key = ?").bind(GRANDFATHER_DONE_KEY).first()); }
+  catch { log("shortlist_grandfather_marker_failed"); return false; }
+}
+
 /** Issue #702: the Shortlist form's dates (migration 0127), by contact or by the player's account (the newest row); null when none is stored. */
 export async function readFormState(database: D1Database, key: { contactId: string } | { accountId: string }): Promise<ShortlistFormState> {
   const row = "contactId" in key
@@ -252,6 +263,15 @@ export async function settleDateRoute(request: Request, deps: Deps, user: Viewer
 
 /* ---------- YouTube link ---------- */
 
+/** The video the player sees (the open one, else the finished one), or null with no portal video. */
+const shownVideo = (database: D1Database, contactId: string) =>
+  database.prepare("SELECT id, status FROM player_videos WHERE ghl_contact_id = ? ORDER BY status = 'done', created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ id: string; status: string }>();
+/**
+ * Issue #702: the status of the portal video the player sees, or null with none. An older (migrated or old-flow) player with no portal video has no #701 step, so the Shortlist
+ * form keeps their video link in its answers only; only a `done` video takes a #701 link.
+ */
+export const portalVideoStatus = async (database: D1Database, contactId: string) => (await shownVideo(database, contactId))?.status ?? null;
+
 /** The YouTube link of a video, or "". */
 export async function readYoutube(database: D1Database, videoId: string): Promise<string> {
   return (await database.prepare("SELECT url FROM player_video_youtube WHERE video_id = ?").bind(videoId).first<{ url: string }>())?.url ?? "";
@@ -288,7 +308,7 @@ export async function saveYoutube(database: D1Database, contactId: string, actor
  * not done. Issue #702: the Shortlist form's save puts them in its own batch, so the form and the #701 link change together.
  */
 export async function youtubeStatements(database: D1Database, contactId: string, actor: { id: string; by?: string }, url: string, now: string): Promise<D1PreparedStatement[] | null> {
-  const video = await database.prepare("SELECT id, status FROM player_videos WHERE ghl_contact_id = ? ORDER BY status = 'done', created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ id: string; status: string }>();
+  const video = await shownVideo(database, contactId);
   if (!video || video.status !== "done") return null;
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(actor.id).first<{ id: string }>();
   return [
@@ -326,11 +346,15 @@ async function shortlistBasis(deps: Deps, contactId: string, accountId: string, 
 }
 
 /**
- * Issue #702, the grandfathering: whether the rule before the form (live and paid) calls the player shortlisted. Read only, D1 only; whatever `shortlist_v1` is (the caller checks).
+ * Issue #702, the grandfathering: whether the rule before the form (live and paid) calls the player shortlisted. The same rule as `adminShortlist`, read in the cheapest order
+ * for a job that checks every contact: the payment first, and live (and the contact's GHL video link, `videoUrl`, which an old step counts) only for a paid player. Read only,
+ * D1 only; whatever `shortlist_v1` is (the caller checks).
  */
-export async function shortlistedBeforeForm(deps: Deps, contactId: string, accountId: string, videoUrl: string): Promise<boolean> {
-  const basis = await shortlistBasis(deps, contactId, accountId, videoUrl);
-  return basis.live && paidForShortlist({ paymentState: basis.view.info.state, checkedUnknown: basis.checked });
+export async function shortlistedBeforeForm(database: D1Database, contactId: string, accountId: string, videoUrl: () => Promise<string>): Promise<boolean> {
+  const info = await paymentState(database, accountId);
+  if (!paidForShortlist({ paymentState: info.state, checkedUnknown: await checkedFor(database, accountId, info) })) return false;
+  const live = await readLiveState(database, accountId);
+  return live.newFlow ? !!live.liveAt : oldFlowLive(database, accountId, contactId, await videoUrl());
 }
 
 /** The card's data, or null while `shortlist_v1` is off or the contact has no portal account. `videoUrl`: the contact's GHL video link (an old step counts it). */
@@ -338,12 +362,13 @@ export async function adminShortlist(deps: Deps, contactId: string, videoUrl = "
   if (!(await shortlistEnabled(deps.database))) return null;
   const database = deps.database, accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
-  const [{ view, live, checked }, number, youtubeUrl, form] = await Promise.all([
-    shortlistBasis(deps, contactId, accountId, videoUrl), readPlayerNumber(database, contactId), contactYoutube(database, contactId), readFormState(database, { contactId }),
+  const [{ view, live, checked }, number, youtubeUrl, form, required] = await Promise.all([
+    shortlistBasis(deps, contactId, accountId, videoUrl), readPlayerNumber(database, contactId), contactYoutube(database, contactId), readFormState(database, { contactId }), formRequired(database),
   ]);
   return {
     accountId, live, paymentState: view.info.state, newFlow: view.info.newFlow, locked: view.locks, checked, submissionId: view.info.submissionId, form,
-    shortlisted: isShortlisted({ live, paymentState: view.info.state, checkedUnknown: checked, formDone: formCounts(form) }),
+    // Before the grandfathering's done marker the form is not required yet (`formRequired`).
+    shortlisted: isShortlisted({ live, paymentState: view.info.state, checkedUnknown: checked, formDone: formCounts(form) || !required }),
     agreedOn: view.agreedOn, settleOn: view.settleOn, playerId: formatPlayerId(number?.playerNumber), number, youtubeUrl,
   };
 }

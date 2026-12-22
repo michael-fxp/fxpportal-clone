@@ -60,12 +60,12 @@ export function ghlDay(value: unknown): string {
   return isDay(day) ? day : "";
 }
 
-/** An https link with no user, password or port, up to 500 characters, as a URL; else null. */
-function httpsUrl(value: string): URL | null {
+/** An https link with no user or password (and no port unless `port`), up to 500 characters, as a URL; else null. */
+function httpsUrl(value: string, port = false): URL | null {
   if (!value || value.length > LINK_MAX) return null;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password && !url.port && url.hostname.includes(".") ? url : null;
+    return url.protocol === "https:" && !url.username && !url.password && (port || !url.port) && url.hostname.includes(".") ? url : null;
   } catch { return null; }
 }
 const TRANSFERMARKT_HOST = /^(?:[a-z0-9-]+\.)*transfermarkt\.(?:[a-z]{2,}|co\.[a-z]{2}|com\.[a-z]{2})$/;
@@ -74,12 +74,13 @@ export function transfermarktUrl(value: string): string | null {
   const url = httpsUrl(value.trim());
   return url && TRANSFERMARKT_HOST.test(url.hostname.toLowerCase()) ? value.trim() : null;
 }
-/** Any https link (the full match: Dropbox is ideal), as typed and trimmed; else null. */
-export const fullMatchUrl = (value: string): string | null => (httpsUrl(value.trim()) ? value.trim() : null);
+/** Any https link, an explicit port included (the full match: Dropbox is ideal), as typed and trimmed; else null. */
+export const fullMatchUrl = (value: string): string | null => (httpsUrl(value.trim(), true) ? value.trim() : null);
 
 const PASSPORT_CODES = new Set(PASSPORT_OPTIONS.map(option => option.value));
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
-const day = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 10) : "");
+/** A date as sent, trimmed and capped (never cut to its first 10 characters): `isDay` then checks all of it, so "2026-12-31garbage" fails. */
+const day = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 20) : "");
 const codes = (value: unknown, max: number) => (Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string").map(item => item.trim().toUpperCase()).filter(Boolean))].slice(0, max) : []);
 
 /**
@@ -160,13 +161,20 @@ export function changedFields(before: ShortlistAnswers | null, after: ShortlistA
 
 /* ---------- The prefill ---------- */
 
-/** Where a form with no saved answers starts. Onboarding first (the plan's positions, passports and target country), then the GHL contact. Raw values: this maps them. */
+/**
+ * Where a form with no saved answers starts. Onboarding first (the plan's positions, passports and target country), then the GHL contact. Raw values: this maps them.
+ * `youtube`: the #701 link ("" when none); the GHL video link (`ghl.videoUrl`) and the GHL Full Match Link (`ghl.fullMatch`) are the legacy links an older player gave in GHL.
+ */
 export type ShortlistSources = {
   club: string; tmUrl: string; youtube: string;
   onboarding: { positions: readonly string[]; passports: readonly string[]; targetCountry: string | null };
-  ghl: { positions: unknown; passports: unknown; preferredCountries: unknown; contractExpiry: unknown; visasHeld: unknown; availableDate: unknown };
+  ghl: { positions: unknown; passports: unknown; preferredCountries: unknown; contractExpiry: unknown; visasHeld: unknown; availableDate: unknown; videoUrl?: unknown; fullMatch?: unknown };
 };
-/** Pure. Free Agent is ticked for a blank or placeholder club (`isFreeAgent`). Values that do not map (an unknown country, a non-Transfermarkt link) are left out. */
+const linkText = (value: unknown) => String(Array.isArray(value) ? value[0] ?? "" : value ?? "").trim();
+/**
+ * Pure. Free Agent is ticked for a blank or placeholder club (`isFreeAgent`). Values that do not map (an unknown country, a non-Transfermarkt link) are left out. The video
+ * highlight is the #701 link, else the GHL video link when `normalizeYoutubeUrl` takes it; the full match is the GHL Full Match Link when it is an https link.
+ */
 export function shortlistPrefill(sources: ShortlistSources): ShortlistAnswers {
   const freeAgent = isFreeAgent(sources.club);
   const positions = fitPositions(prefillPositions(sources.onboarding.positions.length ? sources.onboarding.positions : sources.ghl.positions).codes);
@@ -177,7 +185,8 @@ export function shortlistPrefill(sources: ShortlistSources): ShortlistAnswers {
   return {
     ...EMPTY_ANSWERS, freeAgent, currentClub: freeAgent ? "" : text(sources.club, CLUB_MAX), contractExpiry: freeAgent ? "" : ghlDay(sources.ghl.contractExpiry),
     passports, visasHeld: visas, positions, availableDate: ghlDay(sources.ghl.availableDate), countryPreferences: countries,
-    videoHighlight: normalizeYoutubeUrl(sources.youtube) ?? "", transfermarkt: transfermarktUrl(sources.tmUrl) ?? "",
+    videoHighlight: normalizeYoutubeUrl(sources.youtube) ?? normalizeYoutubeUrl(linkText(sources.ghl.videoUrl)) ?? "", fullMatch: fullMatchUrl(linkText(sources.ghl.fullMatch)) ?? "",
+    transfermarkt: transfermarktUrl(sources.tmUrl) ?? "",
   };
 }
 
@@ -185,8 +194,13 @@ export function shortlistPrefill(sources: ShortlistSources): ShortlistAnswers {
 
 /** The read-only part: the player's profile and the approved CV's portal link ("" when there is none). */
 export type ShortlistProfile = { firstName: string; lastName: string; email: string; dateOfBirth: string; whatsapp: string; residence: string; cvUrl: string };
-/** `saved`: the answers come from a stored form (else from the prefill). */
-export type ShortlistView = { profile: ShortlistProfile; answers: ShortlistAnswers; saved: boolean; submittedAt: string | null; grandfatheredAt: string | null; updatedAt: string | null };
+/**
+ * `saved`: the answers come from a stored form (else from the prefill). `linksVideoStep`: the contact has a finished portal video, so a save also sets its #701 YouTube link;
+ * false for an older player with no portal video (the link is kept in the answers only).
+ */
+export type ShortlistView = {
+  profile: ShortlistProfile; answers: ShortlistAnswers; saved: boolean; submittedAt: string | null; grandfatheredAt: string | null; updatedAt: string | null; linksVideoStep: boolean;
+};
 /** The form's state on the cards: not stored yet (null) or its two dates. */
 export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: string | null } | null;
 /** The form counts for the Shortlist once it was submitted, or when the player was grandfathered. */
@@ -194,7 +208,7 @@ export const formCounts = (state: ShortlistFormState) => !!state && (!!state.sub
 
 export const SHORTLIST_CARD = {
   title: "Fill in your Shortlist form", line: "Clubs see these answers. It takes about 5 minutes.", action: "Open the form",
-  reviewTitle: "Check your Shortlist form", reviewLine: "We copied your earlier answers. Check them and save any change.",
+  reviewTitle: "Review your Shortlist form", reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.",
   submittedTitle: "Shortlist form", submitted: "Submitted", edit: "View / Edit",
 } as const;
 export const SHORTLIST_SAVED = "Saved. The team can see your answers.";

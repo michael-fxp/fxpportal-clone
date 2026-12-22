@@ -37,7 +37,7 @@ const CvRow = ({ url }: { url: string }) => (
  * The browser runs the server's parser for the inline errors only; the server checks every field again. The notice sits under the button.
  */
 export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, onCancel }: {
-  view: ShortlistView; endpoint: string; audience: "player" | "admin"; submitLabel: string; onSaved?: (answers: ShortlistAnswers) => void; onCancel?: () => void;
+  view: ShortlistView; endpoint: string; audience: "player" | "admin"; submitLabel: string; onSaved?: (answers: ShortlistAnswers, saved: { submittedAt: string }) => void; onCancel?: () => void;
 }) {
   const [answers, setAnswers] = useState<ShortlistAnswers>(view.answers), [errors, setErrors] = useState<ShortlistErrors>({});
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "error" | "success"; text: string } | null>(null);
@@ -62,7 +62,8 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
         if (body?.errors) { setErrors(body.errors); setNotice({ tone: "error", text: fixText(Object.keys(body.errors).length) }); return; }
         setNotice({ tone: "error", text: await failureMessage(response, "Your form could not be saved. Try again.") }); return;
       }
-      setAnswers(parsed.answers); setNotice({ tone: "success", text: SHORTLIST_SAVED }); onSaved?.(parsed.answers);
+      const saved = await response.json().catch(() => null) as { submittedAt?: string } | null;
+      setAnswers(parsed.answers); setNotice({ tone: "success", text: SHORTLIST_SAVED }); onSaved?.(parsed.answers, { submittedAt: saved?.submittedAt ?? new Date().toISOString() });
     } catch { setNotice({ tone: "error", text: "We could not reach the server. Try again." }); }
     finally { setBusy(false); }
   }
@@ -124,7 +125,7 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
       <FormSection title="Links" card errorCount={count(["videoHighlight", "fullMatch", "transfermarkt"])}>
         <div className="wizard-grid">
           <CvRow url={view.profile.cvUrl} />
-          <FormField label="Video highlight" required error={err("videoHighlight")} help={`${YOUTUBE_HINT}. Saving also updates the link on your video page.`}>
+          <FormField label="Video highlight" required error={err("videoHighlight")} help={view.linksVideoStep ? `${YOUTUBE_HINT}. Saving also updates the link on the video step.` : `${YOUTUBE_HINT}.`}>
             <Input name="videoHighlight" type="url" inputMode="url" value={answers.videoHighlight} maxLength={500} placeholder="https://www.youtube.com/watch?v=…" onChange={event => set({ videoHighlight: event.target.value })} />
           </FormField>
           <FormField label="Full match link" markOptional error={err("fullMatch")} help="A link to one full match. Dropbox link is ideal.">
@@ -172,7 +173,7 @@ export function ShortlistFormPage({ view }: { view: ShortlistView }) {
       {editing
         ? <ShortlistForm view={{ ...view, answers }} endpoint="/api/player/shortlist" audience="player" submitLabel={submitted ? "Save changes" : "Submit"}
           onCancel={submitted ? () => setEditing(false) : undefined}
-          onSaved={next => { setAnswers(next); setSubmittedAt(current => current ?? new Date().toISOString()); setSaved(true); setEditing(false); router.refresh(); }} />
+          onSaved={(next, result) => { setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(true); setEditing(false); router.refresh(); }} />
         : <>
           <ShortlistAnswersSummary answers={answers} label="Your Shortlist answers" />
           <div className="fxp-row"><Button type="button" variant="secondary" icon="edit" onClick={() => { setSaved(false); setEditing(true); }}>Edit answers</Button></div>

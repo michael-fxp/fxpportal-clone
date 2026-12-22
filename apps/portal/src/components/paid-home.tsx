@@ -26,7 +26,7 @@ export function PaidHomeView({ home, preview, header }: { home: PaidHome; previe
         ? <SettleDateCard card={home.settle} eyebrow="One thing today" title={home.oneThing.title} />
         : <ActionCard eyebrow="One thing today" title={home.oneThing.title} alert={home.oneThing.alert} action={<a className={actionCardButtonClass} href={home.oneThing.action.href}>{home.oneThing.action.label}</a>} />)}
       {home.settle && !home.settle.canSet && <SettleDateCard card={home.settle} />}
-      {/* Issue #702: the Shortlist form, until it is submitted. */}
+      {/* Issue #702: the Shortlist form: fill in, submitted (View / Edit) or, grandfathered, review (View / Edit). */}
       {home.shortlist && <ShortlistFormCard form={home.shortlist.form} />}
       {/* Issue #502: a migrated player's "To unlock Apply" card: only the missing items (approved CV, linked video), each with its link. */}
       {home.unlock && home.unlock.length > 0 && <UnlockCard eyebrow={UNLOCK_TITLE} items={home.unlock} note={home.unlockNote} />}

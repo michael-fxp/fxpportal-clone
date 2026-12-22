@@ -17,7 +17,7 @@ const failed = (event: string) => () => { console.error(JSON.stringify({ event }
  * fails the others, the "new message" emails (#266), the team's nudge for a player message nobody answered (#438, behind `support_messaging`), the onboard-by jobs (#276) and, issue #267, the opportunity response reminders and "No response" logs, issue #593, the flags of declines that lack one, and, issue #273,
  * the 30-day stage revert and, issue #265, the check-ins (new cycles, misses and their one reminder) and, issue #344, the Airwallex deposits not finished (read, matched,
  * converted or recorded; a conversion not settled in 24 hours becomes a convert task) and, issue #696, the GHL jobs of Assign (tags, contact type and Owner) that are due, and, issue #702,
- * one batch of the Shortlist form's grandfathering (only while `shortlist_v1` is on, until its done marker). Counts only.
+ * the Shortlist form's grandfathering, several batches within its query budget (`GRANDFATHER_CRON`; only while `shortlist_v1` is on, until its done marker). Counts only.
  */
 export async function runScheduledJobs(deps: FlowDeps) {
   const counts = await runPaymentJobs(deps);

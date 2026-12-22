@@ -5,18 +5,21 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
-  FREE_AGENT_CLUB, SHORTLIST_CARD, SHORTLIST_ERRORS, changedFields, formCounts, formStatusLine, parseShortlistAnswers, shortlistDraft, shortlistPrefill, transfermarktUrl,
+  FREE_AGENT_CLUB, SHORTLIST_CARD, SHORTLIST_ERRORS, changedFields, fullMatchUrl, formCounts, formStatusLine, parseShortlistAnswers, shortlistDraft, shortlistPrefill, transfermarktUrl,
 } from "../src/lib/shortlist-form";
 import type { ShortlistAnswers, ShortlistSources } from "../src/lib/shortlist-form";
 import { shortlistCleanupSql } from "../src/lib/shortlist-cleanup";
 import { ShortlistFormCard } from "../src/components/shortlist-form-card";
 import { ShortlistAdminCard, notShortlistedWhy } from "../src/components/shortlist-admin-card";
 import { copiedProfile } from "../src/server/ghl-copy";
-import { anonymisePlayer } from "../src/server/privacy";
+import { countedDatabase } from "../src/server/d1-query-count";
+import { paidHome } from "../src/server/paid-home";
+import { postEntries } from "../src/server/payments-ledger";
+import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, youtubeNext } from "../src/server/shortlist";
 import {
-  FORM_RATE_LIMIT, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, adminShortlistForm, adminShortlistFormRoute, playerShortlistRoute, readShortlistForm,
-  runShortlistGrandfather, shortlistNoticeHref,
+  CONTACT_QUERY_RESERVE, FORM_RATE_LIMIT, GRANDFATHER_CRON, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, YOUTUBE_FIRST, adminShortlistForm, adminShortlistFormRoute,
+  playerShortlistRoute, readShortlistForm, runShortlistGrandfather, shortlistFormAccess, shortlistNoticeHref,
 } from "../src/server/shortlist-form";
 import type { OwnContact } from "../src/server/own-contact";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
@@ -129,9 +132,13 @@ const FIELDS = [
   ["f-club", "contact.current_club", "Current Club", "TEXT"], ["f-tm", "contact.transfermarkt_link", "Transfermarkt Link", "TEXT"], ["f-contract", "contact.contract_expiry_date", "Contract Expiry Date", "DATE"],
   ["f-visas", "contact.visas_held", "Visas Held", "TEXT"], ["f-avail", "contact.available_date", "Available Date", "DATE"], ["f-pass", "contact.passports_held", "Passports Held", "TEXT"],
   ["f-pref", "contact.preferred_countries", "Preferred Countries", "TEXT"], ["S9fh7lrzRjSccpj0lcie", "contact.current_country_of_residence", "Current Country of Residence", "TEXT"],
+  ["f-video", "contact.video_highlight", "Video Highlight", "TEXT"], ["f-full", "contact.full_match_link", "Full Match Link", "TEXT"],
 ];
+/** The #701 link a world starts with (the YouTube step done); a form save that sends `LINK` changes it. */
+const STEP_LINK = "https://www.youtube.com/watch?v=ccccccccccc";
 
-async function world(input: { flag?: boolean; paid?: boolean; live?: boolean } = {}) {
+/** `youtube`: the #701 link saved on the video step (null: none yet). `ghl`: more GHL custom values on the D1 copy. */
+async function world(input: { flag?: boolean; paid?: boolean; live?: boolean; youtube?: string | null; ghl?: Record<string, unknown> } = {}) {
   const opened = await openPortalDb(), { database } = opened;
   await seedTestPriceList(database);
   const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
@@ -145,10 +152,13 @@ async function world(input: { flag?: boolean; paid?: boolean; live?: boolean } =
   const copy = {
     id: CONTACT, firstName: "Made", lastName: "Up", email: "pay-funds-received@example.test", phone: "+39 333 000 0000", dateOfBirth: "2004-03-14", country: "IT",
     custom: { "contact.current_club": "FC Madeup", "contact.contract_expiry_date": Date.parse("2027-06-30T00:00:00Z"), "contact.visas_held": "Schengen", "contact.available_date": "2027-01-15",
-      "contact.passports_held": "Italy", "contact.preferred_countries": "Spain", "contact.current_country_of_residence": "Italy", "contact.transfermarkt_link": "https://www.transfermarkt.com/made-up" },
+      "contact.passports_held": "Italy", "contact.preferred_countries": "Spain", "contact.current_country_of_residence": "Italy", "contact.transfermarkt_link": "https://www.transfermarkt.com/made-up",
+      ...input.ghl },
   };
   await database.prepare("UPDATE player_contacts SET contact_json = ?, contact_copied_at = ? WHERE contact_id = ?").bind(JSON.stringify(copy), at, CONTACT).run();
   await database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v1', ?, 'Made Up', 'done', ?, ?)").bind(CONTACT, at, at).run();
+  const youtube = input.youtube === undefined ? STEP_LINK : input.youtube;
+  if (youtube) await database.prepare("INSERT INTO player_video_youtube(video_id, url, set_at, set_by) VALUES ('v1', ?, ?, ?)").bind(youtube, at, ACCOUNT).run();
   if (input.flag !== false) await database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', 'on', ?) ON CONFLICT(key) DO UPDATE SET value = 'on'").bind(at).run();
   const profile = await copiedProfile(database, CONTACT);
   assert.ok(profile, "the copy reads back");
@@ -167,6 +177,10 @@ async function noNetwork<T>(work: () => Promise<T>): Promise<T> {
   globalThis.fetch = (async (input: unknown) => { throw new Error(`unexpected network call: ${String(input)}`); }) as typeof fetch;
   try { return await work(); } finally { globalThis.fetch = original; }
 }
+
+/** The grandfathering's done marker, as the job writes it at the end: from then on the Shortlist needs the form. */
+const markGrandfatherDone = (database: D1Database) =>
+  database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES (?, ?, ?)").bind(GRANDFATHER_DONE_KEY, new Date(NOW).toISOString(), new Date(NOW).toISOString()).run();
 
 test("routes: 404 while shortlist_v1 is off; the player route needs player.self and, to write, the same origin", async () => {
   const off = await world({ flag: false });
@@ -281,6 +295,7 @@ test("admin edit: players.detail with the manage right and the same origin; logg
 test("shortlisted: live, paid and the form; the admin card says form not submitted until then; staff see the answers", async () => {
   const s = await world();
   try {
+    await markGrandfatherDone(s.database);
     const before = await adminShortlist(s.deps, CONTACT);
     assert.ok(before);
     assert.deepEqual([before.live, before.paymentState, before.shortlisted, before.form], [true, "clear", false, null]);
@@ -299,6 +314,7 @@ test("shortlisted: live, paid and the form; the admin card says form not submitt
   } finally { await s.proxy.dispose(); }
   const notLive = await world({ live: false });
   try {
+    await markGrandfatherDone(notLive.database);
     await notLive.route("PUT", VALID);
     const card = await adminShortlist(notLive.deps, CONTACT);
     assert.deepEqual([card?.shortlisted, notShortlistedWhy(card!)], [false, "profile not live yet"], "the form alone is not enough");
@@ -317,10 +333,10 @@ test("grandfathering: only while on; bounded per run; prefilled from GHL; idempo
     // A second account that is not live and paid: checked, never grandfathered.
     await db.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('p-zz','Other','zz@example.test','player','active',1,0)").run();
     await db.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('p-zz', 'zz-contact', 'test')").run();
-    assert.deepEqual(await runShortlistGrandfather(s.deps), { shortlistGrandfatherChecked: 0, shortlistGrandfathered: 0, shortlistGrandfatherDone: false }, "off: nothing");
+    assert.deepEqual(await runShortlistGrandfather(s.deps), { shortlistGrandfatherChecked: 0, shortlistGrandfathered: 0, shortlistGrandfatherDone: false, shortlistGrandfatherBatches: 0 }, "off: nothing");
     await db.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', 'on', '2026-12-22')").run();
     const runs = [];
-    for (let index = 0; index < 3; index++) runs.push(await noNetwork(() => runShortlistGrandfather({ ...s.deps, batch: 1 })));
+    for (let index = 0; index < 3; index++) runs.push(await noNetwork(() => runShortlistGrandfather({ ...s.deps, batch: 1, maxBatches: 1 })));
     assert.deepEqual(runs.map(run => [run.shortlistGrandfatherChecked, run.shortlistGrandfathered, run.shortlistGrandfatherDone]), [[1, 1, false], [1, 0, false], [0, 0, true]], "one contact per run, then the end");
     const row = await readShortlistForm(db, CONTACT);
     assert.ok(row?.grandfatheredAt && !row.submittedAt);
@@ -330,7 +346,7 @@ test("grandfathering: only while on; bounded per run; prefilled from GHL; idempo
     assert.equal(await count(db, "SELECT COUNT(*) n FROM shortlist_form_events WHERE kind = 'grandfathered'"), 1);
     assert.ok(await db.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(GRANDFATHER_DONE_KEY).first());
 
-    assert.deepEqual(await runShortlistGrandfather(s.deps), { shortlistGrandfatherChecked: 0, shortlistGrandfathered: 0, shortlistGrandfatherDone: true }, "done: returns at once");
+    assert.deepEqual(await runShortlistGrandfather(s.deps), { shortlistGrandfatherChecked: 0, shortlistGrandfathered: 0, shortlistGrandfatherDone: true, shortlistGrandfatherBatches: 0 }, "done: returns at once");
     // Run it again from the start (marker and cursor cleared): the existing row stops a second one, and the event is not repeated.
     await db.prepare("DELETE FROM portal_settings WHERE key IN (?, ?)").bind(GRANDFATHER_DONE_KEY, GRANDFATHER_CURSOR_KEY).run();
     const again = await runShortlistGrandfather(s.deps);
@@ -386,4 +402,196 @@ test("the grandfathering route refuses a call without the cron secret", async ()
   const error = console.error;
   console.error = () => undefined;
   try { assert.equal((await call({ "x-fxp-cron": "wrong" })).status, 401); } finally { console.error = error; }
+});
+
+/* ---------- Fix round 1 (review of PR #721) ---------- */
+
+test("validation: a date is checked whole (no cut to 10 characters) and must be a real day; Full Match takes an https link with an explicit port", () => {
+  const errors = (patch: Record<string, unknown>) => { const parsed = parseShortlistAnswers({ ...VALID, ...patch }); return parsed.ok ? {} : parsed.errors; };
+  for (const bad of ["2026-12-31garbage", "2026-12-31T10:00:00Z", "2027-02-29", "2026-13-01", "2026-04-31", " 2026-12-31 x"]) {
+    assert.equal(errors({ availableDate: bad }).availableDate, SHORTLIST_ERRORS.availableDate, bad);
+    assert.equal(errors({ contractExpiry: bad }).contractExpiry, SHORTLIST_ERRORS.contractExpiry, bad);
+    assert.equal(errors({ visaExpiry: bad }).visaExpiry, SHORTLIST_ERRORS.visaExpiry, bad);
+  }
+  assert.deepEqual(errors({ availableDate: " 2028-02-29 " }), {}, "a leap day, spaces trimmed");
+  for (const link of ["https://files.example.com:8443/match.mp4", "https://www.dropbox.com:443/s/abc/match.mp4"]) {
+    assert.deepEqual(errors({ fullMatch: link }), {}, link);
+    assert.equal(fullMatchUrl(link), link);
+  }
+  assert.equal(errors({ transfermarkt: "https://www.transfermarkt.com:8443/x" }).transfermarkt, SHORTLIST_ERRORS.transfermarkt, "Transfermarkt keeps refusing a port");
+});
+
+test("shortlisted before the grandfathering's done marker: live and paid with no form row stays shortlisted; after the marker the form is required", async () => {
+  const s = await world();
+  try {
+    const before = await adminShortlist(s.deps, CONTACT);
+    assert.deepEqual([before?.form, before?.shortlisted], [null, true], "no form row, no marker: today's rule");
+    const html = render(createElement(ShortlistAdminCard, { contactId: CONTACT, data: before!, manage: true, form: await adminShortlistForm(s.database, CONTACT, ACCOUNT) }));
+    assert.ok(html.includes("Shortlisted") && !html.includes("Not shortlisted: form not submitted"));
+    await markGrandfatherDone(s.database);
+    const after = await adminShortlist(s.deps, CONTACT);
+    assert.equal(after?.shortlisted, false, "the marker is written: the form is required");
+    assert.ok(render(createElement(ShortlistAdminCard, { contactId: CONTACT, data: after!, manage: true })).includes("Not shortlisted: form not submitted"));
+  } finally { await s.proxy.dispose(); }
+});
+
+test("grandfathering, cron bounds: one call runs several batches, stays inside its query budget, and later calls finish with the done marker", async () => {
+  const s = await world();
+  try {
+    const db = s.database;
+    // 70 more players with a login and no payment: each is checked and skipped.
+    const ids = Array.from({ length: 70 }, (_, index) => String(index).padStart(3, "0"));
+    await db.batch(ids.flatMap(id => [
+      db.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES (?, 'Other', ?, 'player', 'active', 1, 0)").bind(`p-${id}`, `p${id}@example.test`),
+      db.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES (?, ?, 'test')").bind(`p-${id}`, `zz-${id}`),
+    ]));
+    const calls = [];
+    for (let index = 0; index < 10 && !calls.at(-1)?.run.shortlistGrandfatherDone; index++) {
+      const counted = countedDatabase(db);
+      calls.push({ run: await noNetwork(() => runShortlistGrandfather({ ...s.deps, database: counted.database })), queries: counted.used() });
+    }
+    const [first] = calls;
+    assert.ok(first.run.shortlistGrandfatherBatches >= 2 && first.run.shortlistGrandfatherChecked > 25, `several batches in one call: ${JSON.stringify(first)}`);
+    assert.ok(calls.every(call => call.queries <= GRANDFATHER_CRON.queryBudget), `inside the budget: ${calls.map(call => call.queries).join(", ")}`);
+    assert.equal(calls.at(-1)?.run.shortlistGrandfatherDone, true);
+    assert.equal(calls.reduce((sum, call) => sum + call.run.shortlistGrandfatherChecked, 0), 71, "every contact checked once");
+    assert.equal(await count(db, "SELECT COUNT(*) n FROM shortlist_forms"), 1, "only the live, paid player");
+    assert.ok(await db.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(GRANDFATHER_DONE_KEY).first());
+
+    // One contact's check and its writes fit in the reserve kept before each contact.
+    await db.prepare("DELETE FROM portal_settings WHERE key IN (?, ?)").bind(GRANDFATHER_DONE_KEY, GRANDFATHER_CURSOR_KEY).run();
+    await db.prepare("DELETE FROM shortlist_forms").run();
+    const one = countedDatabase(db);
+    const single = await runShortlistGrandfather({ ...s.deps, database: one.database, batch: 1, maxBatches: 1 });
+    assert.equal(single.shortlistGrandfathered, 1);
+    assert.ok(one.used() <= CONTACT_QUERY_RESERVE, `a grandfathered contact took ${one.used()} queries`);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("grandfathering prefill: a GHL-only record (no #701 link) brings its GHL video link and Full Match link", async () => {
+  const s = await world({ youtube: null, ghl: { "contact.video_highlight": "https://youtu.be/ddddddddddd", "contact.full_match_link": "https://www.dropbox.com/s/full/match.mp4" } });
+  try {
+    await runShortlistGrandfather(s.deps);
+    const row = await readShortlistForm(s.database, CONTACT);
+    assert.deepEqual([row?.answers.videoHighlight, row?.answers.fullMatch], ["https://www.youtube.com/watch?v=ddddddddddd", "https://www.dropbox.com/s/full/match.mp4"]);
+  } finally { await s.proxy.dispose(); }
+  const bad = await world({ youtube: null, ghl: { "contact.video_highlight": "https://vimeo.com/1", "contact.full_match_link": "http://insecure.example.com/x" } });
+  try {
+    await runShortlistGrandfather(bad.deps);
+    const row = await readShortlistForm(bad.database, CONTACT);
+    assert.deepEqual([row?.answers.videoHighlight, row?.answers.fullMatch], ["", ""], "not a YouTube link, not https: left out");
+  } finally { await bad.proxy.dispose(); }
+});
+
+test("access: a new-flow player without the #701 link is refused by the API (404) and the page's check; the YouTube step comes first", async () => {
+  const s = await world({ youtube: null });
+  try {
+    assert.equal((await s.route("GET")).status, 404);
+    const put = await s.route("PUT", VALID);
+    assert.deepEqual([put.status, ((await put.json()) as { error: string }).error], [404, YOUTUBE_FIRST]);
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_forms"), 0);
+    assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: false, reason: "youtube" });
+    assert.equal((await paidHome(s.deps, { id: ACCOUNT, name: "Made Up" }, { positions: [], passports: [] }, undefined)).shortlist, undefined, "no Home card either");
+    await s.database.prepare("INSERT INTO player_video_youtube(video_id, url, set_at, set_by) VALUES ('v1', ?, ?, ?)").bind(LINK, new Date(NOW).toISOString(), ACCOUNT).run();
+    assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: true, reason: "open", form: null, linksVideoStep: true });
+  } finally { await s.proxy.dispose(); }
+});
+
+test("Home: the Shortlist card through every state: none while off, fill in, submitted, and review for a grandfathered row", async () => {
+  const off = await world({ flag: false });
+  const home = (s: { deps: { database: D1Database; zone: string; now: () => number } }) => paidHome(s.deps, { id: ACCOUNT, name: "Made Up" }, { positions: [], passports: [] }, undefined);
+  try { assert.equal((await home(off)).shortlist, undefined); } finally { await off.proxy.dispose(); }
+  const s = await world();
+  try {
+    assert.deepEqual((await home(s)).shortlist, { form: null }, "fill in");
+    await s.route("PUT", VALID);
+    assert.equal((await home(s)).shortlist?.form?.submittedAt, new Date(NOW).toISOString(), "submitted: the card stays, with View / Edit");
+  } finally { await s.proxy.dispose(); }
+  const grand = await world();
+  try {
+    await runShortlistGrandfather(grand.deps);
+    const form = (await home(grand)).shortlist?.form;
+    assert.ok(form?.grandfatheredAt && !form.submittedAt, "grandfathered and not submitted: the review card");
+    const html = render(createElement(ShortlistFormCard, { form }));
+    assert.ok(html.includes(SHORTLIST_CARD.reviewTitle) && html.includes(SHORTLIST_CARD.edit) && html.includes('href="/player/shortlist"'));
+  } finally { await grand.proxy.dispose(); }
+  const unpaid = await world({ paid: false });
+  try { assert.equal((await home(unpaid)).shortlist, undefined, "a balance: no card"); } finally { await unpaid.proxy.dispose(); }
+});
+
+/** An old-flow player (account p-old, contact c-old) with a ledger price, paid in full when `paid`; no portal video. The GHL copy holds a video link and a full match link. */
+async function oldFlowWorld(paid: boolean) {
+  const opened = await openPortalDb(), { database } = opened, at = new Date(NOW).toISOString();
+  await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('closer-1','Closer','closer@example.test','closer','active',1,0), ('p-old','Old Player','old@example.test','player','active',1,0), ('admin-1','Admin One','a1@example.test','admin','active',1,0)").run();
+  await database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,submitted_by_user_id,submitted_by_email,player_account_id)
+    VALUES ('s-old','2026-09-01T10:00:00.000Z','2026-09-01T10:00:00.000Z','2026-09-01T10:00:00.000Z','old@example.test','c-old','{}','[]','approved','closer-1','closer@example.test','p-old')`).run();
+  const common = { submissionId: "s-old", currency: "USD", actorUserId: "closer-1", ghlContactId: "c-old" };
+  await postEntries(database, [
+    { ...common, entryId: "price", type: "price" as const, amountMinor: 120000, at: "2026-09-01T10:00:00.000Z" },
+    { ...common, entryId: "pay1", type: "payment_reported" as const, amountMinor: paid ? 120000 : 40000, paidOn: "2026-09-02", at: "2026-09-02T10:00:00.000Z" },
+    { ...common, entryId: "ver1", type: "payment_verified" as const, relatedEntryId: "pay1", amountMinor: paid ? 120000 : 40000, paidOn: "2026-09-02", at: "2026-09-04T10:00:00.000Z" },
+  ]);
+  for (const [id, key, name, type] of FIELDS) await database.prepare("INSERT INTO ghl_fields(id, field_key, name, data_type, updated_at) VALUES (?, ?, ?, ?, ?)").bind(id, key, name, type, at).run();
+  const copy = { id: "c-old", firstName: "Old", lastName: "Player", email: "old@example.test", custom: { "contact.current_club": "FC Older", "contact.video_highlight": "https://www.youtube.com/watch?v=eeeeeeeeeee", "contact.full_match_link": "https://www.dropbox.com/s/old/full.mp4" } };
+  await database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at,contact_json,contact_copied_at) VALUES ('c-old','Old','Player','old@example.test','active','apply-1',?,?,?,?)")
+    .bind(at, at, JSON.stringify(copy), at).run();
+  await database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', 'on', ?)").bind(at).run();
+  const profile = await copiedProfile(database, "c-old");
+  assert.ok(profile);
+  const own: OwnContact = { status: "ready", contactId: "c-old", copiedAt: at, ...profile };
+  const deps = { database, zone: ZONE, now: () => NOW, own: async () => own };
+  const route = (method: string, body?: unknown) => playerShortlistRoute(request("/api/player/shortlist", method, body), deps, { id: "p-old", role: "player", status: "active" });
+  return { ...opened, deps, route };
+}
+
+test("old flow with no portal video: open once paid; the GHL video link is the prefill; a save keeps it in the answers and claims no #701 sync", async () => {
+  const s = await oldFlowWorld(true);
+  try {
+    assert.deepEqual(await shortlistFormAccess(s.deps, "p-old", "c-old"), { open: true, reason: "open", form: null, linksVideoStep: false });
+    const got = await (await s.route("GET")).json() as { open: boolean; view: { answers: ShortlistAnswers; linksVideoStep: boolean } };
+    assert.deepEqual([got.open, got.view.linksVideoStep, got.view.answers.videoHighlight, got.view.answers.fullMatch],
+      [true, false, "https://www.youtube.com/watch?v=eeeeeeeeeee", "https://www.dropbox.com/s/old/full.mp4"]);
+    const saved = await noNetwork(() => s.route("PUT", VALID));
+    assert.deepEqual(await saved.json(), { submittedAt: new Date(NOW).toISOString(), kind: "submitted", youtubeSynced: false });
+    assert.equal((await readShortlistForm(s.database, "c-old"))?.answers.videoHighlight, LINK, "the link is kept in the answers");
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM player_video_youtube"), 0, "no #701 link without a portal video");
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"), 0);
+    const view = await (await s.route("GET")).json() as { view: { answers: ShortlistAnswers } };
+    assert.equal(view.view.answers.videoHighlight, LINK, "the saved answer is shown back");
+  } finally { await s.proxy.dispose(); }
+  const owing = await oldFlowWorld(false);
+  try {
+    assert.equal((await shortlistFormAccess(owing.deps, "p-old", "c-old")).reason, "settle", "a balance: the settle date, not the form");
+    assert.equal((await owing.route("PUT", VALID)).status, 409);
+  } finally { await owing.proxy.dispose(); }
+});
+
+test("concurrent first saves: one bell notice per admin and one submitted event; both answers carry the stored first-submit time", async () => {
+  const s = await world();
+  try {
+    const responses = await Promise.all([s.route("PUT", VALID), s.route("PUT", { ...VALID, availableDate: "2027-02-01" })]);
+    assert.deepEqual(responses.map(response => response.status), [200, 200]);
+    const bodies = await Promise.all(responses.map(response => response.json() as Promise<{ kind: string; submittedAt: string }>));
+    assert.deepEqual(bodies.map(body => body.kind).sort(), ["edited", "submitted"]);
+    const stored = (await readShortlistForm(s.database, CONTACT))?.submittedAt;
+    assert.ok(bodies.every(body => body.submittedAt === stored));
+    assert.deepEqual((await s.database.prepare("SELECT account_id, COUNT(*) n FROM notifications WHERE kind = ? GROUP BY account_id ORDER BY account_id").bind(SHORTLIST_NOTICE_KIND).all()).results,
+      [{ account_id: "admin-1", n: 1 }, { account_id: "admin-2", n: 1 }]);
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_form_events WHERE kind = 'submitted'"), 1);
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_form_events"), 2, "one event per save");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("privacy export: the player's own Shortlist answers and dates, never another player's row", async () => {
+  const s = await world();
+  try {
+    await s.route("PUT", VALID);
+    await s.database.prepare("INSERT INTO shortlist_forms(contact_id, account_id, answers_json, submitted_at, updated_at, updated_by) VALUES ('other-contact', 'other-account', ?, 'x', 'x', 'x')")
+      .bind(JSON.stringify({ currentClub: "Someone Else FC" })).run();
+    const exported = await exportPlayerData(s.database, ACCOUNT, NOW);
+    const forms = exported?.shortlistForm as { answers: ShortlistAnswers; submittedAt: string; grandfatheredAt: string | null; updatedAt: string }[];
+    assert.equal(forms.length, 1);
+    assert.deepEqual([forms[0].answers.currentClub, forms[0].submittedAt, forms[0].grandfatheredAt, forms[0].updatedAt], ["FC Madeup", new Date(NOW).toISOString(), null, new Date(NOW).toISOString()]);
+    assert.ok(!JSON.stringify(exported).includes("Someone Else FC"));
+  } finally { await s.proxy.dispose(); }
 });
