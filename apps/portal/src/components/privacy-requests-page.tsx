@@ -15,6 +15,8 @@ export const ANONYMISE_COPY = {
   kept: "Kept: payment amounts, invoices, payment proofs and every date.",
   ghl: "GHL is not changed: update or delete the contact there by hand.",
   confirm: "Anonymise player",
+  keptTitle: "Shared contacts left as is",
+  keptLine: "Another player is on these contacts too, so nothing on them was changed. Check each one and remove this player's data by hand:",
 } as const;
 
 /**
@@ -26,10 +28,19 @@ export function PrivacyRequestsPage({ rows }: { rows: readonly DeletionRequestRo
   return <PrivacyRequestsView rows={rows} onChanged={() => router.refresh()} />;
 }
 
+/** Issue #722: contacts on the player's registrations that another player is on too (a guardian or phone match), left as is. The admin checks each one by hand. */
+export function KeptContacts({ ids }: { ids: readonly string[] }) {
+  return (
+    <Alert tone="warning" title={ANONYMISE_COPY.keptTitle}>
+      {ANONYMISE_COPY.keptLine} {ids.map((id, index) => <span key={id}>{index ? ", " : ""}<a href={`/players/${encodeURIComponent(id)}`}>{id}</a></span>)}
+    </Alert>
+  );
+}
+
 /** The list and the confirm dialog, without the router (rendered alone in tests). `onChanged` reloads the rows after an anonymise. */
 export function PrivacyRequestsView({ rows, onChanged }: { rows: readonly DeletionRequestRow[]; onChanged: () => void }) {
   const [target, setTarget] = useState<DeletionRequestRow | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const [done, setDone] = useState("");
+  const [done, setDone] = useState<{ id: string; keptContacts: readonly string[] } | null>(null);
 
   async function anonymise() {
     if (!target) return;
@@ -37,7 +48,8 @@ export function PrivacyRequestsView({ rows, onChanged }: { rows: readonly Deleti
     try {
       const response = await fetch(`/api/privacy-requests/${encodeURIComponent(target.id)}/anonymise`, { method: "POST" });
       if (!response.ok) { setError(await failureMessage(response, "The player could not be anonymised. Try again.")); return; }
-      setDone(target.id); setTarget(null); onChanged();
+      const body = await response.json().catch(() => ({})) as { keptContacts?: string[] };
+      setDone({ id: target.id, keptContacts: body.keptContacts ?? [] }); setTarget(null); onChanged();
     } catch { setError("We could not reach the server. Try again."); }
     finally { setBusy(false); }
   }
@@ -60,7 +72,8 @@ export function PrivacyRequestsView({ rows, onChanged }: { rows: readonly Deleti
                     {row.status === "open"
                       ? <Button type="button" variant="destructive" size="small" icon="trash" onClick={() => { setError(""); setTarget(row); }}>{ANONYMISE_COPY.confirm}</Button>
                       : <span className="muted">{row.handledAt ? `${playerDateTime(row.handledAt)}${row.handledBy ? ` by ${row.handledBy}` : ""}` : ""}</span>}
-                    {done === row.id && <Alert tone="success">Player anonymised.</Alert>}
+                    {done?.id === row.id && <Alert tone="success">Player anonymised.</Alert>}
+                    {done?.id === row.id && done.keptContacts.length > 0 && <KeptContacts ids={done.keptContacts} />}
                   </td>
                 </tr>
               ))}
