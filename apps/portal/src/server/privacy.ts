@@ -198,13 +198,18 @@ export async function deletionRequestRoute(request: Request, deps: { database: D
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Admin: list and anonymise
 
-export type DeletionRequestRow = { id: string; accountId: string; name: string; email: string; status: DeletionStatus; requestedAt: string; handledAt: string | null; handledBy: string | null };
+/** `keptContacts` (issue #722): the shared contacts the anonymise left as is, read from its event. */
+export type DeletionRequestRow = { id: string; accountId: string; name: string; email: string; status: DeletionStatus; requestedAt: string; handledAt: string | null; handledBy: string | null; keptContacts: readonly string[] };
+const keptContactsOf = (detail: string | null): string[] => { const kept = (parsed(detail) as { keptContacts?: unknown } | null)?.keptContacts; return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : []; };
 
 export async function listDeletionRequests(database: D1Database): Promise<DeletionRequestRow[]> {
-  const { results } = await database.prepare(`SELECT r.id, r.account_id, a.name, a.email, r.status, r.requested_at, r.handled_at, h.name AS handled_by
+  const { results } = await database.prepare(`SELECT r.id, r.account_id, a.name, a.email, r.status, r.requested_at, r.handled_at, h.name AS handled_by,
+      (SELECT e.detail_json FROM deletion_request_events e WHERE e.request_id = r.id AND e.kind = 'anonymised' LIMIT 1) AS anonymised_detail
     FROM deletion_requests r JOIN account a ON a.id = r.account_id LEFT JOIN account h ON h.id = r.handled_by
-    ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.requested_at DESC`).all<{ id: string; account_id: string; name: string; email: string; status: DeletionStatus; requested_at: string; handled_at: string | null; handled_by: string | null }>();
-  return results.map(row => ({ id: row.id, accountId: row.account_id, name: row.name, email: row.email, status: row.status, requestedAt: row.requested_at, handledAt: row.handled_at, handledBy: row.handled_by }));
+    ORDER BY CASE r.status WHEN 'open' THEN 0 ELSE 1 END, r.requested_at DESC`)
+    .all<{ id: string; account_id: string; name: string; email: string; status: DeletionStatus; requested_at: string; handled_at: string | null; handled_by: string | null; anonymised_detail: string | null }>();
+  return results.map(row => ({ id: row.id, accountId: row.account_id, name: row.name, email: row.email, status: row.status, requestedAt: row.requested_at, handledAt: row.handled_at, handledBy: row.handled_by,
+    keptContacts: keptContactsOf(row.anonymised_detail) }));
 }
 
 export class PrivacyError extends Error { constructor(message: string, readonly status: number) { super(message); } }
@@ -272,7 +277,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     database.prepare("UPDATE group_messages SET body = '', sender_name = NULL, deleted_at = COALESCE(deleted_at, ?), deleted_by = COALESCE(deleted_by, ?) WHERE sender_account_id = ?").bind(at, admin.id, accountId),
     database.prepare("UPDATE account SET name = ?, email = ?, image = NULL, whatsapp = NULL, status = 'disabled', updatedAt = ? WHERE id = ?").bind(ANONYMISED_NAME, anonymisedEmail(accountId), at, accountId),
     database.prepare("INSERT INTO deletion_request_events(id, request_id, at, kind, actor_account_id, detail_json) VALUES (?, ?, ?, 'anonymised', ?, ?)")
-      .bind(crypto.randomUUID(), requestId, at, admin.id, JSON.stringify({ registrations: submissionIds.length, contacts: contactIds.length, keptContacts: keptContactIds.length })),
+      .bind(crypto.randomUUID(), requestId, at, admin.id, JSON.stringify({ registrations: submissionIds.length, contacts: contactIds.length, keptContacts: keptContactIds })),
     ...inSubs(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT lower(hex(randomblob(16))), id, '${at}', 'privacy_anonymised', '${admin.id.replaceAll("'", "''")}', '{}' FROM onboarding_submissions WHERE id IN (?ids)`),
     database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'player.anonymised', ?, '{}')").bind(crypto.randomUUID(), admin.id, accountId),
   ]);

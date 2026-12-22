@@ -284,7 +284,7 @@ for (const owner of ["login link", "registration only"] as const) test(`issue #7
   } finally { await proxy.dispose(); }
 });
 
-test("issue #722: a contact both siblings registered on, with the parent's email or no email, is left as is, counted on the event and named to the admin; A's own Shortlist row on it is still exported", async () => {
+test("issue #722: a contact both siblings registered on, with the parent's email or no email, is left as is, kept on the event and named to the admin; A's own Shortlist row on it is still exported", async () => {
   const { proxy, database, files } = await seeded();
   try {
     const shared = [["parent-contact", "guardian@example.test"], ["blank-contact", ""]] as const;
@@ -309,7 +309,8 @@ test("issue #722: a contact both siblings registered on, with the parent's email
       assert.equal((await files.list({ prefix: `cv/${contact}/` })).objects.length, 1);
     }
     const detail = await database.prepare("SELECT detail_json FROM deletion_request_events WHERE request_id = ? AND kind = 'anonymised'").bind(request.id).first<{ detail_json: string }>();
-    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 3, contacts: 1, keptContacts: 2 }, "counts only, no ids");
+    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 3, contacts: 1, keptContacts: ["parent-contact", "blank-contact"] }, "GHL contact ids only, no names or emails");
+    assert.deepEqual((await listDeletionRequests(database)).find(row => row.id === request.id)?.keptContacts, ["parent-contact", "blank-contact"], "the Privacy requests page reads them back");
   } finally { await proxy.dispose(); }
 });
 
@@ -372,9 +373,10 @@ test("the Settings card and the admin page: download and ask buttons, the policy
   const sentCard = renderToStaticMarkup(createElement(PrivacySettingsCard, { requestedAt: AT }));
   assert.match(sentCard, /Deletion request sent/); assert.doesNotMatch(sentCard, /Ask to delete my account/);
   const page = renderToStaticMarkup(createElement(PrivacyRequestsView, { onChanged: () => undefined, rows: [
-    { id: "r1", accountId: "p1", name: "Ana Player", email: "ana@example.test", status: "open", requestedAt: AT, handledAt: null, handledBy: null },
-    { id: "r2", accountId: "p2", name: "Deleted player", email: "deleted-p2@deleted.invalid", status: "anonymised", requestedAt: AT, handledAt: AT, handledBy: "Ada Admin" },
+    { id: "r1", accountId: "p1", name: "Ana Player", email: "ana@example.test", status: "open", requestedAt: AT, handledAt: null, handledBy: null, keptContacts: [] },
+    { id: "r2", accountId: "p2", name: "Deleted player", email: "deleted-p2@deleted.invalid", status: "anonymised", requestedAt: AT, handledAt: AT, handledBy: "Ada Admin", keptContacts: ["parent-contact"] },
   ] }));
   assert.equal(page.split("Anonymise player").length - 1, 1, "one button, on the open request");
   assert.match(page, /by Ada Admin/);
+  assert.equal(page.split("Shared contacts left as is").length - 1, 1, "issue #722: the kept contacts show on the anonymised request, after a reload too");
 });
