@@ -998,7 +998,7 @@ html.reveal-print .reveal .slides .pdf-page > section {
   display: none;
 }
 
-/* Modal: web screens fill the modal; mobile screens sit in a full-height iPhone 11. */
+/* Modal: web screens fill the modal; mobile screens sit in a full-height iPhone 11. `display: contents` keeps the phone's pseudo-elements, so a web screen also hides the notch and side buttons. */
 .shot-modal__stage {
   flex: 1;
   min-height: 0;
@@ -1012,7 +1012,10 @@ html.reveal-print .reveal .slides .pdf-page > section {
   display: contents;
 }
 
-.shot-modal:not([data-device="mobile"]) .iphone__status {
+.shot-modal:not([data-device="mobile"]) .iphone__status,
+.shot-modal:not([data-device="mobile"]) .shot-modal__phone::before,
+.shot-modal:not([data-device="mobile"]) .shot-modal__phone::after,
+.shot-modal:not([data-device="mobile"]) .shot-modal__phone > .iphone__screen::before {
   display: none;
 }
 
