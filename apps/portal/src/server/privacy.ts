@@ -33,11 +33,18 @@ const parsed = (text: string | null | undefined): unknown => { try { return text
 export type FileEntry = { name: string; kind: string; href: string | null };
 export type PlayerExport = { format: string; exportedAt: string; privacyVersion: string; [section: string]: unknown };
 
-/** The registrations, contacts and videos that belong to this account. Shared by the export and the anonymise, so both see the same player. */
+/**
+ * The registrations, contacts and videos that belong to this account. Shared by the export and the anonymise, so both see the same player.
+ * Issue #722: an old registration (a guardian match) can point at another account's contact, so a contact whose login link (`player_account_contacts`, the first rule of
+ * `accountForContact`) is another account's is left out. Not its newest-registration fallback: a player can own their contact by registration alone, and the newest one on
+ * it can be the guardian match.
+ */
 async function ownership(database: D1Database, accountId: string) {
   const { results: submissions } = await database.prepare("SELECT id, ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?").bind(accountId).all<{ id: string; ghl_contact_id: string | null }>();
   const linked = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();
-  const contactIds = [...new Set([...(linked ? [linked.contact_id] : []), ...submissions.map(row => row.ghl_contact_id).filter((id): id is string => !!id)])];
+  const candidates = [...new Set([...(linked ? [linked.contact_id] : []), ...submissions.map(row => row.ghl_contact_id).filter((id): id is string => !!id)])];
+  const elsewhere = new Set((await rowsIn<{ contact_id: string }>(database, "SELECT contact_id FROM player_account_contacts WHERE account_id <> ? AND contact_id IN (?ids)", candidates, accountId)).map(row => row.contact_id));
+  const contactIds = candidates.filter(id => !elsewhere.has(id));
   const videoIds = (await rowsIn<{ id: string }>(database, "SELECT id FROM player_videos WHERE ghl_contact_id IN (?ids)", contactIds)).map(row => row.id);
   return { submissionIds: submissions.map(row => row.id), contactIds, videoIds };
 }
