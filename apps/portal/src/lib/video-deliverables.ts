@@ -67,3 +67,13 @@ export function deliverableFileName(player: string, item: DeliverableItem, round
   const clean = player.replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Player";
   return `${clean}_${deliverableLabel(item)}_Rev${Math.max(1, round)}.${ext}`;
 }
+
+/**
+ * The files a YouTube upload needs (issue #701): the final video, then the YouTube Cover. A video approved before the five items has no row for its final video, so its approved link stands in.
+ * Each of the two is left out when the player has none.
+ */
+export function youtubeFiles(items: readonly Pick<Deliverable, "item" | "url" | "fileName">[] | undefined, finalUrl: string): Pick<Deliverable, "item" | "url" | "fileName">[] {
+  const final = items?.find(row => row.item === "final") ?? (finalUrl ? { item: "final" as const, url: finalUrl, fileName: "" } : undefined);
+  const cover = items?.find(row => row.item === "yt_cover");
+  return [final, cover].flatMap(row => (row ? [row] : []));
+}

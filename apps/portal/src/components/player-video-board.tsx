@@ -13,10 +13,11 @@ import type { LabelState, PlayerRevision, PlayerRevisionState, PlayerVideo, Play
 import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
 import { DeliveredFiles } from "./editor-deliverables";
+import { youtubeFiles } from "@/lib/video-deliverables";
 import { FootageStrip, footageKind } from "./video-card-modal";
 import { WithdrawButton } from "./withdraw-button";
 import { useJourneyLive } from "./journey-live";
-import { YoutubeLinkField } from "./youtube-link-field";
+import { YoutubeStep } from "./youtube-step";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 import { FILMING_GUIDE_PATH, GUIDE_CAPTION, GUIDE_LOCKED_NOTE, GUIDE_RULES, GUIDE_TICK, GUIDE_TICK_FAILED, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState } from "@/lib/filming-guide";
 import type { FilmingGuideGate } from "@/lib/filming-guide";
@@ -693,6 +694,8 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
   return (
     <div className="video-player-card">
       {text && <p>{text}</p>}
+      {/* Issue #701 (after #297): once the video is approved and `shortlist_v1` is on, the player uploads it to their own YouTube channel and confirms with the link; then payment decides what follows. */}
+      {card.youtube && <YoutubeStep files={youtubeFiles(video.deliverables, video.finalUrl)} url={card.youtube.url} prefill={card.youtube.prefill} invalid={card.youtube.invalid} next={card.youtube.next} onChanged={onDone} />}
       {(video.finalUrl || (video.status !== "done" && used > 0) || (!editable && (video.onScreenLabel || video.labelSuggestion || video.clipNote))) && (
         <dl className="player-info">
           {video.finalUrl && <div><dt>Final video</dt><dd>{footageIdOf(video.finalUrl)
@@ -705,8 +708,6 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
         </dl>
       )}
       {video.deliverables && <DeliveredFiles items={video.deliverables} />}
-      {/* Issue #297: once the video is approved, the player may add the YouTube link of their own upload. Optional. */}
-      {card.youtube && <YoutubeLinkField url={card.youtube.url} prefill={card.youtube.prefill} invalid={card.youtube.invalid} />}
       {video.missingFilesNote && <Alert tone="warning" title="What is missing">{video.missingFilesNote}</Alert>}
       {editable
         ? <SubmissionForm video={video} label={card.label ?? video.onScreenLabel} onDone={onDone} partInUrl={partInUrl} />
