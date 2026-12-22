@@ -236,8 +236,9 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
 });
 
 // Issue #722. "login link": B owns its contact through the login link. "registration only": no login links (the normal invite and new-flow accounts), so each contact is
-// told apart by its email, and B also has an old guardian-matched registration on A's contact.
-for (const owner of ["login link", "registration only"] as const) test(`issue #722 (${owner}): A's old guardian-matched registration on B's contact never reaches B's CV, video, contact or files, in the export or the anonymise; A's own contact still goes`, async () => {
+// told apart by its email, and B also has an old guardian-matched registration on A's contact. "no account yet": no login links and B's registration has no account (an invite
+// not yet accepted).
+for (const owner of ["login link", "registration only", "no account yet"] as const) test(`issue #722 (${owner}): A's old guardian-matched registration on B's contact never reaches B's CV, video, contact or files, in the export or the anonymise; A's own contact still goes`, async () => {
   const { proxy, database, files } = await seeded();
   try {
     const contactA = seedContactId(A), contactB = seedContactId(B), photo = (n: number) => `cv-photos/0000000${n}-0000-4000-8000-000000000000.jpg`;
@@ -245,10 +246,9 @@ for (const owner of ["login link", "registration only"] as const) test(`issue #7
       answers_json, files_json, status, version, submitted_by_email, player_account_id, ghl_contact_id, flow_version) VALUES (?1, ?2, ?2, ?2, ?3, '{}', '[]', 'rejected', 1, 'seed', ?4, ?5, 2)`)
       .bind(id, "2026-01-01T00:00:00Z", seedEmail(state), `seed-pay-${state}`, contact).run();
     await oldRegistration("old-a-on-b", A, contactB);
-    if (owner === "registration only") {
-      await database.prepare("DELETE FROM player_account_contacts").run();
-      await oldRegistration("old-b-on-a", B, contactA);
-    }
+    if (owner !== "login link") await database.prepare("DELETE FROM player_account_contacts").run();
+    if (owner === "registration only") await oldRegistration("old-b-on-a", B, contactA);
+    if (owner === "no account yet") await database.prepare("UPDATE onboarding_submissions SET player_account_id = NULL WHERE id = ?").bind(seedSubmissionId(B)).run();
     for (const [contact, n] of [[contactA, 1], [contactB, 2]] as const) {
       await database.prepare("UPDATE player_cv_answers SET public_photo_key = ? WHERE contact_id = ?").bind(photo(n), contact).run();
       await files.put(photo(n), "photo");
