@@ -35,16 +35,22 @@ export type PlayerExport = { format: string; exportedAt: string; privacyVersion:
 
 /**
  * The registrations, contacts and videos that belong to this account. Shared by the export and the anonymise, so both see the same player.
- * Issue #722: an old registration (a guardian match) can point at another account's contact, so a contact whose login link (`player_account_contacts`, the first rule of
- * `accountForContact`) is another account's is left out. Not its newest-registration fallback: a player can own their contact by registration alone, and the newest one on
- * it can be the guardian match.
+ * Issue #722: a registration matched by guardian email or phone points at a contact that may be a sibling's, so a contact on this account's registrations is its own only
+ * when this account has its login link, or no other account has the login link and either no other account registered on it or the contact's email is this account's
+ * (the email check of `resolveOwnContact`; a guardian or phone match keeps the contact's own email). Not `accountForContact`'s newest-registration fallback: the newest
+ * registration on a contact can be the guardian match itself.
  */
+const OWN_CONTACTS_SQL = `SELECT c.value AS contact_id FROM json_each(?1) c
+  WHERE EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value AND l.account_id = ?2)
+    OR (NOT EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value)
+      AND (NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.value AND s.player_account_id <> ?2)
+        OR EXISTS (SELECT 1 FROM player_contacts p JOIN account a ON a.id = ?2 WHERE p.contact_id = c.value AND p.email <> '' AND lower(trim(p.email)) = lower(trim(a.email)))))`;
 async function ownership(database: D1Database, accountId: string) {
   const { results: submissions } = await database.prepare("SELECT id, ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?").bind(accountId).all<{ id: string; ghl_contact_id: string | null }>();
   const linked = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();
   const candidates = [...new Set([...(linked ? [linked.contact_id] : []), ...submissions.map(row => row.ghl_contact_id).filter((id): id is string => !!id)])];
-  const elsewhere = new Set((await rowsIn<{ contact_id: string }>(database, "SELECT contact_id FROM player_account_contacts WHERE account_id <> ? AND contact_id IN (?ids)", candidates, accountId)).map(row => row.contact_id));
-  const contactIds = candidates.filter(id => !elsewhere.has(id));
+  const own = new Set((await database.prepare(OWN_CONTACTS_SQL).bind(JSON.stringify(candidates), accountId).all<{ contact_id: string }>()).results.map(row => row.contact_id));
+  const contactIds = candidates.filter(id => own.has(id));
   const videoIds = (await rowsIn<{ id: string }>(database, "SELECT id FROM player_videos WHERE ghl_contact_id IN (?ids)", contactIds)).map(row => row.id);
   return { submissionIds: submissions.map(row => row.id), contactIds, videoIds };
 }
