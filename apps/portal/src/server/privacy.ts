@@ -37,15 +37,15 @@ export type PlayerExport = { format: string; exportedAt: string; privacyVersion:
  * The registrations, contacts and videos that belong to this account. Shared by the export and the anonymise, so both see the same player.
  * Issue #722: a registration matched by guardian email or phone points at a contact that may be a sibling's, and the match keeps the contact's own email. So a contact on
  * this account's registrations is its own only when this account has its login link, or no account has the login link and either the contact's stored email is this
- * account's (the email check of `resolveOwnContact`), or no email is stored and no other player registered on it (another account, or a registration with no account yet
- * under another player email). Not `accountForContact`'s newest-registration fallback: the newest registration on a contact can be the guardian match itself.
+ * account's (the email check of `resolveOwnContact`), or no copy of it is stored and no other player registered on it (another account, or a registration with no account
+ * yet under another player email). A stored copy with a blank email (a phone-only contact; a match writes no email) is not provably the account's. Not `accountForContact`'s newest-registration fallback: the newest registration on a contact can be the guardian match itself.
  * `keptContactIds`: the other contacts on its registrations, which the anonymise leaves as is and names to the admin.
  */
 const OWN_CONTACTS_SQL = `SELECT c.value AS contact_id FROM json_each(?1) c JOIN account me ON me.id = ?2 LEFT JOIN player_contacts p ON p.contact_id = c.value
   WHERE EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value AND l.account_id = ?2)
     OR (NOT EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value) AND (
       (trim(coalesce(p.email, '')) <> '' AND lower(trim(p.email)) = lower(trim(me.email)))
-      OR (trim(coalesce(p.email, '')) = '' AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.value
+      OR (p.contact_id IS NULL AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.value
         AND (s.player_account_id <> ?2 OR (s.player_account_id IS NULL AND lower(trim(s.player_email)) <> lower(trim(me.email))))))))`;
 async function ownership(database: D1Database, accountId: string) {
   const { results: submissions } = await database.prepare("SELECT id, ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?").bind(accountId).all<{ id: string; ghl_contact_id: string | null }>();

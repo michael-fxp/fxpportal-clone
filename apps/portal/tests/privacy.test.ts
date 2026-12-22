@@ -288,8 +288,8 @@ test("issue #722: a contact that is not provably A's is left as is, kept on the 
   const { proxy, database, files } = await seeded();
   try {
     // Both siblings registered on the parent's contact, on one with a blank email and on one with no stored copy; only A registered on a sibling's contact that has no
-    // account (an imported sibling sharing the parent's email gets none).
-    const kept = [["parent-contact", "guardian@example.test", [A, B]], ["blank-contact", "", [A, B]], ["no-copy-contact", null, [A, B]], ["sibling-contact", "sibling@example.test", [A]]] as const;
+    // account (an imported sibling sharing the parent's email gets none) and on a phone-only contact (blank email).
+    const kept = [["parent-contact", "guardian@example.test", [A, B]], ["blank-contact", "", [A, B]], ["no-copy-contact", null, [A, B]], ["sibling-contact", "sibling@example.test", [A]], ["phone-only-contact", "", [A]]] as const;
     for (const [contact, email, states] of kept) {
       if (email !== null) await database.prepare("INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, added_by, created_at, updated_at) VALUES (?1, 'Other', 'Person', ?2, 'active', 'test', ?3, ?3)").bind(contact, email, AT).run();
       await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES (?, '{\"club\":\"KEPT-club\"}', 1, ?)").bind(contact, AT).run();
@@ -321,7 +321,7 @@ test("issue #722: a contact that is not provably A's is left as is, kept on the 
     }
     for (const contact of [seedContactId(A), ...owned]) assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: "{}" }, `A's own ${contact} is still cleaned`);
     const detail = await database.prepare("SELECT detail_json FROM deletion_request_events WHERE request_id = ? AND kind = 'anonymised'").bind(request.id).first<{ detail_json: string }>();
-    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 7, contacts: 3, keptContacts: ids }, "GHL contact ids only, no names or emails");
+    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 8, contacts: 3, keptContacts: ids }, "GHL contact ids only, no names or emails");
     assert.deepEqual((await listDeletionRequests(database)).find(row => row.id === request.id)?.keptContacts, ids, "the Privacy requests page reads them back");
   } finally { await proxy.dispose(); }
 });
