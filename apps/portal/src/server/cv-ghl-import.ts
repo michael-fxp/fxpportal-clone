@@ -17,7 +17,7 @@ import { notHeldSql, waitingForFundsSql } from "./held-players";
  * The partner copy (plan 0113): an attach starts it as an admin's approval does; a bulk import does not start 25 at once, and the CV Review page starts it when staff open the
  * approved CV, as for any approved CV whose copy is not there yet. Partners only ever see a copy an admin confirmed, so nothing reaches them sooner either way.
  * Issue #667: the GHL CV Link is switched to the hosted link by the caller's hook after each approval (`switchCvLinkAfter`), which writes GHL only when the hosted link shows the CV:
- * an imported CV waits for its confirmed partner copy, so the import itself still never writes GHL.
+ * an imported CV mostly waits for its confirmed partner copy, but a contact whose CV answers came from the portal form is shown from its file, so its link is written during the press.
  */
 
 type Fetch = typeof fetch;

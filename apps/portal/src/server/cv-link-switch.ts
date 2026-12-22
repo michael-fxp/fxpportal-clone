@@ -204,7 +204,8 @@ async function switchOne(env: RedactEnv, config: GhlConfig | null, origin: strin
   if (skip) return { kind: "not_switched", reason: skip };
   const to = cvPortalLink(origin, contactId);
   try {
-    const saved = await saveCvLink(config, env.DB, actor, contactId, to, switchAudit(env.DB, actor, { contactId, to }, { trigger }));
+    // One try per GHL request (OQ2): a failure is recorded and left to the batch switch, and the work stays inside the `waitUntil` time.
+    const saved = await saveCvLink({ ...config, once: true }, env.DB, actor, contactId, to, switchAudit(env.DB, actor, { contactId, to }, { trigger }));
     return saved === "switched" ? { kind: "switched" } : { kind: "not_switched", reason: "already_portal" };
   } catch (error) { return { kind: "not_switched", reason: cvLinkOutcomeOf(error).reason }; }
 }

@@ -92,7 +92,8 @@ export async function switchCvLinkNow(env: RedactEnv, settings: Promise<CvLinkSe
 export async function afterApproveHook(actorId: string, afterCopy = false): Promise<(contactId: string, version: number) => void> {
   const { env, ctx } = await getCloudflareContext({ async: true }), bindings = env as unknown as RedactEnv;
   return (contactId, version) => {
-    const settings = cvLinkSettings(), copy = getRedactedCv(bindings, contactId, version, { timeoutMs: 25000 });
+    // After a staff attach the partner copy gets less time, so the switch after it (single-try GHL requests of 10 s at most) still fits in the `waitUntil` time.
+    const settings = cvLinkSettings(), copy = getRedactedCv(bindings, contactId, version, { timeoutMs: afterCopy ? 12000 : 25000 });
     const link = () => switchCvLinkNow(bindings, settings, actorId, contactId, "approval");
     ctx.waitUntil(afterCopy ? copy.then(link) : Promise.all([copy, link()]));
   };

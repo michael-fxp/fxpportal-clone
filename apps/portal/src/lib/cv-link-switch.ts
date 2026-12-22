@@ -176,7 +176,7 @@ export const CV_LINK_AFTER_LABEL: Record<CvLinkAfterReason, string> = {
   staging: "staging never writes to the production GHL location",
   not_https: "CV links are only written from an https APP_URL",
   no_domain: "CV links need an APP_URL with a domain name",
-  ghl: `GHL did not accept the change. ${BATCH_RETRIES}`,
+  ghl: `GHL did not answer or did not accept the change, so it may not be saved. ${BATCH_RETRIES}`,
   no_field: "GHL has no CV Link field",
   other: `the change could not be saved. ${BATCH_RETRIES}`,
   no_app_url: `the portal address or the GHL settings could not be read. ${BATCH_RETRIES}`,

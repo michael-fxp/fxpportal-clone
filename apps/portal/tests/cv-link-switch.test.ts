@@ -12,7 +12,7 @@ import { editForm, editSpecs } from "../src/lib/player-edit";
 import { CV_LINK_BATCH, CV_LINK_NOT_SWITCHED_ACTION, CV_LINK_SKIP_REASONS, CV_LINK_WRITES_REFUSED, cvLinkEarlySkip, cvLinkPreviewText, cvLinkRunText, cvPortalLink, isPortalCvLink, planCvLinkSwitch } from "../src/lib/cv-link-switch";
 import type { CvLinkRow } from "../src/lib/cv-link-switch";
 import { GHL_SYNC_SETTING } from "../src/lib/ghl-write-gate";
-import { partnerPrefix } from "../src/lib/cv-redact";
+import { REDACTOR_VERSION, partnerPrefix } from "../src/lib/cv-redact";
 import { CvError, approvedCv, readCvReview } from "../src/server/cv";
 import { cvLinkOrigin, cvLinkWrites, previewCvLinkSwitch, switchCvLinkAfter, switchCvLinks } from "../src/server/cv-link-switch";
 import { afterApproveHook, afterConfirmHook } from "../src/server/cv-routes";
@@ -712,6 +712,14 @@ test("#667 a GHL failure keeps the approval: nothing thrown, the copy unchanged,
   try {
     assert.deepEqual(await switchCvLinkAfter(env, refusing({ x1: 403 }), APP, ADMIN, "x1", "approval"), { kind: "not_switched", reason: "ghl" });
     assert.deepEqual(await switchCvLinkAfter(env, refusing({ x2: 422 }), APP, ADMIN, "x2", "approval"), { kind: "not_switched", reason: "rejected" });
+    // OQ2: one try only. A GHL that answers 503 once and would then accept gets one PUT, and the failure is recorded for the batch switch.
+    let tries = 0;
+    const flaky: GhlConfig = { ...configFor(ghl), fetchImpl: (async (input: unknown, init?: RequestInit) => {
+      if (init?.method === "PUT") { tries += 1; if (tries === 1) return new Response("busy", { status: 503 }); }
+      return ghlFetch(ghl)(input as string, init);
+    }) as typeof fetch };
+    assert.deepEqual(await switchCvLinkAfter(env, flaky, APP, ADMIN, "x2", "approval"), { kind: "not_switched", reason: "ghl" });
+    assert.equal(tries, 1, "no second PUT");
     // A database that fails is still no throw.
     const broken = { ...env, DB: watched(env.DB, sql => { if (sql.includes("FROM player_contacts p")) throw new Error("D1 down"); }) };
     assert.deepEqual(await switchCvLinkAfter(broken, configFor(ghl), APP, ADMIN, "x1", "approval"), { kind: "not_switched", reason: "other" });
@@ -719,8 +727,9 @@ test("#667 a GHL failure keeps the approval: nothing thrown, the copy unchanged,
     const gone = { ...env, DB: watched(env.DB, () => { throw new Error("D1 gone"); }) };
     assert.deepEqual(await switchCvLinkAfter(gone, configFor(ghl), APP, ADMIN, "x2", "approval"), { kind: "not_switched", reason: "other" });
     assert.deepEqual(await cvUrls(database), { x1: drive("x1"), x2: drive("x2") });
-    assert.equal((await auditRows(database, "cv.link_switched")).length, 0, "the old-link row of a refused write is removed");
-    assert.deepEqual((await notSwitched(database)).map(row => [row[1], row[2]]), [["x1", "ghl"], ["x2", "rejected"], ["x1", "other"]]);
+    // A refused write (4xx) removes its old-link row; a 5xx may have landed, so that row stays and the CV history says the change may not be saved.
+    assert.deepEqual((await auditRows(database, "cv.link_switched")).map(entry => entry.meta.contactId), ["x2"]);
+    assert.deepEqual((await notSwitched(database)).map(row => [row[1], row[2]]), [["x1", "ghl"], ["x2", "rejected"], ["x2", "ghl"], ["x1", "other"]], "the gone database records nothing, and does not throw");
     // The batch switch then takes them, as it is safe to repeat.
     const run = await switchCvLinks(env, configFor(ghl), ADMIN, APP);
     assert.equal(run.switched, 2);
@@ -770,5 +779,19 @@ test("#667 the admin's Approve on CV Review (the status route) runs the switch a
     await Promise.all(waits);
     assert.deepEqual(await notSwitched(database), [["admin-1", "m1", "no_partner_copy", "approval"]]);
     assert.equal(puts().length, 0);
+  } finally { restore(); await proxy.dispose(); }
+});
+
+test("#667 a staff-attached image-only CV: the attach hook waits for the partner copy's answer (the Worker refuses it for having no text layer), so the hosted link shows it and the link is switched", async () => {
+  const { proxy, database, files } = await world([{ id: "i1", kind: "legacy" }]), restore = quiet();
+  try {
+    await database.prepare("UPDATE player_cv_events SET note = ? WHERE contact_id = 'i1' AND to_status = 'approved'").bind(CV_ATTACHED_NOTE).run();
+    // The Worker answers after a while, as the real one does: a switch that did not wait for it would see no partner copy yet.
+    const worker = { fetch: async () => { await new Promise(done => setTimeout(done, 500)); return Response.json({ error: "no_text_layer" }, { status: 422, headers: { "x-redactor-version": String(REDACTOR_VERSION) } }); } } as unknown as Fetcher;
+    const waits: Promise<unknown>[] = [];
+    await withBindings(database, files, async () => (await afterApproveHook("admin-1", true))("i1", 1), { APP_URL: LOOP, CV_REDACT: worker }, waits);
+    await Promise.all(waits);
+    assert.equal(ghlLink("i1"), `${LOOP}/cv/i1`, "switched once the refusal was stored");
+    assert.deepEqual(await notSwitched(database), []);
   } finally { restore(); await proxy.dispose(); }
 });
