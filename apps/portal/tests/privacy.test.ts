@@ -14,7 +14,7 @@ import { issuePaymentLink, uploadReceipt } from "../src/server/payment-links";
 import type { Mailer } from "../src/server/approval-notice";
 import { purgeOnHold } from "../src/server/on-hold-purge";
 import { PrivacySettingsCard } from "../src/components/privacy-settings-card";
-import { PrivacyRequestsView } from "../src/components/privacy-requests-page";
+import { KeptContacts, PrivacyRequestsView } from "../src/components/privacy-requests-page";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId, seedContactId, seedEmail } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { receiptFile, validAnswers } from "./onboarding-fixtures";
@@ -270,7 +270,9 @@ for (const owner of ["login link", "registration only"] as const) test(`issue #7
 
     await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
     const request = (await listDeletionRequests(database))[0];
-    assert.equal((await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id)).status, 200);
+    const done = await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id);
+    assert.equal(done.status, 200);
+    assert.deepEqual((await done.json() as { keptContacts: string[] }).keptContacts, [contactB], "the admin is told which contact was left as is");
 
     assert.deepEqual(await rowsOf(contactB), bBefore, "B's contact, CV answers, CV, CV events, video and video files are unchanged");
     assert.deepEqual([...(await Promise.all(personalPrefixes([], [contactB]).map(keys))).flat(), ...await keys(photo(2))], bFilesBefore, "B's R2 files stay");
@@ -280,6 +282,41 @@ for (const owner of ["login link", "registration only"] as const) test(`issue #7
     assert.deepEqual([...(await Promise.all(personalPrefixes(["old-a-on-b"], [contactA]).map(keys))).flat(), ...await keys(photo(1))], [], "A's own files and public photo are gone");
     assert.deepEqual(await database.prepare("SELECT answers_json, player_email FROM onboarding_submissions WHERE id = 'old-a-on-b'").first(), { answers_json: "{}", player_email: "" }, "A's old registration itself is anonymised");
   } finally { await proxy.dispose(); }
+});
+
+test("issue #722: a contact both siblings registered on, with the parent's email or no email, is left as is, counted on the event and named to the admin; A's own Shortlist row on it is still exported", async () => {
+  const { proxy, database, files } = await seeded();
+  try {
+    const shared = [["parent-contact", "guardian@example.test"], ["blank-contact", ""]] as const;
+    for (const [contact, email] of shared) {
+      await database.prepare("INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, added_by, created_at, updated_at) VALUES (?1, 'Parent', 'Shared', ?2, 'active', 'test', ?3, ?3)").bind(contact, email, AT).run();
+      await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES (?, '{\"club\":\"SHARED-club\"}', 1, ?)").bind(contact, AT).run();
+      await files.put(`cv/${contact}/own.pdf`, "shared");
+      for (const state of [A, B]) await database.prepare(`INSERT INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email,
+        player_account_id, ghl_contact_id, flow_version) VALUES (?1, ?2, ?2, ?2, ?3, '{}', '[]', 'rejected', 1, 'seed', ?4, ?5, 2)`).bind(`old-${state}-on-${contact}`, "2026-01-01T00:00:00Z", seedEmail(state), `seed-pay-${state}`, contact).run();
+    }
+    await database.prepare("INSERT INTO shortlist_forms(contact_id, account_id, answers_json, updated_at, updated_by) VALUES ('parent-contact', ?, '{\"currentClub\":\"A-SHORTLIST\"}', 'x', 'x')").bind(`seed-pay-${A}`).run();
+    const exported = JSON.stringify(await exportPlayerData(database, `seed-pay-${A}`, NOW));
+    assert.ok(exported.includes("A-SHORTLIST") && !exported.includes("SHARED-club"), "A's own Shortlist row is exported; the shared contact's CV answers are not");
+
+    await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    const request = (await listDeletionRequests(database))[0];
+    const done = await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id);
+    assert.deepEqual((await done.json() as { keptContacts: string[] }).keptContacts, ["parent-contact", "blank-contact"]);
+    for (const [contact, email] of shared) {
+      assert.deepEqual(await database.prepare("SELECT first_name, email FROM player_contacts WHERE contact_id = ?").bind(contact).first(), { first_name: "Parent", email }, `${contact} stays`);
+      assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: '{"club":"SHARED-club"}' });
+      assert.equal((await files.list({ prefix: `cv/${contact}/` })).objects.length, 1);
+    }
+    const detail = await database.prepare("SELECT detail_json FROM deletion_request_events WHERE request_id = ? AND kind = 'anonymised'").bind(request.id).first<{ detail_json: string }>();
+    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 3, contacts: 1, keptContacts: 2 }, "counts only, no ids");
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #722: the kept-contacts notice links each contact's Player Detail", () => {
+  const html = renderToStaticMarkup(createElement(KeptContacts, { ids: ["parent-contact", "c/2"] }));
+  assert.match(html, /Shared contacts left as is/);
+  assert.ok(html.includes('href="/players/parent-contact">parent-contact</a>') && html.includes('href="/players/c%2F2">c/2</a>'), html);
 });
 
 test("the On hold purge still blanks only old On hold rows through the shared statement", async () => {
