@@ -7,6 +7,8 @@ import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as ds from "../src/components";
+import * as toneChipBase from "../src/components/tone-chip-base";
+import * as toneChip from "../src/components/tone-chip";
 import { CheckboxGroup } from "../src/components/checkbox";
 import { ChipToggleGroup } from "../src/components/chip-toggle-group";
 import { ChoiceGroup } from "../src/components/choice-group";
@@ -177,4 +179,13 @@ test("the stylesheet: ds-allow-hardcode only around the whole file, the gold use
   assert.match(css, /\.choice-item--struck/); assert.match(css, /text-decoration:line-through/);
   assert.match(css, /\.ds-price-strip__price\.is-chosen[^{]*\{[^}]*var\(--gold-text\)/);
   assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ""), /#[0-9a-f]{3,8}\b|rgba?\(/i, "colours come from tokens");
+});
+
+test("FormSection draws its error chip from tone-chip-base, not tone-chip: tone-chip holds the Popover, which the (auth) pages (FormActions) must not load (bundle budget)", () => {
+  const section = readFileSync(new URL("../src/components/form-section.tsx", import.meta.url), "utf8");
+  assert.match(section, /from "\.\/tone-chip-base"/);
+  assert.doesNotMatch(section, /from "\.\/tone-chip"/);
+  assert.doesNotMatch(readFileSync(new URL("../src/components/tone-chip-base.tsx", import.meta.url), "utf8"), /^import .*(popover|tone-chip"|\/ui\/)/im, "tone-chip-base imports only React and utils");
+  assert.equal(toneChip.ToneChip, toneChipBase.ToneChip, "tone-chip still exports the same ToneChip");
+  assert.equal(ds.ToneChip, toneChipBase.ToneChip, "and so does the package");
 });

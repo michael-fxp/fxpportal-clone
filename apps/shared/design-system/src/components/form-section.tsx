@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { useId, useState } from "react";
 import { Button } from "./button";
 import { Icon } from "./icons";
-import { ToneChip } from "./tone-chip";
+import { ToneChip } from "./tone-chip-base";
 import type { ButtonIconMotion, ButtonVariant } from "./button";
 import type { IconName } from "./icons";
 import { cx } from "./utils";
