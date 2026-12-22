@@ -16,7 +16,7 @@ import { countedDatabase } from "../src/server/d1-query-count";
 import { paidHome } from "../src/server/paid-home";
 import { postEntries } from "../src/server/payments-ledger";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
-import { adminShortlist, contactYoutube, youtubeNext } from "../src/server/shortlist";
+import { adminShortlist, contactYoutube, shownVideo, youtubeNext } from "../src/server/shortlist";
 import {
   CONTACT_QUERY_RESERVE, FORM_RATE_LIMIT, GRANDFATHER_CRON, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, VIDEO_CHANGED, YOUTUBE_FIRST, adminShortlistForm,
   adminShortlistFormRoute, playerShortlistRoute, readShortlistForm, runShortlistGrandfather, shortlistFormAccess, shortlistNoticeHref,
@@ -493,7 +493,7 @@ test("access: a new-flow player without the #701 link is refused by the API (404
     assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: false, reason: "youtube" });
     assert.equal((await paidHome(s.deps, { id: ACCOUNT, name: "Made Up" }, { positions: [], passports: [] }, undefined)).shortlist, undefined, "no Home card either");
     await s.database.prepare("INSERT INTO player_video_youtube(video_id, url, set_at, set_by) VALUES ('v1', ?, ?, ?)").bind(LINK, new Date(NOW).toISOString(), ACCOUNT).run();
-    assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: true, reason: "open", form: null, linksVideoStep: true });
+    assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: true, reason: "open", form: null, video: { id: "v1", status: "done", url: LINK } });
   } finally { await s.proxy.dispose(); }
 });
 
@@ -547,7 +547,7 @@ async function oldFlowWorld(paid: boolean) {
 test("old flow with no portal video: open once paid; the GHL video link is the prefill; a save keeps it in the answers and claims no #701 sync", async () => {
   const s = await oldFlowWorld(true);
   try {
-    assert.deepEqual(await shortlistFormAccess(s.deps, "p-old", "c-old"), { open: true, reason: "open", form: null, linksVideoStep: false });
+    assert.deepEqual(await shortlistFormAccess(s.deps, "p-old", "c-old"), { open: true, reason: "open", form: null, video: null });
     const got = await (await s.route("GET")).json() as { open: boolean; view: { answers: ShortlistAnswers; linksVideoStep: boolean } };
     assert.deepEqual([got.open, got.view.linksVideoStep, got.view.answers.videoHighlight, got.view.answers.fullMatch],
       [true, false, "https://www.youtube.com/watch?v=eeeeeeeeeee", "https://www.dropbox.com/s/old/full.mp4"]);
@@ -683,17 +683,18 @@ test("overlapping saves with different links end with the form and #701 holding 
     const held = { prepare: db.prepare.bind(db), batch: async (statements: D1PreparedStatement[]) => { signal(); await afterFirst; return db.batch(statements); } } as unknown as D1Database;
     const who = { contactId: CONTACT, accountId: ACCOUNT, actorId: ACCOUNT, playerName: "Made Up", admin: false };
     const { saveShortlistForm } = await import("../src/server/shortlist-form");
+    const video = await shownVideo(db, CONTACT);
     // The held save read the #701 link (the step's) before the other save changed it.
-    const second = saveShortlistForm({ ...s.deps, database: held }, who, { ...VALID, videoHighlight: STEP_LINK });
+    const second = saveShortlistForm({ ...s.deps, database: held }, who, video, { ...VALID, videoHighlight: STEP_LINK });
     await atBatch;
-    try { assert.ok((await saveShortlistForm(s.deps, who, VALID)).ok); } finally { release(); }
+    try { assert.ok((await saveShortlistForm(s.deps, who, await shownVideo(db, CONTACT), VALID)).ok); } finally { release(); }
     const late = await second;
     assert.ok(late.ok && late.youtubeSynced, "the held save changed the link back");
     assert.deepEqual([(await readShortlistForm(db, CONTACT, ACCOUNT))?.answers.videoHighlight, await contactYoutube(db, CONTACT)], [STEP_LINK, STEP_LINK]);
     const logged = async () => (await db.prepare("SELECT detail_json FROM shortlist_form_events ORDER BY rowid").all<{ detail_json: string }>()).results.map(row => (JSON.parse(row.detail_json) as { fields: string[] }).fields.includes("videoHighlight"));
     assert.deepEqual(await logged(), [true, true], "both saves changed the link");
     assert.equal(await count(db, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"), 2);
-    const same = await saveShortlistForm(s.deps, who, { ...VALID, videoHighlight: STEP_LINK, availableDate: "2027-03-01" });
+    const same = await saveShortlistForm(s.deps, who, await shownVideo(db, CONTACT), { ...VALID, videoHighlight: STEP_LINK, availableDate: "2027-03-01" });
     assert.ok(same.ok && !same.youtubeSynced);
     assert.deepEqual(await logged(), [true, true, false], "the same link: no link change logged");
     assert.equal(await count(db, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"), 2, "and no #701 event");
@@ -798,7 +799,7 @@ test("ownership inside the write: a contact moved to another account between the
     assert.equal(await readYoutubeOf(db, "v1"), STEP_LINK);
     await db.prepare("DELETE FROM player_account_contacts WHERE account_id = 'p-owner'").run();
     const run = await noNetwork(() => runShortlistGrandfather({ ...s.deps, database: changeBeforeBatch(db, move) }));
-    assert.deepEqual([run.shortlistGrandfatherChecked, run.shortlistGrandfathered], [1, 0], "checked under the old owner, not written");
+    assert.deepEqual([run.shortlistGrandfatherChecked, run.shortlistGrandfathered, run.shortlistGrandfatherDone], [0, 0, false], "not written under the old owner; left for a recheck (#723)");
     assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1]);
   } finally { await s.proxy.dispose(); }
 });
