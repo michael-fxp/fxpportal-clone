@@ -36,7 +36,7 @@ export default async function PlayerShortlist() {
   try {
     const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || undefined;
     const access = await shortlistFormAccess({ database, zone }, player.id, own.contactId);
-    if (access.reason === "off") notFound();
+    if (access.reason === "off" || access.reason === "owner") notFound();
     if (access.reason === "youtube") {
       return wrap(<Item variant="outline" tone="warning" icon="youtube-logo" title={YOUTUBE_STEP_TITLE} description={YOUTUBE_FIRST}
         actions={<a className={buttonClass({ size: "small" })} href={PLAYER_VIDEO_STEP}>Go to your video</a>} />);

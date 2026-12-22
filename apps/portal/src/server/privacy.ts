@@ -83,9 +83,10 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     readGuardian(database, accountId),
   ]);
   // Issue #375: the player's own group messages (their text only, never another member's), with the group's name; a deleted one shows as deleted, with no text.
-  // Issue #702: the player's own Shortlist form answers and their dates (the form row of this account or of its contacts only).
+  // Issue #702: the player's own Shortlist form answers and their dates: only a row this account owns (`account_id`) on one of its own contacts. An old registration can point at
+  // a contact shared through guardian matching, so a match on the contact alone could be another player's row.
   const { results: shortlistForms } = await database.prepare(`SELECT answers_json, submitted_at, grandfathered_at, updated_at FROM shortlist_forms
-    WHERE account_id = ? OR contact_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at`).bind(accountId, JSON.stringify(contactIds))
+    WHERE account_id = ? AND contact_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at`).bind(accountId, JSON.stringify(contactIds))
     .all<{ answers_json: string; submitted_at: string | null; grandfathered_at: string | null; updated_at: string }>();
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();

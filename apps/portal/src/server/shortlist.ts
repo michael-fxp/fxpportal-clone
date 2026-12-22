@@ -190,19 +190,22 @@ export async function owingMinor(database: D1Database, info: PaymentInfo): Promi
 /** Issue #702: the grandfathering's done marker (`portal_settings`), written once the job has checked every contact (server/shortlist-form.ts). */
 export const GRANDFATHER_DONE_KEY = "shortlist_grandfather_done";
 /**
- * Issue #702: whether the Shortlist needs the form yet. Not until the grandfathering's done marker is written: until then a live and paid player counts as shortlisted with
- * no form row (the rule before the form), so nobody loses the status while the job is still working through the contacts. A failed read counts as not yet.
+ * Issue #702: the staff view's form state and whether the Shortlist needs the form yet, read in one statement so a read never sees the done marker without the row the
+ * last grandfathering batch wrote with it. The form is not required until the grandfathering's done marker is written: until then a live and paid player counts as
+ * shortlisted with no form row (the rule before the form), so nobody loses the status while the job is still working through the contacts. Only the row of `accountId`, the
+ * account that owns the contact, counts.
  */
-export async function formRequired(database: D1Database): Promise<boolean> {
-  try { return !!(await database.prepare("SELECT 1 AS found FROM portal_settings WHERE key = ?").bind(GRANDFATHER_DONE_KEY).first()); }
-  catch { log("shortlist_grandfather_marker_failed"); return false; }
+export async function readStaffFormState(database: D1Database, contactId: string, accountId: string): Promise<{ form: ShortlistFormState; required: boolean }> {
+  const row = await database.prepare(`SELECT EXISTS (SELECT 1 FROM portal_settings WHERE key = ?) AS required, f.contact_id, f.submitted_at, f.grandfathered_at
+    FROM (SELECT 1) LEFT JOIN shortlist_forms f ON f.contact_id = ? AND f.account_id = ?`).bind(GRANDFATHER_DONE_KEY, contactId, accountId)
+    .first<{ required: number; contact_id: string | null; submitted_at: string | null; grandfathered_at: string | null }>();
+  return { form: row?.contact_id ? { submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at } : null, required: row?.required === 1 };
 }
 
-/** Issue #702: the Shortlist form's dates (migration 0127), by contact or by the player's account (the newest row); null when none is stored. */
-export async function readFormState(database: D1Database, key: { contactId: string } | { accountId: string }): Promise<ShortlistFormState> {
-  const row = "contactId" in key
-    ? await database.prepare("SELECT submitted_at, grandfathered_at FROM shortlist_forms WHERE contact_id = ?").bind(key.contactId).first<{ submitted_at: string | null; grandfathered_at: string | null }>()
-    : await database.prepare("SELECT submitted_at, grandfathered_at FROM shortlist_forms WHERE account_id = ? ORDER BY updated_at DESC LIMIT 1").bind(key.accountId).first<{ submitted_at: string | null; grandfathered_at: string | null }>();
+/** Issue #702: the Shortlist form's dates (migration 0127) of the player's account (its newest row); null when none is stored. */
+export async function readFormState(database: D1Database, accountId: string): Promise<ShortlistFormState> {
+  const row = await database.prepare("SELECT submitted_at, grandfathered_at FROM shortlist_forms WHERE account_id = ? ORDER BY updated_at DESC LIMIT 1").bind(accountId)
+    .first<{ submitted_at: string | null; grandfathered_at: string | null }>();
   return row ? { submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at } : null;
 }
 
@@ -214,7 +217,7 @@ export async function readFormState(database: D1Database, key: { contactId: stri
  */
 export async function youtubeNext(deps: Deps, accountId: string): Promise<YoutubeNext | undefined> {
   const database = deps.database, view = await balanceView(deps, accountId), { info } = view;
-  if (info.state === "clear" || (info.state === "unknown" && await checkedFor(database, accountId, info))) return { kind: "shortlist", form: await readFormState(database, { accountId }) };
+  if (info.state === "clear" || (info.state === "unknown" && await checkedFor(database, accountId, info))) return { kind: "shortlist", form: await readFormState(database, accountId) };
   if (info.state !== "partial" || !info.submissionId || (!view.canSet && !view.agreedOn)) return undefined;
   return { kind: "settle", owingMinor: await owingMinor(database, info).catch(() => null), currency: info.currency,
     card: { submissionId: info.submissionId, agreedOn: view.agreedOn, settleOn: view.settleOn, canSet: view.canSet, min: view.min, max: view.max } };
@@ -263,9 +266,13 @@ export async function settleDateRoute(request: Request, deps: Deps, user: Viewer
 
 /* ---------- YouTube link ---------- */
 
-/** The video the player sees (the open one, else the finished one), or null with no portal video. */
-const shownVideo = (database: D1Database, contactId: string) =>
-  database.prepare("SELECT id, status FROM player_videos WHERE ghl_contact_id = ? ORDER BY status = 'done', created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ id: string; status: string }>();
+/**
+ * The video the player sees (the open one, else the finished one, as `readPlayerVideo` and the YouTube step read it) with its #701 YouTube link ("" with none), or null with
+ * no portal video.
+ */
+export const shownVideo = (database: D1Database, contactId: string) =>
+  database.prepare(`SELECT v.id, v.status, COALESCE(y.url, '') AS url FROM player_videos v LEFT JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = ?
+    ORDER BY v.status = 'done', v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<{ id: string; status: string; url: string }>();
 /**
  * Issue #702: the status of the portal video the player sees, or null with none. An older (migrated or old-flow) player with no portal video has no #701 step, so the Shortlist
  * form keeps their video link in its answers only; only a `done` video takes a #701 link.
@@ -276,10 +283,13 @@ export const portalVideoStatus = async (database: D1Database, contactId: string)
 export async function readYoutube(database: D1Database, videoId: string): Promise<string> {
   return (await database.prepare("SELECT url FROM player_video_youtube WHERE video_id = ?").bind(videoId).first<{ url: string }>())?.url ?? "";
 }
-/** The contact's newest finished video's YouTube link, or "" (Player Detail and the Players table). */
+/**
+ * The #701 YouTube link of the video the player sees, or "" while that video is not done or has no link (the YouTube step, the Shortlist form, Player Detail). Issue #702: never
+ * an older video's link, so an approved replacement video with no link of its own does not pass the step.
+ */
 export async function contactYoutube(database: D1Database, contactId: string): Promise<string> {
-  return (await database.prepare(`SELECT y.url FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = ? AND v.status = 'done'
-    ORDER BY v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<{ url: string }>())?.url ?? "";
+  const video = await shownVideo(database, contactId);
+  return video?.status === "done" ? video.url : "";
 }
 /** YouTube links for a page of contacts (issue #153's Players table): the newest finished video's link, by contact ID. */
 export async function youtubeLinksFor(database: D1Database, contactIds: readonly string[]): Promise<Record<string, string>> {
@@ -297,26 +307,32 @@ export class ShortlistError extends Error { constructor(message: string, readonl
 export async function saveYoutube(database: D1Database, contactId: string, actor: { id: string; by?: string }, body: unknown, now = new Date().toISOString()): Promise<string> {
   const url = normalizeYoutubeUrl((body as { url?: unknown } | null | undefined)?.url);
   if (!url) throw new ShortlistError(YOUTUBE_ERROR, 400);
-  const statements = await youtubeStatements(database, contactId, actor, url, now);
-  if (!statements) throw new ShortlistError(YOUTUBE_NOT_DONE, 409);
-  await database.batch(statements);
+  const writes = await youtubeStatements(database, contactId, actor, url, now);
+  if (!writes) throw new ShortlistError(YOUTUBE_NOT_DONE, 409);
+  await database.batch(writes.statements);
   return url;
 }
 
 /**
  * The writes of a YouTube link (`url`, already normalised): the upsert on the video the player sees, and a plan event on the account's newest registration. Null while that video is
- * not done. Issue #702: the Shortlist form's save puts them in its own batch, so the form and the #701 link change together.
+ * not done. Issue #702: the Shortlist form's save puts them in its own batch, so the form and the #701 link change together; it passes `ifChanged`, so both writes decide inside
+ * that batch, against the stored link, whether the link changes (the event first, then the upsert, which changes nothing for the same link), and `guard`, a condition (with its
+ * values) every write also needs. `upsert`: the upsert's index in `statements`.
  */
-export async function youtubeStatements(database: D1Database, contactId: string, actor: { id: string; by?: string }, url: string, now: string): Promise<D1PreparedStatement[] | null> {
+export async function youtubeStatements(database: D1Database, contactId: string, actor: { id: string; by?: string }, url: string, now: string,
+  options: { ifChanged?: boolean; guard?: { sql: string; values: unknown[] } } = {}): Promise<{ statements: D1PreparedStatement[]; upsert: number } | null> {
   const video = await shownVideo(database, contactId);
   if (!video || video.status !== "done") return null;
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(actor.id).first<{ id: string }>();
-  return [
-    database.prepare(`INSERT INTO player_video_youtube (video_id, url, set_at, set_by) SELECT id, ?, ?, ? FROM player_videos WHERE id = ? AND status = 'done'
-      ON CONFLICT(video_id) DO UPDATE SET url = excluded.url, set_at = excluded.set_at, set_by = excluded.set_by`).bind(url, now, actor.by ?? actor.id, video.id),
-    ...(submission ? [database.prepare("INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?, ?, ?, 'youtube_link_set', ?, '{}')")
-      .bind(crypto.randomUUID(), submission.id, now, actor.by ?? actor.id)] : []),
-  ];
+  const guard = options.guard ? ` AND ${options.guard.sql}` : "", guardValues = options.guard?.values ?? [];
+  const changed = options.ifChanged ? " AND (SELECT y.url FROM player_video_youtube y WHERE y.video_id = ?) IS NOT ?" : "", changedValues = options.ifChanged ? [video.id, url] : [];
+  const upsert = database.prepare(`INSERT INTO player_video_youtube (video_id, url, set_at, set_by) SELECT id, ?, ?, ? FROM player_videos WHERE id = ? AND status = 'done'${guard}
+    ON CONFLICT(video_id) DO UPDATE SET url = excluded.url, set_at = excluded.set_at, set_by = excluded.set_by${options.ifChanged ? " WHERE player_video_youtube.url IS NOT excluded.url" : ""}`)
+    .bind(url, now, actor.by ?? actor.id, video.id, ...guardValues);
+  const event = submission && database.prepare(`INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?, ?, ?, 'youtube_link_set', ?, '{}' WHERE 1${changed}${guard}`)
+    .bind(crypto.randomUUID(), submission.id, now, actor.by ?? actor.id, ...changedValues, ...guardValues);
+  if (!event) return { statements: [upsert], upsert: 0 };
+  return options.ifChanged ? { statements: [event, upsert], upsert: 1 } : { statements: [upsert, event], upsert: 0 };
 }
 
 /* ---------- The admin's Shortlist card ---------- */
@@ -362,12 +378,12 @@ export async function adminShortlist(deps: Deps, contactId: string, videoUrl = "
   if (!(await shortlistEnabled(deps.database))) return null;
   const database = deps.database, accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
-  const [{ view, live, checked }, number, youtubeUrl, form, required] = await Promise.all([
-    shortlistBasis(deps, contactId, accountId, videoUrl), readPlayerNumber(database, contactId), contactYoutube(database, contactId), readFormState(database, { contactId }), formRequired(database),
+  const [{ view, live, checked }, number, youtubeUrl, { form, required }] = await Promise.all([
+    shortlistBasis(deps, contactId, accountId, videoUrl), readPlayerNumber(database, contactId), contactYoutube(database, contactId), readStaffFormState(database, contactId, accountId),
   ]);
   return {
     accountId, live, paymentState: view.info.state, newFlow: view.info.newFlow, locked: view.locks, checked, submissionId: view.info.submissionId, form,
-    // Before the grandfathering's done marker the form is not required yet (`formRequired`).
+    // Before the grandfathering's done marker the form is not required yet (`readStaffFormState`).
     shortlisted: isShortlisted({ live, paymentState: view.info.state, checkedUnknown: checked, formDone: formCounts(form) || !required }),
     agreedOn: view.agreedOn, settleOn: view.settleOn, playerId: formatPlayerId(number?.playerNumber), number, youtubeUrl,
   };

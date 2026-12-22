@@ -228,7 +228,7 @@ test("player PUT: 400 names every bad field and writes nothing; a valid submit s
     const first = await noNetwork(() => s.route("PUT", VALID));
     assert.equal(first.status, 200);
     assert.equal(((await first.json()) as { kind: string }).kind, "submitted");
-    const stored = await readShortlistForm(s.database, CONTACT);
+    const stored = await readShortlistForm(s.database, CONTACT, ACCOUNT);
     assert.equal(stored?.submittedAt, new Date(NOW).toISOString());
     assert.equal(stored?.answers.videoHighlight, LINK);
     assert.deepEqual((await s.database.prepare("SELECT kind, actor_user_id, detail_json FROM shortlist_form_events").all()).results, [{ kind: "submitted", actor_user_id: ACCOUNT, detail_json: JSON.stringify({ fields: ["currentClub", "contractExpiry", "passports", "visasHeld", "visaExpiry", "positions", "availableDate", "countryPreferences", "videoHighlight", "fullMatch", "transfermarkt"] }) }]);
@@ -239,7 +239,7 @@ test("player PUT: 400 names every bad field and writes nothing; a valid submit s
     s.tick(60_000);
     const edit = await noNetwork(() => s.route("PUT", { ...VALID, availableDate: "2027-02-01" }));
     assert.equal(((await edit.json()) as { kind: string }).kind, "edited");
-    assert.equal((await readShortlistForm(s.database, CONTACT))?.submittedAt, new Date(NOW).toISOString(), "the first submit's date is kept");
+    assert.equal((await readShortlistForm(s.database, CONTACT, ACCOUNT))?.submittedAt, new Date(NOW).toISOString(), "the first submit's date is kept");
     assert.deepEqual((await s.database.prepare("SELECT kind, detail_json FROM shortlist_form_events ORDER BY at DESC LIMIT 1").first()), { kind: "edited", detail_json: JSON.stringify({ fields: ["availableDate"] }) });
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM notifications"), 2, "an edit sends no notice");
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_form_events"), 2, "one event per save");
@@ -286,7 +286,7 @@ test("admin edit: players.detail with the manage right and the same origin; logg
     assert.equal(((await saved.json()) as { kind: string }).kind, "admin_edited");
     assert.deepEqual(await s.database.prepare("SELECT kind, actor_user_id FROM shortlist_form_events").first(), { kind: "admin_edited", actor_user_id: "admin-2" });
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM notifications"), 0, "an admin edit sends no notice");
-    assert.ok((await readShortlistForm(s.database, CONTACT))?.submittedAt, "a complete form saved by an admin counts as submitted");
+    assert.ok((await readShortlistForm(s.database, CONTACT, ACCOUNT))?.submittedAt, "a complete form saved by an admin counts as submitted");
     await s.route("PUT", VALID);
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM notifications"), 0, "the player's later save is an edit: still no notice");
   } finally { await s.proxy.dispose(); }
@@ -338,10 +338,10 @@ test("grandfathering: only while on; bounded per run; prefilled from GHL; idempo
     const runs = [];
     for (let index = 0; index < 3; index++) runs.push(await noNetwork(() => runShortlistGrandfather({ ...s.deps, batch: 1, maxBatches: 1 })));
     assert.deepEqual(runs.map(run => [run.shortlistGrandfatherChecked, run.shortlistGrandfathered, run.shortlistGrandfatherDone]), [[1, 1, false], [1, 0, false], [0, 0, true]], "one contact per run, then the end");
-    const row = await readShortlistForm(db, CONTACT);
+    const row = await readShortlistForm(db, CONTACT, ACCOUNT);
     assert.ok(row?.grandfatheredAt && !row.submittedAt);
     assert.deepEqual([row.answers.currentClub, row.answers.contractExpiry, row.answers.visasHeld, row.answers.availableDate, row.answers.countryPreferences], ["FC Madeup", "2027-06-30", "Schengen", "2027-01-15", ["ES"]]);
-    assert.equal(await readShortlistForm(db, "zz-contact"), null);
+    assert.equal(await readShortlistForm(db, "zz-contact", "p-zz"), null);
     assert.equal((await adminShortlist(s.deps, CONTACT))?.shortlisted, true, "grandfathered: shortlisted without a submit");
     assert.equal(await count(db, "SELECT COUNT(*) n FROM shortlist_form_events WHERE kind = 'grandfathered'"), 1);
     assert.ok(await db.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(GRANDFATHER_DONE_KEY).first());
@@ -472,13 +472,13 @@ test("grandfathering prefill: a GHL-only record (no #701 link) brings its GHL vi
   const s = await world({ youtube: null, ghl: { "contact.video_highlight": "https://youtu.be/ddddddddddd", "contact.full_match_link": "https://www.dropbox.com/s/full/match.mp4" } });
   try {
     await runShortlistGrandfather(s.deps);
-    const row = await readShortlistForm(s.database, CONTACT);
+    const row = await readShortlistForm(s.database, CONTACT, ACCOUNT);
     assert.deepEqual([row?.answers.videoHighlight, row?.answers.fullMatch], ["https://www.youtube.com/watch?v=ddddddddddd", "https://www.dropbox.com/s/full/match.mp4"]);
   } finally { await s.proxy.dispose(); }
   const bad = await world({ youtube: null, ghl: { "contact.video_highlight": "https://vimeo.com/1", "contact.full_match_link": "http://insecure.example.com/x" } });
   try {
     await runShortlistGrandfather(bad.deps);
-    const row = await readShortlistForm(bad.database, CONTACT);
+    const row = await readShortlistForm(bad.database, CONTACT, ACCOUNT);
     assert.deepEqual([row?.answers.videoHighlight, row?.answers.fullMatch], ["", ""], "not a YouTube link, not https: left out");
   } finally { await bad.proxy.dispose(); }
 });
@@ -553,7 +553,7 @@ test("old flow with no portal video: open once paid; the GHL video link is the p
       [true, false, "https://www.youtube.com/watch?v=eeeeeeeeeee", "https://www.dropbox.com/s/old/full.mp4"]);
     const saved = await noNetwork(() => s.route("PUT", VALID));
     assert.deepEqual(await saved.json(), { submittedAt: new Date(NOW).toISOString(), kind: "submitted", youtubeSynced: false });
-    assert.equal((await readShortlistForm(s.database, "c-old"))?.answers.videoHighlight, LINK, "the link is kept in the answers");
+    assert.equal((await readShortlistForm(s.database, "c-old", "p-old"))?.answers.videoHighlight, LINK, "the link is kept in the answers");
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM player_video_youtube"), 0, "no #701 link without a portal video");
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"), 0);
     const view = await (await s.route("GET")).json() as { view: { answers: ShortlistAnswers } };
@@ -573,7 +573,7 @@ test("concurrent first saves: one bell notice per admin and one submitted event;
     assert.deepEqual(responses.map(response => response.status), [200, 200]);
     const bodies = await Promise.all(responses.map(response => response.json() as Promise<{ kind: string; submittedAt: string }>));
     assert.deepEqual(bodies.map(body => body.kind).sort(), ["edited", "submitted"]);
-    const stored = (await readShortlistForm(s.database, CONTACT))?.submittedAt;
+    const stored = (await readShortlistForm(s.database, CONTACT, ACCOUNT))?.submittedAt;
     assert.ok(bodies.every(body => body.submittedAt === stored));
     assert.deepEqual((await s.database.prepare("SELECT account_id, COUNT(*) n FROM notifications WHERE kind = ? GROUP BY account_id ORDER BY account_id").bind(SHORTLIST_NOTICE_KIND).all()).results,
       [{ account_id: "admin-1", n: 1 }, { account_id: "admin-2", n: 1 }]);
@@ -595,3 +595,134 @@ test("privacy export: the player's own Shortlist answers and dates, never anothe
     assert.ok(!JSON.stringify(exported).includes("Someone Else FC"));
   } finally { await s.proxy.dispose(); }
 });
+
+/* ---------- Fix round 2 (re-review of PR #721) ---------- */
+
+test("privacy export, shared contact: each account exports only its own row; a row of another account on its own contact is never exported", async () => {
+  const s = await world();
+  try {
+    const db = s.database, OTHER: SeedState = "terms", OTHER_ACCOUNT = `seed-pay-${OTHER}`, OTHER_CONTACT = seedContactId(OTHER);
+    await db.batch(seedPlayerSql(OTHER, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-12-27" }).split(";\n").map(sql => sql.trim()).filter(Boolean).map(sql => db.prepare(sql)));
+    // The second account's login link is its own contact; its old registration points at the first account's contact (a guardian match).
+    await db.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES (?, ?, 'test')").bind(OTHER_ACCOUNT, OTHER_CONTACT).run();
+    await db.prepare("UPDATE onboarding_submissions SET ghl_contact_id = ? WHERE id = ?").bind(CONTACT, seedSubmissionId(OTHER)).run();
+    const row = (contactId: string, accountId: string, club: string) => db.prepare("INSERT INTO shortlist_forms(contact_id, account_id, answers_json, updated_at, updated_by) VALUES (?, ?, ?, 'x', 'x')")
+      .bind(contactId, accountId, JSON.stringify({ currentClub: club })).run();
+    await row(CONTACT, ACCOUNT, "First FC");
+    await row(OTHER_CONTACT, OTHER_ACCOUNT, "Second FC");
+    const clubs = async (accountId: string) => ((await exportPlayerData(db, accountId, NOW))?.shortlistForm as { answers: { currentClub: string } }[]).map(form => form.answers.currentClub);
+    assert.deepEqual(await clubs(ACCOUNT), ["First FC"]);
+    assert.deepEqual(await clubs(OTHER_ACCOUNT), ["Second FC"], "the shared contact's row is the first account's");
+    await db.prepare("UPDATE shortlist_forms SET account_id = 'someone-else' WHERE contact_id = ?").bind(CONTACT).run();
+    assert.deepEqual(await clubs(ACCOUNT), [], "a row whose account is not the export's, on the export's own contact");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("ownership: another account's row on the player's contact is never read or overwritten; a contact another account owns answers 404", async () => {
+  const s = await world();
+  try {
+    const db = s.database;
+    await db.prepare("INSERT INTO shortlist_forms(contact_id, account_id, answers_json, submitted_at, updated_at, updated_by) VALUES (?, 'someone-else', ?, 'x', 'x', 'x')")
+      .bind(CONTACT, JSON.stringify({ ...VALID, currentClub: "Someone Else FC" })).run();
+    const got = await (await s.route("GET")).json() as { view: { saved: boolean; answers: ShortlistAnswers } };
+    assert.deepEqual([got.view.saved, got.view.answers.currentClub], [false, "FC Madeup"], "the other account's answers are not shown");
+    assert.equal((await s.route("PUT", VALID)).status, 404);
+    assert.equal((await s.admin(VALID)).status, 404, "nor through the admin's edit");
+    assert.deepEqual(await db.prepare("SELECT account_id, json_extract(answers_json, '$.currentClub') AS club FROM shortlist_forms WHERE contact_id = ?").bind(CONTACT).first(),
+      { account_id: "someone-else", club: "Someone Else FC" }, "the row is untouched");
+    assert.equal(await count(db, "SELECT COUNT(*) n FROM shortlist_form_events"), 0);
+    assert.equal(await count(db, "SELECT COUNT(*) n FROM notifications WHERE kind = ?", SHORTLIST_NOTICE_KIND), 0);
+    assert.equal(await contactYoutube(db, CONTACT), STEP_LINK, "nor the #701 link");
+    await db.prepare("DELETE FROM shortlist_forms").run();
+    await db.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('p-owner','Owner','owner@example.test','player','active',1,0)").run();
+    await db.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('p-owner', ?, 'test')").bind(CONTACT).run();
+    assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: false, reason: "owner" }, "the page's check: the contact is another account's");
+    assert.deepEqual([(await s.route("GET")).status, (await s.route("PUT", VALID)).status], [404, 404]);
+    assert.equal(await count(db, "SELECT COUNT(*) n FROM shortlist_forms"), 0);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("anonymise, then grandfathering: no row comes back, and no admin edit recreates it", async () => {
+  const s = await world();
+  try {
+    await s.database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('del-1', ?, 'open', '2026-12-22T09:00:00Z')").bind(ACCOUNT).run();
+    await anonymisePlayer({ database: s.database, files: s.files, now: () => NOW }, "del-1", ADMIN);
+    const run = await noNetwork(() => runShortlistGrandfather(s.deps));
+    assert.deepEqual([run.shortlistGrandfatherChecked, run.shortlistGrandfathered, run.shortlistGrandfatherDone], [1, 0, true], "checked, not written");
+    assert.equal((await s.admin(VALID)).status, 404);
+    for (const table of ["shortlist_forms", "shortlist_form_events"]) assert.equal(await count(s.database, `SELECT COUNT(*) n FROM ${table}`), 0, table);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("access: an approved replacement video with no link of its own sends the player back to the YouTube step (the page's check, GET and PUT 404)", async () => {
+  const s = await world();
+  try {
+    const at = new Date(NOW + 60_000).toISOString();
+    await s.database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v2', ?, 'Made Up', 'done', ?, ?)").bind(CONTACT, at, at).run();
+    assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: false, reason: "youtube" });
+    assert.deepEqual([(await s.route("GET")).status, (await s.route("PUT", VALID)).status], [404, 404]);
+    assert.equal(await contactYoutube(s.database, CONTACT), "", "the step shows no link for the replacement either");
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM player_video_youtube WHERE video_id = 'v2'"), 0);
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_forms"), 0);
+    await s.database.prepare("INSERT INTO player_video_youtube(video_id, url, set_at, set_by) VALUES ('v2', ?, ?, ?)").bind(LINK, at, ACCOUNT).run();
+    const got = await (await s.route("GET")).json() as { open: boolean; view: { answers: ShortlistAnswers } };
+    assert.deepEqual([got.open, got.view.answers.videoHighlight], [true, LINK], "its own link opens the form and is the prefill");
+    await s.route("PUT", { ...VALID, videoHighlight: STEP_LINK });
+    assert.deepEqual([await readYoutubeOf(s.database, "v1"), await readYoutubeOf(s.database, "v2")], [STEP_LINK, STEP_LINK], "the save syncs the replacement's link");
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM player_video_youtube"), 2);
+  } finally { await s.proxy.dispose(); }
+});
+const readYoutubeOf = async (database: D1Database, videoId: string) => (await database.prepare("SELECT url FROM player_video_youtube WHERE video_id = ?").bind(videoId).first<{ url: string }>())?.url ?? "";
+
+test("overlapping saves with different links end with the form and #701 holding the same link; the log names a link change only when it happened", async () => {
+  const s = await world();
+  try {
+    const db = s.database;
+    const { promise: atBatch, resolve: signal } = Promise.withResolvers<void>();
+    const { promise: afterFirst, resolve: release } = Promise.withResolvers<void>();
+    const held = { prepare: db.prepare.bind(db), batch: async (statements: D1PreparedStatement[]) => { signal(); await afterFirst; return db.batch(statements); } } as unknown as D1Database;
+    const who = { contactId: CONTACT, accountId: ACCOUNT, actorId: ACCOUNT, playerName: "Made Up", admin: false };
+    const { saveShortlistForm } = await import("../src/server/shortlist-form");
+    // The held save read the #701 link (the step's) before the other save changed it.
+    const second = saveShortlistForm({ ...s.deps, database: held }, who, { ...VALID, videoHighlight: STEP_LINK });
+    await atBatch;
+    try { assert.ok((await saveShortlistForm(s.deps, who, VALID)).ok); } finally { release(); }
+    const late = await second;
+    assert.ok(late.ok && late.youtubeSynced, "the held save changed the link back");
+    assert.deepEqual([(await readShortlistForm(db, CONTACT, ACCOUNT))?.answers.videoHighlight, await contactYoutube(db, CONTACT)], [STEP_LINK, STEP_LINK]);
+    const logged = async () => (await db.prepare("SELECT detail_json FROM shortlist_form_events ORDER BY rowid").all<{ detail_json: string }>()).results.map(row => (JSON.parse(row.detail_json) as { fields: string[] }).fields.includes("videoHighlight"));
+    assert.deepEqual(await logged(), [true, true], "both saves changed the link");
+    assert.equal(await count(db, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"), 2);
+    const same = await saveShortlistForm(s.deps, who, { ...VALID, videoHighlight: STEP_LINK, availableDate: "2027-03-01" });
+    assert.ok(same.ok && !same.youtubeSynced);
+    assert.deepEqual(await logged(), [true, true, false], "the same link: no link change logged");
+    assert.equal(await count(db, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"), 2, "and no #701 event");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("staff status at the grandfathering's cutover: the row and the done marker are read in one statement, so the last batch cannot show a false Not shortlisted", async () => {
+  const s = await world();
+  try {
+    const db = s.database;
+    let cutover: Promise<GrandfatherCountsOf> | undefined;
+    // The last grandfathering batch (the row and the done marker) runs right after the first statement that reads a form row; a separate read of the marker runs after it.
+    const lastBatch = () => (cutover ??= runShortlistGrandfather(s.deps));
+    const wrap = (sql: string, statement: D1PreparedStatement, values: unknown[] = []): D1PreparedStatement => ({
+      bind: (...next: unknown[]) => wrap(sql, statement.bind(...next), next),
+      first: async (column?: string) => {
+        const read = () => (column === undefined ? statement.first() : statement.first(column));
+        if (sql.includes("shortlist_forms")) { const row = await read(); await lastBatch(); return row; }
+        if (values.includes(GRANDFATHER_DONE_KEY)) await lastBatch();
+        return read();
+      },
+      all: () => statement.all(), run: () => statement.run(), raw: (options?: { columnNames: true }) => statement.raw(options as { columnNames: true }),
+    }) as unknown as D1PreparedStatement;
+    const interleaved = { prepare: (sql: string) => wrap(sql, db.prepare(sql)), batch: db.batch.bind(db) } as unknown as D1Database;
+    const view = await adminShortlist({ ...s.deps, database: interleaved }, CONTACT);
+    const run = await cutover;
+    assert.deepEqual([run?.shortlistGrandfathered, run?.shortlistGrandfatherDone], [1, true], "the last batch ran during the read");
+    assert.equal(view?.shortlisted, true, "never Not shortlisted while the last batch completes");
+    assert.ok((await adminShortlist(s.deps, CONTACT))?.form?.grandfatheredAt, "and grandfathered after it");
+  } finally { await s.proxy.dispose(); }
+});
+type GrandfatherCountsOf = Awaited<ReturnType<typeof runShortlistGrandfather>>;
