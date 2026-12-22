@@ -266,13 +266,18 @@ export async function settleDateRoute(request: Request, deps: Deps, user: Viewer
 
 /* ---------- YouTube link ---------- */
 
+/** The open video first, else the newest finished one (`readPlayerVideo`'s order). */
+const SHOWN_VIDEO_ORDER = "v.status = 'done', v.created_at DESC, v.rowid DESC";
 /**
  * The video the player sees (the open one, else the finished one, as `readPlayerVideo` and the YouTube step read it) with its #701 YouTube link ("" with none), or null with
  * no portal video.
  */
 export const shownVideo = (database: D1Database, contactId: string) =>
   database.prepare(`SELECT v.id, v.status, COALESCE(y.url, '') AS url FROM player_videos v LEFT JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = ?
-    ORDER BY v.status = 'done', v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<{ id: string; status: string; url: string }>();
+    ORDER BY ${SHOWN_VIDEO_ORDER} LIMIT 1`).bind(contactId).first<{ id: string; status: string; url: string }>();
+export type ShownVideo = NonNullable<Awaited<ReturnType<typeof shownVideo>>>;
+/** The ID of the video the player sees, as SQL (its `?` is the contact ID): the Shortlist form's save checks inside its batch that it is still the one it read. */
+export const SHOWN_VIDEO_ID_SQL = `SELECT v.id FROM player_videos v WHERE v.ghl_contact_id = ? ORDER BY ${SHOWN_VIDEO_ORDER} LIMIT 1`;
 /**
  * Issue #702: the status of the portal video the player sees, or null with none. An older (migrated or old-flow) player with no portal video has no #701 step, so the Shortlist
  * form keeps their video link in its answers only; only a `done` video takes a #701 link.
@@ -316,12 +321,12 @@ export async function saveYoutube(database: D1Database, contactId: string, actor
 /**
  * The writes of a YouTube link (`url`, already normalised): the upsert on the video the player sees, and a plan event on the account's newest registration. Null while that video is
  * not done. Issue #702: the Shortlist form's save puts them in its own batch, so the form and the #701 link change together; it passes `ifChanged`, so both writes decide inside
- * that batch, against the stored link, whether the link changes (the event first, then the upsert, which changes nothing for the same link), and `guard`, a condition (with its
- * values) every write also needs. `upsert`: the upsert's index in `statements`.
+ * that batch, against the stored link, whether the link changes (the event first, then the upsert, which changes nothing for the same link), `guard`, a condition (with its
+ * values) every write also needs, and `video`, the shown video it already read (so both use the one read). `upsert`: the upsert's index in `statements`.
  */
 export async function youtubeStatements(database: D1Database, contactId: string, actor: { id: string; by?: string }, url: string, now: string,
-  options: { ifChanged?: boolean; guard?: { sql: string; values: unknown[] } } = {}): Promise<{ statements: D1PreparedStatement[]; upsert: number } | null> {
-  const video = await shownVideo(database, contactId);
+  options: { ifChanged?: boolean; guard?: { sql: string; values: unknown[] }; video?: ShownVideo } = {}): Promise<{ statements: D1PreparedStatement[]; upsert: number } | null> {
+  const video = options.video ?? await shownVideo(database, contactId);
   if (!video || video.status !== "done") return null;
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(actor.id).first<{ id: string }>();
   const guard = options.guard ? ` AND ${options.guard.sql}` : "", guardValues = options.guard?.values ?? [];

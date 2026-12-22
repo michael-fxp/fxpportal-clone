@@ -18,8 +18,8 @@ import { postEntries } from "../src/server/payments-ledger";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, youtubeNext } from "../src/server/shortlist";
 import {
-  CONTACT_QUERY_RESERVE, FORM_RATE_LIMIT, GRANDFATHER_CRON, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, YOUTUBE_FIRST, adminShortlistForm, adminShortlistFormRoute,
-  playerShortlistRoute, readShortlistForm, runShortlistGrandfather, shortlistFormAccess, shortlistNoticeHref,
+  CONTACT_QUERY_RESERVE, FORM_RATE_LIMIT, GRANDFATHER_CRON, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, VIDEO_CHANGED, YOUTUBE_FIRST, adminShortlistForm,
+  adminShortlistFormRoute, playerShortlistRoute, readShortlistForm, runShortlistGrandfather, shortlistFormAccess, shortlistNoticeHref,
 } from "../src/server/shortlist-form";
 import type { OwnContact } from "../src/server/own-contact";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
@@ -726,3 +726,79 @@ test("staff status at the grandfathering's cutover: the row and the done marker 
   } finally { await s.proxy.dispose(); }
 });
 type GrandfatherCountsOf = Awaited<ReturnType<typeof runShortlistGrandfather>>;
+
+/* ---------- Fix round 3 (final re-review of PR #721) ---------- */
+
+test("anonymise: an old guardian match to another account's contact never deletes that account's form, log or notices; the anonymised account's own form goes", async () => {
+  const s = await world();
+  try {
+    const db = s.database, OTHER: SeedState = "terms", OTHER_ACCOUNT = `seed-pay-${OTHER}`, OTHER_CONTACT = seedContactId(OTHER);
+    await db.batch(seedPlayerSql(OTHER, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-12-27" }).split(";\n").map(sql => sql.trim()).filter(Boolean).map(sql => db.prepare(sql)));
+    // B (ACCOUNT) owns CONTACT and submits; A (OTHER_ACCOUNT) has its own contact and form, and an old registration on CONTACT (a guardian match).
+    await db.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES (?, ?, 'test'), (?, ?, 'test')").bind(ACCOUNT, CONTACT, OTHER_ACCOUNT, OTHER_CONTACT).run();
+    assert.equal((await s.route("PUT", VALID)).status, 200);
+    await db.prepare("UPDATE onboarding_submissions SET ghl_contact_id = ? WHERE id = ?").bind(CONTACT, seedSubmissionId(OTHER)).run();
+    await db.prepare("INSERT INTO shortlist_forms(contact_id, account_id, answers_json, submitted_at, updated_at, updated_by) VALUES (?, ?, '{}', 'x', 'x', 'x')").bind(OTHER_CONTACT, OTHER_ACCOUNT).run();
+    await db.prepare("INSERT INTO shortlist_form_events(id, contact_id, at, actor_user_id, kind, detail_json) VALUES ('e-a', ?, 'x', ?, 'submitted', '{}')").bind(OTHER_CONTACT, OTHER_ACCOUNT).run();
+    await db.prepare("INSERT INTO notifications(id, account_id, kind, title, body, href, created_at) VALUES ('n-a', 'admin-1', ?, 't', 'b', ?, 'x')").bind(SHORTLIST_NOTICE_KIND, shortlistNoticeHref(OTHER_CONTACT)).run();
+    const of = async (contactId: string) => [
+      await count(db, "SELECT COUNT(*) n FROM shortlist_forms WHERE contact_id = ?", contactId), await count(db, "SELECT COUNT(*) n FROM shortlist_form_events WHERE contact_id = ?", contactId),
+      await count(db, "SELECT COUNT(*) n FROM notifications WHERE kind = ? AND href = ?", SHORTLIST_NOTICE_KIND, shortlistNoticeHref(contactId)),
+    ];
+    assert.deepEqual(await of(CONTACT), [1, 1, 2], "B's form, its submitted event and one notice per active admin");
+    await db.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('del-a', ?, 'open', '2026-12-22T09:00:00Z')").bind(OTHER_ACCOUNT).run();
+    await anonymisePlayer({ database: db, files: s.files, now: () => NOW }, "del-a", ADMIN);
+    assert.deepEqual(await of(CONTACT), [1, 1, 2], "B's form, log and notices stay");
+    assert.deepEqual(await of(OTHER_CONTACT), [0, 0, 0], "A's own form, log and notice are gone");
+  } finally { await s.proxy.dispose(); }
+});
+
+/**
+ * A database whose next `batch` after the save (or grandfather) builds its form insert first runs `change`: a statement-level fake of a write landing between the save's reads
+ * and its batch.
+ */
+function changeBeforeBatch(database: D1Database, change: () => Promise<unknown>): D1Database {
+  let armed = false, fired = false;
+  return {
+    prepare: (sql: string) => { if (sql.includes("INSERT INTO shortlist_forms")) armed = true; return database.prepare(sql); },
+    batch: async (statements: D1PreparedStatement[]) => { if (armed && !fired) { fired = true; await change(); } return database.batch(statements); },
+  } as unknown as D1Database;
+}
+const changedRows = async (db: D1Database) => [
+  await count(db, "SELECT COUNT(*) n FROM shortlist_forms"), await count(db, "SELECT COUNT(*) n FROM shortlist_form_events"),
+  await count(db, "SELECT COUNT(*) n FROM notifications WHERE kind = ?", SHORTLIST_NOTICE_KIND), await count(db, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"),
+  await count(db, "SELECT COUNT(*) n FROM player_video_youtube"),
+];
+
+test("save: a replacement video that arrives between the save's read and its batch gives 409 (Reload) and changes nothing", async () => {
+  const s = await world();
+  try {
+    const db = s.database, at = new Date(NOW + 60_000).toISOString();
+    const replace = () => db.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v2', ?, 'Made Up', 'done', ?, ?)").bind(CONTACT, at, at).run();
+    const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", VALID), { ...s.deps, database: changeBeforeBatch(db, replace) }, s.player);
+    assert.deepEqual([response.status, (await response.json() as { error: string }).error], [409, VIDEO_CHANGED]);
+    assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1], "no form, event, notice or #701 event; only v1's link");
+    assert.equal(await readYoutubeOf(db, "v1"), STEP_LINK, "the old video's link is unchanged");
+    assert.equal(await count(db, "SELECT COUNT(*) n FROM player_video_youtube WHERE video_id = 'v2'"), 0);
+    const admin = await adminShortlistFormRoute(request(`/api/players/${CONTACT}/shortlist`, "PUT", VALID), { ...s.deps, database: changeBeforeBatch(db, () => db.prepare("UPDATE player_videos SET created_at = ? WHERE id = 'v1'").bind(new Date(NOW + 120_000).toISOString()).run()) }, ADMIN, CONTACT);
+    assert.equal(admin.status, 409, "the admin's edit too, when the shown video changes under it");
+    assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("ownership inside the write: a contact moved to another account between the read and the batch never gets a row under its old owner (save and grandfathering)", async () => {
+  const s = await world();
+  try {
+    const db = s.database;
+    const move = () => db.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('p-owner', ?, 'test')").bind(CONTACT).run();
+    await db.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('p-owner','Owner','owner@example.test','player','active',1,0)").run();
+    const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", VALID), { ...s.deps, database: changeBeforeBatch(db, move) }, s.player);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1], "nothing written");
+    assert.equal(await readYoutubeOf(db, "v1"), STEP_LINK);
+    await db.prepare("DELETE FROM player_account_contacts WHERE account_id = 'p-owner'").run();
+    const run = await noNetwork(() => runShortlistGrandfather({ ...s.deps, database: changeBeforeBatch(db, move) }));
+    assert.deepEqual([run.shortlistGrandfatherChecked, run.shortlistGrandfathered], [1, 0], "checked under the old owner, not written");
+    assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1]);
+  } finally { await s.proxy.dispose(); }
+});

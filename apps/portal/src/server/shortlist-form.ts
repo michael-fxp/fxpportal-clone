@@ -18,10 +18,10 @@ import { copiedProfile } from "./ghl-copy";
 import { readOnlyRefusal } from "./migrated-access";
 import { withinRateLimit } from "./onboarding";
 import type { OwnContact } from "./own-contact";
-import { accountForContact, readLiveState } from "./player-stage";
+import { ACCOUNT_FOR_CONTACT_SQL, accountForContact, readLiveState } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
-import { GRANDFATHER_DONE_KEY, contactYoutube, shortlistEnabled, shortlistedBeforeForm, shownVideo, youtubeNext, youtubeStatements } from "./shortlist";
+import { GRANDFATHER_DONE_KEY, SHOWN_VIDEO_ID_SQL, contactYoutube, shortlistEnabled, shortlistedBeforeForm, shownVideo, youtubeNext, youtubeStatements } from "./shortlist";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 
@@ -135,16 +135,22 @@ export async function shortlistView(database: D1Database, contactId: string, acc
 export type SaveWho = { contactId: string; accountId: string; /** The account that pressed Save (an admin, a guardian, or the player). */ actorId: string; admin: boolean; playerName: string };
 /**
  * `submittedAt`: the stored first submit (from the row the batch wrote). `youtubeSynced`: the save also changed the #701 YouTube link (a finished portal video and a changed link).
- * 404: the batch wrote nothing, because the contact's row is another account's or the account was anonymised.
+ * 404: the batch wrote nothing, because the contact is another account's (or has another account's row) or the account was anonymised. 409: the batch wrote nothing, because
+ * the video the player sees changed after the save read it (a replacement arrived).
  */
 export type SaveResult = { ok: true; submittedAt: string; kind: "submitted" | "edited" | "admin_edited"; youtubeSynced: boolean }
-  | { ok: false; status: 400; errors: ShortlistErrors } | { ok: false; status: 404; error: string };
+  | { ok: false; status: 400; errors: ShortlistErrors } | { ok: false; status: 404 | 409; error: string };
 export const NOT_THIS_ACCOUNT = "This form is not open to this account.";
+export const VIDEO_CHANGED = "Your video changed. Reload the page.";
 
 /** A SQL condition with its values, in the order of its `?`. */
 type Condition = { sql: string; values: unknown[] };
 /** No form row of another account on the contact: a form is read and written only for the account that owns the contact (`accountForContact`). */
 const ownRow = (contactId: string, accountId: string): Condition => ({ sql: "NOT EXISTS (SELECT 1 FROM shortlist_forms o WHERE o.contact_id = ? AND o.account_id <> ?)", values: [contactId, accountId] });
+/** The contact is still `accountId`'s (`accountForContact`), read inside the write: a contact moved to another account before the write never gets a row under its old owner. */
+const ownsContact = (contactId: string, accountId: string): Condition => ({ sql: `(${ACCOUNT_FOR_CONTACT_SQL}) IS ?`, values: [contactId, contactId, accountId] });
+/** The video the player sees is still `videoId` (null: still none), read inside the write. */
+const shownVideoIs = (contactId: string, videoId: string | null): Condition => ({ sql: `(${SHOWN_VIDEO_ID_SQL}) IS ?`, values: [contactId, videoId] });
 /** The account was not anonymised (Privacy: `deletion_requests` with status `anonymised`; anonymise keeps the account's contact links and payments). */
 const notAnonymisedAccount = (accountId: string): Condition => ({ sql: "NOT EXISTS (SELECT 1 FROM deletion_requests d WHERE d.status = 'anonymised' AND d.account_id = ?)", values: [accountId] });
 /** No account linked to the contact (its login link or a registration) was anonymised: anonymising one of them blanked the contact's copy too. */
@@ -187,19 +193,21 @@ function detailExpression(who: SaveWho, videoId: string | null, fields: readonly
  * submit: if so, the admins' bell notice and a `submitted` event; else an `edited` event. Then the row (`submitted_at` set once and kept), and the #701 YouTube link when the
  * contact's shown video is finished: that write also decides inside the batch, against the stored link, so two overlapping saves end with the form and #701 holding the same link.
  * An older player with no portal video keeps the link in the answers only (`youtubeSynced` false: no #701 claim). An admin's save is `admin_edited` and sends no notice.
- * Every write needs the contact's row to be this account's (or none) and the account not anonymised; otherwise the batch writes nothing (404). No GHL call. Two racing first
- * saves give one notice per admin and one `submitted` event.
+ * Every write needs the contact to be this account's (`accountForContact`, with no row of another account) and the account not anonymised, else the batch writes nothing (404),
+ * and the video the player sees to be the one the save read, else nothing (409: a replacement arrived; the form, its event and the #701 link stay on one video). No GHL call.
+ * Two racing first saves give one notice per admin and one `submitted` event.
  */
 export async function saveShortlistForm(deps: Deps, who: SaveWho, body: unknown): Promise<SaveResult> {
   const parsed = parseShortlistAnswers(body);
   if (!parsed.ok) return { ok: false, status: 400, errors: parsed.errors };
   const database = deps.database, at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
   const [before, video] = await Promise.all([readShortlistForm(database, who.contactId, who.accountId), shownVideo(database, who.contactId)]);
-  const done = video?.status === "done" ? video : null, guard = all(ownRow(who.contactId, who.accountId), notAnonymisedAccount(who.accountId));
+  const sameVideo = shownVideoIs(who.contactId, video?.id ?? null), done = video?.status === "done" ? video : null;
+  const guard = all(ownsContact(who.contactId, who.accountId), ownRow(who.contactId, who.accountId), notAnonymisedAccount(who.accountId), sameVideo);
   const fields = changedFields(before && { ...before.answers, videoHighlight: done?.url || before.answers.videoHighlight }, answers);
   const detail = detailExpression(who, done?.id ?? null, fields, answers.videoHighlight);
   const actor = { id: who.accountId, ...(who.actorId !== who.accountId ? { by: who.actorId } : {}) };
-  const link = done ? await youtubeStatements(database, who.contactId, actor, answers.videoHighlight, at, { ifChanged: true, guard }) : null;
+  const link = done ? await youtubeStatements(database, who.contactId, actor, answers.videoHighlight, at, { ifChanged: true, guard, video: done }) : null;
   const decide = who.admin ? [eventStatement(database, who, at, "admin_edited", detail, guard)] : [
     noticeStatement(database, who, at, all(neverSubmitted(who.contactId), guard)),
     eventStatement(database, who, at, "submitted", detail, all(neverSubmitted(who.contactId), guard)),
@@ -212,9 +220,10 @@ export async function saveShortlistForm(deps: Deps, who: SaveWho, body: unknown)
       updated_at = excluded.updated_at, updated_by = excluded.updated_by WHERE shortlist_forms.account_id = excluded.account_id RETURNING submitted_at`)
       .bind(who.contactId, who.accountId, JSON.stringify(answers), at, at, who.actorId, ...guard.values),
     ...(link?.statements ?? []),
+    database.prepare(`SELECT ${sameVideo.sql} AS same`).bind(...sameVideo.values),
   ]);
   const row = (results[decide.length].results as { submitted_at: string | null }[])[0];
-  if (!row) return { ok: false, status: 404, error: NOT_THIS_ACCOUNT };
+  if (!row) return (results.at(-1)?.results as { same: number }[])[0]?.same ? { ok: false, status: 404, error: NOT_THIS_ACCOUNT } : { ok: false, status: 409, error: VIDEO_CHANGED };
   const youtubeSynced = !!link && !!results[decide.length + 1 + link.upsert].meta.changes;
   return { ok: true, submittedAt: row.submitted_at ?? at, kind: who.admin ? "admin_edited" : results[1].meta.changes ? "submitted" : "edited", youtubeSynced };
 }
@@ -222,7 +231,7 @@ export async function saveShortlistForm(deps: Deps, who: SaveWho, body: unknown)
 /* ---------- Routes ---------- */
 
 const saved = (result: SaveResult) => result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind, youtubeSynced: result.youtubeSynced })
-  : result.status === 400 ? answer({ error: "Check the fields marked in the form.", errors: result.errors }, 400) : answer({ error: result.error }, 404);
+  : result.status === 400 ? answer({ error: "Check the fields marked in the form.", errors: result.errors }, 400) : answer({ error: result.error }, result.status);
 const ownCvUrl = async (database: D1Database, contactId: string, player: GhlPlayerDetail) => ((await readCv(database, contactId).catch(() => null))?.status === "approved" ? CV_OWN_FILE : player.cvUrl);
 
 /**
@@ -361,7 +370,7 @@ async function grandfatherOne(deps: Deps, contactId: string): Promise<boolean> {
   if (!(await shortlistedBeforeForm(database, contactId, accountId, videoUrl))) return false;
   const at = new Date((deps.now ?? Date.now)()).toISOString(), profile = await copiedProfile(database, contactId).catch(() => undefined);
   const answers = shortlistPrefill(await shortlistSources(database, contactId, accountId, profile));
-  const allowed = all(notAnonymisedAccount(accountId), notAnonymisedContact(contactId));
+  const allowed = all(ownsContact(contactId, accountId), notAnonymisedAccount(accountId), notAnonymisedContact(contactId));
   const [inserted] = await database.batch([
     database.prepare(`INSERT INTO shortlist_forms (contact_id, account_id, answers_json, submitted_at, grandfathered_at, updated_at, updated_by)
       SELECT ?, ?, ?, NULL, ?, ?, 'shortlist-grandfather' WHERE ${allowed.sql} ON CONFLICT(contact_id) DO NOTHING`).bind(contactId, accountId, JSON.stringify(answers), at, at, ...allowed.values),
@@ -371,16 +380,17 @@ async function grandfatherOne(deps: Deps, contactId: string): Promise<boolean> {
   return !!inserted.meta.changes;
 }
 
-/** The anonymise statements for one account and its contacts: the events, the form rows and the admins' bell notices about them. */
-export function shortlistPrivacyStatements(database: D1Database, accountId: string, contactIds: readonly string[]): D1PreparedStatement[] {
-  const marks = contactIds.map(() => "?").join(",");
+/**
+ * The anonymise statements for one account: its own form rows (`account_id`), their events and the admins' bell notices about them, found from those rows inside the batch, so
+ * they run before the rows go. Never by contact: an old guardian match can link the account to a contact another account owns, and that owner's form stays. The notice's link is
+ * `shortlistNoticeHref` built in SQL; contact IDs are URL-safe (GHL IDs), so `encodeURIComponent` leaves them as they are.
+ */
+export function shortlistPrivacyStatements(database: D1Database, accountId: string): D1PreparedStatement[] {
+  const forms = "SELECT contact_id FROM shortlist_forms WHERE account_id = ?";
   return [
-    ...(contactIds.length ? [database.prepare(`DELETE FROM shortlist_form_events WHERE contact_id IN (${marks})`).bind(...contactIds)] : []),
-    database.prepare("DELETE FROM shortlist_form_events WHERE contact_id IN (SELECT contact_id FROM shortlist_forms WHERE account_id = ?)").bind(accountId),
-    ...(contactIds.length ? [
-      database.prepare(`DELETE FROM shortlist_forms WHERE contact_id IN (${marks})`).bind(...contactIds),
-      database.prepare(`DELETE FROM notifications WHERE kind = '${SHORTLIST_NOTICE_KIND}' AND href IN (${marks})`).bind(...contactIds.map(shortlistNoticeHref)),
-    ] : []),
+    database.prepare(`DELETE FROM shortlist_form_events WHERE contact_id IN (${forms})`).bind(accountId),
+    database.prepare(`DELETE FROM notifications WHERE kind = ? AND href IN (SELECT '/players/' || contact_id || '?open=shortlist#shortlist' FROM shortlist_forms WHERE account_id = ?)`)
+      .bind(SHORTLIST_NOTICE_KIND, accountId),
     database.prepare("DELETE FROM shortlist_forms WHERE account_id = ?").bind(accountId),
   ];
 }
