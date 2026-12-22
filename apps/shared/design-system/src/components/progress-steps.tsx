@@ -44,7 +44,7 @@ export function ProgressSteps({ steps, current, error = false, label = "Progress
   onSelect?: (index: number) => void;
   canSelect?: (index: number) => boolean;
   size?: "default" | "compact";
-  /** `auto`: a row, a vertical list below 760px. `vertical`: a vertical list at every width. `horizontal`: equal columns at every width, scrolling sideways on narrow screens. */
+  /** `auto`: a row, a vertical list below 760px. `vertical`: a vertical list at every width. `horizontal`: equal columns at every width; at 640px and below the stops wrap, 3 to a row, instead of scrolling sideways. */
   orientation?: "auto" | "vertical" | "horizontal";
 }) {
   const states = given ?? progressStepStates(steps.length, current, error);

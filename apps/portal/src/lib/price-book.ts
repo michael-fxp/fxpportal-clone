@@ -53,6 +53,16 @@ export const modeLabel = (mode: string) => MODE_OPTIONS.find(option => option.va
 export type CurrencyMode = { currency: string; mode: PriceMode; updatedAt: string; updatedBy: string | null };
 /** One row's fixed amounts in one currency (minor units), as the admin page shows them. */
 export type FixedPrice = { rowId: string; currency: string; fullMinor: number; firstMinor: number; secondMinor: number; updatedAt: string; updatedBy: string | null };
+/**
+ * Issue #705: what the closer form's price strip may know of a fixed price: a Price Book row's full price in one currency that is switched to fixed. No admin name or date goes to
+ * the closer's browser.
+ */
+export type FormFixedPrice = Pick<FixedPrice, "rowId" | "currency" | "fullMinor">;
+/** The fixed full prices the closer form gets: those of its own rows, in the currencies switched to fixed now. */
+export function formFixedPrices(rows: readonly Pick<PriceRow, "id">[], modes: readonly CurrencyMode[], fixed: readonly FixedPrice[]): FormFixedPrice[] {
+  const ids = new Set(rows.map(row => row.id)), switched = new Set(modes.filter(item => item.mode === "fixed").map(item => item.currency));
+  return fixed.filter(item => ids.has(item.rowId) && switched.has(item.currency)).map(({ rowId, currency, fullMinor }) => ({ rowId, currency, fullMinor }));
+}
 /** "GBP 1,400" or "GBP 1,399.50", like `bookEuro`. */
 export function bookMoney(minor: number, currency: string): string {
   const units = minor / 100;

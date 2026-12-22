@@ -1,5 +1,5 @@
 "use client";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 import { Checkbox } from "./checkbox";
 import { Icon } from "./icons";
@@ -20,6 +20,10 @@ export type SelectionDropdownProps = {
   help?: string | null; placeholder?: string; error?: string;
   /** Issue #334: where the value came from ("from application"), shown as a small tag after the label. */
   source?: string;
+  /** Issue #705: a note at the end of the label row (the passport counter "2 / 5 max"). */
+  labelAside?: ReactNode;
+  /** Issue #705: a small tag after an option's label in the menu, by value (the EU tag on EU passports). Not shown on the chosen chips. */
+  optionTags?: Readonly<Record<string, string>>;
   value?: string | string[]; defaultValue?: string | string[];
   onChange?: (value: string | string[]) => void;
   /** Values that cannot be picked right now (for example the primary position in a secondary list). */
@@ -46,7 +50,7 @@ export type SelectionDropdownProps = {
 const toList = (value: string | string[] | undefined) => (Array.isArray(value) ? value : value ? [value] : []);
 
 /** Radio or checkbox dropdown with removable chips, on the shadcn/Radix Popover. `onChange` gets a string (single) or a fresh string array (multiple). */
-export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabledReasons = {}, chipTags = [], selectionCount, disabled = false, searchable = false, source, className }: SelectionDropdownProps) {
+export function SelectionDropdown({ label, options, id: idProp, name, multiple = false, maxSelections = 3, required = false, help = "", placeholder, error = "", value, defaultValue, onChange, disabledValues = [], disabledReasons = {}, chipTags = [], selectionCount, disabled = false, searchable = false, source, labelAside, optionTags, className }: SelectionDropdownProps) {
   const generated = useId(), id = idProp || "selection-" + generated.replaceAll(":", "");
   const items = normalizeOptions(options), limit = Math.max(1, Number(maxSelections) || 3);
   const shown = placeholder ?? (multiple ? "Select options" : "Select an option");
@@ -89,7 +93,9 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
   return (
     <Popover open={open && !disabled} onOpenChange={next => { setOpen(next); if (!next) setQuery(""); }}>
       <div className={cx("fxp-selection", disabled && "is-disabled", className)} ref={root}>
-        <Label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}{source && <SourceTag>{source}</SourceTag>}</Label>
+        {labelAside
+          ? <div className="fxp-selection__head"><Label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}{source && <SourceTag>{source}</SourceTag>}</Label><span className="fxp-selection__aside">{labelAside}</span></div>
+          : <Label className="fxp-selection__label" id={id + "-label"} htmlFor={id}>{label}{required ? " *" : ""}{source && <SourceTag>{source}</SourceTag>}</Label>}
         <PopoverAnchor asChild>
           <div className="fxp-selection__control">
             <PopoverTrigger asChild>
@@ -136,7 +142,7 @@ export function SelectionDropdown({ label, options, id: idProp, name, multiple =
             const reason = checked ? "" : disabledReasons[item.value] ?? "";
             if (multiple) {
               return [heading,
-                <Checkbox key={item.value} compact id={id + "-option-" + position} label={item.label} description={reason || undefined} value={item.value} checked={checked} disabled={disabled}
+                <Checkbox key={item.value} compact id={id + "-option-" + position} label={optionTags?.[item.value] ? <>{item.label}<span className="fxp-selection__tag">{optionTags[item.value]}</span></> : item.label} description={reason || undefined} value={item.value} checked={checked} disabled={disabled}
                   aria-disabled={reason ? true : undefined} data-selection-option="true" wrapperClassName={cx("fxp-selection__option", checked && "is-selected", reason && "is-blocked")}
                   onChange={event => { if (!reason) commit(event.target.checked ? [...selected, item.value] : selected.filter(other => other !== item.value)); }} />];
             }

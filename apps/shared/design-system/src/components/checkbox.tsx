@@ -32,10 +32,11 @@ export type CheckboxGroupProps = {
   source?: string;
   /** Optional note aligned to the right of the legend row (for example "One list per closer"). */
   aside?: ReactNode;
-  /** `cards` frames each option in a bordered tile that highlights when checked. */
-  variant?: "default" | "cards";
-  /** Fixed desktop column count (`2`, `3`, `4`, collapsing to 2 columns on small screens); default `"auto"` keeps the auto-fill grid. */
-  columns?: "auto" | 2 | 3 | 4;
+  /** `cards` frames each option in a bordered tile that highlights when checked. Issue #705: `tiles` is a one-line tile with the label first and the tick at its end, gold edge
+   * when ticked, for choices that are scanned fast (target regions, what it is for); it does not take the room of a description. */
+  variant?: "default" | "cards" | "tiles";
+  /** Fixed desktop column count (`1`, `2`, `3`, `4`, collapsing to 2 columns on small screens, or 1 for `1`); default `"auto"` keeps the auto-fill grid. */
+  columns?: "auto" | 1 | 2 | 3 | 4;
   className?: string;
 };
 
@@ -46,7 +47,7 @@ export type CheckboxGroupProps = {
 export function CheckboxGroup({ label, options, value, onChange, name, required = false, help = "", error = "", disabledValues = [], source, aside, variant = "default", columns = "auto", className }: CheckboxGroupProps) {
   const generated = useId(), id = "checkboxes-" + generated.replaceAll(":", "");
   return (
-    <fieldset id={id} className={cx("choice-field fxp-checkbox-group", columns !== "auto" && `fxp-checkbox-group--cols-${columns}`, variant === "cards" && "fxp-checkbox-group--cards", !!error && "is-error", className)} aria-describedby={`${id}-help ${id}-error`}>
+    <fieldset id={id} className={cx("choice-field fxp-checkbox-group", columns !== "auto" && `fxp-checkbox-group--cols-${columns}`, variant === "cards" && "fxp-checkbox-group--cards", variant === "tiles" && "fxp-checkbox-group--tiles", !!error && "is-error", className)} aria-describedby={`${id}-help ${id}-error`}>
       <legend>
         {aside ? (
           <span className="fxp-checkbox-group__legend-row">
@@ -57,7 +58,7 @@ export function CheckboxGroup({ label, options, value, onChange, name, required 
       </legend>
       <div className="fxp-checkbox-group__options">
         {options.map(option => (
-          <Checkbox key={option.value} compact={variant !== "cards"} name={name} value={option.value} label={option.label} description={option.description} checked={value.includes(option.value)} disabled={disabledValues.includes(option.value)}
+          <Checkbox key={option.value} compact={variant === "default"} name={name} value={option.value} label={option.label} description={option.description} checked={value.includes(option.value)} disabled={disabledValues.includes(option.value)}
             aria-invalid={error ? true : undefined} onChange={event => onChange(option.value, event.target.checked)} />
         ))}
       </div>

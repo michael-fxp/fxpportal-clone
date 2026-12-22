@@ -22,7 +22,7 @@ export type ModalTone = "brand" | "success" | "danger" | "info";
  * With `aside` the body is two panes, after the back of a Trello card (plan 0089): the children on the left, the aside on the right on a tinted surface, under a header that stays put.
  * Each pane scrolls on its own on desktop; under 760px they stack, aside below, and the modal scrolls as one. Use `size="2xl"` and `ModalSection` for the parts of each pane.
  */
-export function Modal({ open, onClose, title, description,  size = "md", footer, footerAlign, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, layout = "default", onOpenAutoFocus, children }: {
+export function Modal({ open, onClose, title, description,  size = "md", footer, footerAlign, eyebrow, aside, asideLabel, className, headerTools, truncateTitle = false, layout = "default", fullOnNarrow = false, onOpenAutoFocus, children }: {
   open: boolean; onClose: () => void; title: string; description?: ReactNode;
   /** No longer drawn (the header has no featured icon); kept so `ConfirmModal` can pick its confirm button from it. */
   tone?: ModalTone; size?: "md" | "lg" | "xl" | "2xl" | "full";
@@ -44,13 +44,15 @@ export function Modal({ open, onClose, title, description,  size = "md", footer,
   truncateTitle?: boolean;
   /** `panel` (plan 0106): an issue panel's type scale, with a larger title, a muted description, roomier padding and a subtle edge in dark theme. Pair with `ModalSection variant="plain"`. */
   layout?: "default" | "panel";
+  /** Issue #705: under 760px the modal fills the screen (no margin or rounded corners), its body scrolls and its footer stays at the bottom: an edit form on a phone. */
+  fullOnNarrow?: boolean;
   /** Runs as the dialog opens, before Radix moves focus to its first control (the close button). `event.preventDefault()` keeps Radix from doing that, so the handler can focus another control. */
   onOpenAutoFocus?: (event: Event) => void;
 }) {
   const split = aside !== undefined && aside !== null && aside !== false;
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose(); }}>
-      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split", layout === "panel" && "modal--panel", className)} overlayClassName="modal__backdrop" onOpenAutoFocus={onOpenAutoFocus} {...(description ? {} : { "aria-describedby": undefined })}>
+      <DialogContent className={cx("modal", `modal--${size}`, split && "modal--split", layout === "panel" && "modal--panel", fullOnNarrow && "modal--narrow-full", className)} overlayClassName="modal__backdrop" onOpenAutoFocus={onOpenAutoFocus} {...(description ? {} : { "aria-describedby": undefined })}>
         <div className="modal__panel">
           <div className="modal__header">
             <div className="modal__heading">

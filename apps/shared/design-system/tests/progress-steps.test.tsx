@@ -1,5 +1,6 @@
 // Markup checks for ProgressSteps. Run with `pnpm test` in this package.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -54,4 +55,12 @@ test("orientation horizontal adds the horizontal strip modifier while keeping de
   assert.match(html, /^<ol class="progress-steps progress-steps--horizontal" role="list" aria-label="Player progress">/);
   assert.match(html, /<span class="progress-step__description">Name and email<\/span>/);
   assert.equal(html.match(/aria-current="step"/g)?.length, 1);
+});
+
+test("the horizontal strip fits its card at every width: columns shrink (no 112px floor), and at 640px and below the stops wrap 3 to a row (issue #705)", () => {
+  const css = readFileSync(new URL("../src/styles/progress-steps.css", import.meta.url), "utf8");
+  const horizontal = css.match(/^\.progress-steps--horizontal\{[^}]*\}/m)?.[0] ?? "";
+  assert.match(horizontal, /grid-auto-columns:minmax\(0,1fr\)/);
+  assert.doesNotMatch(css, /progress-steps--horizontal\{[^}]*minmax\(1\d\dpx/, "no column width floor that makes six stops wider than a phone");
+  assert.match(css, /@media\(max-width:640px\)\{\s*\.progress-steps--horizontal\{[^}]*grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
 });

@@ -2,18 +2,11 @@ import { LETTER_VERSION_LABEL } from "./pathway";
 import type { LetterVersion } from "./pathway";
 
 /**
- * Issue #371: the Onboard Player form's four numbered sections that open and close (the owner's mockup), and which section each answer lives in, so a save with an
- * error in a closed section opens that section before focus moves to the first error. Consent is not here: it is always shown.
+ * Issue #371 and #705: the Onboard Player form's four numbered sections (always open), and which section each answer lives in, so the section header can count the errors of a
+ * save, also those in fields that sit in an Edit modal. Consent is not here: it is always shown and has no count.
  */
 export const SECTION_KEYS = ["player", "payment", "pathway", "letter"] as const;
 export type SectionKey = typeof SECTION_KEYS[number];
-export type OpenSections = Record<SectionKey, boolean>;
-
-/** Player and Payment setup open, Pathway and Acceptance Letter closed: the form starts short. */
-export const DEFAULT_OPEN: OpenSections = { player: true, payment: true, pathway: false, letter: false };
-
-export const allOpen = (open: OpenSections) => SECTION_KEYS.every(key => open[key]);
-export const setAll = (value: boolean): OpenSections => ({ player: value, payment: value, pathway: value, letter: value });
 
 const FIELDS: Record<SectionKey, readonly string[]> = {
   player: [
@@ -37,12 +30,8 @@ const SECTION_OF = new Map(SECTION_KEYS.flatMap(section => FIELDS[section].map(f
 /** The section an error key belongs to ("instalments.2.amount" reads as "instalments"); undefined for consent and unknown keys. */
 export const sectionOf = (key: string): SectionKey | undefined => SECTION_OF.get(key.split(".")[0]);
 
-/** The open state after a save with these errors: every section holding one opens, the others stay as they were. */
-export function openForErrors(open: OpenSections, errorKeys: Iterable<string>): OpenSections {
-  const next = { ...open };
-  for (const key of errorKeys) { const section = sectionOf(key); if (section) next[section] = true; }
-  return next;
-}
+/** Issue #705: how many fields of a section have an error ("instalments.1.amount" and "instalments.2.amount" count as two). Errors of no section (consent) count nowhere. */
+export const sectionErrorCount = (errors: Readonly<Record<string, string>>, section: SectionKey): number => Object.keys(errors).filter(key => errors[key] && sectionOf(key) === section).length;
 
 /** The Pathway section's tag: the letter version the verbal commitment gives, live. */
 export const pathwayTag = (version: LetterVersion) => `Letter: ${LETTER_VERSION_LABEL[version]}`;

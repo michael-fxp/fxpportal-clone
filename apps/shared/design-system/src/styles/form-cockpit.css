@@ -1,0 +1,121 @@
+/* Issue #705: the Onboard Player "call cockpit" pieces: legend asides, full-width segmented trays, single-choice tiles and list tiles, checkbox tiles, ordered chip toggles, the summary
+   grid, the read-only price strip and text preview, the section header action and error count, window cards, and the full-screen-on-a-phone modal. Theme tokens only, so light and
+   dark both work. It loads after form-section.css and theme.css, so a rule here wins an equal-specificity tie with theirs. */
+/* ds-allow-hardcode:start - the design system's type scale and control sizes are literal px in every stylesheet; these rules follow that scale */
+
+/* ChoiceGroup: a note at the end of the legend row (a chip, "Step 1", "Must be higher than window 1"). */
+.choice-field>legend:has(.choice-field__legend-row){width:100%}
+.choice-field__legend-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-1) var(--space-3);width:100%}
+.choice-field__aside{display:inline-flex;align-items:center;color:var(--muted);font-size:12px;font-weight:400;line-height:1.4}
+
+/* Segmented tray that shares the full width equally, and wraps on a phone. A struck option is disabled and crossed out. */
+.choice-field--segmented.choice-field--fill .choice-options{display:flex;width:100%}
+.choice-field--segmented.choice-field--fill .choice-item{flex:1 1 auto;min-width:0}
+.choice-field--segmented.choice-field--fill .choice-item .choice-option{display:flex;width:100%}
+.choice-field--segmented.choice-field--fill .choice-item .choice-content{justify-content:center;width:100%;text-align:center}
+.choice-field--segmented .choice-item--struck .choice-content{text-decoration:line-through;opacity:.55}
+.choice-field--segmented .choice-item--struck{cursor:not-allowed}
+
+/* Tiles: equal bordered tiles, 2 per row on a phone and 3 from 640px; list: one full-width tile per row. A chosen tile is gold, like a chosen segment. */
+.choice-field--tiles .choice-options,.choice-field--list .choice-options{display:grid;gap:var(--space-2);width:100%}
+.choice-field--tiles .choice-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+.choice-field--list .choice-options{grid-template-columns:minmax(0,1fr)}
+@media(min-width:640px){.choice-field--tiles .choice-options{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.choice-field--tiles .choice-item,.choice-field--list .choice-item{min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle);color:var(--ink);box-shadow:none}
+.choice-field--tiles .choice-item:hover,.choice-field--list .choice-item:hover{background:var(--surface-subtle);border-color:var(--muted)}
+.choice-field--tiles .choice-item:has(>.choice-option[data-state=checked]),.choice-field--list .choice-item:has(>.choice-option[data-state=checked]){background:var(--action);border-color:var(--action);color:var(--btn-primary-ink)}
+.choice-field--tiles .choice-item .choice-option,.choice-field--list .choice-item .choice-option{display:flex;width:100%}
+.choice-field--tiles .choice-item .choice-content,.choice-field--list .choice-item .choice-content{width:100%;min-height:44px;padding:var(--space-2) var(--space-3);border-radius:8px;box-sizing:border-box;font-size:14px;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.choice-field--tiles .choice-item .choice-content{justify-content:center;text-align:center}
+.choice-field--list .choice-item .choice-content{justify-content:flex-start;text-align:left}
+.choice-field--tiles .choice-item .choice-option:focus-visible>span,.choice-field--list .choice-item .choice-option:focus-visible>span{outline:2px solid var(--focus);outline-offset:2px}
+.choice-field--tiles .choice-item--struck .choice-content{text-decoration:line-through;opacity:.55}
+.choice-field--tiles.is-error .choice-options,.choice-field--list.is-error .choice-options{outline:1px solid var(--error);outline-offset:3px;border-radius:8px}
+
+/* CheckboxGroup tiles: a one-line bordered tile, label first, tick at the end, gold edge when ticked. */
+.fxp-checkbox-group--cols-1 .fxp-checkbox-group__options{grid-template-columns:minmax(0,1fr)}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox-group__options{gap:var(--space-2)}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox{flex-direction:row-reverse;justify-content:space-between;align-items:center;min-height:44px;margin:0;padding:var(--space-2) var(--space-3);gap:var(--space-2);border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle);color:var(--ink);font-size:14px;transition:background .15s,border-color .15s}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox:hover:not(:has(>input:disabled)){border-color:var(--muted)}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox:has(>input:checked){background:var(--gold-surface);border-color:var(--accent)}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox:has(>input:checked) .fxp-checkbox__label{color:var(--gold-text)}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox:has(>input:disabled){opacity:.6;cursor:not-allowed}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox:has(>input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox>input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;margin:0;border-radius:4px}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox>input[type=checkbox]:not(:checked){background-color:var(--surface);border-color:var(--line)}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox__copy{min-width:0;padding-top:0}
+.fxp-checkbox-group.fxp-checkbox-group--tiles .fxp-checkbox__label{font-size:14px;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.fxp-checkbox-group.fxp-checkbox-group--tiles.is-error .fxp-checkbox-group__options{outline:1px solid var(--error);outline-offset:3px;border-radius:8px}
+
+/* Ordered chip toggles: the chosen chip carries its place (1 is the primary, 2 and 3 the secondary) in a round badge. */
+.ds-chip-toggle--ordered{display:inline-flex;align-items:center;gap:var(--space-2)}
+.ds-chip-toggle__order{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:18px;height:18px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--gold-text);color:var(--surface);font-family:var(--font-mono);font-size:11px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.ds-chip-toggles--ordered .ds-chip-toggle{min-height:40px;border-radius:8px}
+.ds-chip-toggles--ordered .ds-chip-toggle:disabled{opacity:.5}
+
+/* Passport picker: counter at the end of the label row, and the EU tag in the menu. */
+.fxp-selection__head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--space-1) var(--space-3)}
+.fxp-selection__aside{color:var(--muted);font-family:var(--font-mono);font-size:12px;font-variant-numeric:tabular-nums;line-height:1.4}
+.fxp-selection__tag{display:inline-block;margin-left:var(--space-2);padding:0 6px;border:1px solid var(--chip-info-line);border-radius:4px;background:var(--chip-info-bg);color:var(--chip-info-fg);font-size:11px;font-weight:600;line-height:18px;vertical-align:middle}
+
+/* Section header: the action at the end of the row, and the error count chip after the title. */
+.form-section__action{display:flex;flex:none;align-items:center;gap:var(--space-2);margin-left:auto}
+.form-section__errors{margin-left:var(--space-1)}
+.form-section--card>.form-section__heading:has(.form-section__action){flex-wrap:wrap}
+@media(max-width:540px){.form-section--card>.form-section__heading:has(.form-section__action) .form-section__action{width:100%;margin-left:0}}
+
+/* Form group as a panel of its own (a window of the staircase); accent gives it a gold edge. */
+.form-group.form-group--card,.form-group+.form-group.form-group--card{align-content:start;padding:var(--space-4);border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle)}
+.form-group.form-group--accent{border-color:var(--accent);background:color-mix(in srgb,var(--gold-surface) 55%,var(--surface-subtle))}
+
+/* Summary grid: labels over values in a bordered panel. */
+.ds-summary-grid{min-width:0;border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle);overflow:hidden}
+.ds-summary-grid__list{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-4) var(--space-5);margin:0;padding:var(--space-4)}
+@media(min-width:560px){.ds-summary-grid__list--2,.ds-summary-grid__list--3,.ds-summary-grid__list--4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:900px){.ds-summary-grid__list--3{grid-template-columns:repeat(3,minmax(0,1fr))}.ds-summary-grid__list--4{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.ds-summary-grid__item{min-width:0;display:grid;align-content:start;gap:2px}
+.ds-summary-grid__item dt{margin:0;color:var(--text-secondary);font-size:12px;font-weight:500;line-height:1.4}
+.ds-summary-grid__item dd{margin:0;color:var(--ink);font-size:14px;font-weight:500;line-height:1.45;overflow-wrap:anywhere}
+.ds-summary-grid__item dd.fxp-figure{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.ds-summary-grid__item dd.ds-summary-grid__value--error{color:var(--error)}
+.ds-summary-grid__empty{color:var(--muted)}
+.ds-summary-grid__value--error .ds-summary-grid__empty{color:inherit}
+.ds-summary-grid__error{margin:0;color:var(--error);font-size:12px;line-height:1.4}
+.ds-summary-grid__footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-3);padding:var(--space-3) var(--space-4);border-top:1px solid var(--line)}
+.ds-summary-grid:has(.is-error){border-color:var(--error)}
+
+/* Action row: a control and its button on one quiet row. */
+.ds-action-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-3);min-height:44px;padding:var(--space-1) var(--space-3);border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle)}
+.ds-action-row__main{flex:1 1 12rem;min-width:0}
+.ds-action-row__action{flex:none}
+
+/* Card note: a labelled line of read-only text at the foot of a card. */
+.ds-card-note{display:grid;gap:var(--space-1);padding-top:var(--space-3);border-top:1px dashed var(--line)}
+.ds-card-note__text{margin:0;color:var(--text-secondary);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.ds-card-note__text strong{color:var(--ink);font-weight:600}
+
+/* Text preview: a long text read only, cut to a few lines. */
+.ds-text-preview{display:grid;gap:var(--space-1);min-width:0;padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle)}
+.ds-text-preview.is-error{border-color:var(--error)}
+.ds-text-preview__label{color:var(--text-secondary);font-size:12px;font-weight:500;line-height:1.4}
+.ds-text-preview__text{display:-webkit-box;margin:0;overflow:hidden;color:var(--ink);font-size:14px;line-height:1.5;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:var(--preview-lines,2);line-clamp:var(--preview-lines,2)}
+
+/* Price strip: the Price Book prices, read only, under the staircase. */
+.ds-price-strip{display:grid;gap:var(--space-1);padding:var(--space-3) var(--space-4);border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle)}
+.ds-price-strip__line{margin:0;color:var(--text-secondary);font-family:var(--font-mono);font-size:13px;line-height:1.7;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ds-price-strip__label{color:var(--text-secondary)}
+.ds-price-strip__price{color:var(--ink);font-weight:600}
+.ds-price-strip__price.is-chosen,.ds-price-strip__extra{color:var(--gold-text);font-weight:700}
+.ds-price-strip__dot{color:var(--muted)}
+.ds-price-strip__note{margin:0;color:var(--muted);font-size:12px;line-height:1.45}
+
+/* Modal that fills the screen on a phone: no margin or corner radius, the body scrolls, the footer stays at the bottom.
+   The height is the dynamic viewport (100dvh, 100vh for an older browser), so a phone's address bar cannot push the footer off screen. The panel has no bottom padding: the sticky
+   footer sits flush with the bottom edge and carries its own padding plus the home-indicator inset (the footer is opaque, so content scrolls under it, not through it). */
+@media(max-width:759px){
+  .modal.modal--narrow-full{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:100vh;max-height:100dvh;border-radius:0;border-width:0;background:var(--surface);overscroll-behavior:contain}
+  .modal--narrow-full>.modal__panel{display:flex;flex-direction:column;box-sizing:border-box;min-height:100%;padding:var(--space-4) var(--space-4) 0}
+  .modal--narrow-full .modal__body{flex:1 1 auto;min-height:0}
+  .modal--narrow-full .modal__footer{position:sticky;bottom:0;z-index:1;margin:var(--space-4) calc(var(--space-4) * -1) 0;padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:var(--surface)}
+}
+/* ds-allow-hardcode:end */

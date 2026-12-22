@@ -1,12 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActionStack, Alert, Button, Checkbox, CheckboxGroup, DatePicker, Dropdown, FormField, FormGroup, FormSection, Input, ListPicker, TextareaField, ToneChip } from "@fxp/design-system";
-import type { SectionToggle } from "./registration-player-section";
-import { DEFAULT_PATHWAY, LETTER_ANSWER_LIMITS, LETTER_LIMITS, NO_CASE_STUDY, ROUTES, storyPreselect, zoneOptions } from "@/lib/letter-fields";
+import { ActionStack, Alert, Button, Checkbox, CheckboxGroup, ChoiceGroup, DatePicker, Dropdown, FormField, FormSection, Input, SourceTag, SummaryGrid, TextPreview, TextareaField, ToneChip } from "@fxp/design-system";
+import type { SummaryItem } from "@fxp/design-system";
+import { EditModal, NO_MODAL } from "./edit-modal";
+import type { ModalControl } from "./edit-modal";
+import { sectionErrorCount } from "@/lib/onboarding-sections";
+import { DEFAULT_PATHWAY, LETTER_ANSWER_LIMITS, LETTER_LIMITS, NO_CASE_STUDY, ROUTES, routeLabel, storyPreselect, weekdayDate, zoneOptions } from "@/lib/letter-fields";
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
-import { GOAL_MOVES, GOAL_PURPOSES, LETTER_STRUGGLES, MAX_PURPOSES, OTHER, OTHER_MAX, KNOWN_STRUGGLES, STRUGGLES, TARGET_REGIONS, joinKeys, keyList, toggleKey } from "@/lib/player-goals";
+import { GOAL_MOVES, GOAL_PURPOSES, LETTER_STRUGGLES, MAX_PURPOSES, OTHER, OTHER_MAX, KNOWN_STRUGGLES, STRUGGLES, TARGET_REGIONS, keyList, toggleKey } from "@/lib/player-goals";
 import { FIX_GROUPS, LINE_MAX, struggleOptions } from "@/lib/line-library";
 import { FIX_GROUP_DEFAULT, OPENING_MAX, letterOpening } from "@/lib/letter-opening";
 import type { StruggleLine } from "@/lib/line-library";
@@ -27,7 +30,7 @@ export function countHelp(value: string, max: number, help = ""): string {
   return [count > max ? `${line} Shorten it to ${max} or fewer before you save.` : help, count > max ? "" : line].filter(Boolean).join(" ");
 }
 
-export function LetterSetupSection({ setup, errors, onChange, onDerived, today, lines, filled, callQuestion = "", storyPicked = "", unrecognisedPurposes = [], unrecognisedRegions = [], open, onOpenChange }: SectionToggle & {
+export function LetterSetupSection({ setup, errors, onChange, onDerived, today, lines, filled, callQuestion = "", storyPicked = "", unrecognisedPurposes = [], unrecognisedRegions = [], modal = NO_MODAL }: {
   setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; today: string;
   /** Issue #199: the Line library rows (the struggle picker offers the active ones). Without them, every struggle of `lib/struggles.ts`. */ lines?: readonly StruggleLine[];
   /** Issue #334: the form's path for values it works out (route, target country, pathway, letter opening, case study). Defaults to `onChange`. */ onDerived?: DeriveSetup;
@@ -36,13 +39,15 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
   /** Issue #455 PR 2: the lead's Preferred Region answers that name no region, shown under "Target regions"; never filled or saved. */ unrecognisedRegions?: readonly string[];
   /** Issue #334 (3.4): the player's pre-call question, shown read only; never stored. */ callQuestion?: string;
   /** Issue #334 (3.5): the player's pre-call story; it preselects the case study of that name. */ storyPicked?: string;
+  /** Issue #705: the Edit acceptance letter & route modal (the form opens it, also for an error in one of its fields). */ modal?: ModalControl;
 }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const source = (key: string) => (filled?.has(key) ? "from application" : undefined);
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const change = useRef<DeriveSetup>((patch, options) => onChange({ ...patch, ...options?.hard })), written = useRef(""), writtenOpening = useRef(""), suggested = useRef({ route: "", targetCountry: "" });
-  // Issue #334: the latest setup for the async case study answer, and the closer's own case study pick (it stands while it stays valid).
-  const latest = useRef(setup), closerStory = useRef("");
+  // Issue #334: the latest setup for the async case study answer, and the closer's own case study pick (it stands while it stays valid). Issue #705: a pick made in the modal is
+  // the closer's own only once the modal is saved; `storyBeforeModal` keeps the pick from before the modal's first pick, so Cancel puts it back.
+  const latest = useRef(setup), closerStory = useRef(""), storyBeforeModal = useRef<string | null>(null);
   useEffect(() => { change.current = onDerived ?? ((patch, options) => onChange({ ...patch, ...(options?.confirmOnChange ? { routeConfirmed: "" } : {}), ...options?.hard })); latest.current = setup; });
 
   // Route and target country: suggested from the country and the passports while the closer has not changed them (they still hold the last suggestion, or nothing).
@@ -100,73 +105,99 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
 
   const storyOptions = useMemo(() => [...(choices ?? []).map(story => ({ value: story.id, label: `${story.name}: ${story.text}${story.match ? "" : " (package default)"}` })), { value: NO_CASE_STUDY, label: "No case study" }], [choices]);
   const suggestion = suggested.current.route && setup.route === suggested.current.route ? "Suggested from the player's country and passport." : undefined;
+  const labelled = (key: string, label: string) => <>{label}{source(key) && <SourceTag>{source(key)}</SourceTag>}</>;
+  const caseStudyName = !setup.caseStudy ? "" : setup.caseStudy === NO_CASE_STUDY ? "No case study" : (choices ?? []).find(story => story.id === setup.caseStudy)?.name ?? setup.caseStudy;
+  const countryName = COUNTRIES.find(item => item.value === setup.targetCountry.toUpperCase())?.label ?? setup.targetCountry;
+  // The call notes the closer typed in the modal show here only when they hold something (or an error), so the strip stays one row for most calls.
+  const summary: SummaryItem[] = [
+    { key: "strategyCallOn", label: labelled("strategyCallOn", "Strategy call date"), value: setup.strategyCallOn ? weekdayDate(setup.strategyCallOn) : "", error: err("strategyCallOn") },
+    { key: "route", label: "Route", value: setup.route ? routeLabel(setup.route) : "", error: err("route") },
+    { key: "targetCountry", label: "Target country", value: setup.targetCountry ? countryName : "", error: err("targetCountry") },
+    { key: "caseStudy", label: labelled("caseStudy", "Case study"), value: caseStudyName, error: err("caseStudy") },
+    ...(setup.playingLevelDetail || err("playingLevelDetail") ? [{ key: "playingLevelDetail", label: labelled("playingLevelDetail", "Level detail"), value: setup.playingLevelDetail, error: err("playingLevelDetail") }] : []),
+    ...(setup.countriesTried || err("countriesTried") ? [{ key: "countriesTried", label: labelled("countriesTried", "Countries already tried"), value: setup.countriesTried, error: err("countriesTried") }] : []),
+    ...(setup.callAnswer || err("callAnswer") ? [{ key: "callAnswer", label: "Answer to the player's question", value: setup.callAnswer, error: err("callAnswer") }] : []),
+  ];
+  const confirmed = setup.routeConfirmed === "yes";
+  const pickStory = (value: string) => { storyBeforeModal.current ??= closerStory.current; closerStory.current = value; onChange({ caseStudy: value }); };
+  const letterModal: ModalControl = {
+    ...modal,
+    onSave: () => { storyBeforeModal.current = null; modal.onSave(); },
+    onCancel: () => { if (storyBeforeModal.current !== null) closerStory.current = storyBeforeModal.current; storyBeforeModal.current = null; modal.onCancel(); },
+  };
+  const edit = <Button type="button" variant="secondary" size="small" icon="edit" onClick={() => modal.onEdit("letter")}>Edit copy &amp; route</Button>;
   return (
-    <FormSection id="letter" {...LETTER_SECTION} tag={<ToneChip>{"Call notes & route"}</ToneChip>} collapsible open={open} onOpenChange={onOpenChange}>
-      <FormGroup title="Strategy call & goals">
-      <div className="wizard-grid">
-        <FormField label="Strategy call date" required error={err("strategyCallOn")} source={source("strategyCallOn")}>
-          <DatePicker name="strategyCallOn" value={setup.strategyCallOn} max={today} placeholder="Date of the call" onChange={value => onChange({ strategyCallOn: value })} />
-        </FormField>
-        <FormField label="Current level" required error={err("playingLevel")} source={source("playingLevel")}>
-          <Dropdown name="playingLevel" options={LEVEL_OPTIONS} placeholder="Choose the level" value={setup.playingLevel} onChange={value => onChange({ playingLevel: value })} />
-        </FormField>
-        {/* Issue #334 (3.2): no maxLength, so the pre-call playing history shows in full; the count shows and the save waits until it is 200 or fewer. */}
-        <FormField label="Level detail" wide error={err("playingLevelDetail")} source={source("playingLevelDetail")}
-          help={countHelp(setup.playingLevelDetail, LETTER_LIMITS.playingLevelDetail, "Optional. Shown in brackets, for example US college, NCAA Division II.")}>
-          <Input name="playingLevelDetail" value={setup.playingLevelDetail} placeholder="Optional" onChange={event => onChange({ playingLevelDetail: event.target.value })} />
-        </FormField>
-        {/* Issue #334 (3.3): from the pre-call page; prints on the letter under the player profile when not blank. */}
-        <FormField label="Countries already tried" wide error={err("countriesTried")} source={source("countriesTried")}
-          help={countHelp(setup.countriesTried, LETTER_ANSWER_LIMITS.countriesTried, "Optional. Prints on the letter as \u201cCountries you've already tried\u201d.")}>
-          <Input name="countriesTried" value={setup.countriesTried} placeholder="Optional" onChange={event => onChange({ countriesTried: event.target.value })} />
-        </FormField>
-      </div>
-      <GoalFields part="goal" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedPurposes={unrecognisedPurposes} />
+    <FormSection id="letter" {...LETTER_SECTION} card tag={<ToneChip>{"Call notes & route"}</ToneChip>} action={edit} errorCount={sectionErrorCount(errors, "letter")}>
+      <SummaryGrid items={summary} columns={4} aria-label="Call notes and route"
+        footer={(
+          <>
+            <div>
+              <Checkbox name="routeConfirmed" label="I confirmed the route, target country and case study with the player" checked={confirmed}
+                aria-invalid={err("routeConfirmed") ? true : undefined} onChange={event => onChange({ routeConfirmed: event.target.checked ? "yes" : "" })} />
+              {err("routeConfirmed") && <p className="field-error" role="alert">{err("routeConfirmed")}</p>}
+            </div>
+            {confirmed && <ToneChip tone="success">Confirmed</ToneChip>}
+          </>
+        )} />
       {/* Issue #334 (3.4): the player's question is read only and never stored; only the closer's answer prints, under "Your question from the call". */}
       {callQuestion && <Alert tone="info" title="The player asked">{callQuestion}</Alert>}
-      <FormField label="Your answer to the player's question" error={err("callAnswer")} wide
-        labelAside={`${setup.callAnswer.length}/${LETTER_ANSWER_LIMITS.callAnswer}`}
-        help={countHelp(setup.callAnswer, LETTER_ANSWER_LIMITS.callAnswer, "Optional. Prints on the letter under \u201cYour question from the call\u201d. Leave it blank to print nothing.")}>
-        <TextareaField bare counter={false} name="callAnswer" rows={3} value={setup.callAnswer} maxLength={LETTER_ANSWER_LIMITS.callAnswer} placeholder="Optional"
-          onChange={event => onChange({ callAnswer: event.target.value })} />
-      </FormField>
-      </FormGroup>
-      <FormGroup>
-        <GoalFields part="regions" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedRegions={unrecognisedRegions} />
-      </FormGroup>
-      <FormGroup title="Route & letter copy">
-      <FormField label="Letter opening" required wide error={err("letterOpening")}
-        labelAside={`${setup.letterOpening.length}/${OPENING_MAX}`}
-        help="Written from the goal and the struggles; it opens the letter under Your goal. Read it through and check the grammar of any words typed in the player's words. An edit is kept.">
-        <TextareaField bare counter={false} name="letterOpening" rows={5} value={setup.letterOpening} maxLength={OPENING_MAX} placeholder="Choose the move and what it's for first" onChange={event => onChange({ letterOpening: event.target.value })} />
-      </FormField>
-      {openingEdited && opening && (
-        <ActionStack notice={<Alert tone="info" title="The fields now give">{opening}</Alert>}>
-          <Button variant="secondary" type="button" onClick={() => onChange({ letterOpening: opening })}>Rewrite from the fields</Button>
-        </ActionStack>
-      )}
       <div className="wizard-grid">
-        <FormField label="Route" required error={err("route")} help={suggestion}>
-          <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value, routeConfirmed: "" })} />
-        </FormField>
-        <FormField label="Target country" required error={err("targetCountry")} help="Drives the window countdown.">
-          <Dropdown name="targetCountry" options={COUNTRIES} placeholder="Choose a country" value={setup.targetCountry} onChange={value => onChange({ targetCountry: value, routeConfirmed: "" })} />
-        </FormField>
-        <FormField label="Case study" required wide error={err("caseStudy")} source={source("caseStudy")} help={!setup.route || !setup.package ? "Choose the package and the route first." : choices && choices.length > 1 && !setup.caseStudy ? "Several stories match. Choose one." : undefined}>
-          <Dropdown name="caseStudy" options={storyOptions} placeholder="Choose a case study" value={setup.caseStudy} disabled={!choices} onChange={value => { closerStory.current = value; onChange({ caseStudy: value }); }} />
-        </FormField>
+        <TextPreview label="Letter opening" text={setup.letterOpening} placeholder="Choose the move and what it's for first" error={err("letterOpening")} />
+        <TextPreview label="Why this pathway" text={setup.pathway} placeholder="Why this pathway fits the player's goal" error={err("pathway")} />
       </div>
-      <div>
-        <Checkbox name="routeConfirmed" label="I confirmed the route, target country and case study with the player" checked={setup.routeConfirmed === "yes"}
-          aria-invalid={err("routeConfirmed") ? true : undefined} onChange={event => onChange({ routeConfirmed: event.target.checked ? "yes" : "" })} />
-        {err("routeConfirmed") && <p className="field-error" role="alert">{err("routeConfirmed")}</p>}
-      </div>
-      <FormField label="Why this pathway" required wide error={err("pathway")}
-        labelAside={`${setup.pathway.length}/${LETTER_LIMITS.pathway}`}
-        help="Written from the package and the route. Edit it to fit the player.">
-        <TextareaField bare counter={false} name="pathway" rows={3} value={setup.pathway} maxLength={LETTER_LIMITS.pathway} placeholder="Why this pathway fits the player's goal" onChange={event => onChange({ pathway: event.target.value })} />
-      </FormField>
-      </FormGroup>
+      <ChoiceGroup variant="tiles" label="Current level" name="playingLevel" required options={LEVEL_OPTIONS} value={setup.playingLevel} error={err("playingLevel")} source={source("playingLevel")} onChange={value => onChange({ playingLevel: value })} />
+      <GoalFields part="goal" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedPurposes={unrecognisedPurposes} />
+      <GoalFields part="regions" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedRegions={unrecognisedRegions} />
+      <EditModal id="letter" control={letterModal} size="xl" description="What prints on the letter and the route it names. Choosing the route or the target country again asks you to confirm them with the player.">
+        <div className="wizard-grid">
+          <FormField label="Strategy call date" required error={err("strategyCallOn")} source={source("strategyCallOn")}>
+            <DatePicker name="strategyCallOn" value={setup.strategyCallOn} max={today} placeholder="Date of the call" onChange={value => onChange({ strategyCallOn: value })} />
+          </FormField>
+          {/* Issue #334 (3.2): no maxLength, so the pre-call playing history shows in full; the count shows and the save waits until it is 200 or fewer. */}
+          <FormField label="Level detail" error={err("playingLevelDetail")} source={source("playingLevelDetail")}
+            help={countHelp(setup.playingLevelDetail, LETTER_LIMITS.playingLevelDetail, "Optional. Shown in brackets, for example US college, NCAA Division II.")}>
+            <Input name="playingLevelDetail" value={setup.playingLevelDetail} placeholder="Optional" onChange={event => onChange({ playingLevelDetail: event.target.value })} />
+          </FormField>
+          {/* Issue #334 (3.3): from the pre-call page; prints on the letter under the player profile when not blank. */}
+          <FormField label="Countries already tried" wide error={err("countriesTried")} source={source("countriesTried")}
+            help={countHelp(setup.countriesTried, LETTER_ANSWER_LIMITS.countriesTried, "Optional. Prints on the letter as \u201cCountries you've already tried\u201d.")}>
+            <Input name="countriesTried" value={setup.countriesTried} placeholder="Optional" onChange={event => onChange({ countriesTried: event.target.value })} />
+          </FormField>
+          {callQuestion && <div className="wide"><Alert tone="info" title="The player asked">{callQuestion}</Alert></div>}
+          <FormField label="Your answer to the player's question" error={err("callAnswer")} wide
+            labelAside={`${setup.callAnswer.length}/${LETTER_ANSWER_LIMITS.callAnswer}`}
+            help={countHelp(setup.callAnswer, LETTER_ANSWER_LIMITS.callAnswer, "Optional. Prints on the letter under \u201cYour question from the call\u201d. Leave it blank to print nothing.")}>
+            <TextareaField bare counter={false} name="callAnswer" rows={3} value={setup.callAnswer} maxLength={LETTER_ANSWER_LIMITS.callAnswer} placeholder="Optional"
+              onChange={event => onChange({ callAnswer: event.target.value })} />
+          </FormField>
+          <FormField label="Route" required error={err("route")} help={suggestion}>
+            <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value, routeConfirmed: "" })} />
+          </FormField>
+          <FormField label="Target country" required error={err("targetCountry")} help="Drives the window countdown.">
+            <Dropdown name="targetCountry" options={COUNTRIES} placeholder="Choose a country" value={setup.targetCountry} onChange={value => onChange({ targetCountry: value, routeConfirmed: "" })} />
+          </FormField>
+          <FormField label="Case study" required wide error={err("caseStudy")} source={source("caseStudy")} help={!setup.route || !setup.package ? "Choose the package and the route first." : choices && choices.length > 1 && !setup.caseStudy ? "Several stories match. Choose one." : undefined}>
+            <Dropdown name="caseStudy" options={storyOptions} placeholder="Choose a case study" value={setup.caseStudy} disabled={!choices} onChange={pickStory} />
+          </FormField>
+          <FormField label="Letter opening" required wide error={err("letterOpening")}
+            labelAside={`${setup.letterOpening.length}/${OPENING_MAX}`}
+            help="Written from the goal and the struggles; it opens the letter under Your goal. Read it through and check the grammar of any words typed in the player's words. An edit is kept.">
+            <TextareaField bare counter={false} name="letterOpening" rows={5} value={setup.letterOpening} maxLength={OPENING_MAX} placeholder="Choose the move and what it's for first" onChange={event => onChange({ letterOpening: event.target.value })} />
+          </FormField>
+          {openingEdited && opening && (
+            <div className="wide">
+              <ActionStack notice={<Alert tone="info" title="The fields now give">{opening}</Alert>}>
+                <Button variant="secondary" type="button" onClick={() => onChange({ letterOpening: opening })}>Rewrite from the fields</Button>
+              </ActionStack>
+            </div>
+          )}
+          <FormField label="Why this pathway" required wide error={err("pathway")}
+            labelAside={`${setup.pathway.length}/${LETTER_LIMITS.pathway}`}
+            help="Written from the package and the route. Edit it to fit the player.">
+            <TextareaField bare counter={false} name="pathway" rows={3} value={setup.pathway} maxLength={LETTER_LIMITS.pathway} placeholder="Why this pathway fits the player's goal" onChange={event => onChange({ pathway: event.target.value })} />
+          </FormField>
+        </div>
+      </EditModal>
     </FormSection>
   );
 }
@@ -182,36 +213,40 @@ function GoalFields({ part, setup, errors, onChange, lines, filled, unrecognised
   const purposes = keyList(setup.goalPurposes), regions = keyList(setup.targetRegions), struggles = keyList(setup.struggles);
   // Issue #199: the active Line library rows in sort order; a struggle already picked stays listed (and ticked) even when its row is now inactive.
   const struggleChoices = lines ? struggleOptions(lines, struggles) : struggles.includes(OTHER) ? KNOWN_STRUGGLES : STRUGGLES;
-  const list = (value: string | string[]) => joinKeys(Array.isArray(value) ? value : value ? [value] : []);
-  // Issue #371: the goal sits under "Strategy call & goals"; the regions and struggles are their own group.
+  // Issue #371: the goal sits under "Strategy call & goals"; the regions and struggles are their own group. Issue #705: all four are tiles (one per row for the move, ticks for the rest).
   if (part === "goal") return (
-      <div className="wizard-grid">
-        <FormField label="The move" required error={err("goalMove")} help="Goal, part 1: the move the player wants to make." source={source("goalMove")}>
-          <Dropdown name="goalMove" options={GOAL_MOVES} placeholder="Choose the move" value={setup.goalMove} onChange={value => onChange({ goalMove: value })} />
-        </FormField>
+    <div className="wizard-grid">
+      <div>
+        <ChoiceGroup variant="list" label="The move" name="goalMove" required options={GOAL_MOVES} value={setup.goalMove} helper="Goal, part 1: the move the player wants to make." error={err("goalMove")} source={source("goalMove")} onChange={value => onChange({ goalMove: value })} />
         {setup.goalMove === OTHER && (
           <FormField label="The move, in their words" required error={err("goalMoveOther")} source={source("goalMoveOther")}>
             <Input name="goalMoveOther" value={setup.goalMoveOther} maxLength={OTHER_MAX} onChange={event => onChange({ goalMoveOther: event.target.value })} />
           </FormField>
         )}
-        {/* Issue #455: a ListPicker, so a Next Move Purpose off the list shows the same "Unrecognised: pick from the list" note as positions and passports. */}
-        <ListPicker label="What it's for" name="goalPurposes" max={MAX_PURPOSES} required options={GOAL_PURPOSES} value={purposes} placeholder="Choose 1 or 2" unrecognised={unrecognisedPurposes}
-          help={`Goal, part 2. Choose 1 or ${MAX_PURPOSES}.`} error={err("goalPurposes")} source={source("goalPurposes")} onChange={value => onChange({ goalPurposes: list(value) })} />
+      </div>
+      <div>
+        {/* Issue #455: a Next Move Purpose off the list shows the same "Unrecognised: pick from the list" note as positions and passports. Issue #705: tick tiles; at the limit the others wait. */}
+        <CheckboxGroup variant="tiles" columns={1} label="What it's for" name="goalPurposes" required options={GOAL_PURPOSES} value={purposes}
+          aside={`${purposes.length} / ${MAX_PURPOSES} selected`} disabledValues={purposes.length >= MAX_PURPOSES ? GOAL_PURPOSES.map(option => option.value).filter(value => !purposes.includes(value)) : []}
+          help={`Goal, part 2. Choose 1 or ${MAX_PURPOSES}.`} error={err("goalPurposes")} source={source("goalPurposes")}
+          onChange={(value, checked) => onChange({ goalPurposes: toggleKey(setup.goalPurposes, value, checked) })} />
+        {unrecognisedPurposes.length > 0 && <Alert tone="warning" title="Unrecognised: pick from the list">Not on the list: {unrecognisedPurposes.join(", ")}.</Alert>}
         {purposes.includes(OTHER) && (
           <FormField label="What it's for, in their words" required error={err("goalPurposeOther")} source={source("goalPurposeOther")}>
             <Input name="goalPurposeOther" value={setup.goalPurposeOther} maxLength={OTHER_MAX} onChange={event => onChange({ goalPurposeOther: event.target.value })} />
           </FormField>
         )}
       </div>
+    </div>
   );
   return (
     <>
-      <CheckboxGroup label="Target regions" name="targetRegions" required columns={4} options={TARGET_REGIONS} value={regions}
-        help="Tick at least one." error={err("targetRegions")} source={source("targetRegions")} onChange={(value, checked) => onChange({ targetRegions: toggleKey(setup.targetRegions, value, checked) })} />
+      <CheckboxGroup variant="tiles" label="Target regions" name="targetRegions" required columns={2} options={TARGET_REGIONS} value={regions} aside="Tick at least one"
+        error={err("targetRegions")} source={source("targetRegions")} onChange={(value, checked) => onChange({ targetRegions: toggleKey(setup.targetRegions, value, checked) })} />
       {/* Issue #455 PR 2: the same note the list pickers show for an answer off the list. */}
       {unrecognisedRegions.length > 0 && <Alert tone="warning" title="Unrecognised: pick from the list">Not on the list: {unrecognisedRegions.join(", ")}.</Alert>}
-      <CheckboxGroup label="Struggles" name="struggles" columns={3} options={struggleChoices} value={struggles}
-        help={`Optional. The letter uses the first ${LETTER_STRUGGLES} in Line library order. For FXP only: the player never sees these labels.`} error={err("struggles")} source={source("struggles")}
+      <CheckboxGroup variant="tiles" label="Struggles" name="struggles" columns={2} options={struggleChoices} value={struggles} aside={"FXP only \u00b7 player never sees these labels"}
+        help={`Optional. The letter uses the first ${LETTER_STRUGGLES} in Line library order.`} error={err("struggles")} source={source("struggles")}
         onChange={(value, checked) => onChange({ struggles: toggleKey(setup.struggles, value, checked) })} />
       {struggles.includes(OTHER) && (
         <div className="wizard-grid">
