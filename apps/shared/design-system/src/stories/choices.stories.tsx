@@ -191,3 +191,24 @@ export const StartChoiceStory: Story = {
     await expect(canvas.getByRole("status")).toHaveTextContent("Chosen: blank");
   },
 };
+
+export const OrderedChips: Story = {
+  name: "ChipToggleGroup, ordered with reasons",
+  render: () => {
+    function Demo() {
+      const [value, setValue] = useState<string[]>(["CM", "ST"]);
+      const full = value.length >= 3;
+      const reasons = Object.fromEntries(positions.filter(code => !value.includes(code) && (full || (value.includes("GK") && code !== "GK") || (code === "GK" && value.length > 0))).map(code => [code, full ? "All 3 position slots are used. Remove one to pick another." : "A goalkeeper plays in goal only."]));
+      return <ChipToggleGroup label="Positions" ordered options={positions.map(code => ({ value: code, label: code }))} value={value} disabledReasons={reasons} onChange={setValue} />;
+    }
+    return <Demo />;
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole("button", { name: /^CM.*position 1/ })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(canvas.getByRole("button", { name: /^LW/ }));
+    await expect(canvas.getByRole("button", { name: /^LW.*position 3/ })).toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: /^CM/ }));
+    await expect(canvas.getByRole("button", { name: /^ST.*position 1/ })).toBeInTheDocument();
+  },
+};

@@ -28,6 +28,8 @@ import { openPortalDb } from "./portal-db";
 import { LETTER_SETUP, seedTestPriceList, validAnswers } from "./onboarding-fixtures";
 
 Object.assign(globalThis, { React });
+// Issue #705: the letter fields are in the Edit acceptance letter & route modal; an open modal renders its fields in place.
+const LETTER_OPEN = { editing: "letter" as const, onEdit: () => undefined, onSave: () => undefined, onCancel: () => undefined };
 
 /* Issue #334, PR A: the Closer onboarding form prefill from the Application and Pre-Call GHL fields, the lead reset and race guards, and the two new letter fields. */
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-18T02:00:00Z"), TODAY = "2026-11-18";
@@ -161,7 +163,7 @@ test("3.2 playing history fills the level detail in full; the form shows the cou
   assert.equal(lead.levelDetail, history, "in full, spaces collapsed");
   assert.equal(leadPrefill(contactOf({ [PLAYING_LEVEL_FIELD_ID]: "Sunday league" }), FIELDS).levelDetail, "Sunday league", "no history: the level text fallback stays");
   const setup = { ...emptySetup(), ...LETTER_SETUP, playingLevelDetail: history };
-  const html = renderToStaticMarkup(createElement(LetterSetupSection, { setup, errors: {}, onChange: () => undefined, today: TODAY }));
+  const html = renderToStaticMarkup(createElement(LetterSetupSection, { setup, errors: {}, onChange: () => undefined, today: TODAY, modal: LETTER_OPEN }));
   const input = html.match(/<input[^>]*name="playingLevelDetail"[^>]*>/)?.[0] ?? "";
   assert.ok(input && !/maxLength/i.test(input), "no maxLength: the whole prefill shows");
   assert.ok(html.includes(`${history.length} of 200 characters. Shorten it to 200 or fewer before you save.`));
@@ -212,12 +214,12 @@ test("3.3 and 3.4: countries tried and the closer's answer are checked, saved wi
 
 test("3.4 the call question shows read only above the closer's answer; without a question only the answer field shows", () => {
   const setup = { ...emptySetup(), ...LETTER_SETUP };
-  const html = renderToStaticMarkup(createElement(LetterSetupSection, { setup, errors: {}, onChange: () => undefined, today: TODAY, callQuestion: "Will I need an agent?" }));
+  const html = renderToStaticMarkup(createElement(LetterSetupSection, { setup, errors: {}, onChange: () => undefined, today: TODAY, callQuestion: "Will I need an agent?", modal: LETTER_OPEN }));
   const question = html.indexOf("The player asked"), answer = html.indexOf('name="callAnswer"');
   assert.ok(question > 0 && answer > question, "the question, then the answer field");
   assert.ok(html.includes("Will I need an agent?"));
   assert.ok(!/<(input|textarea)[^>]*Will I need an agent/.test(html), "the question is not a form value");
-  const none = renderToStaticMarkup(createElement(LetterSetupSection, { setup, errors: {}, onChange: () => undefined, today: TODAY }));
+  const none = renderToStaticMarkup(createElement(LetterSetupSection, { setup, errors: {}, onChange: () => undefined, today: TODAY, modal: LETTER_OPEN }));
   assert.ok(!none.includes("The player asked") && none.includes('name="callAnswer"'));
 });
 
@@ -310,12 +312,22 @@ test("13. R2 §2.1: each field filled from the lead shows a small \"from applica
     filled: new Set(["firstName", "country", "passports", "positions", "whatsappNational"]) }));
   const tag = '<span class="ds-tone-chip ds-tone-chip--info ds-source-tag">from application</span>';
   assert.equal(html.split(tag).length - 1, 5);
-  for (const label of ["First name *", "Country *", "Passports", "Positions", "WhatsApp number *"]) assert.ok(html.includes(`${label}${tag}`), label);
-  assert.ok(!html.includes(`Last name *${tag}`) && !html.includes(`Date of birth *${tag}`));
+  // Issue #705: the page shows the fields as a summary (no required mark in a summary label); the tag follows the label.
+  for (const label of ["First name", "Country", "Passports", "Positions", "WhatsApp number"]) assert.ok(html.includes(`${label}${tag}`), label);
+  assert.ok(!html.includes(`Last name${tag}`) && !html.includes(`Date of birth${tag}`));
+  // The same fields in the Edit player details modal carry the tag after their labels too.
+  const modal = renderToStaticMarkup(createElement(RegistrationPlayerSection, { answers, setup, errors: {}, onAnswers: () => undefined, onSetup: () => undefined, today: TODAY,
+    filled: new Set(["firstName", "country", "whatsappNational"]), modal: { editing: "player", onEdit: () => undefined, onSave: () => undefined, onCancel: () => undefined } }));
+  for (const label of ["First name *", "Country *", "WhatsApp number *"]) assert.ok(modal.includes(`${label}${tag}`), `modal: ${label}`);
   const letter = renderToStaticMarkup(createElement(LetterSetupSection, { setup: { ...emptySetup(), ...LETTER_SETUP, countriesTried: "Spain" }, errors: {}, onChange: () => undefined, today: TODAY,
-    filled: new Set(["strategyCallOn", "countriesTried", "targetRegions", "goalPurposes"]) }));
-  assert.equal(letter.split(tag).length - 1, 4);
+    filled: new Set(["strategyCallOn", "countriesTried", "targetRegions", "goalPurposes", "playingLevel", "goalMove"]) }));
+  assert.equal(letter.split(tag).length - 1, 6);
   assert.ok(letter.includes(`Countries already tried${tag}`) && letter.includes(`Target regions (required)${tag}`));
+  // Issue #705: Current level and The move are tiles now (a choice group); the tag still follows their labels.
+  assert.ok(letter.includes(`Current level (required)${tag}`), "Current level carries the tag");
+  assert.ok(letter.includes(`The move (required)${tag}`), "The move carries the tag");
+  const untagged = renderToStaticMarkup(createElement(LetterSetupSection, { setup: { ...emptySetup(), ...LETTER_SETUP }, errors: {}, onChange: () => undefined, today: TODAY, filled: new Set(["goalPurposes"]) }));
+  assert.ok(!untagged.includes(`Current level (required)${tag}`) && !untagged.includes(`The move (required)${tag}`), "a field the lead did not fill has no tag");
 });
 
 test("the server saves the setup with the new fields; unknown keys stay refused", () => {

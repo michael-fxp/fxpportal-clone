@@ -1,4 +1,4 @@
-import type { PriceRow } from "./price-book";
+import type { FormFixedPrice, PriceRow } from "./price-book";
 
 /**
  * Issue #223 (Portal Pack ch.2, ch.3 §2 and §3, ch.5 §5): the Pathway section of the closer form. Pure: the options, the version rule, the upcoming windows, the why picklists,
@@ -83,11 +83,30 @@ export function windowsText(pkg: string, window1: string, window2Months: string)
 
 /* ---------- Prices (pack ch.5 §5.3) ---------- */
 
+/** The part of a Price Book row that gives a list's prices. */
+export type ListRow = Pick<PriceRow, "id" | "listId" | "program" | "fullMinor">;
 /** The One Window and Two Window full prices of the closer's own list (the list of the chosen row). The chosen row gives its own program; the other is the list's cheapest active row. */
-export function listPrices(book: readonly PriceRow[], chosen: Pick<PriceRow, "id" | "listId" | "program" | "fullMinor">): { oneMinor: number | null; twoMinor: number | null } {
-  const pick = (program: PriceRow["program"]) => chosen.program === program ? chosen.fullMinor
-    : book.filter(row => row.listId === chosen.listId && row.program === program && !row.archived).sort((a, b) => a.fullMinor - b.fullMinor)[0]?.fullMinor ?? null;
-  return { oneMinor: pick("one_window"), twoMinor: pick("two_window") };
+export function listPrices(book: readonly PriceRow[], chosen: ListRow): { oneMinor: number | null; twoMinor: number | null } {
+  const { one, two } = listRows(book, chosen);
+  return { oneMinor: one?.fullMinor ?? null, twoMinor: two?.fullMinor ?? null };
+}
+/** The row each program's price comes from (see `listPrices`), so a price in another currency can be looked up by row. */
+export function listRows(book: readonly PriceRow[], chosen: ListRow): { one: ListRow | null; two: ListRow | null } {
+  const pick = (program: PriceRow["program"]) => chosen.program === program ? chosen
+    : book.filter(row => row.listId === chosen.listId && row.program === program && !row.archived).sort((a, b) => a.fullMinor - b.fullMinor)[0] ?? null;
+  return { one: pick("one_window"), two: pick("two_window") };
+}
+/**
+ * Issue #705: the prices the closer form's price strip shows for the chosen row and offer currency. A currency switched to fixed (issue #257) that has a fixed price for every row of
+ * the strip shows those prices in that currency. Any other currency is a live rate: the strip shows the Price Book's euros (`liveRate`: the form says they are converted when sent).
+ * The EUR prices are what is saved either way; this only changes what the closer reads.
+ */
+export type StripPrices = { currency: string; oneMinor: number | null; twoMinor: number | null; liveRate: boolean };
+export function stripPrices(book: readonly PriceRow[], chosen: ListRow, currency: string, fixed: readonly FormFixedPrice[]): StripPrices {
+  const { one, two } = listRows(book, chosen), rows = [one, two].filter((row): row is ListRow => row !== null);
+  const fixedOf = (row: ListRow | null) => (row ? fixed.find(item => item.rowId === row.id && item.currency === currency)?.fullMinor ?? null : null);
+  if (currency && currency !== "EUR" && rows.length && rows.every(row => fixedOf(row) !== null)) return { currency, oneMinor: fixedOf(one), twoMinor: fixedOf(two), liveRate: false };
+  return { currency: "EUR", oneMinor: one?.fullMinor ?? null, twoMinor: two?.fullMinor ?? null, liveRate: !!currency && currency !== "EUR" };
 }
 export const MISSING_PRICE_ERROR = "Your price list needs both a One Window and a Two Window price for the Full letter. Ask an admin to add the missing one in the Price Book.";
 

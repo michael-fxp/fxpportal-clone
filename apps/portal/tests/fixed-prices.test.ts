@@ -6,7 +6,8 @@ import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
 import { activatePlan, paymentScreen, planAction, planReview, setOfferExpiry, settingStatement, uploadProof } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
-import { priceBookRoute, readPriceBook } from "../src/server/price-book";
+import { fixedPricesForForm } from "../src/server/fixed-prices";
+import { bookFor, priceBookRoute, readPriceBook } from "../src/server/price-book";
 import type { PriceBook } from "../src/server/price-book";
 import { FAKE_RATES, fakeSource } from "../src/server/fx-rates";
 import { FOREIGN_CURRENCIES, impliedPerEur, invertRate, lockFromEurRates, withFixedPrices } from "../src/lib/fx";
@@ -196,6 +197,22 @@ test("a new letter uses the fixed price: the lock, the letter, the payment scree
     assert.deepEqual([payment?.amount_minor, payment?.received_minor, payment?.currency], [69900, 60000, "GBP"], "£600 counts as exactly €699");
     const after = await planReview(w.database, id, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: Date.now() });
     assert.equal(after?.amountStillDue, null, "the first payment is covered");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("issue #705: the closer form gets the fixed full prices of its own list in the currencies switched to fixed, and no admin name or date", async () => {
+  const w = await world();
+  try {
+    const kaz = await bookFor(w.database, { id: "closer-kaz", role: "closer" });
+    assert.deepEqual(await fixedPricesForForm(w.database, kaz), [], "every currency is live: nothing to show");
+    assert.deepEqual(await fixedPricesForForm(w.database, []), [], "no rows, no read");
+    // A fixed amount for a currency that is still on the live rate is not offered.
+    assert.equal((await w.admin({ action: "save_fixed", fixed: { rowId: "pr-kaz-one", currency: "GBP", full: "1200", first: "600", second: "690" } })).status, 200);
+    assert.deepEqual(await fixedPricesForForm(w.database, kaz), [], "GBP is live until it is switched");
+    await w.fixGbp();
+    const prices = await fixedPricesForForm(w.database, kaz);
+    assert.deepEqual(prices.map(item => [item.rowId, item.currency, item.fullMinor]).sort(), [["pr-kaz-one", "GBP", 120000], ["pr-kaz-two", "GBP", 200000]], "Kaz's rows only, in GBP");
+    assert.deepEqual(Object.keys(prices[0]).sort(), ["currency", "fullMinor", "rowId"], "no first or second payment, no updatedBy, no updatedAt");
   } finally { await w.proxy.dispose(); }
 });
 

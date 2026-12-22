@@ -127,6 +127,8 @@ export * from "./waiting-card";
 export * from "./chip-toggle-group";
 export * from "./fact-strip";
 export * from "./record-summary";
+export * from "./summary-grid";
+export * from "./price-strip";
 export * from "./review-block";
 export * from "./task-panel";
 export * from "./media-carousel";

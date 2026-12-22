@@ -32,8 +32,9 @@
 .progress-steps--vertical .progress-step--complete:not(:last-child)::after{border-left-style:solid;border-left-color:var(--success)}
 .progress-steps--vertical .progress-step__text{padding-top:3px}
 .ds-player-shell .progress-steps--vertical .progress-step:not(:last-child)::after{bottom:calc(var(--space-1) - var(--space-4))}
-/* Horizontal at every width (`orientation="horizontal"`): equal columns across the card on desktop, scrolling sideways on small screens. */
-.progress-steps--horizontal{--ps-marker:28px;grid-auto-flow:column;grid-auto-columns:minmax(112px,1fr);gap:var(--space-3);overflow-x:auto;scrollbar-width:thin;padding:0}
+/* Horizontal at every width (`orientation="horizontal"`): equal columns across the card, which shrink with it down to 641px; below that the stops wrap, 3 to a row, so the bar never needs a sideways scroll (issue #705: it was cut off at 375 and 768).
+   `overflow-x:auto` stays as a safety net for a long label that cannot wrap. */
+.progress-steps--horizontal{--ps-marker:28px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-2);overflow-x:auto;scrollbar-width:thin;padding:0}
 .progress-steps--horizontal .progress-step{gap:var(--space-2);padding:0}
 .progress-steps--horizontal .progress-step+.progress-step::before,.progress-steps--horizontal .progress-step:not(:last-child)::after{content:none}
 .progress-steps--horizontal .progress-step__marker{border:1px solid var(--line);background:var(--surface-subtle);color:var(--muted);font-family:var(--font-mono);font-size:12px;font-weight:500}
@@ -44,9 +45,12 @@
 .progress-steps--horizontal .progress-step__title{font-size:12px;font-weight:500;line-height:1.35}
 .progress-steps--horizontal .progress-step__description{font-size:12px;line-height:1.35}
 @media(max-width:760px){
-  .progress-steps--horizontal{grid-auto-flow:column;grid-auto-columns:minmax(112px,1fr);gap:var(--space-3);padding-bottom:var(--space-2)}
+  .progress-steps--horizontal{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-2);padding-bottom:var(--space-2)}
   .progress-steps--horizontal .progress-step{flex-direction:column;align-items:center;gap:var(--space-2);padding:0;text-align:center}
   .progress-steps--horizontal .progress-step__text{padding-top:0}
+}
+@media(max-width:640px){
+  .progress-steps--horizontal{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-4) var(--space-2);padding-bottom:0}
 }
 /* A stop the player can go back to (a form wizard's finished part): the marker and title are one button. */
 .progress-step__button{display:flex;flex-direction:inherit;align-items:inherit;gap:inherit;min-width:0;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:inherit;cursor:pointer}

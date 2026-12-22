@@ -98,9 +98,12 @@ test("a custom amount overrides the full price and flags the offer; with Split t
 });
 
 test("the closer form: program and price dropdowns from the list, no standard price or saving line, a Custom amount field and the instalments for Custom", () => {
-  const html = (patch: Record<string, string>) => renderToStaticMarkup(createElement(PaymentSetupSection, { setup: fields(patch), errors: {}, onChange: () => undefined, book }));
+  const html = (patch: Record<string, string>, editing: "custom" | null = null) => renderToStaticMarkup(createElement(PaymentSetupSection, { setup: fields(patch), errors: {}, onChange: () => undefined, book,
+    modal: { editing, onEdit: () => undefined, onSave: () => undefined, onCancel: () => undefined } }));
   const full = html({ package: "one_window" });
-  for (const part of ["Program", "Price", "Custom amount", "€1,399 in full, or €699 + €800", "Price list: Kaz"]) assert.ok(full.includes(part), part);
+  for (const part of ["Program", "Price", "Edit custom amount", "€1,399 in full, or €699 + €800", "Price list: Kaz"]) assert.ok(full.includes(part), part);
+  // Issue #705: the Custom amount field is in the Custom amount & deadline modal.
+  assert.ok(html({ package: "one_window" }, "custom").includes('name="customAmount"'), "Custom amount");
   assert.ok(!/standard price|saving/i.test(full), "no standard price or saving line");
   assert.ok(!full.includes("€1,000 in full"), "an archived row is not offered");
   const custom = html({ package: "one_window", paymentOption: "custom", instalments: instalments([["500", "2026-11-25"], ["500", "2026-12-20"]]) });

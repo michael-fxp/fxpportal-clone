@@ -1,6 +1,6 @@
 {
   "name": "@fxp/demo-slides",
-  "version": "0.3.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "build": "tsx scripts/build.ts",
     "pdf": "tsx scripts/pdf.ts",
     "capture": "tsx scripts/capture.ts",
+    "capture:staging": "tsx scripts/capture-staging.ts",
     "sequence": "tsx scripts/sequence-html.ts",
     "lint": "eslint scripts tests --max-warnings=0",
     "typecheck": "tsc --noEmit",

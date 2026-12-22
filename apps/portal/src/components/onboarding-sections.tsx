@@ -10,6 +10,7 @@ import { sectionUser } from "@/server/app-gate";
 import type { SectionGuard } from "@/server/app-gate";
 import { correctionPrefill } from "@/server/correction-prefill";
 import { db } from "@/server/db";
+import { fixedPricesForForm } from "@/server/fixed-prices";
 import { ghlConfig } from "@/server/ghl";
 import { afterResponse } from "@/server/ghl-copy-runtime";
 import { listLines } from "@/server/line-library";
@@ -48,12 +49,14 @@ export async function OnboardingFormSection({ from, guard = sectionUser }: { fro
   // Issue #152: the strategy call date defaults to today in the business time zone.
   // Issue #174: the program and price dropdowns show only this account's Price Book list.
   const book = newFlow ? await bookFor(await db(), user) : [];
+  // Issue #705: the price strip shows a fixed-price currency in that currency (issue #257), so the form gets the fixed full prices of its rows.
+  const fixedPrices = newFlow ? await fixedPricesForForm(await db(), book) : [];
   // Issue #199: the struggle picker offers the Line library's active rows.
   const lines = newFlow ? await listLines(await db()) : undefined;
   const businessToday = todayIn((await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila", Date.now());
-  // Issue #371: the form draws the page header (title, subtitle, Expand all) above the journey tracker.
+  // Issue #371: the form draws the page header (title and subtitle) above the journey tracker.
   return (
-    <OnboardingForm initial={initial} detailBase={can(user, "registrations.all") ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} prefilled={prefilled} newFlow={newFlow} businessToday={businessToday} book={book} lines={lines}
+    <OnboardingForm initial={initial} detailBase={can(user, "registrations.all") ? "/approvals" : "/closers"} replaces={correcting ? from : undefined} prefilled={prefilled} newFlow={newFlow} businessToday={businessToday} book={book} fixedPrices={fixedPrices} lines={lines}
       journey={<OnboardingSteps horizontal progress={journeyProgress({ status: correcting ? "changes_requested" : "draft", link: null, cv: null, video: null })} />} />
   );
 }
