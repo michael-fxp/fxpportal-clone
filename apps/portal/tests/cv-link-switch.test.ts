@@ -9,12 +9,15 @@ import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE } from "../src/lib/cv-ghl-import";
 import * as cvLink from "../src/lib/cv-link-switch";
 import * as redact from "../src/server/cv-redact";
 import { editForm, editSpecs } from "../src/lib/player-edit";
-import { CV_LINK_BATCH, CV_LINK_SKIP_REASONS, CV_LINK_WRITES_REFUSED, cvLinkEarlySkip, cvLinkPreviewText, cvLinkRunText, cvPortalLink, isPortalCvLink, planCvLinkSwitch } from "../src/lib/cv-link-switch";
+import { CV_LINK_BATCH, CV_LINK_NOT_SWITCHED_ACTION, CV_LINK_SKIP_REASONS, CV_LINK_WRITES_REFUSED, cvLinkEarlySkip, cvLinkPreviewText, cvLinkRunText, cvPortalLink, isPortalCvLink, planCvLinkSwitch } from "../src/lib/cv-link-switch";
 import type { CvLinkRow } from "../src/lib/cv-link-switch";
 import { GHL_SYNC_SETTING } from "../src/lib/ghl-write-gate";
-import { partnerPrefix } from "../src/lib/cv-redact";
-import { CvError, approvedCv } from "../src/server/cv";
-import { cvLinkOrigin, cvLinkWrites, previewCvLinkSwitch, switchCvLinks } from "../src/server/cv-link-switch";
+import { REDACTOR_VERSION, partnerPrefix } from "../src/lib/cv-redact";
+import { CvError, approvedCv, readCvReview } from "../src/server/cv";
+import { cvLinkOrigin, cvLinkWrites, previewCvLinkSwitch, switchCvLinkAfter, switchCvLinks } from "../src/server/cv-link-switch";
+import { afterApproveHook, afterConfirmHook } from "../src/server/cv-routes";
+import { POST as statusRoute } from "../src/app/api/cv-review/[id]/status/route";
+import { cvHistoryItems } from "../src/components/cv-review-detail";
 import { candidateStem, hostedCv } from "../src/server/cv-redact";
 import type { RedactEnv } from "../src/server/cv-redact";
 import { resetFieldCache } from "../src/server/ghl";
@@ -126,6 +129,13 @@ const failingGet = (files: R2Bucket, part: string): R2Bucket => new Proxy(files,
   },
 });
 
+/** A confirmed partner copy of the contact's version 1, as an admin's Confirm leaves it (the file with its hash, and the pointer). */
+async function putPartnerCopy(env: RedactEnv, contactId: string) {
+  const partnerKey = `${partnerPrefix(contactId, 1)}0123456789abcdef.pdf`;
+  await env.PORTAL_FILES!.put(partnerKey, new TextEncoder().encode("%PDF-1.7 partner copy"), { httpMetadata: { contentType: "application/pdf" }, customMetadata: { sha256: SHA } });
+  await env.DB.prepare("INSERT INTO cv_partner_copies(contact_id,version,confirmation_id,stem,partner_key,sha256,confirmed_by,confirmed_at) VALUES (?,?,?,?,?,?,?,?)").bind(contactId, 1, crypto.randomUUID(), `cv-redacted/${contactId}/0001-0123456789abcdef`, partnerKey, SHA, "admin-1", AT).run();
+}
+
 /** Seeds one approved CV of `kind` for the contact: the row, its approval event with its note, its file, and the extra a kind needs (portal answers, a confirmed partner copy, a stored refusal). */
 async function addCv(env: RedactEnv, contactId: string, kind: Exclude<Kind, "none">) {
   const { DB: database, PORTAL_FILES: files } = env as Required<Pick<RedactEnv, "DB" | "PORTAL_FILES">>, key = `cv/${contactId}/${"a".repeat(32)}.pdf`;
@@ -134,11 +144,7 @@ async function addCv(env: RedactEnv, contactId: string, kind: Exclude<Kind, "non
   await database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) VALUES (?,?,?,?,?,?)").bind(contactId, "admin-1", "ready_for_player", "approved", note, AT).run();
   if (kind !== "portal_lost_file") await files.put(key, new TextEncoder().encode("%PDF-1.7 made-up CV"), { httpMetadata: { contentType: "application/pdf" } });
   if (kind === "portal" || kind === "portal_lost_file") await database.prepare("INSERT INTO player_cv_answers(contact_id,answers,portal_flow,updated_at) VALUES (?,?,1,?)").bind(contactId, "{}", AT).run();
-  if (kind === "partner_copy") {
-    const partnerKey = `${partnerPrefix(contactId, 1)}0123456789abcdef.pdf`;
-    await files.put(partnerKey, new TextEncoder().encode("%PDF-1.7 partner copy"), { httpMetadata: { contentType: "application/pdf" }, customMetadata: { sha256: SHA } });
-    await database.prepare("INSERT INTO cv_partner_copies(contact_id,version,confirmation_id,stem,partner_key,sha256,confirmed_by,confirmed_at) VALUES (?,?,?,?,?,?,?,?)").bind(contactId, 1, crypto.randomUUID(), `cv-redacted/${contactId}/0001-0123456789abcdef`, partnerKey, SHA, "admin-1", AT).run();
-  }
+  if (kind === "partner_copy") await putPartnerCopy(env, contactId);
   if (kind === "attached_image" || kind === "imported_image") {
     // The redactor refused the CV for having no text layer, as getRedactedCv stores it.
     const row = await approvedCv(database, contactId), candidate = await candidateStem(database, row!, 1);
@@ -646,4 +652,146 @@ test("the card: Preview and Update on Players › Import from GHL, in the design
   assert.match(html, />Preview</); assert.match(html, />Update</);
   assert.match(html, /Preview first; it changes nothing\. Each press switches at most 25\./);
   assert.match(html, /No email or notice is sent\./);
+});
+
+// ---------------------------------------------------------------- issue #667: the switch after each approval and each partner copy confirmation
+
+const LOOP = "http://127.0.0.1:3000";
+const notSwitched = async (database: D1Database) => (await auditRows(database, CV_LINK_NOT_SWITCHED_ACTION)).map(entry => [entry.actor_user_id, entry.meta.contactId, entry.meta.reason, entry.meta.trigger]);
+
+test("#667 after an approval: a portal CV and a staff-attached image-only CV are switched through the batch's write (GHL first, the old link kept), and a second approval writes nothing more", async () => {
+  const { proxy, database, env } = await world([{ id: "a1", kind: "portal" }, { id: "a2", kind: "attached_image", link: "https://cdn.example.test/a2.pdf" }]), restore = quiet();
+  try {
+    assert.deepEqual(await switchCvLinkAfter(env, configFor(ghl), APP, { id: "staff-1" }, "a1", "approval"), { kind: "switched" });
+    assert.deepEqual(await switchCvLinkAfter(env, configFor(ghl), APP, ADMIN, "a2", "approval"), { kind: "switched" });
+    assert.deepEqual(puts().map(call => [call.path, call.body]), ["a1", "a2"].map(id => [`/contacts/${id}`, { customFields: [{ id: "cv", field_value: `${APP}/cv/${id}` }] }]));
+    assert.deepEqual([ghlLink("a1"), ghlLink("a2")], [`${APP}/cv/a1`, `${APP}/cv/a2`]);
+    assert.deepEqual(await cvUrls(database), { a1: `${APP}/cv/a1`, a2: `${APP}/cv/a2` }, "list_json.cvUrl matches GHL");
+    // The audit row keeps the old link, with who approved and what started it; the player's activity shows the edit.
+    assert.deepEqual((await auditRows(database, "cv.link_switched")).map(entry => [entry.actor_user_id, entry.meta]),
+      [["staff-1", { contactId: "a1", from: drive("a1"), to: `${APP}/cv/a1`, trigger: "approval" }], ["admin-1", { contactId: "a2", from: "https://cdn.example.test/a2.pdf", to: `${APP}/cv/a2`, trigger: "approval" }]]);
+    assert.equal((await auditRows(database, "player.edited")).length, 2);
+    // Again (a replaced CV, or a partner copy confirmed later): already the portal link, so no GHL write and no row at all.
+    assert.deepEqual(await switchCvLinkAfter(env, configFor(ghl), APP, ADMIN, "a1", "partner_copy"), { kind: "not_switched", reason: "already_portal" });
+    assert.equal(puts().length, 2);
+    assert.equal((await auditRows(database, "cv.link_switched")).length + (await auditRows(database, CV_LINK_NOT_SWITCHED_ACTION)).length, 2);
+  } finally { restore(); await proxy.dispose(); }
+});
+
+test("#667 a legacy or imported CV whose hosted link shows CV not available is skipped at approval and switched when its partner copy is confirmed", async () => {
+  const { proxy, database, env } = await world([{ id: "l1", kind: "legacy" }]), restore = quiet();
+  try {
+    assert.deepEqual(await switchCvLinkAfter(env, configFor(ghl), APP, ADMIN, "l1", "approval"), { kind: "not_switched", reason: "no_partner_copy" });
+    assert.equal(puts().length, 0, "nothing is written while the hosted link says CV not available");
+    assert.equal((await cvUrls(database)).l1, drive("l1"));
+    assert.deepEqual(await notSwitched(database), [["admin-1", "l1", "no_partner_copy", "approval"]]);
+    await putPartnerCopy(env, "l1");
+    assert.deepEqual(await switchCvLinkAfter(env, configFor(ghl), APP, ADMIN, "l1", "partner_copy"), { kind: "switched" });
+    assert.equal(ghlLink("l1"), `${APP}/cv/l1`);
+    assert.deepEqual((await auditRows(database, "cv.link_switched")).map(entry => entry.meta), [{ contactId: "l1", from: drive("l1"), to: `${APP}/cv/l1`, trigger: "partner_copy" }]);
+  } finally { restore(); await proxy.dispose(); }
+});
+
+test("#667 never writes under GHL_READ_ONLY, on staging, without APP_URL or for a portal-only player: the CV history says why and the copy is unchanged", async () => {
+  const { proxy, database, env } = await world([{ id: "g1", kind: "portal" }], { portalOnly: true }), restore = quiet();
+  try {
+    const cases: [GhlConfig | null, string | null, string, string][] = [
+      [{ ...configFor(ghl), readOnly: true }, APP, "g1", "read_only"], [{ ...configFor(ghl), readOnly: false, stagingWrites: true }, APP, "g1", "staging"],
+      [configFor(ghl), null, "g1", "no_app_url"], [null, APP, "g1", "no_app_url"], [configFor(ghl), "http://localhost:3000", "g1", "no_domain"], [configFor(ghl), APP, "skipped-1", "not_in_ghl"], [configFor(ghl), APP, "no-copy-yet", "no_copy"],
+    ];
+    for (const [config, origin, contactId, reason] of cases) assert.deepEqual(await switchCvLinkAfter(env, config, origin, ADMIN, contactId, "approval"), { kind: "not_switched", reason }, reason);
+    assert.equal(ghl.calls.filter(call => call.method !== "GET" && call.path !== "/contacts/search").length, 0, "no GHL write");
+    assert.equal((await cvUrls(database)).g1, drive("g1"));
+    assert.deepEqual((await notSwitched(database)).map(row => row[2]), cases.map(entry => entry[3]));
+    assert.equal((await auditRows(database, "cv.link_switched")).length, 0);
+  } finally { restore(); await proxy.dispose(); }
+});
+
+test("#667 a GHL failure keeps the approval: nothing thrown, the copy unchanged, no switch row for a write GHL refused, and the reason recorded for the batch switch to repeat", async () => {
+  const { proxy, database, env } = await world([{ id: "x1", kind: "portal" }, { id: "x2", kind: "portal" }]), restore = quiet();
+  try {
+    assert.deepEqual(await switchCvLinkAfter(env, refusing({ x1: 403 }), APP, ADMIN, "x1", "approval"), { kind: "not_switched", reason: "ghl" });
+    assert.deepEqual(await switchCvLinkAfter(env, refusing({ x2: 422 }), APP, ADMIN, "x2", "approval"), { kind: "not_switched", reason: "rejected" });
+    // OQ2: one try only. A GHL that answers 503 once and would then accept gets one PUT, and the failure is recorded for the batch switch.
+    let tries = 0;
+    const flaky: GhlConfig = { ...configFor(ghl), fetchImpl: (async (input: unknown, init?: RequestInit) => {
+      if (init?.method === "PUT") { tries += 1; if (tries === 1) return new Response("busy", { status: 503 }); }
+      return ghlFetch(ghl)(input as string, init);
+    }) as typeof fetch };
+    assert.deepEqual(await switchCvLinkAfter(env, flaky, APP, ADMIN, "x2", "approval"), { kind: "not_switched", reason: "ghl" });
+    assert.equal(tries, 1, "no second PUT");
+    // A database that fails is still no throw.
+    const broken = { ...env, DB: watched(env.DB, sql => { if (sql.includes("FROM player_contacts p")) throw new Error("D1 down"); }) };
+    assert.deepEqual(await switchCvLinkAfter(broken, configFor(ghl), APP, ADMIN, "x1", "approval"), { kind: "not_switched", reason: "other" });
+    // A database gone altogether (every prepare throws, as after the request): still no throw, even for the row that records it.
+    const gone = { ...env, DB: watched(env.DB, () => { throw new Error("D1 gone"); }) };
+    assert.deepEqual(await switchCvLinkAfter(gone, configFor(ghl), APP, ADMIN, "x2", "approval"), { kind: "not_switched", reason: "other" });
+    assert.deepEqual(await cvUrls(database), { x1: drive("x1"), x2: drive("x2") });
+    // A refused write (4xx) removes its old-link row; a 5xx may have landed, so that row stays and the CV history says the change may not be saved.
+    assert.deepEqual((await auditRows(database, "cv.link_switched")).map(entry => entry.meta.contactId), ["x2"]);
+    assert.deepEqual((await notSwitched(database)).map(row => [row[1], row[2]]), [["x1", "ghl"], ["x2", "rejected"], ["x2", "ghl"], ["x1", "other"]], "the gone database records nothing, and does not throw");
+    // The batch switch then takes them, as it is safe to repeat.
+    const run = await switchCvLinks(env, configFor(ghl), ADMIN, APP);
+    assert.equal(run.switched, 2);
+  } finally { restore(); await proxy.dispose(); }
+});
+
+test("#667 the hooks: an approval starts the partner copy and then switches the link (by the approving account), a Confirm switches it, read-only writes nothing; the CV history shows each", async () => {
+  const { proxy, database, files, env } = await world([{ id: "h1", kind: "portal" }, { id: "h2", kind: "legacy" }, { id: "h3", kind: "portal" }]), restore = quiet();
+  try {
+    const waits: Promise<unknown>[] = [];
+    await withBindings(database, files, async () => {
+      (await afterApproveHook("staff-1"))("h1", 1);
+      (await afterApproveHook("admin-1"))("h2", 1);
+    }, { APP_URL: LOOP }, waits);
+    await Promise.all(waits.splice(0));
+    assert.equal(ghlLink("h1"), `${LOOP}/cv/h1`);
+    assert.equal(ghlLink("h2"), drive("h2"), "a legacy CV waits for its partner copy");
+    await putPartnerCopy(env, "h2");
+    await withBindings(database, files, async () => (await afterConfirmHook("admin-1"))("h2"), { APP_URL: LOOP }, waits);
+    await Promise.all(waits.splice(0));
+    assert.equal(ghlLink("h2"), `${LOOP}/cv/h2`);
+    // Read-only (staging with its GHL switch off): nothing written, the reason recorded.
+    await withBindings(database, files, async () => (await afterApproveHook("admin-1"))("h3", 1), { APP_URL: LOOP, GHL_READ_ONLY: "true" }, waits);
+    await Promise.all(waits.splice(0));
+    const review = await readCvReview(database, "h2"), titles = cvHistoryItems(review!.history, Date.now(), review!.prefillUploads, review!.cvLinks).map(item => item.title);
+    assert.deepEqual(titles.slice(0, 2), [
+      `GHL CV Link set to the portal link by admin-1 name. Old link: ${drive("h2")}`,
+      "GHL CV Link not set: the hosted link shows CV not available until a partner copy is confirmed.",
+    ]);
+    const h3 = await readCvReview(database, "h3");
+    assert.equal(cvHistoryItems(h3!.history, Date.now(), [], h3!.cvLinks)[0].title, "GHL CV Link not set: GHL is read-only here.");
+    assert.equal(ghlLink("h3"), drive("h3"));
+    assert.equal(puts().length, 2, "one write each for h1 and h2");
+    assert.equal((await auditRows(database, "cv.link_switched")).find(entry => entry.meta.contactId === "h1")?.actor_user_id, "staff-1", "the approving account acts");
+  } finally { restore(); await proxy.dispose(); }
+});
+
+test("#667 the admin's Approve on CV Review (the status route) runs the switch after the response, as the admin who approved; the approval answers 200 whatever the switch does", async () => {
+  const { proxy, database, files } = await world([{ id: "m1", kind: "none" }]), restore = quiet();
+  try {
+    // An own CV in Own CV check (a legacy CV): the admin approves it, its hosted link waits for the partner copy.
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('m1','staff-1','m1','own','own_check','cv/m1/x.pdf','cv.pdf',?,?)").bind(AT, AT).run();
+    await database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) VALUES ('m1','staff-1','not_started','own_check',NULL,?)").bind(AT).run();
+    const waits: Promise<unknown>[] = [];
+    const response = await withBindings(database, files, async () => statusRoute(routeRequest("/api/cv-review/m1/status", { to: "approved" }, await cookieFor(database, "admin-1")), { params: Promise.resolve({ id: "m1" }) }), { APP_URL: LOOP }, waits);
+    assert.equal(response.status, 200);
+    await Promise.all(waits);
+    assert.deepEqual(await notSwitched(database), [["admin-1", "m1", "no_partner_copy", "approval"]]);
+    assert.equal(puts().length, 0);
+  } finally { restore(); await proxy.dispose(); }
+});
+
+test("#667 a staff-attached image-only CV: the attach hook waits for the partner copy's answer (the Worker refuses it for having no text layer), so the hosted link shows it and the link is switched", async () => {
+  const { proxy, database, files } = await world([{ id: "i1", kind: "legacy" }]), restore = quiet();
+  try {
+    await database.prepare("UPDATE player_cv_events SET note = ? WHERE contact_id = 'i1' AND to_status = 'approved'").bind(CV_ATTACHED_NOTE).run();
+    // The Worker answers after a while, as the real one does: a switch that did not wait for it would see no partner copy yet.
+    const worker = { fetch: async () => { await new Promise(done => setTimeout(done, 500)); return Response.json({ error: "no_text_layer" }, { status: 422, headers: { "x-redactor-version": String(REDACTOR_VERSION) } }); } } as unknown as Fetcher;
+    const waits: Promise<unknown>[] = [];
+    await withBindings(database, files, async () => (await afterApproveHook("admin-1", true))("i1", 1), { APP_URL: LOOP, CV_REDACT: worker }, waits);
+    await Promise.all(waits);
+    assert.equal(ghlLink("i1"), `${LOOP}/cv/i1`, "switched once the refusal was stored");
+    assert.deepEqual(await notSwitched(database), []);
+  } finally { restore(); await proxy.dispose(); }
 });
