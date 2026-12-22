@@ -22,6 +22,7 @@ import { ACCOUNT_FOR_CONTACT_SQL, accountForContact, readLiveState } from "./pla
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 import { GRANDFATHER_DONE_KEY, SHOWN_VIDEO_ID_SQL, contactYoutube, shortlistEnabled, shortlistedBeforeForm, shownVideo, youtubeNext, youtubeStatements } from "./shortlist";
+import type { ShownVideo } from "./shortlist";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 
@@ -51,12 +52,13 @@ export const shortlistNoticeHref = (contactId: string) => `/players/${encodeURIC
  * `youtubeNext` is `{ kind: "shortlist" }` (paid in full, or an unknown payment an admin checked). An older (migrated or old-flow) player with no portal video has no YouTube
  * step: paid is enough, and their video link stays in the form's answers only (`linksVideoStep` false). The video and its link are the ones the player sees (`shownVideo`, as the
  * YouTube step reads them): an approved replacement video with no link of its own sends the player back to the step. `owner`: the contact belongs to another account
- * (`accountForContact`), so the form is neither read nor written for this one (404).
+ * (`accountForContact`), so the form is neither read nor written for this one (404). Open: `video` is the shown video this check read (null: none). The view and the save that
+ * follow use it, not a second read, so a replacement that arrives in between never gets this video's link (issue #723: the save's batch then refuses with 409).
  */
 export type ShortlistFormAccess =
   | { open: false; reason: "off" | "owner" | "youtube" | "closed" }
   | { open: false; reason: "settle"; next: Extract<YoutubeNext, { kind: "settle" }> }
-  | { open: true; reason: "open"; form: ShortlistFormState; linksVideoStep: boolean };
+  | { open: true; reason: "open"; form: ShortlistFormState; video: ShownVideo | null };
 export async function shortlistFormAccess(deps: Deps, accountId: string, contactId: string): Promise<ShortlistFormAccess> {
   const database = deps.database;
   if (!(await shortlistEnabled(database))) return { open: false, reason: "off" };
@@ -66,7 +68,7 @@ export async function shortlistFormAccess(deps: Deps, accountId: string, contact
   const next = await youtubeNext(deps, accountId);
   if (next?.kind === "settle") return { open: false, reason: "settle", next };
   if (next?.kind !== "shortlist") return { open: false, reason: "closed" };
-  return { open: true, reason: "open", form: next.form ?? null, linksVideoStep: video?.status === "done" };
+  return { open: true, reason: "open", form: next.form ?? null, video };
 }
 export const YOUTUBE_FIRST = "Save your YouTube link on the video step first. The Shortlist form opens after it.";
 
@@ -118,10 +120,11 @@ export async function shortlistSources(database: D1Database, contactId: string, 
 
 /**
  * What the form shows: the saved answers (they win over every prefill), else the prefill. The video highlight is the #701 link when one is saved (the form's save keeps the two
- * equal; a later change on the video step wins).
+ * equal; a later change on the video step wins). `video`: the shown video the caller read once (`shortlistFormAccess`, or `shownVideo` for staff).
  */
-export async function shortlistView(database: D1Database, contactId: string, accountId: string, profile: ContactProfile | undefined, cvUrl: string, fallback?: ProfileFallback): Promise<ShortlistView> {
-  const [stored, video] = await Promise.all([readShortlistForm(database, contactId, accountId), shownVideo(database, contactId)]);
+export async function shortlistView(database: D1Database, contactId: string, accountId: string, video: ShownVideo | null, profile: ContactProfile | undefined, cvUrl: string,
+  fallback?: ProfileFallback): Promise<ShortlistView> {
+  const stored = await readShortlistForm(database, contactId, accountId);
   const youtube = video?.status === "done" ? video.url : "";
   const answers = stored ? { ...stored.answers, videoHighlight: youtube || stored.answers.videoHighlight } : shortlistPrefill(await shortlistSources(database, contactId, accountId, profile, youtube));
   return {
@@ -194,14 +197,15 @@ function detailExpression(who: SaveWho, videoId: string | null, fields: readonly
  * contact's shown video is finished: that write also decides inside the batch, against the stored link, so two overlapping saves end with the form and #701 holding the same link.
  * An older player with no portal video keeps the link in the answers only (`youtubeSynced` false: no #701 claim). An admin's save is `admin_edited` and sends no notice.
  * Every write needs the contact to be this account's (`accountForContact`, with no row of another account) and the account not anonymised, else the batch writes nothing (404),
- * and the video the player sees to be the one the save read, else nothing (409: a replacement arrived; the form, its event and the #701 link stay on one video). No GHL call.
+ * and the video the player sees to be `video`, else nothing (409: a replacement arrived; the form, its event and the #701 link stay on one video). No GHL call.
+ * `video`: the shown video read once for this save (the player's `shortlistFormAccess`, the admin's `shownVideo`), the one the access check, the link and the guard all use.
  * Two racing first saves give one notice per admin and one `submitted` event.
  */
-export async function saveShortlistForm(deps: Deps, who: SaveWho, body: unknown): Promise<SaveResult> {
+export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVideo | null, body: unknown): Promise<SaveResult> {
   const parsed = parseShortlistAnswers(body);
   if (!parsed.ok) return { ok: false, status: 400, errors: parsed.errors };
   const database = deps.database, at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
-  const [before, video] = await Promise.all([readShortlistForm(database, who.contactId, who.accountId), shownVideo(database, who.contactId)]);
+  const before = await readShortlistForm(database, who.contactId, who.accountId);
   const sameVideo = shownVideoIs(who.contactId, video?.id ?? null), done = video?.status === "done" ? video : null;
   const guard = all(ownsContact(who.contactId, who.accountId), ownRow(who.contactId, who.accountId), notAnonymisedAccount(who.accountId), sameVideo);
   const fields = changedFields(before && { ...before.answers, videoHighlight: done?.url || before.answers.videoHighlight }, answers);
@@ -258,8 +262,9 @@ export async function playerShortlistRoute(request: Request, deps: Deps & { own:
     if (access.reason === "off" || access.reason === "owner") return answer({ error: SETTING_NOT_FOUND }, 404);
     if (access.reason === "youtube") return answer({ error: YOUTUBE_FIRST }, 404);
     if (!access.open) return write ? answer({ error: SHORTLIST_NOT_OPEN }, 409) : answer({ open: false, next: access.reason === "settle" ? access.next : null });
-    if (!write) return answer({ open: true, view: await shortlistView(database, own.contactId, viewer.id, own, await ownCvUrl(database, own.contactId, own.player)) });
-    const result = await saveShortlistForm(deps, { contactId: own.contactId, accountId: viewer.id, actorId: actorIdOf(viewer), admin: false, playerName: own.player.name }, await request.json().catch(() => undefined));
+    if (!write) return answer({ open: true, view: await shortlistView(database, own.contactId, viewer.id, access.video, own, await ownCvUrl(database, own.contactId, own.player)) });
+    const who = { contactId: own.contactId, accountId: viewer.id, actorId: actorIdOf(viewer), admin: false, playerName: own.player.name };
+    const result = await saveShortlistForm(deps, who, access.video, await request.json().catch(() => undefined));
     return saved(result);
   } catch { log("shortlist_form_failed"); return answer({ error: "Your form could not be saved. Try again." }, 500); }
 }
@@ -274,7 +279,7 @@ export async function adminShortlistFormRoute(request: Request, deps: Deps, user
   try {
     const accountId = await accountForContact(deps.database, contactId);
     if (!accountId) return answer({ error: "This player has no portal account." }, 404);
-    const result = await saveShortlistForm(deps, { contactId, accountId, actorId: user!.id, admin: true, playerName: "" }, await request.json().catch(() => undefined));
+    const result = await saveShortlistForm(deps, { contactId, accountId, actorId: user!.id, admin: true, playerName: "" }, await shownVideo(deps.database, contactId), await request.json().catch(() => undefined));
     return saved(result);
   } catch { log("shortlist_admin_form_failed"); return answer({ error: "The form could not be saved. Try again." }, 500); }
 }
@@ -288,8 +293,8 @@ export type ShortlistFormEvent = { at: string; kind: string; actorName: string; 
  */
 export type AdminShortlistForm = { state: ShortlistFormState; updatedAt: string | null; answers: ShortlistAnswers | null; ghl: IntakeSection[]; edit: ShortlistView; events: ShortlistFormEvent[] };
 export async function adminShortlistForm(database: D1Database, contactId: string, accountId: string, fallback?: ProfileFallback & { cvUrl?: string }): Promise<AdminShortlistForm> {
-  const [profile, cv] = await Promise.all([copiedProfile(database, contactId).catch(() => undefined), readCv(database, contactId).catch(() => null)]);
-  const edit = await shortlistView(database, contactId, accountId, profile, cv?.status === "approved" ? cvReviewFile(contactId) : profile?.player.cvUrl ?? fallback?.cvUrl ?? "", fallback);
+  const [profile, cv, video] = await Promise.all([copiedProfile(database, contactId).catch(() => undefined), readCv(database, contactId).catch(() => null), shownVideo(database, contactId)]);
+  const edit = await shortlistView(database, contactId, accountId, video, profile, cv?.status === "approved" ? cvReviewFile(contactId) : profile?.player.cvUrl ?? fallback?.cvUrl ?? "", fallback);
   const { results } = await database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name FROM shortlist_form_events e LEFT JOIN account a ON a.id = e.actor_user_id
     WHERE e.contact_id = ? ORDER BY e.at DESC, e.rowid DESC LIMIT 10`).bind(contactId).all<{ at: string; kind: string; detail_json: string; name: string | null }>();
   const fieldsOf = (json: string) => { try { const value = JSON.parse(json) as { fields?: unknown }; return Array.isArray(value.fields) ? value.fields.filter((item): item is string => typeof item === "string") : []; } catch { return []; } };
@@ -304,6 +309,8 @@ export async function adminShortlistForm(database: D1Database, contactId: string
 
 export { GRANDFATHER_DONE_KEY };
 export const GRANDFATHER_CURSOR_KEY = "shortlist_grandfather_cursor", GRANDFATHER_BATCH = 25;
+/** The contact whose grandfathering write last lost to a change of owner (issue #723): the next call checks it again, and a second loss there is a confirmed skip. */
+export const GRANDFATHER_RECHECK_KEY = "shortlist_grandfather_recheck";
 /**
  * The bounds of one call: at most `maxBatches` pages of `GRANDFATHER_BATCH` contacts, and at most `queryBudget` D1 queries. A Worker invocation may make 1,000 D1 queries
  * (Workers Paid; one `batch` counts as one). The 15-minute cron shares its invocation with every other scheduled job, so it spends at most 400 here; the on-demand route runs
@@ -324,7 +331,9 @@ const CANDIDATES_SQL = `SELECT contact_id FROM (SELECT contact_id FROM player_ac
  * A one-time snapshot, run in bounded calls. Each contact after the cursor that the rule before the form (live and paid, `shortlistedBeforeForm`) calls shortlisted and that has
  * no form row gets one: `grandfathered_at` set, `submitted_at` NULL, the answers prefilled from its GHL Shortlist answers and legacy links (the D1 copy; never GHL live), and a
  * `grandfathered` event. The row insert does nothing when a row exists and the event has a fixed ID, so a repeat or a concurrent run adds nothing twice. The cursor moves past
- * each contact checked; a failed check stops the call there (the next call retries it). A page shorter than the batch is the end: the done marker is written, every later call
+ * each contact checked: a write, or a confirmed skip (not eligible, a row already, anonymised). A failed check stops the call there (the next call retries it). So does a write
+ * that lost to a change of owner (issue #723): the contact is noted (`GRANDFATHER_RECHECK_KEY`) and the next call checks it under its new owner; if that recheck loses to a
+ * change of owner again, it counts as a confirmed skip, so one contact cannot stall the job. A page shorter than the batch is the end: the done marker is written, every later call
  * returns at once, and from then on the Shortlist needs the form (`readStaffFormState`). Only while `shortlist_v1` is on. An anonymised account, or a contact any anonymised
  * account is linked to, never gets a row: the insert itself checks it, since anonymise keeps the contact link, the payment and the live state.
  * Late enablement: the job grandfathers whoever is live and paid when it reaches them, so turning `shortlist_v1` on long after a deploy also grandfathers the players who became
@@ -338,15 +347,18 @@ export async function runShortlistGrandfather(deps: Deps & { batch?: number; max
   if (await read(GRANDFATHER_DONE_KEY)) return { ...counts, shortlistGrandfatherDone: true };
   const batch = Math.max(1, Math.min(deps.batch ?? GRANDFATHER_BATCH, 200)), maxBatches = Math.max(1, deps.maxBatches ?? GRANDFATHER_CRON.maxBatches);
   const budget = deps.queryBudget ?? GRANDFATHER_CRON.queryBudget, room = () => counted.used() + CONTACT_QUERY_RESERVE <= budget;
-  const start = (await read(GRANDFATHER_CURSOR_KEY)) ?? "";
-  let last = start, stopped = false;
+  const start = (await read(GRANDFATHER_CURSOR_KEY)) ?? "", recheck = await read(GRANDFATHER_RECHECK_KEY);
+  let last = start, stopped = false, ownerChanged: string | null = null;
   while (!stopped && !counts.shortlistGrandfatherDone && counts.shortlistGrandfatherBatches < maxBatches && room()) {
     const { results } = await database.prepare(CANDIDATES_SQL).bind(last, batch).all<{ contact_id: string }>();
     counts.shortlistGrandfatherBatches += 1;
     for (const { contact_id: contactId } of results) {
       if (!room()) { stopped = true; break; }
       try {
-        if (await grandfatherOne({ ...deps, database }, contactId)) counts.shortlistGrandfathered += 1;
+        const outcome = await grandfatherOne({ ...deps, database }, contactId);
+        if (outcome === "owner_changed" && contactId !== recheck) { log("shortlist_grandfather_owner_changed"); ownerChanged = contactId; stopped = true; break; }
+        if (outcome === "owner_changed") log("shortlist_grandfather_recheck_skipped");
+        if (outcome === "grandfathered") counts.shortlistGrandfathered += 1;
         counts.shortlistGrandfatherChecked += 1;
         last = contactId;
       } catch { log("shortlist_grandfather_contact_failed"); stopped = true; break; }
@@ -354,30 +366,36 @@ export async function runShortlistGrandfather(deps: Deps & { batch?: number; max
     if (!stopped && results.length < batch) counts.shortlistGrandfatherDone = true;
   }
   const at = new Date((deps.now ?? Date.now)()).toISOString();
-  const writes = [...(last !== start ? [setting(database, GRANDFATHER_CURSOR_KEY, last, at)] : []), ...(counts.shortlistGrandfatherDone ? [setting(database, GRANDFATHER_DONE_KEY, at, at)] : [])];
+  const writes = [...(last !== start ? [setting(database, GRANDFATHER_CURSOR_KEY, last, at)] : []), ...(ownerChanged ? [setting(database, GRANDFATHER_RECHECK_KEY, ownerChanged, at)] : []),
+    ...(counts.shortlistGrandfatherDone ? [setting(database, GRANDFATHER_DONE_KEY, at, at)] : [])];
   if (writes.length) await database.batch(writes);
   return counts;
 }
 
-/** One contact: true when it got a grandfathered row. */
-async function grandfatherOne(deps: Deps, contactId: string): Promise<boolean> {
+/**
+ * One contact. `grandfathered`: it got a row. `skipped`: a confirmed skip (no owner, not eligible, a row already, or anonymised). `owner_changed`: the insert wrote nothing
+ * because the contact's owner changed after this check read it (read in the same batch), so the new owner was never checked.
+ */
+async function grandfatherOne(deps: Deps, contactId: string): Promise<"grandfathered" | "skipped" | "owner_changed"> {
   const database = deps.database, accountId = await accountForContact(database, contactId);
-  if (!accountId) return false;
+  if (!accountId) return "skipped";
   const videoUrl = async () => {
     const url = (await database.prepare("SELECT json_extract(list_json, '$.videoUrl') AS url FROM player_contacts WHERE contact_id = ? AND json_valid(list_json)").bind(contactId).first<{ url: unknown }>())?.url;
     return typeof url === "string" ? url : "";
   };
-  if (!(await shortlistedBeforeForm(database, contactId, accountId, videoUrl))) return false;
+  if (!(await shortlistedBeforeForm(database, contactId, accountId, videoUrl))) return "skipped";
   const at = new Date((deps.now ?? Date.now)()).toISOString(), profile = await copiedProfile(database, contactId).catch(() => undefined);
   const answers = shortlistPrefill(await shortlistSources(database, contactId, accountId, profile));
-  const allowed = all(ownsContact(contactId, accountId), notAnonymisedAccount(accountId), notAnonymisedContact(contactId));
-  const [inserted] = await database.batch([
+  const owner = ownsContact(contactId, accountId), allowed = all(owner, notAnonymisedAccount(accountId), notAnonymisedContact(contactId));
+  const [inserted, , still] = await database.batch([
     database.prepare(`INSERT INTO shortlist_forms (contact_id, account_id, answers_json, submitted_at, grandfathered_at, updated_at, updated_by)
       SELECT ?, ?, ?, NULL, ?, ?, 'shortlist-grandfather' WHERE ${allowed.sql} ON CONFLICT(contact_id) DO NOTHING`).bind(contactId, accountId, JSON.stringify(answers), at, at, ...allowed.values),
     database.prepare(`INSERT OR IGNORE INTO shortlist_form_events (id, contact_id, at, actor_user_id, kind, detail_json) SELECT ?, ?, ?, 'shortlist-grandfather', 'grandfathered', '{"fields":[]}'
       WHERE EXISTS (SELECT 1 FROM shortlist_forms WHERE contact_id = ? AND grandfathered_at = ?)`).bind(`grandfathered:${contactId}`, contactId, at, contactId, at),
+    database.prepare(`SELECT ${owner.sql} AS same`).bind(...owner.values),
   ]);
-  return !!inserted.meta.changes;
+  if (inserted.meta.changes) return "grandfathered";
+  return (still.results as { same: number }[])[0]?.same ? "skipped" : "owner_changed";
 }
 
 /**
