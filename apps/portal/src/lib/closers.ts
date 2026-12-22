@@ -107,6 +107,8 @@ export type CloserPlayerDetail = {
   closerName: string; canResubmit: boolean;
   groups: { title: string; rows: { label: string; value: string }[] }[];
   remaining: number | null; currency: string;
+  /** Issue #718: a new-flow registration's money from its payment plan (minor units, in `currency`); the page shows it instead of the old ledger's Payments card. Null for an old registration. */
+  plan: { priceMinor: number; verifiedMinor: number; remainingMinor: number } | null;
   /** The payment link (plan 0067): whether this viewer may send or resend it, and the latest link's state. */
   paymentLink: PaymentLinkInfo;
   /** The player's CV and newest video statuses (null without a GHL contact), for the player progress stepper. */
