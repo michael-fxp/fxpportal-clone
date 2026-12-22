@@ -1,17 +1,31 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, FormField, Icon, Input, StatusBadge } from "@fxp/design-system";
-import { PAYMENT_STATE_LABEL, agreedDueLine, settleDateLine } from "@/lib/shortlist";
+import { Alert, Button, Card, Divider, FormField, Icon, Input, Modal, StatusBadge } from "@fxp/design-system";
+import { PAYMENT_STATE_LABEL, agreedDueLine, paidForShortlist, settleDateLine } from "@/lib/shortlist";
+import { SHORTLIST_LABEL, dayText, formStatusLine } from "@/lib/shortlist-form";
+import type { ShortlistField } from "@/lib/shortlist-form";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING, sheetRowText } from "@/lib/player-id";
 import { failureMessage } from "@/lib/http";
 import type { AdminShortlist } from "@/server/shortlist";
+import type { AdminShortlistForm } from "@/server/shortlist-form";
+import { ShortlistAnswersSummary, ShortlistForm } from "./shortlist-form";
+
+/** Why a player is not shortlisted, in the rule's order: live, the payment, then the Shortlist form (issue #702). */
+export function notShortlistedWhy(data: Pick<AdminShortlist, "live" | "paymentState" | "checked">): string {
+  if (!data.live) return "profile not live yet";
+  if (data.paymentState === "unknown" && !data.checked) return "payment not checked";
+  return paidForShortlist({ paymentState: data.paymentState, checkedUnknown: data.checked }) ? "form not submitted" : "balance outstanding";
+}
+const EVENT_LABEL: Record<string, string> = { submitted: "Submitted", edited: "Edited by the player", admin_edited: "Edited by staff", grandfathered: "Grandfathered" };
 
 /**
  * Issue #297: the "Shortlist" card on /players/<contact id> (`players.detail`, behind `shortlist_v1`): shortlisted or why not, the payment state, the settle or agreed date,
  * the player ID and the YouTube link. Admins (`players.list`, `manage`) also record the Onboarding Sheet row and mark an unknown payment checked. Notices sit under their button.
+ * Issue #702: the Shortlist form (`form`, built on the server): submitted on <date>, grandfathered or not submitted; the portal answers, else GHL's Shortlist answers; and, for
+ * admins, Edit answers (the same form in a modal, logged as a staff edit) and the newest log lines. The card is the bell notice's target (`#shortlist`).
  */
-export function ShortlistAdminCard({ contactId, data, manage }: { contactId: string; data: AdminShortlist; manage: boolean }) {
+export function ShortlistAdminCard({ contactId, data, manage, form }: { contactId: string; data: AdminShortlist; manage: boolean; form?: AdminShortlistForm | null }) {
   const router = useRouter();
   const [row, setRow] = useState(data.number?.sheetRow ? String(data.number.sheetRow) : ""), [busy, setBusy] = useState("");
   const [notice, setNotice] = useState<{ at: string; tone: "error" | "success"; text: string } | null>(null);
@@ -25,15 +39,16 @@ export function ShortlistAdminCard({ contactId, data, manage }: { contactId: str
     finally { setBusy(""); }
   }
   const noticeAt = (at: string) => (notice?.at === at ? <Alert tone={notice.tone}>{notice.text}</Alert> : null);
-  const why = !data.live ? "profile not live yet" : data.paymentState === "unknown" ? "payment not checked" : "balance outstanding";
+  const why = notShortlistedWhy(data), [editing, setEditing] = useState(false);
   return (
-    <Card>
+    <Card id="shortlist">
       <h2 className="section-title">Shortlist</h2>
       <p><StatusBadge tone={data.shortlisted ? "success" : "warning"}>{data.shortlisted ? "Shortlisted" : `Not shortlisted: ${why}`}</StatusBadge></p>
       <dl className="player-info">
         <div><dt>Payment</dt><dd>{PAYMENT_STATE_LABEL[data.paymentState]}{data.paymentState === "unknown" && data.checked ? " · checked" : ""}{data.newFlow ? "" : " (old flow)"}</dd></div>
         {(data.agreedOn || data.settleOn) && <div><dt>Balance date</dt><dd>{data.agreedOn ? agreedDueLine(data.agreedOn) : settleDateLine(data.settleOn!).replace(/^You plan/, "Player plans")}</dd></div>}
         <div><dt>{PLAYER_ID_LABEL}</dt><dd>{data.playerId ?? PLAYER_ID_PENDING}{data.number ? ` · ${sheetRowText(data.number.sheetRow)}` : ""}</dd></div>
+        <div><dt>Shortlist form</dt><dd>{formStatusLine(data.form)}</dd></div>
         <div><dt>YouTube</dt><dd>{data.youtubeUrl
           ? <a className="player-link" href={data.youtubeUrl} target="_blank" rel="noopener noreferrer">Open on YouTube <Icon name="youtube-logo" size={16} /></a>
           : "Not added"}</dd></div>
@@ -46,6 +61,30 @@ export function ShortlistAdminCard({ contactId, data, manage }: { contactId: str
           {noticeAt("check")}
         </div>
       )}
+      {form && <>
+        <Divider />
+        <div className="fxp-stack">
+          <h3 className="video-section__title">Shortlist answers</h3>
+          {form.answers ? <ShortlistAnswersSummary answers={form.answers} />
+            : form.ghl.some(section => section.rows.some(row => row.value)) ? <>
+              <p className="muted">No portal answers yet. From GHL:</p>
+              <dl className="player-info">{form.ghl.flatMap(section => section.rows).filter(row => row.value).map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value!.text}</dd></div>)}</dl>
+            </> : <p className="muted">No answers yet, in the portal or in GHL.</p>}
+          {manage && <>
+            <div className="fxp-row"><Button type="button" variant="secondary" icon="edit" disabled={!!busy} onClick={() => { setNotice(null); setEditing(true); }}>Edit answers</Button></div>
+            {noticeAt("form")}
+            <Modal open={editing} onClose={() => setEditing(false)} title="Edit Shortlist answers" description="Your edit is saved for the player and logged as a staff edit. The player gets no notice." size="xl" fullOnNarrow>
+              <ShortlistForm view={form.edit} endpoint={`/api/players/${encodeURIComponent(contactId)}/shortlist`} audience="admin" submitLabel="Save answers" onCancel={() => setEditing(false)}
+                onSaved={() => { setEditing(false); setNotice({ at: "form", tone: "success", text: "Answers saved." }); router.refresh(); }} />
+            </Modal>
+          </>}
+          {form.events.length > 0 && (
+            <ul className="muted" aria-label="Shortlist form log">
+              {form.events.map((event, index) => <li key={index}>{dayText(event.at)} · {EVENT_LABEL[event.kind] ?? event.kind} · {event.actorName}{event.fields.length ? ` · ${event.fields.map(field => SHORTLIST_LABEL[field as ShortlistField] ?? field).join(", ")}` : ""}</li>)}
+            </ul>
+          )}
+        </div>
+      </>}
       {manage && data.number && (
         <div className="fxp-stack">
           <FormField label="Onboarding Sheet row" help="Optional. The row of this player in the Onboarding Sheet.">

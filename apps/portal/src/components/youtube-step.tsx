@@ -1,18 +1,19 @@
 "use client";
 import { useState } from "react";
-import { ActionSteps, Alert, Button, StatusBadge, WaitingCard } from "@fxp/design-system";
+import { ActionSteps, Alert, Button, StatusBadge } from "@fxp/design-system";
 import type { ActionStepItem } from "@fxp/design-system";
-import { SHORTLIST_SOON_LINE, SHORTLIST_SOON_TITLE, YOUTUBE_EDIT_LABEL, YOUTUBE_STEP_TITLE, YOUTUBE_UPLOADED_LABEL, agreedDueLine, owingText, settleRemainingQuestion, youtubeHowTo } from "@/lib/shortlist";
+import { YOUTUBE_EDIT_LABEL, YOUTUBE_STEP_TITLE, YOUTUBE_UPLOADED_LABEL, agreedDueLine, owingText, settleRemainingQuestion, youtubeHowTo } from "@/lib/shortlist";
 import type { YoutubeNext } from "@/lib/shortlist";
 import type { PlayerDeliverable } from "@/lib/video";
 import { DeliveredRows } from "./editor-deliverables";
 import { SettleDateCard } from "./settle-date-card";
+import { ShortlistFormCard } from "./shortlist-form-card";
 import { OpenLink } from "./video-boards";
 import { YoutubeLinkField } from "./youtube-link-field";
 
-/** Where the player goes once the link is saved: the settle date for a balance (with the amount left), or the Shortlist form's coming-soon card for paid in full. */
+/** Where the player goes once the link is saved: the settle date for a balance (with the amount left), or the Shortlist form's card for paid in full (issue #702). */
 function Next({ next, onChanged }: { next: YoutubeNext; onChanged: () => void }) {
-  if (next.kind === "shortlist") return <WaitingCard icon="star" title={SHORTLIST_SOON_TITLE} line={SHORTLIST_SOON_LINE} />;
+  if (next.kind === "shortlist") return <ShortlistFormCard form={next.form} />;
   const { card, owingMinor, currency } = next, owing = owingText(owingMinor, currency);
   // A date already agreed (a split plan's second payment) is shown with what is left, not asked again.
   if (!card.canSet) return card.agreedOn ? <Alert tone="info" title={owing ? `${owing} remaining` : "Balance remaining"}>{agreedDueLine(card.agreedOn)}</Alert> : null;
