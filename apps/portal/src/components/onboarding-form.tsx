@@ -19,7 +19,7 @@ import { LEAD_RESET_PATCH, isMinor } from "@/lib/registration";
 import type { LeadPrefill, ParentPrefill } from "@/lib/registration";
 import { LeadSession, PARENT_PAYER_KEYS, leadAnswers, leadFilled, leadSetup, nextSetup, parentPayerTagged, resetLeadAnswers, resetLeadSetup, withParentPayer } from "@/lib/lead-prefill";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
-import type { PriceRow } from "@/lib/price-book";
+import type { FormFixedPrice, PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
 import { ONBOARDING_TITLE } from "@/lib/onboarding-sections";
@@ -42,7 +42,7 @@ const NO_EXTRAS: LeadExtras = { callQuestion: "", storyPicked: "", purposes: [],
  * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
-export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/closers", newFlow = false, businessToday, book = [], lines, journey }: {
+export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/closers", newFlow = false, businessToday, book = [], fixedPrices = [], lines, journey }: {
   initial?: OnboardingAnswers;
   /** Issue #371: the journey tracker, shown under the page header and above the form. */ journey?: ReactNode;
   /** The id of the sent-back submission this one corrects (plan 0031). The player uploads a new receipt from a new payment link. */ replaces?: string;
@@ -51,6 +51,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   /** Plan 0108: the new payment flow is on. The payment section is the closer setup (package, price, split, expiry, payer) and is sent as `setup`. */ newFlow?: boolean;
   /** Issue #152: today in the business time zone (the strategy call date's default and latest day). */ businessToday?: string;
   /** Issue #174: the signed-in account's Price Book rows (the program and price dropdowns). The server checks the row again. */ book?: readonly PriceRow[];
+  /** Issue #705: the fixed full prices of those rows in the currencies switched to fixed (issue #257), for the price strip. Read only: the server prices the offer. */ fixedPrices?: readonly FormFixedPrice[];
   /** Issue #199: the Line library rows; the struggle picker offers the active ones. */ lines?: readonly StruggleLine[];
 } = {}) {
   // Issue #173: "Player is paying" starts ticked and the offer starts on the 48 hour preset.
@@ -369,7 +370,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
         </FormSection>}
         {newFlow && <PaymentSetupSection modal={modal} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())}
           payerSource={key => (parentPayerTagged(setup, leadExtras.parent, payerTyped, key) ? "from application" : undefined)} parentHints={leadExtras.parentHints} />}
-        {newFlow && <PathwaySetupSection modal={modal} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
+        {newFlow && <PathwaySetupSection modal={modal} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} fixedPrices={fixedPrices} />}
         {newFlow && <LetterSetupSection key={`letter-${resetKey}`} modal={modal} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
           callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} unrecognisedPurposes={leadExtras.purposes} unrecognisedRegions={leadExtras.regions} />}
         <FormSection id="payment" card {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>

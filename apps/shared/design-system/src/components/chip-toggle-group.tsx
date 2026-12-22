@@ -13,10 +13,12 @@ export type ChipToggleOption<T extends string> = { value: T; label: string; /** 
  * Issue #705: `ordered` keeps `value` in the order the chips were pressed and shows that order on each chosen chip as a number badge (1, 2, 3); pressing a chosen chip removes it
  * and the rest renumber. `disabledReasons` names why a chip that is off cannot be pressed now: it is disabled, a tooltip shows the reason on hover and focus of its row, and the
  * reason is in the chip's text for screen readers. The caller owns the rule (it may not be a plain count, such as two chips that share one slot), so `max` can stay unset.
+ * `places` is the same rule for the number: with it, a chosen chip shows `places[value]` instead of its index in `value`, so chips that share a slot show the same number and the
+ * numbers count slots, not picks. A chosen chip with no entry keeps its index.
  */
-export function ChipToggleGroup<T extends string>({ label, options, value, onChange, disabled = false, max, disabledValues, disabledReasons, ordered = false, invalid = false, layout = "row", className }: {
+export function ChipToggleGroup<T extends string>({ label, options, value, onChange, disabled = false, max, disabledValues, disabledReasons, ordered = false, places, invalid = false, layout = "row", className }: {
   label: string; options: readonly ChipToggleOption<T>[]; value: readonly T[]; onChange: (value: T[]) => void; disabled?: boolean;
-  max?: number; disabledValues?: readonly T[]; disabledReasons?: Readonly<Partial<Record<T, string>>>; ordered?: boolean;
+  max?: number; disabledValues?: readonly T[]; disabledReasons?: Readonly<Partial<Record<T, string>>>; ordered?: boolean; places?: Readonly<Partial<Record<T, number>>>;
   /** The group has an error (shown by the caller): the first chip carries `aria-invalid`, so a failed save can move focus to the group. */ invalid?: boolean; layout?: "row" | "grid"; className?: string;
 }) {
   const on = new Set(value), off = new Set(disabledValues ?? []), full = max !== undefined && on.size >= max;
@@ -32,7 +34,7 @@ export function ChipToggleGroup<T extends string>({ label, options, value, onCha
   return (
     <div className={cx("ds-chip-toggles", layout === "grid" && "ds-chip-toggles--grid", ordered && "ds-chip-toggles--ordered", className)} role="group" aria-label={label}>
       {options.map(option => {
-        const pressed = on.has(option.value), place = ordered && pressed ? value.indexOf(option.value) + 1 : 0;
+        const pressed = on.has(option.value), place = ordered && pressed ? places?.[option.value] ?? value.indexOf(option.value) + 1 : 0;
         const reason = pressed ? undefined : disabledReasons?.[option.value];
         const button = (
           <button type="button" key={option.value} className={cx("ds-chip-toggle", place > 0 && "ds-chip-toggle--ordered")} aria-pressed={pressed} aria-invalid={invalid && option === options[0] ? true : undefined} title={reason ? undefined : option.title}

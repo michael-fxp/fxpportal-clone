@@ -129,12 +129,12 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
         <CountryPicker id="passports" name="passports" label="Passports" options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports} error={err("passports")}
           help="Pick each passport country. An EU passport opens Europe routes." unrecognised={unmapped.passports} source={source("passports")} optionTags={EU_TAGS}
           labelAside={`${passports.length} / ${MAX_PASSPORTS} max`} onChange={value => onSetup({ passports: joined(value) })} />
-        <div className="wizard-field" role="group" aria-labelledby="positions-label">
+        <div className="wizard-field">
           <div className="wizard-field__head">
-            <span id="positions-label" className="fxp-selection__label">Positions{source("positions") && <SourceTag>{source("positions")}</SourceTag>}</span>
+            <span className="fxp-selection__label">Positions{source("positions") && <SourceTag>{source("positions")}</SourceTag>}</span>
             <span className="wizard-field__aside">{choices.slots} / {MAX_POSITIONS} slots</span>
           </div>
-          <ChipToggleGroup<PositionCode> label="Positions" ordered invalid={!!err("positions")} options={POSITION_OPTIONS} value={positions as PositionCode[]} disabledReasons={choices.reasons}
+          <ChipToggleGroup<PositionCode> label="Positions" ordered places={choices.places} invalid={!!err("positions")} options={POSITION_OPTIONS} value={positions as PositionCode[]} disabledReasons={choices.reasons}
             onChange={value => onSetup({ positions: joined(value) })} />
           <p className="field-help">{POSITION_HELP}</p>
           {err("positions") && <p className="field-error" role="alert">{err("positions")}</p>}

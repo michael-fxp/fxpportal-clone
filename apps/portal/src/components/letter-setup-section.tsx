@@ -45,8 +45,9 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
   const source = (key: string) => (filled?.has(key) ? "from application" : undefined);
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const change = useRef<DeriveSetup>((patch, options) => onChange({ ...patch, ...options?.hard })), written = useRef(""), writtenOpening = useRef(""), suggested = useRef({ route: "", targetCountry: "" });
-  // Issue #334: the latest setup for the async case study answer, and the closer's own case study pick (it stands while it stays valid).
-  const latest = useRef(setup), closerStory = useRef("");
+  // Issue #334: the latest setup for the async case study answer, and the closer's own case study pick (it stands while it stays valid). Issue #705: a pick made in the modal is
+  // the closer's own only once the modal is saved; `storyBeforeModal` keeps the pick from before the modal's first pick, so Cancel puts it back.
+  const latest = useRef(setup), closerStory = useRef(""), storyBeforeModal = useRef<string | null>(null);
   useEffect(() => { change.current = onDerived ?? ((patch, options) => onChange({ ...patch, ...(options?.confirmOnChange ? { routeConfirmed: "" } : {}), ...options?.hard })); latest.current = setup; });
 
   // Route and target country: suggested from the country and the passports while the closer has not changed them (they still hold the last suggestion, or nothing).
@@ -118,6 +119,12 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
     ...(setup.callAnswer || err("callAnswer") ? [{ key: "callAnswer", label: "Answer to the player's question", value: setup.callAnswer, error: err("callAnswer") }] : []),
   ];
   const confirmed = setup.routeConfirmed === "yes";
+  const pickStory = (value: string) => { storyBeforeModal.current ??= closerStory.current; closerStory.current = value; onChange({ caseStudy: value }); };
+  const letterModal: ModalControl = {
+    ...modal,
+    onSave: () => { storyBeforeModal.current = null; modal.onSave(); },
+    onCancel: () => { if (storyBeforeModal.current !== null) closerStory.current = storyBeforeModal.current; storyBeforeModal.current = null; modal.onCancel(); },
+  };
   const edit = <Button type="button" variant="secondary" size="small" icon="edit" onClick={() => modal.onEdit("letter")}>Edit copy &amp; route</Button>;
   return (
     <FormSection id="letter" {...LETTER_SECTION} card tag={<ToneChip>{"Call notes & route"}</ToneChip>} action={edit} errorCount={sectionErrorCount(errors, "letter")}>
@@ -138,10 +145,10 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
         <TextPreview label="Letter opening" text={setup.letterOpening} placeholder="Choose the move and what it's for first" error={err("letterOpening")} />
         <TextPreview label="Why this pathway" text={setup.pathway} placeholder="Why this pathway fits the player's goal" error={err("pathway")} />
       </div>
-      <ChoiceGroup variant="tiles" label="Current level" name="playingLevel" required options={LEVEL_OPTIONS} value={setup.playingLevel} error={err("playingLevel")} onChange={value => onChange({ playingLevel: value })} />
+      <ChoiceGroup variant="tiles" label="Current level" name="playingLevel" required options={LEVEL_OPTIONS} value={setup.playingLevel} error={err("playingLevel")} source={source("playingLevel")} onChange={value => onChange({ playingLevel: value })} />
       <GoalFields part="goal" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedPurposes={unrecognisedPurposes} />
       <GoalFields part="regions" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedRegions={unrecognisedRegions} />
-      <EditModal id="letter" control={modal} size="xl" description="What prints on the letter and the route it names. Choosing the route or the target country again asks you to confirm them with the player.">
+      <EditModal id="letter" control={letterModal} size="xl" description="What prints on the letter and the route it names. Choosing the route or the target country again asks you to confirm them with the player.">
         <div className="wizard-grid">
           <FormField label="Strategy call date" required error={err("strategyCallOn")} source={source("strategyCallOn")}>
             <DatePicker name="strategyCallOn" value={setup.strategyCallOn} max={today} placeholder="Date of the call" onChange={value => onChange({ strategyCallOn: value })} />
@@ -170,7 +177,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
             <Dropdown name="targetCountry" options={COUNTRIES} placeholder="Choose a country" value={setup.targetCountry} onChange={value => onChange({ targetCountry: value, routeConfirmed: "" })} />
           </FormField>
           <FormField label="Case study" required wide error={err("caseStudy")} source={source("caseStudy")} help={!setup.route || !setup.package ? "Choose the package and the route first." : choices && choices.length > 1 && !setup.caseStudy ? "Several stories match. Choose one." : undefined}>
-            <Dropdown name="caseStudy" options={storyOptions} placeholder="Choose a case study" value={setup.caseStudy} disabled={!choices} onChange={value => { closerStory.current = value; onChange({ caseStudy: value }); }} />
+            <Dropdown name="caseStudy" options={storyOptions} placeholder="Choose a case study" value={setup.caseStudy} disabled={!choices} onChange={pickStory} />
           </FormField>
           <FormField label="Letter opening" required wide error={err("letterOpening")}
             labelAside={`${setup.letterOpening.length}/${OPENING_MAX}`}
@@ -210,7 +217,7 @@ function GoalFields({ part, setup, errors, onChange, lines, filled, unrecognised
   if (part === "goal") return (
     <div className="wizard-grid">
       <div>
-        <ChoiceGroup variant="list" label="The move" name="goalMove" required options={GOAL_MOVES} value={setup.goalMove} helper="Goal, part 1: the move the player wants to make." error={err("goalMove")} onChange={value => onChange({ goalMove: value })} />
+        <ChoiceGroup variant="list" label="The move" name="goalMove" required options={GOAL_MOVES} value={setup.goalMove} helper="Goal, part 1: the move the player wants to make." error={err("goalMove")} source={source("goalMove")} onChange={value => onChange({ goalMove: value })} />
         {setup.goalMove === OTHER && (
           <FormField label="The move, in their words" required error={err("goalMoveOther")} source={source("goalMoveOther")}>
             <Input name="goalMoveOther" value={setup.goalMoveOther} maxLength={OTHER_MAX} onChange={event => onChange({ goalMoveOther: event.target.value })} />

@@ -135,6 +135,21 @@ export function positionSlots(codes: readonly string[]): number {
   return set.size - (set.has("LW") && set.has("RW") ? 1 : 0);
 }
 
+/**
+ * The number each picked code shows on its chip (issue #705): its slot, in the order the slots were taken. LW and RW share one slot, so the second of them shows the first's number
+ * (CB, RW, LW, CM gives CB 1, RW 2, LW 2, CM 3), and the highest number is `positionSlots`. Removing a code renumbers the rest.
+ */
+export function positionPlaces(codes: readonly string[]): Record<string, number> {
+  const places: Record<string, number> = {};
+  let slots = 0;
+  for (const code of codes) {
+    if (code in places) continue;
+    const mate = code === "LW" ? "RW" : code === "RW" ? "LW" : "";
+    places[code] = mate && mate in places ? places[mate] : ++slots;
+  }
+  return places;
+}
+
 /** Why a set of positions cannot be saved, or "" when it can: too many slots, or the first blocked pair with its reason. */
 export function positionProblem(codes: readonly string[]): string {
   if (positionSlots(codes) > MAX_POSITIONS) return `Pick up to ${MAX_POSITIONS} positions: 1 primary and up to 2 secondary (LW and RW together count as one).`;
@@ -154,9 +169,9 @@ export function fitPositions(codes: readonly PositionCode[]): PositionCode[] {
 
 /**
  * What a position picker shows for the picked codes: each option that cannot be added now with its reason (a blocked pair, or no slot left), the Primary and Secondary tags of
- * the picks in order, the slots used and the problem of the set as it is ("" when it can be saved).
+ * the picks in order, the slots used, the number each pick shows on a chip (`positionPlaces`) and the problem of the set as it is ("" when it can be saved).
  */
-export function positionChoices(codes: readonly string[]): { reasons: Partial<Record<PositionCode, string>>; roles: ("Primary" | "Secondary")[]; slots: number; problem: string } {
+export function positionChoices(codes: readonly string[]): { reasons: Partial<Record<PositionCode, string>>; roles: ("Primary" | "Secondary")[]; slots: number; places: Record<string, number>; problem: string } {
   const reasons: Partial<Record<PositionCode, string>> = {};
   for (const code of POSITIONS) {
     if (codes.includes(code)) continue;
@@ -164,7 +179,7 @@ export function positionChoices(codes: readonly string[]): { reasons: Partial<Re
     if (blocking) reasons[code] = `With ${blocking}: ${blockedPair(blocking, code)}`;
     else if (positionSlots([...codes, code]) > MAX_POSITIONS) reasons[code] = POSITION_RULE_REASONS.slots;
   }
-  return { reasons, roles: codes.map((_, index) => (index === 0 ? "Primary" : "Secondary")), slots: positionSlots(codes), problem: positionProblem(codes) };
+  return { reasons, roles: codes.map((_, index) => (index === 0 ? "Primary" : "Secondary")), slots: positionSlots(codes), places: positionPlaces(codes), problem: positionProblem(codes) };
 }
 
 /** A list of codes from a form ("ST, RW"): every entry must be a code, each once, within the slots and with no blocked pair (the reason is the error). */

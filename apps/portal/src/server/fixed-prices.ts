@@ -1,6 +1,7 @@
 import { FOREIGN_CURRENCIES, withFixedPrices } from "@/lib/fx";
 import type { FixedAmounts, LockedRates, PriceMode } from "@/lib/fx";
-import type { CurrencyMode, FixedPrice, FixedPriceInput } from "@/lib/price-book";
+import { formFixedPrices } from "@/lib/price-book";
+import type { CurrencyMode, FixedPrice, FixedPriceInput, FormFixedPrice, PriceRow } from "@/lib/price-book";
 import { fullPriceMinor } from "@/lib/payment-plan";
 
 /**
@@ -29,6 +30,13 @@ export async function readFixedPrices(database: D1Database): Promise<FixedPrice[
     FROM price_book_fixed f LEFT JOIN account a ON a.id = f.updated_by ORDER BY f.row_id, f.currency`).all<FixedRecord>();
   return results.map(row => ({ rowId: row.row_id, currency: row.currency, fullMinor: row.full_minor, firstMinor: row.first_minor, secondMinor: row.second_minor, updatedAt: row.updated_at,
     updatedBy: row.updated_by ? row.updated_name || row.updated_by : null }));
+}
+
+/** Issue #705: the fixed full prices of the closer's own rows, in the currencies switched to fixed now, for the form's price strip (no admin name or date). */
+export async function fixedPricesForForm(database: D1Database, rows: readonly PriceRow[]): Promise<FormFixedPrice[]> {
+  if (!rows.length) return [];
+  const [modes, fixed] = await Promise.all([readCurrencyModes(database), readFixedPrices(database)]);
+  return formFixedPrices(rows, modes, fixed);
 }
 
 /** The fixed amounts of one Price Book row for each currency switched to fixed now (a currency with no amount for the row is left out: live rate). */

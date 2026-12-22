@@ -320,9 +320,14 @@ test("13. R2 §2.1: each field filled from the lead shows a small \"from applica
     filled: new Set(["firstName", "country", "whatsappNational"]), modal: { editing: "player", onEdit: () => undefined, onSave: () => undefined, onCancel: () => undefined } }));
   for (const label of ["First name *", "Country *", "WhatsApp number *"]) assert.ok(modal.includes(`${label}${tag}`), `modal: ${label}`);
   const letter = renderToStaticMarkup(createElement(LetterSetupSection, { setup: { ...emptySetup(), ...LETTER_SETUP, countriesTried: "Spain" }, errors: {}, onChange: () => undefined, today: TODAY,
-    filled: new Set(["strategyCallOn", "countriesTried", "targetRegions", "goalPurposes"]) }));
-  assert.equal(letter.split(tag).length - 1, 4);
+    filled: new Set(["strategyCallOn", "countriesTried", "targetRegions", "goalPurposes", "playingLevel", "goalMove"]) }));
+  assert.equal(letter.split(tag).length - 1, 6);
   assert.ok(letter.includes(`Countries already tried${tag}`) && letter.includes(`Target regions (required)${tag}`));
+  // Issue #705: Current level and The move are tiles now (a choice group); the tag still follows their labels.
+  assert.ok(letter.includes(`Current level (required)${tag}`), "Current level carries the tag");
+  assert.ok(letter.includes(`The move (required)${tag}`), "The move carries the tag");
+  const untagged = renderToStaticMarkup(createElement(LetterSetupSection, { setup: { ...emptySetup(), ...LETTER_SETUP }, errors: {}, onChange: () => undefined, today: TODAY, filled: new Set(["goalPurposes"]) }));
+  assert.ok(!untagged.includes(`Current level (required)${tag}`) && !untagged.includes(`The move (required)${tag}`), "a field the lead did not fill has no tag");
 });
 
 test("the server saves the setup with the new fields; unknown keys stay refused", () => {

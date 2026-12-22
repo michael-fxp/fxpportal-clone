@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { act } from "react";
 import { readFileSync } from "node:fs";
 import { completeForm, fakeServer, mount, savedBody } from "./onboard-dom";
@@ -20,6 +20,8 @@ const pressed = () => chips().filter(item => item.getAttribute("aria-pressed") =
 /** The text of the error chip in a section's header ("3 errors"), or "". */
 const errorChip = (page: Page, id: string) => page.section(id).querySelector(".form-section__errors")?.textContent?.trim() ?? "";
 const active = () => document.activeElement as HTMLElement | null;
+/** The number on each chosen chip, by code: its slot. */
+const badges = () => Object.fromEntries(chips().filter(item => item.getAttribute("aria-pressed") === "true").map(item => [item.firstChild?.textContent, Number(item.querySelector(".ds-chip-toggle__order")?.textContent)]));
 
 test.describe("an error in a field that sits in a modal", () => {
   test("Save with an empty form opens the player modal and focuses the first field with an error", async () => {
@@ -90,6 +92,16 @@ test.describe("an error in a field that sits in a modal", () => {
 });
 
 test.describe("positions", () => {
+  test("the Positions chips are one group named Positions, not a group inside another group", async () => {
+    const page = await mount();
+    try {
+      const groups = page.container.querySelectorAll('[role="group"][aria-label="Positions"]');
+      assert.equal(groups.length, 1, "one group named Positions");
+      assert.equal(groups[0].parentElement?.closest('[role="group"]'), null, "no outer group around it");
+      assert.ok(page.container.querySelector("#contact")?.contains(groups[0]) && !page.container.querySelector("[aria-labelledby=positions-label]"), "no label that points to a removed id");
+    } finally { await page.unmount(); }
+  });
+
   test("each chosen chip shows its place, and removing one renumbers the rest", async () => {
     const page = await mount();
     try {
@@ -120,12 +132,53 @@ test.describe("positions", () => {
     const page = await mount();
     try {
       for (const code of ["CM", "LW", "RW"]) await page.press(chip(code));
-      assert.deepEqual(pressed(), ["CM", "LW", "RW"]);
+      assert.deepEqual(badges(), { CM: 1, LW: 2, RW: 2 }, "LW and RW show the same number: they are one slot");
       assert.match(page.text(page.section("contact")), /2 \/ 3 slots/, "LW and RW use one slot: CM, LW and RW use two");
+      assert.equal(chip("CAM").disabled, false, "three picks but two slots: a third slot is still free");
       await page.press(chip("ST"));
-      assert.deepEqual(pressed(), ["CM", "LW", "RW", "ST"], "a third slot is still free");
+      assert.deepEqual(badges(), { CM: 1, LW: 2, RW: 2, ST: 3 });
       assert.match(page.text(page.section("contact")), /3 \/ 3 slots/);
       assert.equal(chip("CAM").disabled, true, "now every slot is used");
+    } finally { await page.unmount(); }
+  });
+
+  test("the numbers count slots, not picks: CB, RW, LW, CM read 1, 2, 2, 3 against 3 / 3 slots", async () => {
+    const page = await mount();
+    try {
+      for (const code of ["CB", "RW", "LW", "CM"]) await page.press(chip(code));
+      assert.deepEqual([badge("CB"), badge("RW"), badge("LW"), badge("CM")], ["1", "2", "2", "3"]);
+      assert.match(page.text(page.section("contact")), /3 \/ 3 slots/, "the counter and the highest number agree");
+      assert.match(chip("LW").getAttribute("aria-label") ?? chip("LW").textContent ?? "", /position 2/, "the number is in the chip's name for a screen reader too");
+    } finally { await page.unmount(); }
+  });
+
+  test("removing a chip renumbers the slots: without RW, CB LW CM read 1, 2, 3, and without CB the wingers move up together", async () => {
+    const page = await mount();
+    try {
+      for (const code of ["CB", "RW", "LW", "CM"]) await page.press(chip(code));
+      await page.press(chip("RW"));
+      assert.deepEqual(badges(), { CB: 1, LW: 2, CM: 3 }, "LW has its own slot now");
+      assert.match(page.text(page.section("contact")), /3 \/ 3 slots/);
+      await page.press(chip("RW"));
+      assert.deepEqual(badges(), { CB: 1, LW: 2, RW: 2, CM: 3 }, "RW back: it joins LW's slot, as 3 slots again hold 4 picks");
+      await page.press(chip("CB"));
+      assert.deepEqual(badges(), { LW: 1, RW: 1, CM: 2 }, "the first slot goes and the others move up; the wingers still share one");
+    } finally { await page.unmount(); }
+  });
+
+  test("the chips are disabled at 3 slots, not at 3 picks", async () => {
+    const page = await mount();
+    try {
+      for (const code of ["CB", "RW", "LW"]) await page.press(chip(code));
+      assert.equal(chips().filter(item => item.getAttribute("aria-pressed") === "true").length, 3, "three picks");
+      assert.match(page.text(page.section("contact")), /2 \/ 3 slots/, "two slots");
+      const free = chips().filter(item => item.getAttribute("aria-pressed") === "false" && !/With /.test(item.textContent ?? ""));
+      assert.ok(free.length > 0 && free.every(item => !item.disabled), "every chip that no rule blocks is still open");
+      await page.press(chip("CM"));
+      assert.match(page.text(page.section("contact")), /3 \/ 3 slots/);
+      const off = chips().filter(item => item.getAttribute("aria-pressed") === "false");
+      assert.ok(off.length > 0 && off.every(item => item.disabled), "three slots: every chip that is off is disabled");
+      assert.match(chip("CAM").textContent ?? "", /All 3 position slots are used/);
     } finally { await page.unmount(); }
   });
 
@@ -277,6 +330,155 @@ test.describe("the price strip", () => {
       assert.match(text, /One Window\s*not set/);
       assert.ok(!/Only .* more/.test(text), "no difference without both prices");
     } finally { await page.unmount(); }
+  });
+});
+
+/** The lead's country gives GBP. Fixed prices for the two rows of the book in GBP: One Window GBP 1,400 and Two Window GBP 2,200. */
+const GBP_FIXED = [{ rowId: "pr-one", currency: "GBP", fullMinor: 140000 }, { rowId: "pr-two", currency: "GBP", fullMinor: 220000 }];
+
+test.describe("the price strip in the offer currency", () => {
+  test("a currency switched to fixed prices shows the fixed prices, the per window price and the difference in that currency", async () => {
+    const page = await mount({ fixedPrices: GBP_FIXED });
+    try {
+      await withPrice(page);
+      assert.equal(page.field("currency")?.value ?? document.body.querySelector<HTMLSelectElement>('select[name="currency"]')?.value, "GBP", "the lead's country gave GBP");
+      const text = strip(page)?.textContent ?? "";
+      assert.match(text, /One Window\s*GBP 1,400/);
+      assert.match(text, /Two Window\s*GBP 2,200/);
+      assert.match(text, /\(GBP 1,100\/window\)/, "half of GBP 2,200");
+      assert.match(text, /Only GBP 800 more/, "GBP 2,200 less GBP 1,400");
+      assert.ok(!text.includes("€"), "no euros in a fixed price strip");
+      assert.ok(!/converted to GBP when sent/.test(text), "a fixed price is not converted");
+      assert.match(text, /Based on the Price List by FUTXPERFORM\. You cannot edit these prices\./);
+      assert.match(text.split("Based on")[0], /Two Window\s*GBP 2,200/);
+      assert.ok(strip(page)!.querySelector(".is-chosen")?.textContent?.includes("GBP 2,200"), "the chosen program is still the gold one");
+    } finally { await page.unmount(); }
+  });
+
+  test("a live rate currency shows the Price Book euros with a note that they are converted when sent, and the same difference in euros", async () => {
+    const page = await mount({ fixedPrices: [{ rowId: "pr-one", currency: "USD", fullMinor: 170000 }, { rowId: "pr-two", currency: "USD", fullMinor: 270000 }].slice(0, 0) });
+    try {
+      await withPrice(page);
+      const text = strip(page)?.textContent ?? "";
+      assert.match(text, /One Window\s*€1,600/);
+      assert.match(text, /Two Window\s*€2,500/);
+      assert.match(text, /Only €900 more/);
+      assert.match(text, /Shown in EUR, converted to GBP when sent\./);
+      assert.match(text, /Based on the Price List by FUTXPERFORM\. You cannot edit these prices\./);
+    } finally { await page.unmount(); }
+  });
+
+  test("the strip follows the currency the closer picks: fixed GBP, then EUR with no note, then USD (a live rate) with the note", async () => {
+    const page = await mount({ fixedPrices: GBP_FIXED });
+    try {
+      await withPrice(page);
+      assert.match(strip(page)?.textContent ?? "", /Two Window\s*GBP 2,200/);
+      await page.choose("currency", "EUR");
+      let text = strip(page)?.textContent ?? "";
+      assert.match(text, /Two Window\s*€2,500/);
+      assert.ok(!/converted/.test(text), "EUR is the Price Book's own currency");
+      await page.choose("currency", "USD");
+      text = strip(page)?.textContent ?? "";
+      assert.match(text, /Two Window\s*€2,500/);
+      assert.match(text, /Shown in EUR, converted to USD when sent\./);
+      assert.match(text, /Only €900 more/);
+    } finally { await page.unmount(); }
+  });
+
+  test("what is saved does not depend on the strip: the full call with fixed prices sends the old form's payload", async () => {
+    const golden = JSON.parse(readFileSync(new URL("./fixtures/onboarding-payload-705.json", import.meta.url), "utf8")) as { full: { answers: Record<string, unknown>; setup: Record<string, unknown> } };
+    // The payment date is the clock's day: the capture was made on the same fixed day. A draft that earlier tests left on this device would restore their answers, so start clean.
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-21T10:00:00Z") });
+    localStorage.clear();
+    const sending = fakeServer();
+    const page = await mount({ fixedPrices: GBP_FIXED });
+    try {
+      await completeForm(page, "full");
+      assert.match(strip(page)?.textContent ?? "", /GBP 2,200/, "the strip shows the GBP price while the closer fills the form");
+      await page.submit();
+      const sent = savedBody(sending);
+      assert.ok(sent, "the form posted");
+      assert.deepEqual(sent.answers, golden.full.answers);
+      assert.deepEqual(sent.setup, golden.full.setup, "the setup holds euro price row ids and no strip price");
+    } finally { await page.unmount(); sending.restore(); mock.timers.reset(); localStorage.clear(); }
+  });
+});
+
+/** Two stories for every route; which one the server picks first depends on the route. */
+const STORIES = (route: string) => ({
+  choices: [{ id: "cs-a", name: "Robert", text: "Signed in Spain.", match: true }, { id: "cs-b", name: "Mia", text: "Signed in Italy.", match: true }],
+  preselect: route === "europe_to_europe" ? "cs-b" : "cs-a",
+});
+const caseStudyShown = (page: Page) => page.text(page.section("letter")).match(/Case study(Robert|Mia|No case study)/)?.[1] ?? "";
+const MIA = "Mia: Signed in Italy.";
+
+test.describe("the case study the closer picks in the letter modal", () => {
+  const withStories = async (work: (page: Page) => Promise<void>) => {
+    const stories = fakeServer({ caseStudies: STORIES });
+    const page = await mount();
+    try {
+      await page.pickLead();
+      await page.choose("package", "two_window");
+      await page.settle(80);
+      await work(page);
+    } finally { if (page.dialog()) await page.press(page.button("Cancel", page.dialog()!)); await page.unmount(); stories.restore(); }
+  };
+  /** Choose a route in the modal and save it. */
+  const changeRoute = async (page: Page, label: string) => {
+    await page.press(page.button("Edit copy & route", page.section("letter")));
+    await page.pick("route", label);
+    await page.settle(80);
+    await page.press(page.button("Save changes", page.dialog()!));
+    await page.settle(80);
+  };
+
+  test("a pick that is cancelled does not stand: a later route change picks the case study by the usual rule, even when it picked the same story before", async () => {
+    await withStories(async page => {
+      assert.equal(caseStudyShown(page), "Robert", "the server's first story is picked for the suggested route");
+      await page.press(page.button("Edit copy & route", page.section("letter")));
+      await page.pick("caseStudy", MIA);
+      assert.equal(page.dialog()?.querySelector<HTMLInputElement>('input[name="caseStudy"], select[name="caseStudy"]')?.value, "cs-b", "the closer picked Mia in the modal");
+      await page.press(page.button("Cancel", page.dialog()!));
+      assert.equal(caseStudyShown(page), "Robert", "Cancel put the case study back");
+      await changeRoute(page, "Within Europe");
+      assert.equal(caseStudyShown(page), "Mia", "that route's own pick is Mia");
+      await changeRoute(page, "Oceania to Europe");
+      assert.equal(caseStudyShown(page), "Robert", "the cancelled pick of Mia must not keep Mia: this route's pick is Robert");
+    });
+  });
+
+  test("a pick that is saved stands through a route change while it is still one of the choices", async () => {
+    await withStories(async page => {
+      await page.press(page.button("Edit copy & route", page.section("letter")));
+      await page.pick("caseStudy", MIA);
+      await page.press(page.button("Save changes", page.dialog()!));
+      assert.equal(caseStudyShown(page), "Mia");
+      await changeRoute(page, "Oceania to Europe");
+      assert.equal(caseStudyShown(page), "Mia", "the closer's own pick stays, though this route would pick Robert");
+    });
+  });
+
+  test("a pick followed by a route change in the same modal stays when it is saved, and goes back with Cancel", async () => {
+    await withStories(async page => {
+      await page.press(page.button("Edit copy & route", page.section("letter")));
+      await page.pick("caseStudy", MIA);
+      await page.pick("route", "Oceania to Europe");
+      await page.settle(80);
+      assert.equal(page.dialog()?.querySelector<HTMLInputElement>('[name="caseStudy"]')?.value, "cs-b", "the pick still stands in the modal after the route changed");
+      await page.press(page.button("Save changes", page.dialog()!));
+      assert.equal(caseStudyShown(page), "Mia");
+    });
+    await withStories(async page => {
+      await page.press(page.button("Edit copy & route", page.section("letter")));
+      await page.pick("caseStudy", MIA);
+      await page.pick("route", "Oceania to Europe");
+      await page.settle(80);
+      await page.press(page.button("Cancel", page.dialog()!));
+      assert.equal(caseStudyShown(page), "Robert", "everything the modal changed is discarded");
+      await changeRoute(page, "Within Europe");
+      await changeRoute(page, "Oceania to Europe");
+      assert.equal(caseStudyShown(page), "Robert", "and the discarded pick does not come back");
+    });
   });
 });
 

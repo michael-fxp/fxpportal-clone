@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { channelIcons } from "../data/channel-icons";
 import { cx } from "./internal";
 import { useFormReset } from "./form-reset";
+import { SourceTag } from "./source-tag";
 import { RadioGroup as RadioGroupRoot, RadioGroupItem } from "./ui/radio-group";
 
 export type ChoiceOption = { value: string; label: string; icon?: keyof typeof channelIcons | string; url?: string; disabled?: boolean;
@@ -22,6 +23,8 @@ export type ChoiceGroupProps = {
   aside?: ReactNode;
   /** Issue #705: `segmented` options share the full width equally (Program, Payment option, Verbal commitment) instead of sitting at their own width. */
   fill?: boolean;
+  /** Issue #334 (R2 §2.1): where the value came from ("from application"), shown as a small tag after the legend label, as `CheckboxGroup` does. */
+  source?: string;
   className?: string;
 };
 
@@ -32,7 +35,7 @@ const scoped = (svg: string, id: string) => svg
   .replace(/href="#([^"]+)"/g, (_, key) => `href="#${id}-${key}"`);
 
 /** Single-choice pill group on the shadcn/Radix RadioGroup (arrow keys move the selection; hidden radios carry the value in a form). Options can carry a provider icon and an external link. */
-export function ChoiceGroup({ label, options, id: idProp, name, helper = "", required = false, error = "", value, defaultValue = "", onChange, labelHidden = false, variant = "default", aside, fill = false, className }: ChoiceGroupProps) {
+export function ChoiceGroup({ label, options, id: idProp, name, helper = "", required = false, error = "", value, defaultValue = "", onChange, labelHidden = false, variant = "default", aside, fill = false, source, className }: ChoiceGroupProps) {
   const generated = useId(), id = idProp || "choice-" + generated.replaceAll(":", "");
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
@@ -47,8 +50,8 @@ export function ChoiceGroup({ label, options, id: idProp, name, helper = "", req
       onFocus={event => { if (event.target instanceof HTMLInputElement && event.target.type === "radio") event.target.closest(".choice-item")?.querySelector<HTMLElement>("[role=radio]")?.focus(); }}>
       <legend id={id + "-legend"} className={labelHidden ? "sr-only" : undefined}>
         {aside && !labelHidden
-          ? <span className="choice-field__legend-row"><span>{label}{required ? " (required)" : ""}</span><span className="choice-field__aside">{aside}</span></span>
-          : <>{label}{required ? " (required)" : ""}</>}
+          ? <span className="choice-field__legend-row"><span>{label}{required ? " (required)" : ""}{source && <SourceTag>{source}</SourceTag>}</span><span className="choice-field__aside">{aside}</span></span>
+          : <>{label}{required ? " (required)" : ""}{source && !labelHidden && <SourceTag>{source}</SourceTag>}</>}
       </legend>
       <RadioGroupRoot asChild value={current} name={name} required={required} aria-labelledby={id + "-legend"}
         onValueChange={next => { if (resetting.current) return; if (value === undefined) setInner(next); onChange?.(next); }}>

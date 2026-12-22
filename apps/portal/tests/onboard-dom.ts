@@ -44,13 +44,14 @@ export const LEAD = {
 /**
  * A fetch that answers the form's requests: the case studies for a route and package, the lead, the contact search and the save. `save` is the answer to the POST (default: saved).
  */
-export function fakeServer(options: { lead?: Record<string, unknown>; save?: { status: number; body: Record<string, unknown> } } = {}): Server {
+export type CaseStudies = { choices: { id: string; name: string; text: string; match: boolean }[]; preselect: string };
+export function fakeServer(options: { lead?: Record<string, unknown>; save?: { status: number; body: Record<string, unknown> }; /** The case studies for a route (default: one story, `cs-1`). */ caseStudies?: (route: string) => CaseStudies } = {}): Server {
   const sent: Sent[] = [], original = globalThis.fetch;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   globalThis.fetch = (async (input: string | URL | Request, init?: { method?: string; body?: unknown }) => {
     const url = String(input), method = init?.method ?? "GET";
     sent.push({ url, method, form: init?.body instanceof FormData ? init.body : undefined });
-    if (url.includes("/api/onboarding/case-studies")) return json({ choices: [{ id: "cs-1", name: "Robert", text: "Signed in Spain.", match: true }], preselect: "cs-1" });
+    if (url.includes("/api/onboarding/case-studies")) return json(options.caseStudies?.(new URL(url, "https://portal.test").searchParams.get("route") ?? "") ?? { choices: [{ id: "cs-1", name: "Robert", text: "Signed in Spain.", match: true }], preselect: "cs-1" });
     if (url.includes("/api/onboarding/contacts/lead")) return json({ lead: options.lead ?? LEAD });
     if (url.includes("/api/onboarding/contacts/")) return json({ matches: [{ id: "lead-1", firstName: "Ana", lastName: "Player", email: "ana.player@example.test", phone: "" }] });
     if (url === "/api/onboarding" && method === "POST") return json(options.save?.body ?? { ok: true, id: "sub-1" }, options.save?.status ?? 200);
@@ -168,11 +169,48 @@ export function savedBody(server: Server) {
   return { answers: JSON.parse(text("answers") ?? "null") as Record<string, unknown>, setup: text("setup") === null ? null : JSON.parse(text("setup")!) as Record<string, unknown>, from: text("from"), fields: [...request.form.keys()] };
 }
 
+export type Scenario = "full" | "split" | "custom" | "minor" | "other";
+/** The lead the fake server returns for a scenario: a player under 18 for `minor`, the usual lead otherwise. */
+export const scenarioLead = (scenario: Scenario): Record<string, unknown> => (scenario === "minor" ? { ...LEAD, dateOfBirth: "2010-05-05" } : LEAD);
+
+/** Press a day in the date picker of the hidden input `name` (the picker's trigger is its sibling). */
+async function pickDate(page: Page, name: string, iso: string) {
+  const hidden = document.body.querySelector<HTMLInputElement>(`input[type="hidden"][name="${name}"]`);
+  assert.ok(hidden, `the ${name} date is on the page`);
+  await page.press(hidden.parentElement!.querySelector<HTMLButtonElement>("button.ds-date-picker") ?? hidden.parentElement!.querySelector<HTMLButtonElement>("button"));
+  const cell = document.body.querySelector<HTMLElement>(`[data-day="${iso}"]`);
+  assert.ok(cell, `the picker offers ${iso}`);
+  await page.press(cell.querySelector("button") ?? cell);
+}
+/** The old form asks for the why lines; the new one writes the first fitting line itself. Either way the first line is the one sent. */
+async function firstWhys(page: Page) {
+  for (const name of ["window1Why", "window2Why"]) {
+    const select = document.body.querySelector<HTMLSelectElement>(`select[name="${name}"]`);
+    const first = [...(select?.options ?? [])].find(option => option.value);
+    if (first) await page.choose(name, first.value);
+  }
+}
+/** The pathway answers the calls without their own share: not in the EU, undecided, window 1 January 2027 and window 2 six months on. */
+async function plainPathway(page: Page) {
+  await page.choose("euHome", "no");
+  await page.choose("commitment", "undecided");
+  await page.choose("window1", "2027-01"); await page.choose("window1Level", "Low semi pro");
+  await page.choose("window2Months", "6"); await page.choose("window2Level", "Semi pro");
+  await firstWhys(page);
+  await page.settle(150);
+}
+
 /**
- * A closer's two calls, as the same list of steps for the old form and the new one (the steps name the fields, and `choose` and `withModal` find the control each form draws).
- * `full`: the lead, Two Window at its full price, the player pays. `split`: Two Window split in two, a parent pays, a 7 day deadline, a proven spender, other goals.
+ * A closer's calls, as the same list of steps for the old form and the new one (the steps name the fields, and `choose` and `withModal` find the control each form draws). It returns
+ * what the steps saw that the payload does not hold (`confirmedAfterRoute`: whether the route confirmation was still ticked after the route changed).
+ * - `full`: the lead, Two Window at its full price, the player pays.
+ * - `split`: Two Window split in two, a parent pays, a 7 day deadline, a proven spender, other goals.
+ * - `custom`: a custom amount of 2,000 with a split of 1,200 and 800, and a custom onboard-by date. The amount is typed with spaces and a comma, then left (the old form tidies it when the box loses focus).
+ * - `minor`: a player under 18, so a parent pays: the payer's name and email typed with spare spaces and capitals.
+ * - `other`: one program in full, someone else pays, and the letter edited (route changed, level detail, countries tried, answer and opening typed).
  */
-export async function completeForm(page: Page, scenario: "full" | "split") {
+export async function completeForm(page: Page, scenario: Scenario): Promise<{ confirmedAfterRoute?: boolean }> {
+  const seen: { confirmedAfterRoute?: boolean } = {};
   await page.pickLead();
   if (scenario === "full") {
     await page.choose("package", "two_window");
@@ -181,7 +219,7 @@ export async function completeForm(page: Page, scenario: "full" | "split") {
     await page.choose("commitment", "undecided");
     await page.choose("window1", "2027-01"); await page.choose("window1Level", "Low semi pro");
     await page.choose("window2Months", "6"); await page.choose("window2Level", "Semi pro");
-  } else {
+  } else if (scenario === "split") {
     await page.choose("package", "two_window");
     await page.pick("priceRowId", "\u20ac2,500 in full, or \u20ac1,500 + \u20ac1,200");
     await page.choose("paymentOption", "split");
@@ -202,14 +240,54 @@ export async function completeForm(page: Page, scenario: "full" | "split") {
     await page.choose("goalMove", "step_up");
     await page.tickValue("targetRegions", "north_america", true); await page.tickValue("targetRegions", "scandinavia", false);
     await page.tickValue("struggles", "no_network", false); await page.tickValue("struggles", "free_agent", true);
+  } else if (scenario === "custom") {
+    await page.choose("package", "two_window");
+    await page.pick("priceRowId", "\u20ac2,500 in full, or \u20ac1,500 + \u20ac1,200");
+    await page.choose("paymentOption", "split");
+    await page.withModal("Edit custom amount", async () => {
+      await page.type(page.field("customAmount"), " 2,000 ");
+      await act(async () => { page.field("customAmount")!.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true })); });
+    });
+    await page.type(page.field("splitFirst"), "1200 "); await page.type(page.field("splitSecond"), "800");
+    await page.choose("expiryPreset", "custom");
+    // The new form opens the Custom amount & deadline modal for the date; the old one has the date on the page.
+    if (page.dialog()) { await pickDate(page, "offerExpiresOn", "2026-12-30"); await page.press(page.button("Save changes", page.dialog()!)); }
+    else await pickDate(page, "offerExpiresOn", "2026-12-30");
+    await plainPathway(page);
+  } else if (scenario === "minor") {
+    await page.choose("package", "two_window");
+    await page.pick("priceRowId", "\u20ac2,500 in full, or \u20ac1,500 + \u20ac1,200");
+    await page.withModal("Edit payer", async () => {
+      await page.type(page.field("payerName"), "  Pat Parent ");
+      await page.type(page.field("payerEmail"), " Pat.Parent@Example.test ");
+      await page.type(page.field("payerWhatsapp_national"), "7700 900222");
+    });
+    await plainPathway(page);
+  } else {
+    await page.choose("package", "one_window");
+    await page.choose("paymentOption", "full");
+    await page.tick("payerIsPlayer", false);
+    await page.withModal("Edit payer", async () => {
+      await page.choose("payerKind", "other");
+      await page.type(page.field("payerName"), "Sam Sponsor");
+      await page.type(page.field("payerEmail"), "sam@example.test");
+      await page.type(page.field("payerWhatsapp_national"), "7700 900333");
+    });
+    await page.choose("currency", "EUR");
+    await plainPathway(page);
+    await page.tick("routeConfirmed", true);
+    await page.withModal("Edit copy & route", async () => {
+      await page.type(page.field("playingLevelDetail"), "NCAA Division II ");
+      await page.type(page.field("countriesTried"), "Spain");
+      await page.type(page.field("callAnswer"), " Yes, we cover housing. ");
+      await page.pick("route", "Within Europe");
+      await page.type(page.field("letterOpening"), "My own opening.");
+    });
+    await page.settle(150);
+    seen.confirmedAfterRoute = page.field("routeConfirmed")?.checked;
   }
-  // The old form asks for the why lines; the new one writes the first fitting line itself. Either way the first line is the one sent.
-  for (const name of ["window1Why", "window2Why"]) {
-    const select = document.body.querySelector<HTMLSelectElement>(`select[name="${name}"]`);
-    const first = [...(select?.options ?? [])].find(option => option.value);
-    if (first) await page.choose(name, first.value);
-  }
-  await page.settle(150);
+  if (scenario === "full" || scenario === "split") { await firstWhys(page); await page.settle(150); }
   await page.tick("routeConfirmed", true);
   await page.tick("consent", true);
+  return seen;
 }

@@ -29,10 +29,10 @@ test("closer form: Date of birth carries the required mark, and its error shows 
 
 test("closer form: the first position is Primary, the next Secondary; a saved set that breaks a rule shows why (warning), and a server error replaces it", () => {
   const fine = closer("CM, LW, RW");
-  // Issue #705: the chips carry the order: 1 is the primary position, 2 and 3 are secondary.
+  // Issue #705: the chips carry their slot: 1 is the primary position, 2 and 3 are secondary. LW and RW share one slot, so they carry the same number (2), not 2 and 3.
   assert.match(fine, /aria-label="CM \(Central Midfielder\), position 1"[^>]*>CM<span class="ds-chip-toggle__order" aria-hidden="true">1<\/span>/);
   assert.match(fine, /aria-label="LW \(Left Winger\), position 2"[^>]*>LW<span class="ds-chip-toggle__order" aria-hidden="true">2<\/span>/);
-  assert.match(fine, /aria-label="RW \(Right Winger\), position 3"/);
+  assert.match(fine, /aria-label="RW \(Right Winger\), position 2"[^>]*>RW<span class="ds-chip-toggle__order" aria-hidden="true">2<\/span>/);
   assert.match(fine, /Primary first, then up to 2 secondary/);
   assert.doesNotMatch(fine, /Fix these positions/);
   const broken = closer("ST, LB");

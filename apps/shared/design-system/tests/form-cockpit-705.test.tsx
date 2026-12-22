@@ -90,6 +90,18 @@ test("ChipToggleGroup ordered: each chosen chip carries its place in the order p
   assert.equal(html.match(/ds-chip-toggle__order/g)?.length, 2, "a chip that is off has no badge");
 });
 
+test("ChipToggleGroup ordered: places gives the number a chip shows, so chips that share a slot show one number; a chip with no entry keeps its index", () => {
+  const html = renderToStaticMarkup(chips(["ST", "GK", "CM"], { places: { ST: 1, GK: 2, CM: 2 } }));
+  assert.match(html, /aria-pressed="true"[^>]*>ST<span class="ds-chip-toggle__order" aria-hidden="true">1<\/span>/);
+  assert.match(html, /aria-label="GK \(Goalkeeper\), position 2"[^>]*>GK<span class="ds-chip-toggle__order" aria-hidden="true">2<\/span>/);
+  assert.match(html, />CM<span class="ds-chip-toggle__order" aria-hidden="true">2<\/span><span class="sr-only">, position 2<\/span>/, "CM shares GK's number");
+  const partial = renderToStaticMarkup(chips(["ST", "GK", "CM"], { places: { GK: 7 } }));
+  assert.match(partial, />ST<span class="ds-chip-toggle__order" aria-hidden="true">1<\/span>/, "no entry: its place in the order picked");
+  assert.match(partial, />GK<span class="ds-chip-toggle__order" aria-hidden="true">7<\/span>/);
+  assert.match(partial, />CM<span class="ds-chip-toggle__order" aria-hidden="true">3<\/span>/);
+  assert.ok(!renderToStaticMarkup(chips(["ST"], { ordered: false, places: { ST: 5 } })).includes("ds-chip-toggle__order"), "places only counts in an ordered group");
+});
+
 test("ChipToggleGroup ordered: pressing adds at the end; pressing a chosen chip removes it and the rest renumber; the plain group is unchanged", () => {
   const calls: Code[][] = [];
   const buttons = pressers(chips(["ST", "CM"], {}, value => calls.push(value)));
@@ -142,6 +154,16 @@ test("ChoiceGroup: aside sits at the end of the legend row; fill shares the row;
   assert.match(renderToStaticMarkup(h(ChoiceGroup, { label: "Move", name: "m", options: levels, variant: "list" })), /class="choice-field choice-field--list"/);
   const plain = renderToStaticMarkup(h(ChoiceGroup, { label: "Level", name: "l", options: levels.map(({ value, label }) => ({ value, label })) }));
   assert.ok(!plain.includes("legend-row") && !plain.includes("--fill") && !plain.includes("--struck"), "no change without the new props");
+});
+
+test("ChoiceGroup: source puts the \"from application\" tag after the legend label, with or without an aside, and a hidden label has none", () => {
+  const tag = '<span class="ds-tone-chip ds-tone-chip--info ds-source-tag">from application</span>';
+  const plain = renderToStaticMarkup(h(ChoiceGroup, { label: "Current level", name: "l", required: true, variant: "tiles", options: levels, source: "from application" }));
+  assert.ok(plain.includes(`<legend id=`) && plain.includes(`Current level (required)${tag}</legend>`), "the tag follows the label and the required mark");
+  const aside = renderToStaticMarkup(h(ChoiceGroup, { label: "The move", name: "m", variant: "list", options: levels, aside: "Step 1", source: "from application" }));
+  assert.ok(aside.includes(`<span>The move${tag}</span><span class="choice-field__aside">Step 1</span>`), "the tag stays with the label, not the aside");
+  assert.ok(!renderToStaticMarkup(h(ChoiceGroup, { label: "Level", name: "l", options: levels })).includes("ds-source-tag"), "no tag without source");
+  assert.ok(!renderToStaticMarkup(h(ChoiceGroup, { label: "Level", name: "l", options: levels, labelHidden: true, source: "from application" })).includes("ds-source-tag"), "a hidden label shows no tag");
 });
 
 test("CheckboxGroup tiles: one column or more, an aside in the legend row, and the options that cannot be ticked are disabled", () => {
