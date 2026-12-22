@@ -79,10 +79,10 @@ async function newFlowWorld(state: SeedState, flag = true) {
 
 /* ---------- Pure rules ---------- */
 
-test("isShortlisted: live and clear, or live and an unknown payment an admin checked; nothing else", () => {
-  for (const live of [true, false]) for (const state of ["clear", "partial", "unpaid", "unknown"] as PaymentState[]) for (const checkedUnknown of [true, false]) {
-    const expected = live && (state === "clear" || (state === "unknown" && checkedUnknown));
-    assert.equal(isShortlisted({ live, paymentState: state, checkedUnknown }), expected, `${live} ${state} ${checkedUnknown}`);
+test("isShortlisted: live and clear, or live and an unknown payment an admin checked, and (issue #702) the form counts; nothing else", () => {
+  for (const live of [true, false]) for (const state of ["clear", "partial", "unpaid", "unknown"] as PaymentState[]) for (const checkedUnknown of [true, false]) for (const formDone of [true, false]) {
+    const expected = live && formDone && (state === "clear" || (state === "unknown" && checkedUnknown));
+    assert.equal(isShortlisted({ live, paymentState: state, checkedUnknown, formDone }), expected, `${live} ${state} ${checkedUnknown} ${formDone}`);
   }
 });
 
@@ -394,7 +394,7 @@ test("youtubeNext, old flow: a balance asks for the settle date and says how muc
     assert.equal((await saveSettleDate(s.deps, PLAYER, { submissionId: "s-old", settleOn: "2026-12-20" })).ok, true);
     assert.deepEqual(await youtubeNext(s.deps, "p-old"), { kind: "settle", owingMinor: 80000, currency: "USD", card: { submissionId: "s-old", agreedOn: null, settleOn: "2026-12-20", canSet: true, min: "2026-11-26", max: "2027-11-25" } }, "a date already given shows again, to change");
     await verify(s.database, "rest", 80000);
-    assert.deepEqual(await youtubeNext(s.deps, "p-old"), { kind: "shortlist" });
+    assert.deepEqual(await youtubeNext(s.deps, "p-old"), { kind: "shortlist", form: null });
   } finally { await s.proxy.dispose(); }
   const unpaid = await oldFlowWorld({ priceMinor: 120000 });
   try { assert.equal(await youtubeNext(unpaid.deps, "p-old"), undefined, "nothing paid: neither card"); } finally { await unpaid.proxy.dispose(); }
@@ -402,7 +402,7 @@ test("youtubeNext, old flow: a balance asks for the settle date and says how muc
   try {
     assert.equal(await youtubeNext(unknown.deps, "p-old"), undefined, "no price on record: neither card");
     assert.equal((await markPaymentChecked(unknown.deps, ADMIN, "c-old", { submissionId: "s-old" })).ok, true);
-    assert.deepEqual(await youtubeNext(unknown.deps, "p-old"), { kind: "shortlist" }, "an admin checked it: the same as paid in full");
+    assert.deepEqual(await youtubeNext(unknown.deps, "p-old"), { kind: "shortlist", form: null }, "an admin checked it: the same as paid in full");
   } finally { await unknown.proxy.dispose(); }
 });
 
@@ -419,7 +419,7 @@ test("youtubeNext, new flow: a split with payment 1 in follows its second paymen
     assert.match(String(next.card.agreedOn), /^\d{4}-\d{2}-\d{2}$/, "the agreed date is shown instead");
     await split.database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at")
       .bind(split.submission, "2026-11-24T10:00:00Z").run();
-    assert.deepEqual(await youtubeNext(split.deps, split.accountId), { kind: "shortlist" });
+    assert.deepEqual(await youtubeNext(split.deps, split.accountId), { kind: "shortlist", form: null });
   } finally { await split.proxy.dispose(); }
   const full = await newFlowWorld("funds_received");
   try {
@@ -427,7 +427,7 @@ test("youtubeNext, new flow: a split with payment 1 in follows its second paymen
     // Funds received on a pay-in-full plan stamps it fully paid (the seed does not run that action).
     await full.database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at")
       .bind(full.submission, "2026-11-24T10:00:00Z").run();
-    assert.deepEqual(await youtubeNext(full.deps, full.accountId), { kind: "shortlist" }, "a plan paid in full at Funds received");
+    assert.deepEqual(await youtubeNext(full.deps, full.accountId), { kind: "shortlist", form: null }, "a plan paid in full at Funds received");
   } finally { await full.proxy.dispose(); }
   const unpaid = await newFlowWorld("awaiting_payment");
   try { assert.equal(await youtubeNext(unpaid.deps, unpaid.accountId), undefined); } finally { await unpaid.proxy.dispose(); }

@@ -5,14 +5,15 @@ import * as React from "react";
 import { act } from "react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import type { YoutubeNext } from "../src/lib/shortlist";
-import { SHORTLIST_SOON_LINE, SHORTLIST_SOON_TITLE, YOUTUBE_ERROR, settleRemainingQuestion, youtubeFieldState } from "../src/lib/shortlist";
+import { YOUTUBE_ERROR, settleRemainingQuestion, youtubeFieldState } from "../src/lib/shortlist";
+import { SHORTLIST_CARD } from "../src/lib/shortlist-form";
 import { youtubeFiles } from "../src/lib/video-deliverables";
 import type { PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
 
 /*
  * Issue #701: the YouTube step under "You approved this video". The player downloads the final video and the YouTube Cover, follows the how-to, pastes the link and presses
  * "I've uploaded it", which stays off until the box holds the link of a YouTube video. Saved, the step shows Uploaded with the link and Edit link, and what follows by payment:
- * the settle date for a balance, the Shortlist form's coming-soon card for paid in full. Made-up players and links; the server's answers are canned.
+ * the settle date for a balance, the Shortlist form's card for paid in full (issue #702: it opens /player/shortlist). Made-up players and links; the server's answers are canned.
  */
 const window = new Window({ url: "https://portal.test/player/home" });
 const calls: { url: string; method: string; body: unknown }[] = [];
@@ -164,16 +165,17 @@ test("Edit link opens the box with the saved link; Cancel keeps it; a new link r
   } finally { await step.unmount(); }
 });
 
-test("after the link: paid in full gets the Shortlist form's coming-soon card; a balance gets the settle-date question with the amount left", async () => {
-  const shortlist = await mount({ url: LINK, next: { kind: "shortlist" } });
+test("after the link: paid in full gets the Shortlist form's card; a balance gets the settle-date question with the amount left", async () => {
+  const shortlist = await mount({ url: LINK, next: { kind: "shortlist", form: null } });
   try {
-    assert.ok(shortlist.text().includes(SHORTLIST_SOON_TITLE) && shortlist.text().includes(SHORTLIST_SOON_LINE));
+    assert.ok(shortlist.text().includes(SHORTLIST_CARD.title) && shortlist.text().includes(SHORTLIST_CARD.line));
+    assert.equal(shortlist.container.querySelector(`a[href="/player/shortlist"]`)?.textContent, SHORTLIST_CARD.action, "its button opens the form");
     assert.ok(!shortlist.text().includes("settle"), "no settle date question");
   } finally { await shortlist.unmount(); }
   const card = { submissionId: "s-1", agreedOn: null, settleOn: null, canSet: true, min: "2026-12-23", max: "2027-12-22" };
   const settle = await mount({ url: LINK, next: { kind: "settle", owingMinor: 80000, currency: "EUR", card } });
   try {
-    assert.ok(settle.text().includes("When can you settle the remaining €800?") && !settle.text().includes(SHORTLIST_SOON_TITLE));
+    assert.ok(settle.text().includes("When can you settle the remaining €800?") && !settle.text().includes(SHORTLIST_CARD.title));
     assert.ok(settle.text().indexOf("Uploaded") < settle.text().indexOf("When can you settle"), "it follows the link");
   } finally { await settle.unmount(); }
   const agreed = await mount({ url: LINK, next: { kind: "settle", owingMinor: 80000, currency: "EUR", card: { ...card, canSet: false, agreedOn: "2027-01-15" } } });
@@ -181,7 +183,7 @@ test("after the link: paid in full gets the Shortlist form's coming-soon card; a
     assert.ok(agreed.text().includes("€800 remaining") && agreed.text().includes("Agreed due date") && !agreed.text().includes("When can you settle"), "an agreed date is shown with the amount left, not asked");
   } finally { await agreed.unmount(); }
   const none = await mount({ url: LINK });
-  try { assert.ok(!none.text().includes(SHORTLIST_SOON_TITLE) && !none.text().includes("settle"), "no price on record or unpaid: nothing follows"); } finally { await none.unmount(); }
+  try { assert.ok(!none.text().includes(SHORTLIST_CARD.title) && !none.text().includes("settle"), "no price on record or unpaid: nothing follows"); } finally { await none.unmount(); }
 });
 
 /* ---------- Where the step sits on the card ---------- */

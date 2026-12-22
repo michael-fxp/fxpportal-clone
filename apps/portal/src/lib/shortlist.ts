@@ -1,9 +1,11 @@
 import { euroText } from "./ghl-balance";
 import { formatMinor } from "./payments";
 import { onboardByText } from "./readiness";
+import type { ShortlistFormState } from "./shortlist-form";
 
 /**
  * Issue #297: the Shortlist, client-safe. A player is shortlisted (clubs see them) when they are live and paid in full, or live with no price on record that an admin checked.
+ * Issue #702: and their Shortlist form is submitted (or they were grandfathered: shortlisted when the form arrived).
  * Nothing is stored as a status: `paymentState` (server/shortlist.ts) and `isShortlisted` work it out on every read.
  */
 
@@ -17,10 +19,12 @@ export type PaymentState = "clear" | "partial" | "unpaid" | "unknown";
 export const PAYMENT_STATES: readonly PaymentState[] = ["clear", "partial", "unpaid", "unknown"];
 export const PAYMENT_STATE_LABEL: Record<PaymentState, string> = { clear: "Paid in full", partial: "Balance outstanding", unpaid: "Not paid", unknown: "No price on record" };
 
-/** Live and paid in full, or live with an unknown payment an admin checked. */
-export function isShortlisted(input: { live: boolean; paymentState: PaymentState; checkedUnknown: boolean }): boolean {
-  if (!input.live) return false;
-  return input.paymentState === "clear" || (input.paymentState === "unknown" && input.checkedUnknown);
+/** Paid in full, or an unknown payment an admin checked: the payment part of the rule (and, with live, the whole rule before issue #702). */
+export const paidForShortlist = (input: { paymentState: PaymentState; checkedUnknown: boolean }) =>
+  input.paymentState === "clear" || (input.paymentState === "unknown" && input.checkedUnknown);
+/** Issue #702: live, paid (`paidForShortlist`) and the Shortlist form counts (`formDone`: submitted, or grandfathered). Pure. */
+export function isShortlisted(input: { live: boolean; paymentState: PaymentState; checkedUnknown: boolean; formDone: boolean }): boolean {
+  return input.live && paidForShortlist(input) && input.formDone;
 }
 
 /**
@@ -88,16 +92,18 @@ export const youtubeHowTo = (hasCover: boolean) => [
   { id: "thumbnail", title: hasCover ? "Use the YouTube Cover as its thumbnail" : "Choose a thumbnail for it" },
   { id: "visibility", title: "Set the visibility to Public or Unlisted" },
 ] as const;
-export const SHORTLIST_SOON_TITLE = "Shortlist form: coming soon";
-export const SHORTLIST_SOON_LINE = "We'll notify you when it is ready.";
 
 /** What the link box holds: nothing, a link `normalizeYoutubeUrl` accepts, or text that is not the link of a YouTube video. The button is on only for `valid`; `invalid` also shows the message. */
 export const youtubeFieldState = (value: string): "blank" | "valid" | "invalid" => (!value.trim() ? "blank" : normalizeYoutubeUrl(value) ? "valid" : "invalid");
 
 /** What the settle-date card shows (Home's live screen, the Opportunities lock and the step after the YouTube link): the question, or the agreed date. */
 export type SettleCard = { submissionId: string; agreedOn: string | null; settleOn: string | null; canSet: boolean; min: string; max: string };
-/** Where the player goes after the YouTube link is saved: a balance owing (the settle date, with the amount left when known), or paid in full (the Shortlist form is coming). No third case: nothing shows. */
-export type YoutubeNext = { kind: "settle"; card: SettleCard; owingMinor: number | null; /** The ledger's currency (an old-flow plan may be in USD, GBP...); EUR for a new-flow plan or a GHL balance; "" when not known. */ currency: string } | { kind: "shortlist" };
+/**
+ * Where the player goes after the YouTube link is saved: a balance owing (the settle date, with the amount left when known), or paid in full (issue #702: the Shortlist form, with its
+ * state: not stored yet, submitted or grandfathered). No third case: nothing shows.
+ */
+export type YoutubeNext = { kind: "settle"; card: SettleCard; owingMinor: number | null; /** The ledger's currency (an old-flow plan may be in USD, GBP...); EUR for a new-flow plan or a GHL balance; "" when not known. */ currency: string }
+  | { kind: "shortlist"; form?: ShortlistFormState };
 /** The amount left in its own currency ("€800", "$800"), or null when the amount or its currency is not known. */
 export const owingText = (owingMinor: number | null, currency: string) => (owingMinor && owingMinor > 0 && currency ? (currency === "EUR" ? euroText(owingMinor) : formatMinor(owingMinor, currency)) : null);
 /** "When can you settle the remaining €1,200?" (in the plan's currency), or the plain question when the amount left is not known. */

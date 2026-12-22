@@ -31,6 +31,12 @@ const resolveOnce = cache(async (id: string, email: string, name: string): Promi
 });
 const ownContact = (account: { id: string; email: string; name: string }) => resolveOnce(account.id, account.email, account.name);
 
+/** Issue #702: the player this page serves and their own contact (resolved once per request, D1 copy first), for /player/shortlist. Non-players go to their own home. */
+export async function ownPlayerContact(): Promise<{ player: Awaited<ReturnType<typeof playerForPage>>["player"]; own: OwnContact }> {
+  const { player } = await playerForPage();
+  return { player, own: await ownContact(player) };
+}
+
 /**
  * The signed-in player's own record for the wizard, Home and My profile (issue #143; plan 0073 before it). Anyone who is not a player goes to their own home.
  * `detail` is missing when the account has no record yet (the pages say the profile is being set up) or when it could not be read (`failure` says why). Read only.

@@ -8,6 +8,7 @@ import type { ReceiptFiles } from "./on-hold-purge";
 import { withinRateLimit } from "./onboarding";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
+import { shortlistPrivacyStatements } from "./shortlist-form";
 import { PORTAL_REFUSALS, actsAsGuardian } from "@/lib/portal-context";
 
 /*
@@ -43,7 +44,8 @@ async function ownership(database: D1Database, accountId: string) {
 
 /**
  * Everything the portal holds about the signed-in player, as JSON: profile, registrations (without the closer's payment notes and decision reasons), plans, payments,
- * invoices, plan and CV/video events (kind, status and time only: no staff notes), CV answers, guardian, consents, deletion requests and a list of their files, with links to
+ * invoices, plan and CV/video events (kind, status and time only: no staff notes), CV answers, the Shortlist form (issue #702: answers and dates), guardian, consents, deletion
+ * requests and a list of their files, with links to
  * the player's own file routes. Never another player's rows: every query is keyed by this account or by ids read from this account's own rows.
  */
 export async function exportPlayerData(database: D1Database, accountId: string, now = Date.now()): Promise<PlayerExport | null> {
@@ -81,6 +83,11 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     readGuardian(database, accountId),
   ]);
   // Issue #375: the player's own group messages (their text only, never another member's), with the group's name; a deleted one shows as deleted, with no text.
+  // Issue #702: the player's own Shortlist form answers and their dates: only a row this account owns (`account_id`) on one of its own contacts. An old registration can point at
+  // a contact shared through guardian matching, so a match on the contact alone could be another player's row.
+  const { results: shortlistForms } = await database.prepare(`SELECT answers_json, submitted_at, grandfathered_at, updated_at FROM shortlist_forms
+    WHERE account_id = ? AND contact_id IN (SELECT value FROM json_each(?)) ORDER BY updated_at`).bind(accountId, JSON.stringify(contactIds))
+    .all<{ answers_json: string; submitted_at: string | null; grandfathered_at: string | null; updated_at: string }>();
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
@@ -104,6 +111,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     cv: cvs.map(row => ({ status: row.status, source: row.source, approvedAt: row.approved_at })),
     videos, events: { plan: planEvents, cv: cvEvents, video: videoEvents },
     extraClips: clips, opportunityRequests, opportunitiesShown: presentations, opportunityDeclines: declines, guarantee: guarantee ?? { status: "active" }, consents, deletionRequests: deletions, files,
+    shortlistForm: shortlistForms.map(row => ({ answers: parsed(row.answers_json), submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at, updatedAt: row.updated_at })),
     groupMessages: groupMessages.map(row => ({ group: row.group_name, body: row.deleted_at ? null : row.body, sentAt: row.created_at, deletedAt: row.deleted_at })),
   };
 }
@@ -238,6 +246,8 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
       database.prepare(`DELETE FROM player_video_files WHERE video_id IN (${videos})`).bind(...videoIds),
     ] : []),
     database.prepare("DELETE FROM player_extra_clips WHERE account_id = ?").bind(accountId),
+    // Issue #702: the account's own Shortlist form rows, their log and the admins' bell notices about them (never another account's form on a shared contact).
+    ...shortlistPrivacyStatements(database, accountId),
     database.prepare("DELETE FROM guardian_contacts WHERE player_profile_id IN (SELECT id FROM player_profiles WHERE user_id = ?)").bind(accountId),
     database.prepare("DELETE FROM player_profiles WHERE user_id = ?").bind(accountId),
     database.prepare("DELETE FROM session WHERE userId = ?").bind(accountId),
