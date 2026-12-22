@@ -16,6 +16,7 @@ import { staffThreadHref } from "@/lib/messages";
 import { can } from "@/lib/permissions";
 import { adminWindows } from "@/server/player-windows";
 import { adminShortlist, playerIdFor } from "@/server/shortlist";
+import { adminShortlistForm } from "@/server/shortlist-form";
 import { adminCheckins } from "@/server/checkins";
 import { todayIn } from "@/lib/payment-plan";
 import { playerManager } from "@/server/player-manager";
@@ -76,6 +77,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila";
   // Issue #297: the Shortlist card (behind shortlist_v1) for anyone who may open the page; admins also check an unknown payment and record the sheet row. A failed read hides it.
   const shortlist = stage ? await adminShortlist({ database: await db(), zone }, contactId, detail.player.videoUrl ?? "").catch(() => { console.error(JSON.stringify({ event: "player_shortlist_read_failed" })); return null; }) : null;
+  // Issue #702: the Shortlist form's answers (portal first, GHL's as the fallback), its log and the admin's Edit, on the same card. A failed read leaves the status line only.
+  const shortlistForm = shortlist ? await adminShortlistForm(await db(), contactId, shortlist.accountId, detail.player).catch(() => { console.error(JSON.stringify({ event: "player_shortlist_form_read_failed" })); return null; }) : null;
   const playerId = full ? await playerIdFor(await db(), contactId) : undefined;
   // Issue #265: the Check-ins card (`checkins.manage`): cycles, answers and holds. A failed read hides it.
   const checkins = stage && can(user, "checkins.manage") ? await adminCheckins({ database: await db(), zone }, contactId).catch(() => { console.error(JSON.stringify({ event: "player_checkins_read_failed" })); return null; }) : null;
@@ -87,7 +90,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const pilot = full ? await launchPilotPicked(await db(), contactId).then(picked => ({ picked }), () => { console.error(JSON.stringify({ event: "player_pilot_read_failed" })); return null; }) : null;
   // Issue #532: the VSL only mark (admins). A failed read hides the card.
   const vsl = full ? await vslOnly(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_vsl_read_failed" })); return null; }) : null;
-  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed, pilot, vslOnly: vsl, readiness, zone });
+  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed, pilot, vslOnly: vsl, readiness, zone, shortlistForm });
   const cards = stage && <div className="admin-grid">{slots.stage}{slots.market}{slots.requests}{slots.shortlist}{slots.checkins}{slots.holds}</div>;
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
   // Issue #394: the Next Action's locked note while the player is held (#366) or the registration is not approved yet. A failed read leaves the note out.

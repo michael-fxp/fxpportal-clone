@@ -159,6 +159,20 @@ export function intakeSections(contact: GhlContact, fields: readonly GhlField[],
   }));
 }
 
+/**
+ * Issue #702: the GHL Shortlist answers as GHL holds them, by the map's label ("Contract Expiry Date", "Visas Held"...): the raw value (a date stays epoch milliseconds or ISO text),
+ * null when no field matches. The form's prefill and the grandfathering read these; Player Detail shows `intakeSections` instead.
+ */
+export function shortlistGhlValues(contact: GhlContact, fields: readonly GhlField[]): Record<string, unknown> {
+  const resolved = resolveAll(fields), out: Record<string, unknown> = {};
+  for (const group of INTAKE_MAP.find(collection => collection.key === "shortlist")?.groups ?? []) for (const spec of group.fields) {
+    if (spec.standard) { out[spec.label] = (contact as Record<string, unknown>)[spec.standard] ?? null; continue; }
+    const defs = resolved.get(spec)?.defs ?? [];
+    out[spec.label] = defs.length ? (spec.merge ? customValues(contact, defs) : customValue(contact, defs)) : null;
+  }
+  return out;
+}
+
 /** Issue #675: the player's photo on the GHL contact, the first safe link of the CV Image Upload field (`personal.photo` of the old GHL workflow's `?cv=` link); null when there is none. */
 export function ghlPhotoUrl(contact: GhlContact, fields: readonly GhlField[]): string | null {
   for (const collection of intakeSections(contact, fields, "admin")) for (const section of collection.sections) for (const row of section.rows) if (row.label === CV_IMAGE_LABEL) return row.value?.href ?? null;

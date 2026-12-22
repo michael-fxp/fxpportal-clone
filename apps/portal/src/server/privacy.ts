@@ -8,6 +8,7 @@ import type { ReceiptFiles } from "./on-hold-purge";
 import { withinRateLimit } from "./onboarding";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
+import { shortlistPrivacyStatements } from "./shortlist-form";
 import { PORTAL_REFUSALS, actsAsGuardian } from "@/lib/portal-context";
 
 /*
@@ -238,6 +239,8 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
       database.prepare(`DELETE FROM player_video_files WHERE video_id IN (${videos})`).bind(...videoIds),
     ] : []),
     database.prepare("DELETE FROM player_extra_clips WHERE account_id = ?").bind(accountId),
+    // Issue #702: the Shortlist form's answers, its log and the admins' bell notices about it.
+    ...shortlistPrivacyStatements(database, accountId, contactIds),
     database.prepare("DELETE FROM guardian_contacts WHERE player_profile_id IN (SELECT id FROM player_profiles WHERE user_id = ?)").bind(accountId),
     database.prepare("DELETE FROM player_profiles WHERE user_id = ?").bind(accountId),
     database.prepare("DELETE FROM session WHERE userId = ?").bind(accountId),

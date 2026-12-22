@@ -1,6 +1,6 @@
 /**
  * Removes the PWTest submissions the production tests wrote (plan 0035): rows of onboarding_submissions whose player email starts `chpecson+pwtest-`,
- * their decision history, their payments ledger lines and installments (plan 0037) and their receipts in R2. It lists what it found first and asks before it deletes.
+ * their decision history, their payments ledger lines and installments (plan 0037), their Shortlist form rows (issue #702) and their receipts in R2. It lists what it found first and asks before it deletes.
  * Run it only on the owner's word. This is the only place a `payments` row is ever deleted: the application treats the ledger as append-only.
  *
  *   pnpm e2e:cleanup            list, then ask
@@ -10,6 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { resolve } from "node:path";
+import { shortlistCleanupSql } from "../src/lib/shortlist-cleanup";
 
 const PREFIX = "chpecson+pwtest-", DATABASE = "portal-db", BUCKET = "portal-files";
 const wrangler = resolve(process.cwd(), "node_modules/.bin/wrangler");
@@ -55,6 +56,8 @@ if (ledger) {
   sql(`DELETE FROM payment_installments WHERE submission_id IN (${list})`);
   sql(`DELETE FROM payments WHERE submission_id IN (${list})`);
 }
+// Issue #702: the Shortlist form rows are found through the submissions, so they go before them. Before migration 0127 there is no table: skipped.
+try { for (const command of shortlistCleanupSql(list)) sql(command); } catch { console.log("No Shortlist form tables in this database (migration 0127 is not applied)."); }
 sql(`DELETE FROM onboarding_decisions WHERE submission_id IN (${list})`);
 sql(`DELETE FROM onboarding_submissions WHERE id IN (${list}) AND player_email LIKE '${PREFIX}%'`);
 console.log(`Deleted ${ids.length} submission(s), ${lines} ledger line(s) and ${installments} installment(s).`);

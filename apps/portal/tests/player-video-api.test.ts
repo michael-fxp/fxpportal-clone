@@ -697,7 +697,7 @@ test("issue #701: the YouTube step shows only once the video is approved and sho
     assert.ok(owing?.next?.kind === "settle" && owing.next.owingMinor === 80000 && owing.next.card.canSet, "a balance of 800: the settle date is asked");
     // Paid in full: the Shortlist form is coming.
     await postEntries(database, [entry("pay2", "payment_reported", 80000), entry("ver2", "payment_verified", 80000, "pay2")]);
-    assert.deepEqual((await youtubeOf())?.next, { kind: "shortlist" });
+    assert.deepEqual((await youtubeOf())?.next, { kind: "shortlist", form: null });
     assertOnlyGhlReads();
   });
 });

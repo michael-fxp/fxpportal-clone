@@ -15,7 +15,10 @@ import { newFitCountFor, requestLock } from "./opportunity-requests";
 import { ONBOARDING_ACTION } from "@/lib/onboard-by";
 import { CONTACT_TEAM_LABEL } from "@/lib/shortlist";
 import { PAYMENT_HREF } from "@/lib/opportunities";
-import { settleCard } from "./shortlist";
+import { contactYoutube, settleCard, shortlistEnabled, youtubeNext } from "./shortlist";
+import { ownContactId } from "./own-contact";
+import { formCounts } from "@/lib/shortlist-form";
+import type { ShortlistFormState } from "@/lib/shortlist-form";
 import type { SettleCard } from "./shortlist";
 import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
@@ -40,6 +43,11 @@ export type PaidHome = {
   /** Issue #297: under the balance lock, the settle-date question or the agreed date; else null or missing. */ settle?: SettleCard | null;
   /** Issue #502: the "To unlock Apply" card's rows, only what is missing (approved CV, linked video), each with its link; [] or missing: no card. */ unlock?: UnlockItem[];
   /** Issue #502 QA fix: why the unlock rows have no links (the read-only membership line); missing otherwise. */ unlockNote?: string;
+  /**
+   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlist_v1` on, paid, the YouTube link saved) and not submitted or grandfathered: its state.
+   * Missing: no card.
+   */
+  shortlist?: { form: ShortlistFormState };
   oneThing: OneThing | null;
   window: { days: number; label: string } | null;
   opportunities: number | null;
@@ -71,7 +79,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
   const tier = await accountTier(database, account.id, plan?.playing_level);
 
-  const [status, window, opportunities, result, feedback, lock, checkin] = await Promise.all([
+  const [status, window, opportunities, result, feedback, lock, checkin, shortlist] = await Promise.all([
     guard("paid_home_status_failed", async () => {
       const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, stageSince(live));
       return { stage, unpaid: live.newFlow && !live.fullyPaid };
@@ -89,6 +97,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     guard("paid_home_feedback_failed", () => feedbackForOneThing(database, account.id)),
     guard("paid_home_lock_failed", () => requestLock({ database, zone: deps.zone, now: () => nowMs }, account.id)),
     guard("paid_home_checkin_failed", () => checkinOneThing(database, account.id)),
+    guard("paid_home_shortlist_failed", () => shortlistCardFor({ database, zone: deps.zone, now: () => nowMs }, account.id)),
   ]);
   // Issue #502 decision 2: a migrated player never sees the onboarding steps, so their CV and video steps are not "one thing today" (the unlock card lists them).
   const migrated = !!(await guard("paid_home_migrated_failed", () => readMigratedLiveAt(database, account.id)));
@@ -115,6 +124,16 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     unlock: unlock.map(item => ({ title: item.title, description: item.message, icon: UNLOCK_ICON[item.reason as keyof typeof UNLOCK_ICON],
       ...(readOnly ? {} : { href: item.href, action: item.reason === "balance_outstanding" ? BALANCE_UNLOCK_ACTION : MIGRATED_LOCKS[item.reason as MigratedLockReason].action }) })),
     ...(readOnly && unlock.length ? { unlockNote: readOnly.message } : {}),
+    ...(shortlist ? { shortlist } : {}),
     window, opportunities, result,
   };
+}
+
+/** Issue #702: Home's Shortlist card, or null: the setting on, the YouTube link saved, the form open (`youtubeNext`) and not counted yet (submitted or grandfathered). */
+async function shortlistCardFor(deps: { database: D1Database; zone: string; now: () => number }, accountId: string): Promise<{ form: ShortlistFormState } | null> {
+  if (!(await shortlistEnabled(deps.database))) return null;
+  const contactId = await ownContactId(deps.database, accountId);
+  if (!contactId || !(await contactYoutube(deps.database, contactId))) return null;
+  const next = await youtubeNext(deps, accountId);
+  return next?.kind === "shortlist" && !formCounts(next.form ?? null) ? { form: next.form ?? null } : null;
 }

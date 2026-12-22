@@ -1,7 +1,9 @@
 import { actorIdOf } from "@/lib/portal-context";
 import { BALANCE_LOCK_TITLE, CONTACT_TEAM_HREF, SETTING_NOT_FOUND, SETTLE_MAX_DAYS, SETTLE_NOT_ASKED, SETTLE_RANGE_ERROR, SETTLE_STALE_ERROR, SHORTLIST_SETTING, YOUTUBE_ERROR, YOUTUBE_NOT_DONE,
-  balanceLockMessage, balanceLocks, isShortlisted, normalizeYoutubeUrl } from "@/lib/shortlist";
+  balanceLockMessage, balanceLocks, isShortlisted, normalizeYoutubeUrl, paidForShortlist } from "@/lib/shortlist";
 import type { PaymentState, SettleCard, YoutubeNext } from "@/lib/shortlist";
+import { formCounts } from "@/lib/shortlist-form";
+import type { ShortlistFormState } from "@/lib/shortlist-form";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { addDays, businessToday, paymentStatus, scheduleOf, summarize } from "@/lib/payments";
@@ -22,7 +24,8 @@ import { videoSummary } from "./videos";
 import { playerTasks } from "./player-tasks";
 
 /**
- * Issue #297: the Shortlist (migration 0075). `paymentState` reads the money, `isShortlisted` (lib/shortlist.ts) decides; nothing is stored as a status.
+ * Issue #297: the Shortlist (migration 0075). `paymentState` reads the money, `isShortlisted` (lib/shortlist.ts) decides; nothing is stored as a status. Issue #702: the rule also
+ * needs the Shortlist form (migration 0127, server/shortlist-form.ts), submitted or grandfathered.
  * Owner decisions 26 Nov 2026: a new-flow split or Custom plan keeps full access once payment 1 is in (the 25 Nov rule), so the `balance_outstanding` lock applies only to
  * old-flow players with a balance and to unpaid players. `readLiveState` is unchanged: stages and Market keep reading it; only this module reads the old-flow ledger.
  * Everything here is behind `shortlist_v1` (`portal_settings`): off, or a failed read, means every new route answers 404 and nobody is locked. Logs carry an event name only.
@@ -184,14 +187,23 @@ export async function owingMinor(database: D1Database, info: PaymentInfo): Promi
   return info.priceMinor > 0 ? Math.max(info.priceMinor - info.verifiedMinor, 0) : null;
 }
 
+/** Issue #702: the Shortlist form's dates (migration 0127), by contact or by the player's account (the newest row); null when none is stored. */
+export async function readFormState(database: D1Database, key: { contactId: string } | { accountId: string }): Promise<ShortlistFormState> {
+  const row = "contactId" in key
+    ? await database.prepare("SELECT submitted_at, grandfathered_at FROM shortlist_forms WHERE contact_id = ?").bind(key.contactId).first<{ submitted_at: string | null; grandfathered_at: string | null }>()
+    : await database.prepare("SELECT submitted_at, grandfathered_at FROM shortlist_forms WHERE account_id = ? ORDER BY updated_at DESC LIMIT 1").bind(key.accountId).first<{ submitted_at: string | null; grandfathered_at: string | null }>();
+  return row ? { submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at } : null;
+}
+
 /**
- * Where the player goes once the YouTube link is saved, or undefined (the step ends there). Paid in full, or an unknown payment an admin checked: the Shortlist form is coming.
+ * Where the player goes once the YouTube link is saved, or undefined (the step ends there). Paid in full, or an unknown payment an admin checked: the Shortlist form (issue #702,
+ * with its state).
  * A balance with the settle-date question open or an agreed date: the settle-date card, with the amount left. Unpaid or no price on record: nothing, so nobody is told a
  * shortlist is near who is not paid. Computed on every read; nothing is stored.
  */
 export async function youtubeNext(deps: Deps, accountId: string): Promise<YoutubeNext | undefined> {
   const database = deps.database, view = await balanceView(deps, accountId), { info } = view;
-  if (info.state === "clear" || (info.state === "unknown" && await checkedFor(database, accountId, info))) return { kind: "shortlist" };
+  if (info.state === "clear" || (info.state === "unknown" && await checkedFor(database, accountId, info))) return { kind: "shortlist", form: await readFormState(database, { accountId }) };
   if (info.state !== "partial" || !info.submissionId || (!view.canSet && !view.agreedOn)) return undefined;
   return { kind: "settle", owingMinor: await owingMinor(database, info).catch(() => null), currency: info.currency,
     card: { submissionId: info.submissionId, agreedOn: view.agreedOn, settleOn: view.settleOn, canSet: view.canSet, min: view.min, max: view.max } };
@@ -265,22 +277,33 @@ export class ShortlistError extends Error { constructor(message: string, readonl
 export async function saveYoutube(database: D1Database, contactId: string, actor: { id: string; by?: string }, body: unknown, now = new Date().toISOString()): Promise<string> {
   const url = normalizeYoutubeUrl((body as { url?: unknown } | null | undefined)?.url);
   if (!url) throw new ShortlistError(YOUTUBE_ERROR, 400);
+  const statements = await youtubeStatements(database, contactId, actor, url, now);
+  if (!statements) throw new ShortlistError(YOUTUBE_NOT_DONE, 409);
+  await database.batch(statements);
+  return url;
+}
+
+/**
+ * The writes of a YouTube link (`url`, already normalised): the upsert on the video the player sees, and a plan event on the account's newest registration. Null while that video is
+ * not done. Issue #702: the Shortlist form's save puts them in its own batch, so the form and the #701 link change together.
+ */
+export async function youtubeStatements(database: D1Database, contactId: string, actor: { id: string; by?: string }, url: string, now: string): Promise<D1PreparedStatement[] | null> {
   const video = await database.prepare("SELECT id, status FROM player_videos WHERE ghl_contact_id = ? ORDER BY status = 'done', created_at DESC, rowid DESC LIMIT 1").bind(contactId).first<{ id: string; status: string }>();
-  if (!video || video.status !== "done") throw new ShortlistError(YOUTUBE_NOT_DONE, 409);
+  if (!video || video.status !== "done") return null;
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(actor.id).first<{ id: string }>();
-  await database.batch([
+  return [
     database.prepare(`INSERT INTO player_video_youtube (video_id, url, set_at, set_by) SELECT id, ?, ?, ? FROM player_videos WHERE id = ? AND status = 'done'
       ON CONFLICT(video_id) DO UPDATE SET url = excluded.url, set_at = excluded.set_at, set_by = excluded.set_by`).bind(url, now, actor.by ?? actor.id, video.id),
     ...(submission ? [database.prepare("INSERT INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?, ?, ?, 'youtube_link_set', ?, '{}')")
       .bind(crypto.randomUUID(), submission.id, now, actor.by ?? actor.id)] : []),
-  ]);
-  return url;
+  ];
 }
 
 /* ---------- The admin's Shortlist card ---------- */
 
 export type AdminShortlist = {
   accountId: string; shortlisted: boolean; live: boolean; paymentState: PaymentState; newFlow: boolean; locked: boolean; checked: boolean;
+  /** Issue #702: the Shortlist form's dates (null: none stored). */ form: ShortlistFormState;
   /** The registration a "Payment checked" names (the one the state is read from), or null. */ submissionId: string | null;
   agreedOn: string | null; settleOn: string | null; playerId: string | null; number: PlayerNumber | null; youtubeUrl: string;
 };
@@ -294,19 +317,33 @@ async function oldFlowLive(database: D1Database, accountId: string, contactId: s
   return playerIsLive(database, accountId, playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore, tasks }, cv, player: { videoUrl } }));
 }
 
+/** Live, the balance as the player sees it, and the admin's payment check: everything `isShortlisted` needs but the form. `videoUrl`: the contact's GHL video link (an old step counts it). */
+async function shortlistBasis(deps: Deps, contactId: string, accountId: string, videoUrl: string) {
+  const database = deps.database;
+  const [view, live] = await Promise.all([balanceView(deps, accountId), readLiveState(database, accountId)]);
+  const isLive = live.newFlow ? !!live.liveAt : await oldFlowLive(database, accountId, contactId, videoUrl);
+  return { view, live: isLive, checked: await checkedFor(database, accountId, view.info) };
+}
+
+/**
+ * Issue #702, the grandfathering: whether the rule before the form (live and paid) calls the player shortlisted. Read only, D1 only; whatever `shortlist_v1` is (the caller checks).
+ */
+export async function shortlistedBeforeForm(deps: Deps, contactId: string, accountId: string, videoUrl: string): Promise<boolean> {
+  const basis = await shortlistBasis(deps, contactId, accountId, videoUrl);
+  return basis.live && paidForShortlist({ paymentState: basis.view.info.state, checkedUnknown: basis.checked });
+}
+
 /** The card's data, or null while `shortlist_v1` is off or the contact has no portal account. `videoUrl`: the contact's GHL video link (an old step counts it). */
 export async function adminShortlist(deps: Deps, contactId: string, videoUrl = ""): Promise<AdminShortlist | null> {
   if (!(await shortlistEnabled(deps.database))) return null;
   const database = deps.database, accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
-  const [view, live, number, youtubeUrl] = await Promise.all([
-    balanceView(deps, accountId), readLiveState(database, accountId), readPlayerNumber(database, contactId), contactYoutube(database, contactId),
+  const [{ view, live, checked }, number, youtubeUrl, form] = await Promise.all([
+    shortlistBasis(deps, contactId, accountId, videoUrl), readPlayerNumber(database, contactId), contactYoutube(database, contactId), readFormState(database, { contactId }),
   ]);
-  const isLive = live.newFlow ? !!live.liveAt : await oldFlowLive(database, accountId, contactId, videoUrl);
-  const checked = await checkedFor(database, accountId, view.info);
   return {
-    accountId, live: isLive, paymentState: view.info.state, newFlow: view.info.newFlow, locked: view.locks, checked, submissionId: view.info.submissionId,
-    shortlisted: isShortlisted({ live: isLive, paymentState: view.info.state, checkedUnknown: checked }),
+    accountId, live, paymentState: view.info.state, newFlow: view.info.newFlow, locked: view.locks, checked, submissionId: view.info.submissionId, form,
+    shortlisted: isShortlisted({ live, paymentState: view.info.state, checkedUnknown: checked, formDone: formCounts(form) }),
     agreedOn: view.agreedOn, settleOn: view.settleOn, playerId: formatPlayerId(number?.playerNumber), number, youtubeUrl,
   };
 }
