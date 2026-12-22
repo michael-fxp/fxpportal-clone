@@ -284,33 +284,37 @@ for (const owner of ["login link", "registration only", "no account yet"] as con
   } finally { await proxy.dispose(); }
 });
 
-test("issue #722: a contact both siblings registered on, with the parent's email or no email, is left as is, kept on the event and named to the admin; A's own Shortlist row on it is still exported", async () => {
+test("issue #722: a contact that is not provably A's is left as is, kept on the event and named to the admin; A's own Shortlist row on it is still exported", async () => {
   const { proxy, database, files } = await seeded();
   try {
-    const shared = [["parent-contact", "guardian@example.test"], ["blank-contact", ""]] as const;
-    for (const [contact, email] of shared) {
-      await database.prepare("INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, added_by, created_at, updated_at) VALUES (?1, 'Parent', 'Shared', ?2, 'active', 'test', ?3, ?3)").bind(contact, email, AT).run();
-      await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES (?, '{\"club\":\"SHARED-club\"}', 1, ?)").bind(contact, AT).run();
-      await files.put(`cv/${contact}/own.pdf`, "shared");
-      for (const state of [A, B]) await database.prepare(`INSERT INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email,
+    // Both siblings registered on the parent's contact, on one with a blank email and on one with no stored copy; only A registered on a sibling's contact that has no
+    // account (an imported sibling sharing the parent's email gets none).
+    const kept = [["parent-contact", "guardian@example.test", [A, B]], ["blank-contact", "", [A, B]], ["no-copy-contact", null, [A, B]], ["sibling-contact", "sibling@example.test", [A]]] as const;
+    for (const [contact, email, states] of kept) {
+      if (email !== null) await database.prepare("INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, added_by, created_at, updated_at) VALUES (?1, 'Other', 'Person', ?2, 'active', 'test', ?3, ?3)").bind(contact, email, AT).run();
+      await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES (?, '{\"club\":\"KEPT-club\"}', 1, ?)").bind(contact, AT).run();
+      await files.put(`cv/${contact}/own.pdf`, "kept");
+      for (const state of states) await database.prepare(`INSERT INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email,
         player_account_id, ghl_contact_id, flow_version) VALUES (?1, ?2, ?2, ?2, ?3, '{}', '[]', 'rejected', 1, 'seed', ?4, ?5, 2)`).bind(`old-${state}-on-${contact}`, "2026-01-01T00:00:00Z", seedEmail(state), `seed-pay-${state}`, contact).run();
     }
     await database.prepare("INSERT INTO shortlist_forms(contact_id, account_id, answers_json, updated_at, updated_by) VALUES ('parent-contact', ?, '{\"currentClub\":\"A-SHORTLIST\"}', 'x', 'x')").bind(`seed-pay-${A}`).run();
     const exported = JSON.stringify(await exportPlayerData(database, `seed-pay-${A}`, NOW));
-    assert.ok(exported.includes("A-SHORTLIST") && !exported.includes("SHARED-club"), "A's own Shortlist row is exported; the shared contact's CV answers are not");
+    assert.ok(exported.includes("A-SHORTLIST") && !exported.includes("KEPT-club"), "A's own Shortlist row is exported; the kept contacts' CV answers are not");
 
     await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
     const request = (await listDeletionRequests(database))[0];
     const done = await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id);
-    assert.deepEqual((await done.json() as { keptContacts: string[] }).keptContacts, ["parent-contact", "blank-contact"]);
-    for (const [contact, email] of shared) {
-      assert.deepEqual(await database.prepare("SELECT first_name, email FROM player_contacts WHERE contact_id = ?").bind(contact).first(), { first_name: "Parent", email }, `${contact} stays`);
-      assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: '{"club":"SHARED-club"}' });
-      assert.equal((await files.list({ prefix: `cv/${contact}/` })).objects.length, 1);
+    const ids = kept.map(([contact]) => contact);
+    assert.deepEqual((await done.json() as { keptContacts: string[] }).keptContacts, ids);
+    for (const [contact, email] of kept) {
+      assert.deepEqual(await database.prepare("SELECT first_name, email FROM player_contacts WHERE contact_id = ?").bind(contact).first(), email === null ? null : { first_name: "Other", email }, `${contact} stays`);
+      assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: '{"club":"KEPT-club"}' }, `${contact} CV answers stay`);
+      assert.equal((await files.list({ prefix: `cv/${contact}/` })).objects.length, 1, `${contact} CV file stays`);
     }
+    assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(seedContactId(A)).first(), { answers: "{}" }, "A's own contact is still cleaned");
     const detail = await database.prepare("SELECT detail_json FROM deletion_request_events WHERE request_id = ? AND kind = 'anonymised'").bind(request.id).first<{ detail_json: string }>();
-    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 3, contacts: 1, keptContacts: ["parent-contact", "blank-contact"] }, "GHL contact ids only, no names or emails");
-    assert.deepEqual((await listDeletionRequests(database)).find(row => row.id === request.id)?.keptContacts, ["parent-contact", "blank-contact"], "the Privacy requests page reads them back");
+    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 5, contacts: 1, keptContacts: ids }, "GHL contact ids only, no names or emails");
+    assert.deepEqual((await listDeletionRequests(database)).find(row => row.id === request.id)?.keptContacts, ids, "the Privacy requests page reads them back");
   } finally { await proxy.dispose(); }
 });
 
