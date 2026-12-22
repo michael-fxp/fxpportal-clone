@@ -288,7 +288,7 @@ test("Attach approved CV: 200 for a contact with no CV, 409 when one exists, 403
     assert.deepEqual([row?.status, row?.source, row?.file_name], ["approved", "own", "approved.pdf"]);
     const review = await readCvReview(database, "c-ann");
     assert.equal(review?.history[0].note, CV_ATTACHED_NOTE);
-    assert.match(cvHistoryItems(review!.history, Date.now())[0].title, /Not started to Approved by admin-1 name: Attached by staff/);
+    assert.match(cvHistoryItems(review!.history, Date.now())[0].title, /Approved by admin-1 name: Attached by staff/);
     assert.equal(cvSourceLabel(review!), "Approved CV attached by staff");
     const conflict = await attach(admin);
     assert.equal(conflict.status, 409);
@@ -329,7 +329,7 @@ test("a migrated player with an imported CV: CV step done, Download CV and Share
     assert.equal(own.headers.get("content-type"), "application/pdf");
     assert.deepEqual(new Uint8Array(await own.arrayBuffer()), PDF);
     const review = await readCvReview(database, "c-ann");
-    assert.match(cvHistoryItems(review!.history, Date.now())[0].title, /Not started to Approved by admin-1 name: Imported from GHL/);
+    assert.match(cvHistoryItems(review!.history, Date.now())[0].title, /Approved by admin-1 name: Imported from GHL/);
     assert.equal(cvSourceLabel(review!), "Approved CV imported from GHL");
     assert.equal(cvSourceLabel({ source: "own", history: [] }), "Own CV, uploaded by the player");
     // Player Detail: an approved CV links to CV Review; with no CV, the summary offers Attach approved CV.
