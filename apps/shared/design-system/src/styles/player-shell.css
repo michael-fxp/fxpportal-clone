@@ -228,6 +228,12 @@ button.ds-journey__sub-row{cursor:pointer}button.ds-journey__sub-row:hover{backg
 .ds-player-menu .fxp-dropdown__option:is([aria-selected=true],[data-state=checked]){background:var(--gold-surface);color:var(--gold-text)}
 .ds-player-menu .fxp-dropdown__option:is([data-highlighted],.is-highlighted,:hover){background:var(--menu-hover);color:var(--ink)}
 .ds-player-menu .fxp-dropdown__option:is([data-highlighted],.is-highlighted,:focus-visible){outline:2px solid var(--focus);outline-offset:-6px}
+/* Portal #702 fix 6: the selection list (SelectionDropdown, ListPicker, CountryPicker) is portaled too. It carries `data-theme=dark` itself, so theme.css's `[data-theme=dark] .fxp-selection__menu` (an ancestor) misses it under a light root and the list stays white: the same colours here, on the element. */
+.ds-player-menu.fxp-selection__menu{background:var(--menu-surface);color:var(--ink);border-color:var(--control-line);box-shadow:0 18px 44px #00000066}
+.ds-player-menu.fxp-selection__menu>.fxp-selection__option{color:var(--text-secondary)}
+.ds-player-menu.fxp-selection__menu>.fxp-selection__option:is(:hover,:focus-within){background:var(--menu-hover);color:var(--ink)}
+.ds-player-menu.fxp-selection__menu>.fxp-selection__option:is(.is-selected,[aria-selected=true]){background:var(--gold-surface);color:var(--gold-text)}
+.ds-player-menu.fxp-selection__menu>.fxp-selection__option.is-blocked .fxp-checkbox__label{color:var(--text-secondary)}
 /* Review fixes (#171). Control edges at 3:1: beat `[data-theme=dark] .wizard-field input:not([type=checkbox])` (theme.css, 0,3,1) and the footage slot hairlines; drag and error edges stay. */
 .ds-player-shell .wizard-field input:not([type=checkbox]):not([aria-invalid=true]){border-color:var(--control-line)}
 .ds-player-shell .wizard-field :is(.ds-money__control,.ds-date-picker):not([aria-invalid=true]){border-color:var(--control-line)}
