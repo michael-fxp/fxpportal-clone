@@ -11,7 +11,7 @@ import { cvLabelFor, readPlayerVideo, submitPlayerVideo } from "@/server/videos"
 import { parsedBody, videoAnswer } from "@/server/videos-route";
 import { withdrawPlayerVideo } from "@/server/withdrawals";
 import { WITHDRAW_MESSAGES } from "@/lib/withdrawals";
-import { contactYoutube, shortlistEnabled } from "@/server/shortlist";
+import { contactYoutube, shortlistEnabled, youtubeNext } from "@/server/shortlist";
 import { youtubePrefill } from "@/lib/shortlist";
 import { prefillLogLines, slotText } from "@/lib/prefill-sources";
 import { filmingGuideGate, guideBlocks } from "@/server/filming-guide";
@@ -30,8 +30,12 @@ export async function GET(request: Request) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
       // Issue #297: the YouTube field, once the video is approved and the Shortlist is on. A failed read hides it.
       // Issue #455 PR 4: with no saved link, the application's Youtube Link from the contact already read (no extra GHL call), only when it passes the YouTube rule.
-      const youtube = video.status === "done" && await shortlistEnabled(database)
+      // Issue #701: once the link is saved, `next` says where the player goes (the settle date for a balance, the Shortlist form for paid in full); a failed read leaves it out.
+      const found = video.status === "done" && await shortlistEnabled(database)
         ? await contactYoutube(database, own.contactId).then(url => youtubePrefill(url, url ? "" : slotText(own.contact, own.fields, "youtubeLink")), () => undefined) : undefined;
+      const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || undefined;
+      const next = found?.url ? await youtubeNext({ database, zone }, actor.id).catch(() => undefined) : undefined;
+      const youtube = found && { ...found, ...(next ? { next } : {}) };
       if (youtube?.invalid) for (const line of prefillLogLines("footage", [], ["youtubeLink"])) console.warn(line);
       return videoAnswer({ state: "video", cvUrl, video, label, ...(support ? { support } : {}), ...(youtube ? { youtube } : {}) } satisfies PlayerVideoCardData);
     }

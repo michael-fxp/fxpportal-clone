@@ -41,6 +41,12 @@ test("DeliverableRow: name, short formats with the limit as a tooltip, status li
   assert.ok(!hintOnUploaded.includes("only while pending"));
 });
 
+test("DeliverableRow statusLabel (issue #701): a file the player downloads says Ready, not Uploaded; without one the word follows the status", () => {
+  const ready = render(createElement(DeliverableRow, { icon: "film", name: "Final video", status: "uploaded", statusLabel: "Ready", detail: "Zaire_Final video_Rev1.mp4" }));
+  assert.ok(ready.includes('<span class="ds-deliverable__state">Ready</span>') && !ready.includes("Uploaded") && ready.includes("ds-deliverable--uploaded"));
+  assert.ok(render(createElement(DeliverableRow, { icon: "film", name: "Final video", status: "uploaded" })).includes('<span class="ds-deliverable__state">Uploaded</span>'));
+});
+
 test("DeliverableRow uploading: a progress bar named for the item, and a refusal under the row as an alert", () => {
   const html = render(createElement(DeliverableRow, { icon: "film", name: "IG Reel", status: "uploading", progress: 40, error: "Choose an MP4 or MOV video." }));
   assert.ok(html.includes("ds-deliverable--uploading") && html.includes(">Uploading</span>"));
