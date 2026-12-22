@@ -14,6 +14,7 @@ import { requireSameOrigin } from "./security";
 import { withinRateLimit } from "./onboarding";
 import { LEDGER_CURRENCY, LEDGER_TOTAL, loadLedger } from "./payments-ledger";
 import { newFlowSummary } from "./new-flow-summary";
+import { packageLabel } from "@/lib/payment-plan";
 import { can } from "@/lib/permissions";
 import { containsSql, searchTerm } from "./sql-text";
 
@@ -131,7 +132,7 @@ export async function listCloserPlayers(request: Request, deps: CloserDeps) {
       const money = flow ? { currency: flow.currency, totalPrice: minorToDecimal(flow.priceMinor), amountPaid: minorToDecimal(flow.verifiedMinor) }
         : { currency: row.currency ?? "", totalPrice: row.total == null ? "" : String(row.total), amountPaid: row.paid == null ? "" : String(row.paid) };
       return {
-        id: row.id, playerName: applicantName({ firstName: row.first_name ?? "", lastName: row.last_name ?? "" }), playerEmail: row.player_email, program: row.program ?? "",
+        id: row.id, playerName: applicantName({ firstName: row.first_name ?? "", lastName: row.last_name ?? "" }), playerEmail: row.player_email, program: flow ? packageLabel(flow.package) : row.program ?? "",
         status: row.status, submittedAt: row.submitted_at, ...money, remaining: remainingBalance(money) ?? null, closerName: row.closer_name ?? row.closer_email ?? "",
       };
     });
@@ -165,6 +166,8 @@ export async function getCloserPlayer(request: Request, deps: CloserDeps, id: st
     const money = flow ? { currency: flow.currency, totalPrice: minorToDecimal(flow.priceMinor), amountPaid: minorToDecimal(flow.verifiedMinor) }
       : ledger.priceMinor > 0 ? { currency: ledger.currency, totalPrice: minorToDecimal(ledger.priceMinor), amountPaid: answers.amountPaid } : answers;
     const remaining = remainingBalance(money) ?? null;
+    // Issue #718: a new-flow registration's answers keep the old program name and empty payment fields (the plan row holds the money), so the summary reads the plan.
+    const shown = flow ? { ...answers, program: packageLabel(flow.package), paymentPlan: flow.paymentOption, currency: flow.currency, totalPrice: minorToDecimal(flow.priceMinor), amountPaid: flow.verifiedMinor > 0 ? minorToDecimal(flow.verifiedMinor) : "" } : answers;
     // The payment link (plan 0067): the newest one's state (never its token) and whether this viewer may send another. A submission a correction has replaced has no link to send.
     const link = await deps.database.prepare("SELECT sent_at, send_error, used_at, revoked_at, expires_at, payment_url FROM payment_links WHERE submission_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(id)
       .first<{ sent_at: string | null; send_error: string | null; used_at: string | null; revoked_at: string | null; expires_at: string; payment_url: string | null }>();
@@ -173,7 +176,8 @@ export async function getCloserPlayer(request: Request, deps: CloserDeps, id: st
       id: row.id, status: row.status, submittedAt: row.submitted_at, decidedAt: row.decided_at,
       decisionReason: row.status === "changes_requested" || row.status === "rejected" ? row.decision_reason : null,
       closerName: row.closer_name ?? row.submitted_by_email ?? "", canResubmit: row.status === "changes_requested" && row.replaced === 0 && row.submitted_by_user_id === user.id,
-      groups: reviewGroups(answers, ledger), remaining, currency: money.currency,
+      groups: reviewGroups(shown, ledger), remaining, currency: money.currency,
+      plan: flow ? { priceMinor: flow.priceMinor, verifiedMinor: flow.verifiedMinor, remainingMinor: flow.remainingMinor } : null,
       ...await journeyAssets(deps.database, row.ghl_contact_id),
       paymentLink: { canSend: row.flow_version !== 2 && canManagePaymentLink(user, row.submitted_by_user_id) && canSendPaymentLink({ status: row.status, remainingMinor: linkBalanceMinor(ledger), replaced: row.replaced !== 0 }), latest },
     };
