@@ -14,6 +14,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "Player not found." }, 404);
     const file = await readCvUpload(request);
-    return cvAnswer(await attachApprovedCv(await db(), await cvFiles(), admin, id, file, await afterApproveHook(admin.id).catch(() => undefined)));
+    return cvAnswer(await attachApprovedCv(await db(), await cvFiles(), admin, id, file, await afterApproveHook(admin.id, true).catch(() => undefined)));
   } catch (error) { return cvFailure(error, "cv_attach_failed", "The CV could not be attached. Try again."); }
 }

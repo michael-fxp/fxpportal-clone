@@ -16,6 +16,7 @@ import { partnerPrefix } from "../src/lib/cv-redact";
 import { CvError, approvedCv, readCvReview } from "../src/server/cv";
 import { cvLinkOrigin, cvLinkWrites, previewCvLinkSwitch, switchCvLinkAfter, switchCvLinks } from "../src/server/cv-link-switch";
 import { afterApproveHook, afterConfirmHook } from "../src/server/cv-routes";
+import { POST as statusRoute } from "../src/app/api/cv-review/[id]/status/route";
 import { cvHistoryItems } from "../src/components/cv-review-detail";
 import { candidateStem, hostedCv } from "../src/server/cv-redact";
 import type { RedactEnv } from "../src/server/cv-redact";
@@ -696,7 +697,7 @@ test("#667 never writes under GHL_READ_ONLY, on staging, without APP_URL or for 
   try {
     const cases: [GhlConfig | null, string | null, string, string][] = [
       [{ ...configFor(ghl), readOnly: true }, APP, "g1", "read_only"], [{ ...configFor(ghl), readOnly: false, stagingWrites: true }, APP, "g1", "staging"],
-      [configFor(ghl), null, "g1", "no_app_url"], [null, APP, "g1", "no_app_url"], [configFor(ghl), "http://localhost:3000", "g1", "no_domain"], [configFor(ghl), APP, "skipped-1", "not_in_ghl"],
+      [configFor(ghl), null, "g1", "no_app_url"], [null, APP, "g1", "no_app_url"], [configFor(ghl), "http://localhost:3000", "g1", "no_domain"], [configFor(ghl), APP, "skipped-1", "not_in_ghl"], [configFor(ghl), APP, "no-copy-yet", "no_copy"],
     ];
     for (const [config, origin, contactId, reason] of cases) assert.deepEqual(await switchCvLinkAfter(env, config, origin, ADMIN, contactId, "approval"), { kind: "not_switched", reason }, reason);
     assert.equal(ghl.calls.filter(call => call.method !== "GET" && call.path !== "/contacts/search").length, 0, "no GHL write");
@@ -747,12 +748,27 @@ test("#667 the hooks: an approval starts the partner copy and then switches the 
     const review = await readCvReview(database, "h2"), titles = cvHistoryItems(review!.history, Date.now(), review!.prefillUploads, review!.cvLinks).map(item => item.title);
     assert.deepEqual(titles.slice(0, 2), [
       `GHL CV Link set to the portal link by admin-1 name. Old link: ${drive("h2")}`,
-      "GHL CV Link not set: the hosted link shows CV not available until the partner copy is confirmed. It is switched then.",
+      "GHL CV Link not set: the hosted link shows CV not available until a partner copy is confirmed.",
     ]);
     const h3 = await readCvReview(database, "h3");
     assert.equal(cvHistoryItems(h3!.history, Date.now(), [], h3!.cvLinks)[0].title, "GHL CV Link not set: GHL is read-only here.");
     assert.equal(ghlLink("h3"), drive("h3"));
     assert.equal(puts().length, 2, "one write each for h1 and h2");
     assert.equal((await auditRows(database, "cv.link_switched")).find(entry => entry.meta.contactId === "h1")?.actor_user_id, "staff-1", "the approving account acts");
+  } finally { restore(); await proxy.dispose(); }
+});
+
+test("#667 the admin's Approve on CV Review (the status route) runs the switch after the response, as the admin who approved; the approval answers 200 whatever the switch does", async () => {
+  const { proxy, database, files } = await world([{ id: "m1", kind: "none" }]), restore = quiet();
+  try {
+    // An own CV in Own CV check (a legacy CV): the admin approves it, its hosted link waits for the partner copy.
+    await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('m1','staff-1','m1','own','own_check','cv/m1/x.pdf','cv.pdf',?,?)").bind(AT, AT).run();
+    await database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) VALUES ('m1','staff-1','not_started','own_check',NULL,?)").bind(AT).run();
+    const waits: Promise<unknown>[] = [];
+    const response = await withBindings(database, files, async () => statusRoute(routeRequest("/api/cv-review/m1/status", { to: "approved" }, await cookieFor(database, "admin-1")), { params: Promise.resolve({ id: "m1" }) }), { APP_URL: LOOP }, waits);
+    assert.equal(response.status, 200);
+    await Promise.all(waits);
+    assert.deepEqual(await notSwitched(database), [["admin-1", "m1", "no_partner_copy", "approval"]]);
+    assert.equal(puts().length, 0);
   } finally { restore(); await proxy.dispose(); }
 });

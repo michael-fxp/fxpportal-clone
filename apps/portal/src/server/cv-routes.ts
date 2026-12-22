@@ -85,14 +85,16 @@ export async function switchCvLinkNow(env: RedactEnv, settings: Promise<CvLinkSe
 }
 
 /**
- * Plan 0113: starts the partner copy of a just-approved CV after the response (`ctx.waitUntil`); never fails the approval. Issue #667: then the CV Link is switched, by `actorId`
- * (the account that approved). It waits for the partner copy's first answer because a staff-attached image-only CV is shown by the hosted link only once the Worker refused it.
+ * Plan 0113: starts the partner copy of a just-approved CV after the response (`ctx.waitUntil`); never fails the approval. Issue #667: and switches the CV Link, by `actorId` (the
+ * account that approved), beside it. `afterCopy` (a staff attach): the switch waits for the partner copy's first answer instead, because a staff-attached image-only CV is shown by the
+ * hosted link only once the Worker refused it; other CVs do not wait, so the switch stays well inside the `waitUntil` time.
  */
-export async function afterApproveHook(actorId: string): Promise<(contactId: string, version: number) => void> {
+export async function afterApproveHook(actorId: string, afterCopy = false): Promise<(contactId: string, version: number) => void> {
   const { env, ctx } = await getCloudflareContext({ async: true }), bindings = env as unknown as RedactEnv;
   return (contactId, version) => {
-    const settings = cvLinkSettings();
-    ctx.waitUntil(getRedactedCv(bindings, contactId, version, { timeoutMs: 25000 }).then(() => switchCvLinkNow(bindings, settings, actorId, contactId, "approval")));
+    const settings = cvLinkSettings(), copy = getRedactedCv(bindings, contactId, version, { timeoutMs: 25000 });
+    const link = () => switchCvLinkNow(bindings, settings, actorId, contactId, "approval");
+    ctx.waitUntil(afterCopy ? copy.then(link) : Promise.all([copy, link()]));
   };
 }
 

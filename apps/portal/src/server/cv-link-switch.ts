@@ -199,7 +199,7 @@ async function switchOne(env: RedactEnv, config: GhlConfig | null, origin: strin
   if (!writes.allowed) return { kind: "not_switched", reason: writes.reason };
   const [found] = await playerRows(env, contactId);
   // No copy of this player in D1 yet: the next sync adds one, and the batch switch then sees them.
-  if (!found) return { kind: "not_switched", reason: "check_failed" };
+  if (!found) return { kind: "not_switched", reason: "no_copy" };
   const base = rowOf(found), row = needsCheck(base, origin) ? { ...base, cv: await cvOf(env, found) } : base, skip = cvLinkSkipReason(row, origin);
   if (skip) return { kind: "not_switched", reason: skip };
   const to = cvPortalLink(origin, contactId);

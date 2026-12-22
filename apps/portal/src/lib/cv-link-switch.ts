@@ -157,8 +157,8 @@ export type CvLinkReport = CvLinkPreview | CvLinkRun;
 export const CV_LINK_NOT_SWITCHED_ACTION = "cv.link_not_switched";
 /** What started the switch: an approval, or an admin's confirmation of the partner copy (the hosted link of a legacy CV shows a CV only from then). */
 export type CvLinkTrigger = "approval" | "partner_copy";
-/** Why one player's link was not switched after an approval: the plan's reasons, a refused write, a failure, or `no_app_url` (APP_URL or GHL's settings could not be read). */
-export type CvLinkAfterReason = CvLinkSkip | CvLinkRefusal | CvLinkFailure | "no_app_url";
+/** Why one player's link was not switched after an approval: the plan's reasons, a refused write, a failure, `no_app_url` (APP_URL or GHL's settings could not be read) or `no_copy` (no D1 copy of the player yet). */
+export type CvLinkAfterReason = CvLinkSkip | CvLinkRefusal | CvLinkFailure | "no_app_url" | "no_copy";
 export type CvLinkAfter = { kind: "switched" } | { kind: "not_switched"; reason: CvLinkAfterReason };
 
 const BATCH_RETRIES = "Switch CV links to the portal (Players › Import from GHL) can try again";
@@ -167,7 +167,7 @@ export const CV_LINK_AFTER_LABEL: Record<CvLinkAfterReason, string> = {
   not_in_ghl: "this player is not in GHL",
   already_portal: "it already is the portal link",
   no_portal_cv: "the hosted link has no CV file to show",
-  no_partner_copy: "the hosted link shows CV not available until the partner copy is confirmed. It is switched then",
+  no_partner_copy: "the hosted link shows CV not available until a partner copy is confirmed",
   check_failed: `the hosted link could not be checked. ${BATCH_RETRIES}`,
   changed_in_ghl: "the CV Link was changed in GHL since the last sync. Run Sync with GHL, then Switch CV links to the portal",
   too_large: "the GHL contact is too large for the portal's copy",
@@ -180,6 +180,7 @@ export const CV_LINK_AFTER_LABEL: Record<CvLinkAfterReason, string> = {
   no_field: "GHL has no CV Link field",
   other: `the change could not be saved. ${BATCH_RETRIES}`,
   no_app_url: `the portal address or the GHL settings could not be read. ${BATCH_RETRIES}`,
+  no_copy: "the portal has no copy of this player yet. Run Sync with GHL, then Switch CV links to the portal",
 };
 
 /** One CV Link row of the CV history: a switch (an approval's or the batch's) with the old link, or a link not switched with its reason. */
