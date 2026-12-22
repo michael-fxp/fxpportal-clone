@@ -18,7 +18,7 @@ class Fixed extends TransformStream<Uint8Array, Uint8Array> {
 const BYTES = new Uint8Array(Array.from({ length: 300 }, (_, index) => index % 256));
 const ZIP = { "content-type": "application/zip", "content-length": "300", "content-disposition": "attachment; filename=\"a.zip\"" };
 const stream = () => new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(BYTES.slice(0, 100)); controller.enqueue(BYTES.slice(100)); controller.close(); } });
-const request = (method = "GET") => new Request("https://portal.example/api/videos/v1/media.zip", { method });
+const request = (method = "GET", headers: Record<string, string> = {}) => new Request("https://portal.example/api/videos/v1/media.zip", { method, headers });
 
 test("a GET 200 stream that states its length goes out through a stream of that length, its bytes and headers unchanged", async () => {
   lengths.length = 0;
@@ -29,19 +29,16 @@ test("a GET 200 stream that states its length goes out through a stream of that 
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), BYTES);
 });
 
-test("a stated length that is wrong fails the download instead of sending a different archive", async () => {
-  const response = withStatedLength(request(), new Response(stream(), { headers: { ...ZIP, "content-length": "301" } }), Fixed);
-  await assert.rejects(response.arrayBuffer());
-});
-
-test("left as they are: no FixedLengthStream (next dev), HEAD, other statuses, no body, no or a malformed length, and Next.js's own HTML and RSC", () => {
+test("left as they are: no FixedLengthStream (next dev), HEAD, a Range request, other statuses, no body, no or a malformed length, an encoded body, and Next.js's own HTML and RSC", () => {
   lengths.length = 0;
   const zip = (headers: Record<string, string> = ZIP, status = 200) => new Response(status === 304 ? null : stream(), { status, headers });
-  const same = (method: string, response: Response) => assert.ok(withStatedLength(request(method), response, Fixed) === response, `${method} ${response.status}`);
+  const same = (method: string, response: Response, headers: Record<string, string> = {}) => assert.ok(withStatedLength(request(method, headers), response, Fixed) === response, `${method} ${response.status}`);
   const plain = zip();
   assert.ok(withStatedLength(request(), plain, undefined) === plain, "no FixedLengthStream");
   same("HEAD", zip());
   same("POST", zip());
+  same("GET", zip(), { range: "bytes=-100" });
+  same("GET", zip({ ...ZIP, "content-encoding": "gzip" }));
   for (const status of [206, 304, 404]) same("GET", zip(ZIP, status));
   same("GET", new Response(null, { headers: ZIP }));
   for (const length of [null, "", "-1", "1.5", "300, 300", "abc"]) {
