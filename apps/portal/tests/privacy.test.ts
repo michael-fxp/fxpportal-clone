@@ -297,6 +297,14 @@ test("issue #722: a contact that is not provably A's is left as is, kept on the 
       for (const state of states) await database.prepare(`INSERT INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email,
         player_account_id, ghl_contact_id, flow_version) VALUES (?1, ?2, ?2, ?2, ?3, '{}', '[]', 'rejected', 1, 'seed', ?4, ?5, 2)`).bind(`old-${state}-on-${contact}`, "2026-01-01T00:00:00Z", seedEmail(state), `seed-pay-${state}`, contact).run();
     }
+    // Still A's: no stored copy and only A registered on it; no stored copy and a registration with no account yet under A's own email.
+    const owned = ["own-no-copy-contact", "own-pending-contact"] as const;
+    for (const contact of owned) {
+      await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES (?, '{\"club\":\"OWN-club\"}', 1, ?)").bind(contact, AT).run();
+      for (const [id, account] of [[`old-a-on-${contact}`, `seed-pay-${A}`], ...(contact === "own-pending-contact" ? [[`pending-on-${contact}`, null]] : [])] as const) await database.prepare(`INSERT INTO onboarding_submissions
+        (id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email, player_account_id, ghl_contact_id, flow_version)
+        VALUES (?1, ?2, ?2, ?2, ?3, '{}', '[]', 'rejected', 1, 'seed', ?4, ?5, 2)`).bind(id, "2026-01-01T00:00:00Z", seedEmail(A), account, contact).run();
+    }
     await database.prepare("INSERT INTO shortlist_forms(contact_id, account_id, answers_json, updated_at, updated_by) VALUES ('parent-contact', ?, '{\"currentClub\":\"A-SHORTLIST\"}', 'x', 'x')").bind(`seed-pay-${A}`).run();
     const exported = JSON.stringify(await exportPlayerData(database, `seed-pay-${A}`, NOW));
     assert.ok(exported.includes("A-SHORTLIST") && !exported.includes("KEPT-club"), "A's own Shortlist row is exported; the kept contacts' CV answers are not");
@@ -311,16 +319,16 @@ test("issue #722: a contact that is not provably A's is left as is, kept on the 
       assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: '{"club":"KEPT-club"}' }, `${contact} CV answers stay`);
       assert.equal((await files.list({ prefix: `cv/${contact}/` })).objects.length, 1, `${contact} CV file stays`);
     }
-    assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(seedContactId(A)).first(), { answers: "{}" }, "A's own contact is still cleaned");
+    for (const contact of [seedContactId(A), ...owned]) assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: "{}" }, `A's own ${contact} is still cleaned`);
     const detail = await database.prepare("SELECT detail_json FROM deletion_request_events WHERE request_id = ? AND kind = 'anonymised'").bind(request.id).first<{ detail_json: string }>();
-    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 5, contacts: 1, keptContacts: ids }, "GHL contact ids only, no names or emails");
+    assert.deepEqual(JSON.parse(detail!.detail_json), { registrations: 7, contacts: 3, keptContacts: ids }, "GHL contact ids only, no names or emails");
     assert.deepEqual((await listDeletionRequests(database)).find(row => row.id === request.id)?.keptContacts, ids, "the Privacy requests page reads them back");
   } finally { await proxy.dispose(); }
 });
 
 test("issue #722: the kept-contacts notice links each contact's Player Detail", () => {
   const html = renderToStaticMarkup(createElement(KeptContacts, { ids: ["parent-contact", "c/2"] }));
-  assert.match(html, /Shared contacts left as is/);
+  assert.match(html, /Contacts left as is/);
   assert.ok(html.includes('href="/players/parent-contact">parent-contact</a>') && html.includes('href="/players/c%2F2">c/2</a>'), html);
 });
 
@@ -382,5 +390,5 @@ test("the Settings card and the admin page: download and ask buttons, the policy
   ] }));
   assert.equal(page.split("Anonymise player").length - 1, 1, "one button, on the open request");
   assert.match(page, /by Ada Admin/);
-  assert.equal(page.split("Shared contacts left as is").length - 1, 1, "issue #722: the kept contacts show on the anonymised request, after a reload too");
+  assert.equal(page.split("Contacts left as is").length - 1, 1, "issue #722: the kept contacts show on the anonymised request, after a reload too");
 });

@@ -16,8 +16,8 @@ export const ANONYMISE_COPY = {
   kept: "Kept: payment amounts, invoices, payment proofs and every date.",
   ghl: "GHL is not changed: update or delete the contact there by hand.",
   confirm: "Anonymise player",
-  keptTitle: "Shared contacts left as is",
-  keptLine: "Another player is on these contacts too, so nothing on them was changed. Check each one in Player Detail and in GHL:",
+  keptTitle: "Contacts left as is",
+  keptLine: "These contacts may belong to someone else, such as a parent or a sibling, so nothing on them was changed. Check each one in Player Detail and in GHL, and remove any of this player's data by hand:",
 } as const;
 
 /**
@@ -29,7 +29,7 @@ export function PrivacyRequestsPage({ rows }: { rows: readonly DeletionRequestRo
   return <PrivacyRequestsView rows={rows} onChanged={() => router.refresh()} />;
 }
 
-/** Issue #722: contacts on the player's registrations that another player is on too (a guardian or phone match), left as is. The admin checks each one by hand. */
+/** Issue #722: contacts on the player's registrations that are not provably theirs (a guardian or phone match), left as is. The admin checks each one by hand. */
 export function KeptContacts({ ids }: { ids: readonly string[] }) {
   return (
     <Alert tone="warning" title={ANONYMISE_COPY.keptTitle}>
