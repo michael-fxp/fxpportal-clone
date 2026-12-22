@@ -29,10 +29,13 @@ export function PrivacyRequestsPage({ rows }: { rows: readonly DeletionRequestRo
   return <PrivacyRequestsView rows={rows} onChanged={() => router.refresh()} />;
 }
 
-/** Issue #722: contacts on the player's registrations that are not provably theirs (a guardian or phone match), left as is. The admin checks each one by hand. */
-export function KeptContacts({ ids }: { ids: readonly string[] }) {
+/**
+ * Issue #722: contacts on the player's registrations that are not provably theirs (a guardian or phone match), left as is. The admin checks each one by hand.
+ * Shown under the table, one per anonymised request, so it keeps the card's full width on a phone, where the table scrolls sideways.
+ */
+export function KeptContacts({ ids, requestedAt }: { ids: readonly string[]; requestedAt: string }) {
   return (
-    <Alert tone="warning" title={ANONYMISE_COPY.keptTitle}>
+    <Alert tone="warning" title={`${ANONYMISE_COPY.keptTitle}: request of ${playerDateTime(requestedAt)}`}>
       {ANONYMISE_COPY.keptLine} {ids.map((id, index) => <span key={id}>{index ? ", " : ""}<NavLink href={`/players/${encodeURIComponent(id)}`}>{id}</NavLink></span>)}
     </Alert>
   );
@@ -73,13 +76,13 @@ export function PrivacyRequestsView({ rows, onChanged }: { rows: readonly Deleti
                       ? <Button type="button" variant="destructive" size="small" icon="trash" onClick={() => { setError(""); setTarget(row); }}>{ANONYMISE_COPY.confirm}</Button>
                       : <span className="muted">{row.handledAt ? `${playerDateTime(row.handledAt)}${row.handledBy ? ` by ${row.handledBy}` : ""}` : ""}</span>}
                     {done === row.id && <Alert tone="success">Player anonymised.</Alert>}
-                    {row.keptContacts.length > 0 && <KeptContacts ids={row.keptContacts} />}
                   </td>
                 </tr>
               ))}
             </tbody>
           </DataTable>
         )}
+        {rows.filter(row => row.keptContacts.length > 0).map(row => <KeptContacts key={row.id} ids={row.keptContacts} requestedAt={row.requestedAt} />)}
       </Card>
       {target && <ConfirmModal open tone="danger" title={ANONYMISE_COPY.title} description={ANONYMISE_COPY.description} confirmLabel={ANONYMISE_COPY.confirm} busy={busy} error={error}
         onConfirm={() => void anonymise()} onClose={() => setTarget(null)}>

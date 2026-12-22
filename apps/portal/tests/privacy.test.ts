@@ -327,7 +327,7 @@ test("issue #722: a contact that is not provably A's is left as is, kept on the 
 });
 
 test("issue #722: the kept-contacts notice links each contact's Player Detail", () => {
-  const html = renderToStaticMarkup(createElement(KeptContacts, { ids: ["parent-contact", "c/2"] }));
+  const html = renderToStaticMarkup(createElement(KeptContacts, { ids: ["parent-contact", "c/2"], requestedAt: AT }));
   assert.match(html, /Contacts left as is/);
   assert.ok(html.includes('href="/players/parent-contact">parent-contact</a>') && html.includes('href="/players/c%2F2">c/2</a>'), html);
 });
@@ -391,4 +391,5 @@ test("the Settings card and the admin page: download and ask buttons, the policy
   assert.equal(page.split("Anonymise player").length - 1, 1, "one button, on the open request");
   assert.match(page, /by Ada Admin/);
   assert.equal(page.split("Contacts left as is").length - 1, 1, "issue #722: the kept contacts show on the anonymised request, after a reload too");
+  assert.ok(page.indexOf("Contacts left as is") > page.indexOf("</table>"), "under the table, at the card's full width (the table scrolls sideways on a phone)");
 });
