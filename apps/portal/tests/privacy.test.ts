@@ -235,6 +235,46 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
   } finally { await proxy.dispose(); }
 });
 
+test("issue #722: A's old guardian-matched registration on B's contact never reaches B's CV, video, contact or files, in the export or the anonymise; A's own contact still goes", async () => {
+  const { proxy, database, files } = await seeded();
+  try {
+    const contactA = seedContactId(A), contactB = seedContactId(B), photo = (n: number) => `cv-photos/0000000${n}-0000-4000-8000-000000000000.jpg`;
+    // A registered once through a guardian whose details matched B's contact; B owns that contact through its login link.
+    await database.prepare(`INSERT INTO onboarding_submissions (id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email, player_account_id, ghl_contact_id, flow_version)
+      VALUES ('old-a-on-b', ?1, ?1, ?1, ?2, '{}', '[]', 'rejected', 1, 'seed', ?3, ?4, 2)`).bind("2026-01-01T00:00:00Z", seedEmail(A), `seed-pay-${A}`, contactB).run();
+    for (const [contact, n] of [[contactA, 1], [contactB, 2]] as const) {
+      await database.prepare("UPDATE player_cv_answers SET public_photo_key = ? WHERE contact_id = ?").bind(photo(n), contact).run();
+      await files.put(photo(n), "photo");
+    }
+    const keys = async (prefix: string) => (await files.list({ prefix })).objects.map(object => object.key);
+    const rowsOf = async (contact: string) => ({
+      contact: await database.prepare("SELECT first_name, last_name, email FROM player_contacts WHERE contact_id = ?").bind(contact).first(),
+      answers: await database.prepare("SELECT answers, public_photo_key FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(),
+      cv: await database.prepare("SELECT player_name, file_key, file_name FROM player_cvs WHERE contact_id = ?").bind(contact).first(),
+      cvEvents: (await database.prepare("SELECT note FROM player_cv_events WHERE contact_id = ?").bind(contact).all()).results,
+      videos: (await database.prepare("SELECT player_name, clip_note FROM player_videos WHERE ghl_contact_id = ?").bind(contact).all()).results,
+      videoFiles: (await database.prepare("SELECT f.id FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE v.ghl_contact_id = ?").bind(contact).all()).results,
+    });
+    const bBefore = await rowsOf(contactB), bFilesBefore = [...(await Promise.all(personalPrefixes([], [contactB]).map(keys))).flat(), ...await keys(photo(2))];
+    assert.equal(bFilesBefore.length, 6, "B has a file in each CV and video folder, and a public photo");
+
+    const exported = JSON.stringify(await exportPlayerData(database, `seed-pay-${A}`, NOW));
+    assert.ok(exported.includes(`MARK-${A}-club`) && !exported.includes(`MARK-${B}`), "A's export holds A's CV answers and none of B's");
+
+    await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    const request = (await listDeletionRequests(database))[0];
+    assert.equal((await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id)).status, 200);
+
+    assert.deepEqual(await rowsOf(contactB), bBefore, "B's contact, CV answers, CV, CV events, video and video files are unchanged");
+    assert.deepEqual([...(await Promise.all(personalPrefixes([], [contactB]).map(keys))).flat(), ...await keys(photo(2))], bFilesBefore, "B's R2 files stay");
+    const a = await rowsOf(contactA);
+    assert.deepEqual([a.contact, a.answers, a.cv], [{ first_name: "", last_name: "", email: "" }, { answers: "{}", public_photo_key: null }, { player_name: "Deleted player", file_key: null, file_name: null }]);
+    assert.deepEqual([a.cvEvents, a.videos, a.videoFiles], [[{ note: null }], [{ player_name: "Deleted player", clip_note: "" }], []], "A's own CV events and video are cleaned");
+    assert.deepEqual([...(await Promise.all(personalPrefixes(["old-a-on-b"], [contactA]).map(keys))).flat(), ...await keys(photo(1))], [], "A's own files and public photo are gone");
+    assert.deepEqual(await database.prepare("SELECT answers_json, player_email FROM onboarding_submissions WHERE id = 'old-a-on-b'").first(), { answers_json: "{}", player_email: "" }, "A's old registration itself is anonymised");
+  } finally { await proxy.dispose(); }
+});
+
 test("the On hold purge still blanks only old On hold rows through the shared statement", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
