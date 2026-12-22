@@ -118,3 +118,64 @@ export const DOM_CLEANUP_SCRIPT = `(() => {
 
   maskDom();
 })();`;
+
+/**
+ * Staging shots (capture-staging.ts): the demo player's address is a plus address of the project mailbox (staging's mail guard lets that through).
+ * The deck shows a made-up @example.test address instead, in text, in fields and in URLs (plain or percent-encoded).
+ */
+export const DEMO_EMAIL_RE = /chpecson(?:\+|%2B)demoslide\d*(?:@|%40)gmail\.com/gi;
+export const DEMO_EMAIL_SHOWN = "mateo.demoslide@example.test";
+export const maskDemoEmail = (value: string): string => value.replace(DEMO_EMAIL_RE, DEMO_EMAIL_SHOWN);
+
+/**
+ * Browser script run before a staging shot:
+ * - rewrites the demo player's address everywhere (text, field values, link and label attributes);
+ * - shortens the CV Generator link, which carries the player's answers in its URL;
+ * - turns the lead lookup's real matches into made-up ones (names and emails of GHL leads are real people's);
+ * - blurs every row of a list that is not the demo player's (`blurRows` holds the row selectors).
+ */
+export const stagingCleanupScript = (blurRows: string[] = []): string => `(() => {
+  const demoEmail = ${DEMO_EMAIL_RE.toString()};
+  const shown = ${JSON.stringify(DEMO_EMAIL_SHOWN)};
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeValue && demoEmail.test(node.nodeValue)) node.nodeValue = node.nodeValue.replace(demoEmail, shown);
+    demoEmail.lastIndex = 0;
+  }
+  for (const el of document.querySelectorAll('input, textarea')) {
+    if (/cv=%7B/.test(el.value || '')) { el.setAttribute('data-demo-orig', el.value); el.value = el.value.replace(/\\?cv=.*/, '?cv=\\u2022\\u2022\\u2022\\u2022\\u2022\\u2022\\u2022\\u2022'); continue; }
+    if (demoEmail.test(el.value || '')) { el.setAttribute('data-demo-orig', el.value); el.value = el.value.replace(demoEmail, shown); }
+    demoEmail.lastIndex = 0;
+  }
+  for (const el of document.querySelectorAll('[href], [title], [aria-label]')) {
+    for (const name of ['href', 'title', 'aria-label']) {
+      const value = el.getAttribute(name);
+      if (value && demoEmail.test(value)) el.setAttribute(name, value.replace(demoEmail, shown));
+      demoEmail.lastIndex = 0;
+    }
+  }
+  document.querySelectorAll('.email-lookup__option').forEach((option, i) => {
+    const name = option.querySelector('.email-lookup__name');
+    const email = option.querySelector('.email-lookup__email');
+    if (name) name.textContent = 'Demo Lead ' + (i + 1);
+    if (email) email.textContent = 'demo.lead' + (i + 1) + '@example.test';
+  });
+  // The shared mask keeps the first and last characters of a bank number; these are the company's real accounts, so a staging shot hides them whole.
+  const bankWalker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = bankWalker.nextNode(); node; node = bankWalker.nextNode()) {
+    const text = node.nodeValue || '';
+    if (!text.includes('\u2022')) continue;
+    const hidden = text
+      .replace(/\\b([A-Z]{2})\\d{2}\\s\u2022{4}\\s\u2022{4}\\s\u2022{4}\\s\\d{4}\\b/g, '$1\u2022\u2022 \u2022\u2022\u2022\u2022 \u2022\u2022\u2022\u2022 \u2022\u2022\u2022\u2022 \u2022\u2022\u2022\u2022')
+      .replace(/\\b[A-Z]{4}\u2022{4}(?:[A-Z0-9]{3})?/g, '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022')
+      .replace(/\u2022+\\d{4}\\b/g, m => '\u2022'.repeat(m.length));
+    if (hidden !== text) node.nodeValue = hidden;
+  }
+  for (const selector of ${JSON.stringify(blurRows)}) {
+    for (const row of document.querySelectorAll(selector)) {
+      if (/demoslide/i.test(row.textContent || '')) continue;
+      row.style.filter = 'blur(7px)';
+      row.style.userSelect = 'none';
+    }
+  }
+})();`;
