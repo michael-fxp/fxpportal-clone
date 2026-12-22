@@ -835,6 +835,7 @@ test("#723 save: a replacement video picked between the access check and the sav
     const db = s.database;
     const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", VALID), { ...s.deps, database: changeAfterFirstVideoRead(db, replacement(db)) }, s.player);
     assert.deepEqual([response.status, (await response.json() as { error: string }).error], [409, VIDEO_CHANGED]);
+    assert.equal(await count(db, "SELECT COUNT(*) n FROM player_videos WHERE id = 'v2'"), 1, "the replacement arrived during the request");
     assert.equal(await readYoutubeOf(db, "v2"), "", "the replacement keeps no link: the YouTube step asks for its own");
     assert.equal(await readYoutubeOf(db, "v1"), STEP_LINK, "the old video's link is unchanged");
     assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1], "no form, event, notice or #701 event");
@@ -847,6 +848,7 @@ test("#723 GET: a replacement video picked between the access check and the view
     const viewed = await playerShortlistRoute(request("/api/player/shortlist", "GET"), { ...s.deps, database: changeAfterFirstVideoRead(s.database, replacement(s.database)) }, s.player);
     const got = await viewed.json() as { open: boolean; view: { answers: ShortlistAnswers; linksVideoStep: boolean } };
     assert.deepEqual([got.open, got.view.answers.videoHighlight, got.view.linksVideoStep], [true, STEP_LINK, true]);
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM player_videos WHERE id = 'v2'"), 1, "the replacement arrived during the request");
   } finally { await s.proxy.dispose(); }
 });
 
