@@ -148,6 +148,50 @@ export type CvLinkPreview = { dryRun: true; toSwitch: number; unchecked: number;
 export type CvLinkRun = { dryRun: false; switched: number; unchanged: number; skippedNow: number; failed: (CvLinkPlayer & { reason: CvLinkFailure }) | null; remaining: number } & CvLinkSummary;
 export type CvLinkReport = CvLinkPreview | CvLinkRun;
 
+/*
+ * Issue #667: the same switch for one player after each approval (a portal CV, an imported CV, a staff-attached CV, a replaced CV) and after a partner copy is confirmed, so the
+ * batch switch never has to run again. The outcome is kept in the CV history: a switch as the batch's `cv.link_switched` row (with the old link), anything else as one
+ * `cv.link_not_switched` row with its reason. A player whose link already is the hosted link gets no row.
+ */
+/** The audit action of a CV Link not switched after an approval. Its metadata holds the reason (`CvLinkAfterReason`). */
+export const CV_LINK_NOT_SWITCHED_ACTION = "cv.link_not_switched";
+/** What started the switch: an approval, or an admin's confirmation of the partner copy (the hosted link of a legacy CV shows a CV only from then). */
+export type CvLinkTrigger = "approval" | "partner_copy";
+/** Why one player's link was not switched after an approval: the plan's reasons, a refused write, a failure, or `no_app_url` (APP_URL or GHL's settings could not be read). */
+export type CvLinkAfterReason = CvLinkSkip | CvLinkRefusal | CvLinkFailure | "no_app_url";
+export type CvLinkAfter = { kind: "switched" } | { kind: "not_switched"; reason: CvLinkAfterReason };
+
+const BATCH_RETRIES = "Switch CV links to the portal (Players › Import from GHL) can try again";
+/** The CV history's words for each reason (staff only). */
+export const CV_LINK_AFTER_LABEL: Record<CvLinkAfterReason, string> = {
+  not_in_ghl: "this player is not in GHL",
+  already_portal: "it already is the portal link",
+  no_portal_cv: "the hosted link has no CV file to show",
+  no_partner_copy: "the hosted link shows CV not available until the partner copy is confirmed. It is switched then",
+  check_failed: `the hosted link could not be checked. ${BATCH_RETRIES}`,
+  changed_in_ghl: "the CV Link was changed in GHL since the last sync. Run Sync with GHL, then Switch CV links to the portal",
+  too_large: "the GHL contact is too large for the portal's copy",
+  rejected: "GHL or the portal refused the change for this player",
+  read_only: "GHL is read-only here",
+  staging: "staging never writes to the production GHL location",
+  not_https: "CV links are only written from an https APP_URL",
+  no_domain: "CV links need an APP_URL with a domain name",
+  ghl: `GHL did not accept the change. ${BATCH_RETRIES}`,
+  no_field: "GHL has no CV Link field",
+  other: `the change could not be saved. ${BATCH_RETRIES}`,
+  no_app_url: `the portal address or the GHL settings could not be read. ${BATCH_RETRIES}`,
+};
+
+/** One CV Link row of the CV history: a switch (an approval's or the batch's) with the old link, or a link not switched with its reason. */
+export type CvLinkHistoryEntry = { id: string; at: string; actorName: string | null } & ({ kind: "switched"; from: string; to: string; batch: boolean } | { kind: "not_switched"; reason: CvLinkAfterReason; trigger: CvLinkTrigger });
+
+/** The CV history title of a CV Link row. */
+export function cvLinkHistoryTitle(entry: CvLinkHistoryEntry): string {
+  const by = entry.actorName ? ` by ${entry.actorName}` : "";
+  if (entry.kind === "switched") return `GHL CV Link set to the portal link${entry.batch ? " (Switch CV links to the portal)" : ""}${by}. Old link: ${entry.from || "none"}`;
+  return `GHL CV Link not set${entry.trigger === "partner_copy" ? " after the partner copy was confirmed" : ""}: ${CV_LINK_AFTER_LABEL[entry.reason]}.`;
+}
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const skippedText = (skipped: Record<CvLinkSkip, number>) => CV_LINK_SKIPS.filter(reason => skipped[reason] > 0).map(reason => `${CV_LINK_SKIP_LABEL[reason]}: ${skipped[reason]}`).join(". ") || "none";
 

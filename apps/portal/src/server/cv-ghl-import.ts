@@ -16,6 +16,8 @@ import { notHeldSql, waitingForFundsSql } from "./held-players";
  * Google Drive and Docs links (198 and 3 of 234 on staging) are fetched through Google's download and export addresses (`cvFetchPlan`).
  * The partner copy (plan 0113): an attach starts it as an admin's approval does; a bulk import does not start 25 at once, and the CV Review page starts it when staff open the
  * approved CV, as for any approved CV whose copy is not there yet. Partners only ever see a copy an admin confirmed, so nothing reaches them sooner either way.
+ * Issue #667: the GHL CV Link is switched to the hosted link by the caller's hook after each approval (`switchCvLinkAfter`), which writes GHL only when the hosted link shows the CV:
+ * an imported CV waits for its confirmed partner copy, so the import itself still never writes GHL.
  */
 
 type Fetch = typeof fetch;
@@ -156,8 +158,9 @@ async function openFailures(database: D1Database): Promise<CvImportFailed[]> {
 /**
  * Import approved CVs. `dryRun` (Check counts) fetches nothing and writes nothing. Otherwise up to 25 contacts are tried, one after the other: a good PDF is stored under `cv/`
  * and becomes the approved CV (`createApprovedCv`); a failure is remembered for that contact and link. Then one audit row with the counts and contact ids.
+ * Issue #667: `afterImport` runs for each imported CV (the CV Link switch, which never throws; an imported CV waits for its partner copy, so it is recorded as such).
  */
-export async function importApprovedCvs(database: D1Database, files: Pick<R2Bucket, "put" | "delete"> | undefined, actor: { id: string }, dryRun: boolean, options: CvImportOptions = {}): Promise<CvImportReport> {
+export async function importApprovedCvs(database: D1Database, files: Pick<R2Bucket, "put" | "delete"> | undefined, actor: { id: string }, dryRun: boolean, options: CvImportOptions = {}, afterImport?: (contactId: string) => Promise<unknown>): Promise<CvImportReport> {
   const sorted = await sortContacts(await readContacts(database));
   if (dryRun) return { dryRun: true, counts: sorted.counts, failures: sorted.failures };
   if (!files) { console.error(JSON.stringify({ event: "cv_storage_unconfigured" })); throw new CvError("CVs cannot be stored right now. Try again later.", 503); }
@@ -175,6 +178,7 @@ export async function importApprovedCvs(database: D1Database, files: Pick<R2Buck
         if (moved) importedIds.push(contact.contactId);
       } catch { reason = "storage"; }
       finally { if (!moved) await files.delete(key).catch(() => console.error(JSON.stringify({ event: "cv_file_cleanup_failed" }))); }
+      if (moved) await afterImport?.(contact.contactId);
       // A CV row made meanwhile by someone else: not a failure, nothing to remember.
       if (!moved && !reason) continue;
     }

@@ -82,10 +82,10 @@ export async function importWorld() {
   return world;
 }
 
-/** Runs a route handler with the Worker bindings it reads: this database, the stub GHL address, and `env` on top. */
-export async function withBindings<T>(database: D1Database, files: R2Bucket, run: () => Promise<T>, env: Record<string, unknown> = {}) {
+/** Runs a route handler with the Worker bindings it reads: this database, the stub GHL address, and `env` on top. `waits` collects the work handed to `ctx.waitUntil`. */
+export async function withBindings<T>(database: D1Database, files: R2Bucket, run: () => Promise<T>, env: Record<string, unknown> = {}, waits?: Promise<unknown>[]) {
   const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
-  global[CONTEXT] = { env: { DB: database, PORTAL_FILES: files, APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", REQUIRED_CONTACT_TYPE: "customer", GHL_API_BASE: STUB, ...env }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
+  global[CONTEXT] = { env: { DB: database, PORTAL_FILES: files, APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", REQUIRED_CONTACT_TYPE: "customer", GHL_API_BASE: STUB, ...env }, cf: {}, ctx: { waitUntil: (work: Promise<unknown>) => { waits?.push(work); }, passThroughOnException: () => undefined } };
   try { return await run(); } finally { global[CONTEXT] = previous; }
 }
 
