@@ -16,8 +16,9 @@ export const GHL_API_HOST = new URL(BASE).hostname, GHL_API_VERSION = VERSION;
 /**
  * `readOnly` (the write gate, `ghlWriteGate`: GHL_READ_ONLY, plan 0055, and on staging the GHL sync switch, issue #329) makes `ghl()` skip every request that would change GHL;
  * reads still go through. `stagingWrites`: staging with the switch on, so each write that is sent is logged (`ghl_write_sent_staging`).
+ * `once` (issue #667): every request is tried once, never again on a timeout, a 429 or a 5xx, for work that must stay short and leaves a failure to a later run.
  */
-export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean; stagingWrites?: boolean };
+export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean; stagingWrites?: boolean; once?: boolean };
 
 /** Only a loopback address may replace the GHL API address (to point a local run at a stub); anything else is ignored. */
 export const localBaseUrl = (value: string | undefined) => (value && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value.trim()) ? value.trim() : undefined);
@@ -76,6 +77,7 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
   // Issue #329: staging with the GHL sync switch on writes to the production location, so each write sent is logged (method and path only, never the body).
   if (config.stagingWrites && !isGhlRead(method, path)) console.log(JSON.stringify({ event: "ghl_write_sent_staging", method, path: logPath(path) }));
   const call = config.fetchImpl ?? fetch;
+  if (config.once) retry = false;
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     try {

@@ -1,5 +1,5 @@
-import { CV_LINK_AUDIT_ACTION, CV_LINK_BATCH, CV_LINK_CHECKS, CV_LINK_WRITES_REFUSED, cvLinkEarlySkip, cvLinkSkipCounts, cvLinkSkipReason, planCvLinkSwitch } from "@/lib/cv-link-switch";
-import type { CvLinkCv, CvLinkOutcome, CvLinkPlan, CvLinkPlayer, CvLinkPreview, CvLinkRow, CvLinkRun, CvLinkSummary, CvLinkWrites } from "@/lib/cv-link-switch";
+import { CV_LINK_AUDIT_ACTION, CV_LINK_BATCH, CV_LINK_CHECKS, CV_LINK_NOT_SWITCHED_ACTION, CV_LINK_WRITES_REFUSED, cvLinkEarlySkip, cvLinkSkipCounts, cvLinkSkipReason, cvPortalLink, planCvLinkSwitch } from "@/lib/cv-link-switch";
+import type { CvLinkAfter, CvLinkTrigger, CvLinkCv, CvLinkOutcome, CvLinkPlan, CvLinkPlayer, CvLinkPreview, CvLinkRow, CvLinkRun, CvLinkSummary, CvLinkWrites } from "@/lib/cv-link-switch";
 import { CV_ATTACHED_NOTE } from "@/lib/cv-ghl-import";
 import { CvError, cvVersionSql } from "./cv";
 import { hostedCvAvailable } from "./cv-redact";
@@ -8,6 +8,7 @@ import { GhlError } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { isPortalOnly } from "./own-contact";
 import { EditError, saveCvLink } from "./player-edit";
+import type { CvLinkAudit } from "./player-edit";
 import { rowToPlayer } from "./players-store";
 
 /*
@@ -52,27 +53,33 @@ async function cvOf(env: RedactEnv, row: PlayerRow): Promise<CvLinkCv> {
 
 type Planned = { plan: CvLinkPlan; names: Map<string, string>; unchecked: number };
 
-/**
- * Every player with their GHL CV Link as the D1 copy holds it, planned (`planCvLinkSwitch`). One query settles who has no CV, who has no confirmed partner copy (the hosted link would say
- * "CV not available") and who is already switched. The hosted link is checked against storage only for the other players, one after the other, until `switches` of them would switch or
- * `checks` were made; the rest are counted `unchecked`. `anyHost`: see `planCvLinkSwitch`. Reads only.
- */
-async function planSwitch(env: RedactEnv, origin: string, anyHost: boolean, limits: { switches: number; checks: number }): Promise<Planned> {
-  const { results } = await env.DB.prepare(`SELECT p.contact_id, p.first_name, p.last_name, p.list_json, c.file_key AS file_key,
+/** The players' rows `planSwitch` reads (`contactId`: that player's only). One query settles who has no CV, who has no confirmed partner copy and who is already switched. */
+const playerRows = async (env: RedactEnv, contactId?: string) => (await env.DB.prepare(`SELECT p.contact_id, p.first_name, p.last_name, p.list_json, c.file_key AS file_key,
       coalesce((SELECT portal_flow FROM player_cv_answers x WHERE x.contact_id = p.contact_id), 0) AS portal_flow, ${cvVersionSql("p.contact_id")} AS version,
       EXISTS (SELECT 1 FROM cv_partner_copies k WHERE k.contact_id = p.contact_id AND k.version = ${cvVersionSql("p.contact_id")}) AS has_copy,
       coalesce((SELECT note FROM player_cv_events e WHERE e.contact_id = p.contact_id AND e.to_status = 'approved' ORDER BY e.created_at DESC, e.rowid DESC LIMIT 1) = ?, 0) AS attached
     FROM player_contacts p LEFT JOIN player_cvs c ON c.contact_id = p.contact_id AND c.status = 'approved' AND c.file_key IS NOT NULL
-    ORDER BY p.contact_id`).bind(CV_ATTACHED_NOTE).all<PlayerRow>();
+    ${contactId === undefined ? "" : "WHERE p.contact_id = ?"} ORDER BY p.contact_id`).bind(CV_ATTACHED_NOTE, ...(contactId === undefined ? [] : [contactId])).all<PlayerRow>()).results;
+
+/** One player as the plan sees them before the hosted link is checked. A legacy CV with no confirmed partner copy and not staff-attached shows "CV not available": the same answer `hostedCvAvailable` gives, with no read. */
+function rowOf(row: PlayerRow): CvLinkRow {
+  const cv: CvLinkCv = !row.file_key ? { state: "none" } : row.portal_flow !== 1 && !row.has_copy && !row.attached ? { state: "approved", portalFlow: false, hosted: "unavailable" } : { state: "approved", portalFlow: row.portal_flow === 1 };
+  return { contactId: row.contact_id, inGhl: !isPortalOnly(row.contact_id), link: rowToPlayer(row).cvUrl.trim(), cv };
+}
+/** Whether the plan must still check the hosted link against storage (it costs reads), `origin` as in `cvLinkEarlySkip`. */
+const needsCheck = (row: CvLinkRow, origin?: string) => !cvLinkEarlySkip(row, origin) && row.cv.state === "approved" && !row.cv.hosted;
+
+/**
+ * Every player with their GHL CV Link as the D1 copy holds it, planned (`planCvLinkSwitch`). The hosted link is checked against storage only for players the database does not settle,
+ * one after the other, until `switches` of them would switch or `checks` were made; the rest are counted `unchecked`. `anyHost`: see `planCvLinkSwitch`. Reads only.
+ */
+async function planSwitch(env: RedactEnv, origin: string, anyHost: boolean, limits: { switches: number; checks: number }): Promise<Planned> {
   const names = new Map<string, string>(), rows: CvLinkRow[] = [], match = anyHost ? undefined : origin;
   let found = 0, checks = 0, unchecked = 0;
-  for (const row of results) {
-    const player = rowToPlayer(row);
-    names.set(row.contact_id, player.name);
-    // A legacy CV with no confirmed partner copy and not staff-attached shows "CV not available": the same answer `hostedCvAvailable` gives, with no read.
-    const settled: CvLinkCv = !row.file_key ? { state: "none" } : row.portal_flow !== 1 && !row.has_copy && !row.attached ? { state: "approved", portalFlow: false, hosted: "unavailable" } : { state: "approved", portalFlow: row.portal_flow === 1 };
-    const base: CvLinkRow = { contactId: row.contact_id, inGhl: !isPortalOnly(row.contact_id), link: player.cvUrl.trim(), cv: settled };
-    if (cvLinkEarlySkip(base, match) || settled.state === "none" || settled.hosted) { rows.push(base); continue; }
+  for (const row of await playerRows(env)) {
+    const base = rowOf(row);
+    names.set(row.contact_id, rowToPlayer(row).name);
+    if (!needsCheck(base, match)) { rows.push(base); continue; }
     if (found >= limits.switches || checks >= limits.checks) { unchecked += 1; continue; }
     checks += 1;
     const checked = { ...base, cv: await cvOf(env, row) };
@@ -116,6 +123,19 @@ export function cvLinkOutcomeOf(error: unknown): Extract<CvLinkOutcome, { kind: 
   return { kind: "stop", reason: "other" };
 }
 
+/** An audit row for a player (audit_events is keyed by account, so the actor is also the affected account and the contact goes in the metadata, as `changeStatement` does). */
+const auditStatement = (database: D1Database, actor: { id: string }, id: string, action: string, meta: Record<string, string>) =>
+  database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id, actor.id, action, actor.id, JSON.stringify(meta), new Date().toISOString());
+
+/** The `cv.link_switched` row of one switch (`saveCvLink`'s audit): it keeps the old link, read live, with `extra` saying which press or approval made it. */
+const switchAudit = (database: D1Database, actor: { id: string }, item: { contactId: string; to: string }, extra: Record<string, string>): CvLinkAudit => {
+  const id = crypto.randomUUID();
+  return {
+    record: from => auditStatement(database, actor, id, CV_LINK_AUDIT_ACTION, { contactId: item.contactId, from, to: item.to, ...extra }).run(),
+    forget: () => database.prepare("DELETE FROM audit_events WHERE id = ?").bind(id).run(),
+  };
+};
+
 /** The most plans one Update press makes when refused players fill its batch. */
 const CV_LINK_ROUNDS = 4;
 
@@ -137,11 +157,7 @@ export async function switchCvLinks(env: RedactEnv, config: GhlConfig, actor: { 
     for (const item of fresh) {
       if (switched + unchanged >= size) break;
       tried.add(item.contactId);
-      const id = crypto.randomUUID(), audit = {
-        record: (from: string) => env.DB.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-          .bind(id, actor.id, CV_LINK_AUDIT_ACTION, actor.id, JSON.stringify({ contactId: item.contactId, from, to: item.to, runId }), new Date().toISOString()).run(),
-        forget: () => env.DB.prepare("DELETE FROM audit_events WHERE id = ?").bind(id).run(),
-      };
+      const audit = switchAudit(env.DB, actor, item, { runId });
       const player: CvLinkPlayer = { contactId: item.contactId, name: planned.names.get(item.contactId) ?? "" };
       let outcome: CvLinkOutcome;
       try { outcome = { kind: await saveCvLink(config, env.DB, actor, item.contactId, item.to, audit) }; }
@@ -157,4 +173,39 @@ export async function switchCvLinks(env: RedactEnv, config: GhlConfig, actor: { 
   const remaining = planned.plan.switch.filter(item => !tried.has(item.contactId)).length + planned.unchecked;
   console.log(JSON.stringify({ event: "cv_link_switch", switched, unchanged, skipped: skippedNow, failed: failed ? 1 : 0, remaining }));
   return { dryRun: false, switched, unchanged, skippedNow, failed, remaining, ...summary };
+}
+
+/**
+ * Issue #667: after one approval or partner copy confirmation (`trigger`), this player's GHL CV Link becomes the hosted link by the batch switch's own rules and write (`saveCvLink`:
+ * the old link into a `cv.link_switched` row, then GHL, then the copy and the `player.edited` row). Anything else is one `cv.link_not_switched` row with the reason, for the CV history:
+ * writes refused here (GHL_READ_ONLY, staging), no CV the hosted link would show (a legacy CV before its partner copy is confirmed), or a failure, which the batch switch can repeat.
+ * A link that already is the hosted link writes nothing. `origin` is null when APP_URL or GHL's settings could not be read. Never throws: the approval stands whatever happens here.
+ */
+export async function switchCvLinkAfter(env: RedactEnv, config: GhlConfig | null, origin: string | null, actor: { id: string }, contactId: string, trigger: CvLinkTrigger): Promise<CvLinkAfter> {
+  let outcome: CvLinkAfter;
+  try { outcome = await switchOne(env, config, origin, actor, contactId, trigger); }
+  catch { outcome = { kind: "not_switched", reason: "other" }; }
+  console.log(JSON.stringify({ event: "cv_link_after_approval", trigger, outcome: outcome.kind, ...(outcome.kind === "not_switched" ? { reason: outcome.reason } : {}) }));
+  if (outcome.kind === "not_switched" && outcome.reason !== "already_portal") {
+    try { await auditStatement(env.DB, actor, crypto.randomUUID(), CV_LINK_NOT_SWITCHED_ACTION, { contactId, reason: outcome.reason, trigger }).run(); }
+    catch { console.error(JSON.stringify({ event: "cv_link_after_audit_failed" })); }
+  }
+  return outcome;
+}
+
+async function switchOne(env: RedactEnv, config: GhlConfig | null, origin: string | null, actor: { id: string }, contactId: string, trigger: CvLinkTrigger): Promise<CvLinkAfter> {
+  if (!config || !origin) return { kind: "not_switched", reason: "no_app_url" };
+  const writes = cvLinkWrites(config, origin);
+  if (!writes.allowed) return { kind: "not_switched", reason: writes.reason };
+  const [found] = await playerRows(env, contactId);
+  // No copy of this player in D1 yet: the next sync adds one, and the batch switch then sees them.
+  if (!found) return { kind: "not_switched", reason: "no_copy" };
+  const base = rowOf(found), row = needsCheck(base, origin) ? { ...base, cv: await cvOf(env, found) } : base, skip = cvLinkSkipReason(row, origin);
+  if (skip) return { kind: "not_switched", reason: skip };
+  const to = cvPortalLink(origin, contactId);
+  try {
+    // One try per GHL request (OQ2): a failure is recorded and left to the batch switch, and the work stays inside the `waitUntil` time.
+    const saved = await saveCvLink({ ...config, once: true }, env.DB, actor, contactId, to, switchAudit(env.DB, actor, { contactId, to }, { trigger }));
+    return saved === "switched" ? { kind: "switched" } : { kind: "not_switched", reason: "already_portal" };
+  } catch (error) { return { kind: "not_switched", reason: cvLinkOutcomeOf(error).reason }; }
 }

@@ -5,6 +5,7 @@ import { MAX_RECEIPT_BYTES, sniffReceipt } from "./receipt";
 import { safeUrl } from "./players";
 import type { AppEnvironment } from "./version";
 import type { CvAnswers } from "./cv-answers";
+import type { CvLinkHistoryEntry } from "./cv-link-switch";
 
 /**
  * The CV workflow's rules (plan 0075). Pure: the one table of allowed moves, the labels and the file check. The server enforces the moves (`server/cv.ts`); the pages only choose which buttons to show.
@@ -206,6 +207,7 @@ export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: strin
   /** Issue #360: the height flag of the submitted answers (staff only), null when there is nothing to check. */ heightFlag?: HeightFlag | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string; versions?: CvVersion[];
   /** Issue #366: the player's first funds are not confirmed yet: Approve shows "Waiting for funds" and the server refuses it. */ waitingForFunds?: boolean;
   /** Issue #619: the prefill PDFs the player or their guardian uploaded, newest first. */ prefillUploads?: CvPrefillUpload[];
+  /** Issue #667: the GHL CV Link rows (switched, or not switched and why), newest first. */ cvLinks?: CvLinkHistoryEntry[];
   /** Issue #654: who asked for the newest change, when there was one. The note is `latestNote`. */ revisionBy?: CvActor;
   /** Issue #490: the live player's open CV update request (what should change), staff only. */ updateRequest?: { id: string; note: string; createdAt: string } | null };
 

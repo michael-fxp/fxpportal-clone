@@ -8,8 +8,11 @@ import { playerApiGate, portalForRequest } from "./portal-context";
 import { CvError } from "./cv";
 import type { CvMailDeps } from "./cv";
 import { getRedactedCv } from "./cv-redact";
+import { cvLinkOrigin, switchCvLinkAfter } from "./cv-link-switch";
+import type { CvLinkTrigger } from "@/lib/cv-link-switch";
 import type { RedactEnv } from "./cv-redact";
 import { GhlError, ghlConfig } from "./ghl";
+import type { GhlConfig } from "./ghl";
 import { readCapped } from "./onboarding";
 import { db } from "./db";
 import { readOnlyRefusal } from "./migrated-access";
@@ -69,8 +72,36 @@ export async function cvMailDeps(request: Request): Promise<CvMailDeps> {
   return { config: ghlConfig, mailer, ...context, baseUrl: base || new URL(request.url).origin };
 }
 
-/** Plan 0113: starts the partner copy of a just-approved CV after the response (`ctx.waitUntil`); never fails the approval. */
-export async function afterApproveHook(): Promise<(contactId: string, version: number) => void> {
+/** Issue #667: GHL's settings and the origin of APP_URL for the CV Link switch, each null when it cannot be read (recorded as such, never thrown). Read during the request. */
+export function cvLinkSettings(): Promise<CvLinkSettings> {
+  return Promise.all([ghlConfig().catch(() => null), appBaseUrl().then(cvLinkOrigin).catch(() => null)]).then(([config, origin]) => ({ config, origin }));
+}
+type CvLinkSettings = { config: GhlConfig | null; origin: string | null };
+
+/** Issue #667: the player's GHL CV Link becomes the hosted link (`switchCvLinkAfter`). Never throws: the approval or confirmation that called it stands. */
+export async function switchCvLinkNow(env: RedactEnv, settings: Promise<CvLinkSettings>, actorId: string, contactId: string, trigger: CvLinkTrigger) {
+  const { config, origin } = await settings;
+  return switchCvLinkAfter(env, config, origin, { id: actorId }, contactId, trigger);
+}
+
+/**
+ * Plan 0113: starts the partner copy of a just-approved CV after the response (`ctx.waitUntil`); never fails the approval. Issue #667: and switches the CV Link, by `actorId` (the
+ * account that approved), beside it. `afterCopy` (a staff attach): the switch waits for the partner copy's first answer instead, because a staff-attached image-only CV is shown by the
+ * hosted link only once the Worker refused it; other CVs do not wait, so the switch stays well inside the `waitUntil` time.
+ */
+export async function afterApproveHook(actorId: string, afterCopy = false): Promise<(contactId: string, version: number) => void> {
+  const { env, ctx } = await getCloudflareContext({ async: true }), bindings = env as unknown as RedactEnv;
+  return (contactId, version) => {
+    // After a staff attach the partner copy gets 8 s (an image-only PDF is refused quickly; a copy cut short is started again when staff open CV Review), so the switch after it
+    // (single-try GHL requests of 10 s at most, usually well under 1 s) fits in the `waitUntil` time.
+    const settings = cvLinkSettings(), copy = getRedactedCv(bindings, contactId, version, { timeoutMs: afterCopy ? 8000 : 25000 });
+    const link = () => switchCvLinkNow(bindings, settings, actorId, contactId, "approval");
+    ctx.waitUntil(afterCopy ? copy.then(link) : Promise.all([copy, link()]));
+  };
+}
+
+/** Issue #667: switches the CV Link after the response (`ctx.waitUntil`) once an admin confirmed the partner copy, which is when a legacy CV's hosted link starts to show it. */
+export async function afterConfirmHook(actorId: string): Promise<(contactId: string) => void> {
   const { env, ctx } = await getCloudflareContext({ async: true });
-  return (contactId, version) => ctx.waitUntil(getRedactedCv(env as unknown as RedactEnv, contactId, version, { timeoutMs: 25000 }));
+  return contactId => ctx.waitUntil(switchCvLinkNow(env as unknown as RedactEnv, cvLinkSettings(), actorId, contactId, "partner_copy"));
 }
