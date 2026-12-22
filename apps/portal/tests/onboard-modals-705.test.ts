@@ -89,6 +89,16 @@ test("payer: Edit payer unticks Player is paying, and Cancel puts the tick back"
   } finally { await page.unmount(); }
 });
 
+test("payer: the WhatsApp number takes the whole row of the modal grid, so a typed number is not cut (issue #705)", async () => {
+  const page = await mount();
+  try {
+    await page.press(page.button("Edit payer", page.section("setup")));
+    const phone = page.dialog()!.querySelector<HTMLElement>(".wizard-grid > .phone-component");
+    assert.ok(phone, "the number field is a direct child of the modal grid");
+    assert.ok(phone.classList.contains("wide"), "and spans the row (grid-column 1 / -1)");
+  } finally { await page.unmount(); }
+});
+
 test("payer: Save with a payer keeps Player is paying unticked", async () => {
   const page = await mount();
   try {

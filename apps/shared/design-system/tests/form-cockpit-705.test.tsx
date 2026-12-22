@@ -192,6 +192,16 @@ test("Modal fullOnNarrow: the panel is full screen on a phone", () => {
   assert.match(css, /\.modal--narrow-full\{[^}]*(width|inset|height):/);
 });
 
+test("Modal fullOnNarrow: the footer is never pushed below the screen (dynamic viewport height, flush sticky footer, home-indicator inset) and is opaque", () => {
+  const rules = css.slice(css.indexOf("Modal that fills the screen on a phone"));
+  const modal = rules.match(/\.modal\.modal--narrow-full\{[^}]*\}/)?.[0] ?? "", panel = rules.match(/\.modal--narrow-full>\.modal__panel\{[^}]*\}/)?.[0] ?? "", footer = rules.match(/\.modal--narrow-full \.modal__footer\{[^}]*\}/)?.[0] ?? "";
+  assert.match(modal, /height:100dvh/); assert.match(modal, /max-height:100dvh/);
+  assert.doesNotMatch(modal, /100svh/, "svh is the smallest viewport; dvh follows the address bar");
+  assert.match(panel, /padding:var\(--space-4\) var\(--space-4\) 0(;|\})/, "no panel padding under the footer");
+  assert.match(footer, /position:sticky/); assert.match(footer, /bottom:0(;|\})/); assert.match(footer, /env\(safe-area-inset-bottom/); assert.match(footer, /background:var\(--surface\)/);
+  assert.doesNotMatch(footer, /bottom:calc\(/, "the old negative bottom offset pushed the footer past the edge");
+});
+
 test("the stylesheet: ds-allow-hardcode only around the whole file, the gold uses tokens, the preview clamps to its line variable, the tiles and the order badge exist", () => {
   assert.equal(css.match(/ds-allow-hardcode:start/g)?.length, 1);
   assert.match(css, /ds-allow-hardcode:start[^]*ds-allow-hardcode:end \*\/\s*$/, "one allowed block to the end, as the other DS stylesheets that hold measurements");

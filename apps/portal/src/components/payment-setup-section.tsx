@@ -122,7 +122,7 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
           <FormField label={`${payerWord} email`} required error={err("payerEmail")} source={payerSource?.("payerEmail")}>
             <Input name="payerEmail" type="email" value={setup.payerEmail} maxLength={254} autoComplete="off" placeholder="payer@example.com" onChange={event => onChange({ payerEmail: event.target.value })} />
           </FormField>
-          <PhoneField id="payerWhatsapp" name="payerWhatsapp" label={`${payerWord} WhatsApp number`} required country={setup.payerPhoneCountry}
+          <PhoneField id="payerWhatsapp" name="payerWhatsapp" className="wide" label={`${payerWord} WhatsApp number`} required country={setup.payerPhoneCountry}
             value={setup.payerWhatsappNational} error={err("payerWhatsappNational")} source={payerSource?.("payerWhatsappNational")}
             onChange={({ country, national }) => onChange({ payerPhoneCountry: country, payerWhatsappNational: national })} />
         </div>
