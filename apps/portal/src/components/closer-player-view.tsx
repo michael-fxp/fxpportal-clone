@@ -68,7 +68,7 @@ export function CloserPlayerView({ id }: { id: string }) {
 
 /**
  * Issue #718: the Payments card of a new-flow registration (plan 0108). Its money is in the payment plan, not the old ledger the full Payments card reads, so this shows the plan's
- * price, what was paid and what is left, and links to the payment plan, where payments are recorded and checked.
+ * price, what is verified and what is left, and links to the payment plan, which lists the payments.
  */
 export function PlanPaymentsCard({ id, plan, currency }: { id: string; plan: NonNullable<CloserPlayerDetail["plan"]>; currency: string }) {
   const money = (minor: number) => formatMinor(minor, currency);
@@ -77,10 +77,10 @@ export function PlanPaymentsCard({ id, plan, currency }: { id: string; plan: Non
       <CardHeader title="Payments" />
       <FactGrid variant="stats" aria-label="Payment summary" fields={[
         { label: "Total price", value: money(plan.priceMinor), figure: true },
-        { label: "Paid", value: money(plan.verifiedMinor), figure: true },
+        { label: "Verified", value: money(plan.verifiedMinor), figure: true },
         { label: "Remaining", value: money(plan.remainingMinor), figure: true },
       ]} />
-      <p className="muted">Payments are recorded and checked on the <NavLink className="link" href={`/approvals/${encodeURIComponent(id)}`}>payment plan</NavLink>.</p>
+      <p className="muted">See the payments on the <NavLink className="link" href={`/approvals/${encodeURIComponent(id)}`}>payment plan</NavLink>.</p>
     </Card>
   );
 }
