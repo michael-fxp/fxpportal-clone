@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { flushSync } from "react-dom";
 import { Button, Checkbox, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
 import { LazyConfirmModal } from "./lazy-confirm-modal";
 import type { EmailMatch } from "@fxp/design-system";
@@ -16,15 +15,18 @@ import { LetterSetupSection } from "./letter-setup-section";
 import { PathwaySetupSection } from "./pathway-setup-section";
 import type { StruggleLine } from "@/lib/line-library";
 import { RegistrationPlayerSection } from "./registration-player-section";
-import { LEAD_RESET_PATCH, isMinor, payerContactPatch } from "@/lib/registration";
+import { LEAD_RESET_PATCH, isMinor } from "@/lib/registration";
 import type { LeadPrefill, ParentPrefill } from "@/lib/registration";
 import { LeadSession, PARENT_PAYER_KEYS, leadAnswers, leadFilled, leadSetup, nextSetup, parentPayerTagged, resetLeadAnswers, resetLeadSetup, withParentPayer } from "@/lib/lead-prefill";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
-import { DEFAULT_OPEN, ONBOARDING_TITLE, allOpen, openForErrors, setAll } from "@/lib/onboarding-sections";
-import type { OpenSections, SectionKey } from "@/lib/onboarding-sections";
+import { ONBOARDING_TITLE } from "@/lib/onboarding-sections";
+import { firstErrorKey, modalOf } from "@/lib/onboarding-modals";
+import type { ModalId } from "@/lib/onboarding-modals";
+import { onboardingBody, sentAnswers } from "@/lib/onboarding-payload";
+import type { ModalControl } from "./edit-modal";
 
 /** Quick-add chips under the amounts. */
 const QUICK_ADD = [100, 500, 1000] as const;
@@ -62,10 +64,10 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   const [restored, setRestored] = useState(false), [focusTick, setFocusTick] = useState(0);
   const [confirmClear, setConfirmClear] = useState(false), [resetKey, setResetKey] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  // Issue #371: which numbered sections are open (new flow only). Player and Payment setup start open; Expand all opens every one.
-  const [open, setOpen] = useState<OpenSections>(DEFAULT_OPEN);
-  const expanded = allOpen(open);
-  const toggle = (key: SectionKey) => ({ open: open[key], onOpenChange: (value: boolean) => setOpen(current => ({ ...current, [key]: value })) });
+  // Issue #705: every section is always open. An Edit modal edits the form's own state; opening one keeps a copy of that state, Save keeps the edits and Cancel, Escape or a
+  // click outside put the copy back (so derived values go back too).
+  const [editing, setEditing] = useState<ModalId | null>(null);
+  const snapshot = useRef<{ answers: OnboardingAnswers; setup: SetupAnswers; errors: FieldErrors; filled: ReadonlySet<string>; payerTyped: ReadonlySet<string> } | null>(null);
   // Set once the registration is saved and the page is leaving: no draft is written again and the button stays busy until the next page loads.
   const saved = useRef(false);
   // Skip the next autosave right after Clear form so clearing does not immediately rewrite an empty draft to localStorage.
@@ -78,6 +80,18 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   // Issue #455 PR 2: the payer fields the closer edited since the lead pick; a parent payer never fills them again.
   const [payerTyped, setPayerTyped] = useState<ReadonlySet<string>>(() => new Set());
   const today = businessToday ?? localIsoDate();
+  // The latest committed state, for the modal copy and the error routing (both run from handlers and frames that would otherwise see an older render).
+  const current = useRef({ answers, setup, errors, filled, payerTyped });
+  useEffect(() => { current.current = { answers, setup, errors, filled, payerTyped }; });
+  function openModal(id: ModalId) { if (!snapshot.current) snapshot.current = { ...current.current }; setEditing(id); }
+  function saveModal() { snapshot.current = null; setEditing(null); }
+  function cancelModal() {
+    const copy = snapshot.current;
+    snapshot.current = null;
+    if (copy) { setAnswers(copy.answers); setSetup(copy.setup); setErrors(copy.errors); setFilled(copy.filled); setPayerTyped(copy.payerTyped); }
+    setEditing(null);
+  }
+  const modal: ModalControl = { editing, onEdit: openModal, onSave: saveModal, onCancel: cancelModal };
 
   // Restore a saved draft once, after the first render so server and browser markup match.
   useEffect(() => {
@@ -103,12 +117,13 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     return () => window.clearTimeout(timer);
   }, [restored, replaces, answers]);
 
-  // Move focus to the first field with a problem (page order) once the error markup is on screen.
+  // Move focus to the first field with a problem (page order) once the error markup is on screen. Issue #705: when that field is in an Edit modal (a summary on the page), the
+  // modal opens and puts focus on it; a field on the page keeps focus as before.
   useEffect(() => {
     if (!focusTick) return;
     const frame = requestAnimationFrame(() => {
-      // Issue #371: every closed section holding an error opens before focus moves, so no error stays hidden.
-      flushSync(() => setOpen(current => openForErrors(current, Object.keys(errorsRef.current))));
+      const first = newFlow ? firstErrorKey(errorsRef.current) : undefined, hidden = first ? modalOf(first, current.current.setup) : undefined;
+      if (hidden) { openModal(hidden); return; }
       const target = root.current?.querySelector<HTMLElement>('input[aria-invalid="true"]:not([type="hidden"]):not([type="file"]), textarea[aria-invalid="true"], button[aria-invalid="true"]');
       target?.focus({ preventScroll: true });
       target?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -230,8 +245,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     event.preventDefault();
     if (busy) return;
     // Check the whole form at once; show every problem, then move to the first one on the page.
-    const sent = newFlow ? { ...answers, ...payerContactPatch(setup) } : answers;
-    const checked = validateAll(sent), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }, book, lines) : undefined;
+    const checked = validateAll(sentAnswers(answers, setup, newFlow)), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }, book, lines) : undefined;
     if (!checked.ok || (checkedSetup && !checkedSetup.ok)) {
       setErrors({ ...(checked.ok ? {} : checked.errors), ...(checkedSetup && !checkedSetup.ok ? checkedSetup.errors : {}) });
       setFormError("Some answers need attention. Check the highlighted fields.");
@@ -247,10 +261,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     try {
       let response: Response;
       // multipart/form-data: the browser sets the content type and boundary itself.
-      const body = new FormData();
-      body.set("answers", JSON.stringify(newFlow ? { ...answers, ...payerContactPatch(setup) } : answers));
-      if (replaces) body.set("from", replaces);
-      if (newFlow) body.set("setup", JSON.stringify(setup));
+      const body = onboardingBody({ answers, setup, newFlow, replaces });
       try { response = await fetch("/api/onboarding", { method: "POST", body }); }
       catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
       const data = await response.json().catch(() => ({})) as { ok?: boolean; id?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
@@ -327,6 +338,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     setFilled(new Set());
     setLeadExtras(NO_EXTRAS); setPayerTyped(new Set());
     setTyping(null);
+    snapshot.current = null; setEditing(null);
     setResetKey(value => value + 1);
     if (!replaces) {
       try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
@@ -336,13 +348,11 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
 
   return (
     <div ref={root} className="admin-grid onboarding-page">
-      <DashboardHeader {...ONBOARDING_TITLE}
-        aside={newFlow && <Button type="button" variant="secondary" icon={expanded ? "collapse-all" : "expand-all"} aria-controls="contact setup pathway letter"
-          onClick={() => setOpen(setAll(!expanded))}>{expanded ? "Collapse all sections" : "Expand all sections"}</Button>} />
+      <DashboardHeader {...ONBOARDING_TITLE} />
       {journey}
       {replaces && <h2>Correct Player Onboarding</h2>}
       <form className="form-sections" noValidate onSubmit={submit} aria-label="Player Onboarding">
-        {newFlow && <RegistrationPlayerSection key={`player-${resetKey}`} {...toggle("player")} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} onDerived={deriveSetup} today={today}
+        {newFlow && <RegistrationPlayerSection key={`player-${resetKey}`} modal={modal} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} onDerived={deriveSetup} today={today}
           filled={filled} onPickLead={pickLead} onClearLead={clearLead} />}
         {!newFlow && <FormSection id="contact" card {...FORM_SECTION}>
           <div className="wizard-grid">
@@ -357,10 +367,10 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
             {guardian && text("parentName", "Parent Name", { placeholder: "Parent's full name", maxLength: PARENT_NAME_MAX, autoComplete: "name" })}
           </div>
         </FormSection>}
-        {newFlow && <PaymentSetupSection {...toggle("payment")} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())}
+        {newFlow && <PaymentSetupSection modal={modal} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())}
           payerSource={key => (parentPayerTagged(setup, leadExtras.parent, payerTyped, key) ? "from application" : undefined)} parentHints={leadExtras.parentHints} />}
-        {newFlow && <PathwaySetupSection {...toggle("pathway")} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
-        {newFlow && <LetterSetupSection key={`letter-${resetKey}`} {...toggle("letter")} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
+        {newFlow && <PathwaySetupSection modal={modal} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} />}
+        {newFlow && <LetterSetupSection key={`letter-${resetKey}`} modal={modal} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
           callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} unrecognisedPurposes={leadExtras.purposes} unrecognisedRegions={leadExtras.regions} />}
         <FormSection id="payment" card {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
           {!newFlow && <><div className="wizard-grid">

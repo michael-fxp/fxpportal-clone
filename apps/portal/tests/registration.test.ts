@@ -132,12 +132,17 @@ test("setup: player is paying copies the payer; under 18 a parent pays with a pa
 });
 
 test("the payment setup hides the payer fields while the player pays and shows them unticked; there is no time zone field", () => {
-  const html = (patch: Record<string, string>, minor = false) => renderToStaticMarkup(createElement(PaymentSetupSection, { setup: setup(patch), errors: {}, onChange: () => undefined, minor }));
+  // Issue #705: the payer's fields are in the Edit payer modal; the page shows their summary while a payer other than the player pays.
+  const html = (patch: Record<string, string>, minor = false, editing: "payer" | null = null) => renderToStaticMarkup(createElement(PaymentSetupSection, { setup: setup(patch), errors: {}, onChange: () => undefined, minor,
+    modal: { editing, onEdit: () => undefined, onSave: () => undefined, onCancel: () => undefined } }));
   const ticked = html({});
   assert.doesNotMatch(ticked, /name="payerName"/); assert.match(ticked, /Player is paying/); assert.doesNotMatch(ticked, /time zone<\/label>|name="offerZone"/);
+  assert.doesNotMatch(ticked, /aria-label="Payer details"/, "no payer summary while the player pays");
   assert.match(ticked, /48 hours/); assert.match(ticked, /Is the player&#x27;s permanent home address in the EU\?/);
   const parent = html({ payerIsPlayer: "no", payerKind: "parent" }, true);
-  assert.match(parent, /name="payerName"/); assert.match(parent, /Parent&#x27;s email/);
+  assert.match(parent, /aria-label="Payer details"/); assert.match(parent, /Parent&#x27;s email/); assert.doesNotMatch(parent, /name="payerName"/, "the fields wait in the modal");
+  const editing = html({ payerIsPlayer: "no", payerKind: "parent" }, true, "payer");
+  assert.match(editing, /name="payerName"/); assert.match(editing, /Parent&#x27;s email/);
 });
 
 /* ---------- Server ---------- */

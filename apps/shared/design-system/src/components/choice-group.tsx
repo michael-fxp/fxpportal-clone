@@ -1,11 +1,13 @@
 "use client";
 import { useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { channelIcons } from "../data/channel-icons";
 import { cx } from "./internal";
 import { useFormReset } from "./form-reset";
 import { RadioGroup as RadioGroupRoot, RadioGroupItem } from "./ui/radio-group";
 
-export type ChoiceOption = { value: string; label: string; icon?: keyof typeof channelIcons | string; url?: string; disabled?: boolean };
+export type ChoiceOption = { value: string; label: string; icon?: keyof typeof channelIcons | string; url?: string; disabled?: boolean;
+  /** Issue #705: a disabled option that is struck through (a level at or below the one before it), so it reads as "not possible here" rather than merely greyed. Segmented and tiles. */ struck?: boolean };
 export type ChoiceGroupProps = {
   label: string; options: readonly ChoiceOption[];
   id?: string; name: string; helper?: string; required?: boolean; error?: string;
@@ -13,8 +15,13 @@ export type ChoiceGroupProps = {
   /** Keep the label for assistive technology but hide it visually. */
   labelHidden?: boolean;
   /** `segmented`: compact segmented pill tray with a gold active highlight. `chips`: equal chips, at least 44px tall, that wrap onto more rows when they do not fit (any
-   * number of short options, such as currency codes, on a phone). Default keeps standalone rounded pills. */
-  variant?: "default" | "segmented" | "chips";
+   * number of short options, such as currency codes, on a phone). Issue #705: `tiles` is a grid of equal bordered tiles (2 per row on a phone, 3 from tablet width) and `list` is
+   * one tile per row, full width, for longer choices. Default keeps standalone rounded pills. */
+  variant?: "default" | "segmented" | "chips" | "tiles" | "list";
+  /** Issue #705: a note at the end of the legend row (a chip, "Step 1", "Must be higher than window 1"). */
+  aside?: ReactNode;
+  /** Issue #705: `segmented` options share the full width equally (Program, Payment option, Verbal commitment) instead of sitting at their own width. */
+  fill?: boolean;
   className?: string;
 };
 
@@ -25,7 +32,7 @@ const scoped = (svg: string, id: string) => svg
   .replace(/href="#([^"]+)"/g, (_, key) => `href="#${id}-${key}"`);
 
 /** Single-choice pill group on the shadcn/Radix RadioGroup (arrow keys move the selection; hidden radios carry the value in a form). Options can carry a provider icon and an external link. */
-export function ChoiceGroup({ label, options, id: idProp, name, helper = "", required = false, error = "", value, defaultValue = "", onChange, labelHidden = false, variant = "default", className }: ChoiceGroupProps) {
+export function ChoiceGroup({ label, options, id: idProp, name, helper = "", required = false, error = "", value, defaultValue = "", onChange, labelHidden = false, variant = "default", aside, fill = false, className }: ChoiceGroupProps) {
   const generated = useId(), id = idProp || "choice-" + generated.replaceAll(":", "");
   const [inner, setInner] = useState(defaultValue);
   const current = value ?? inner;
@@ -34,16 +41,20 @@ export function ChoiceGroup({ label, options, id: idProp, name, helper = "", req
   // A form reset puts the choice back to its default without calling onChange, as the native radios did.
   const resetting = useFormReset(fieldset, () => { if (value === undefined) setInner(defaultValue); });
   return (
-    <fieldset ref={fieldset} id={id} className={cx("choice-field", variant !== "default" && `choice-field--${variant}`, !!error && "is-error", className)} aria-describedby={described}
+    <fieldset ref={fieldset} id={id} className={cx("choice-field", variant !== "default" && `choice-field--${variant}`, fill && "choice-field--fill", !!error && "is-error", className)} aria-describedby={described}
       // The browser focuses an unanswered required group's first radio, here Radix's hidden one: send focus on to its visible pill,
       // so the focus ring shows and the arrow keys move the real choice.
       onFocus={event => { if (event.target instanceof HTMLInputElement && event.target.type === "radio") event.target.closest(".choice-item")?.querySelector<HTMLElement>("[role=radio]")?.focus(); }}>
-      <legend id={id + "-legend"} className={labelHidden ? "sr-only" : undefined}>{label}{required ? " (required)" : ""}</legend>
+      <legend id={id + "-legend"} className={labelHidden ? "sr-only" : undefined}>
+        {aside && !labelHidden
+          ? <span className="choice-field__legend-row"><span>{label}{required ? " (required)" : ""}</span><span className="choice-field__aside">{aside}</span></span>
+          : <>{label}{required ? " (required)" : ""}</>}
+      </legend>
       <RadioGroupRoot asChild value={current} name={name} required={required} aria-labelledby={id + "-legend"}
         onValueChange={next => { if (resetting.current) return; if (value === undefined) setInner(next); onChange?.(next); }}>
         <div className="choice-options">
           {options.map(option => (
-            <div className="choice-item" key={option.value}>
+            <div className={cx("choice-item", option.struck && "choice-item--struck")} key={option.value}>
               <RadioGroupItem className="choice-option" value={option.value} disabled={option.disabled} aria-describedby={described} aria-invalid={!!error}>
                 <span className="choice-content">
                   {option.icon && channelIcons[option.icon] && <i className={"channel-logo channel-logo-" + option.icon} dangerouslySetInnerHTML={{ __html: scoped(channelIcons[option.icon], id) }} />}

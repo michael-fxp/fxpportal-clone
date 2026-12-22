@@ -15,20 +15,25 @@ import type { EditField } from "../src/lib/player-edit";
 
 Object.assign(globalThis, { React });
 
-const closer = (positions: string, errors: Record<string, string> = {}) => renderToStaticMarkup(createElement(RegistrationPlayerSection, {
+// Issue #705: the date of birth is a field of the Edit player details modal (open here); the page shows it as a summary value.
+const closer = (positions: string, errors: Record<string, string> = {}, editing: "player" | null = null) => renderToStaticMarkup(createElement(RegistrationPlayerSection, {
   answers: emptyAnswers(), setup: { ...emptySetup(), positions }, errors, today: "2026-12-03", onAnswers: () => undefined, onSetup: () => undefined,
+  modal: { editing, onEdit: () => undefined, onSave: () => undefined, onCancel: () => undefined },
 }));
 
 test("closer form: Date of birth carries the required mark, and its error shows under the field", () => {
-  assert.match(closer(""), />Date of birth \*<\/label>/);
-  assert.match(closer("", { dateOfBirth: "Enter the player's date of birth." }), /Enter the player&#x27;s date of birth\./);
+  assert.match(closer("", {}, "player"), />Date of birth \*<\/label>/);
+  assert.match(closer("", { dateOfBirth: "Enter the player's date of birth." }, "player"), /Enter the player&#x27;s date of birth\./);
+  assert.match(closer("", { dateOfBirth: "Enter the player's date of birth." }), /Enter the player&#x27;s date of birth\./, "the summary on the page shows it too, with the modal closed");
 });
 
 test("closer form: the first position is Primary, the next Secondary; a saved set that breaks a rule shows why (warning), and a server error replaces it", () => {
   const fine = closer("CM, LW, RW");
-  assert.match(fine, /chip-tag">Primary<\/span><span>Central Midfielder \(CM\)/);
-  assert.match(fine, /chip-tag">Secondary<\/span><span>Left Winger \(LW\)/);
-  assert.match(fine, /2 of 3 selected|Primary first, then up to 2 secondary/);
+  // Issue #705: the chips carry the order: 1 is the primary position, 2 and 3 are secondary.
+  assert.match(fine, /aria-label="CM \(Central Midfielder\), position 1"[^>]*>CM<span class="ds-chip-toggle__order" aria-hidden="true">1<\/span>/);
+  assert.match(fine, /aria-label="LW \(Left Winger\), position 2"[^>]*>LW<span class="ds-chip-toggle__order" aria-hidden="true">2<\/span>/);
+  assert.match(fine, /aria-label="RW \(Right Winger\), position 3"/);
+  assert.match(fine, /Primary first, then up to 2 secondary/);
   assert.doesNotMatch(fine, /Fix these positions/);
   const broken = closer("ST, LB");
   assert.match(broken, /Fix these positions/);
