@@ -28,7 +28,7 @@ import { chromium } from "playwright-core";
 import { airwallexSandbox, compact, parseEnv, readSandboxCredentials } from "./airwallex.mjs";
 import { GENERATOR_ORIGIN, STAGING_ORIGIN, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, isTestAddress, makeLog, stagingRefusal } from "./guards.mjs";
 import { makeSamples } from "./samples.mjs";
-import { SAFE_ID, STAGING_BUCKET, STAGING_DB, COLUMNS_SQL, preexistingQueries, r2Prefixes, targetsOf, teardown } from "./teardown.mjs";
+import { PHOTO_KEY, SAFE_ID, STAGING_BUCKET, STAGING_DB, COLUMNS_SQL, preexistingQueries, r2Prefixes, targetsOf, teardown } from "./teardown.mjs";
 
 const GENERATOR_HOST = new URL(GENERATOR_ORIGIN).host;
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "..");
