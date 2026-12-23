@@ -33,6 +33,7 @@ import { currencies, quoteOf, withinTolerance } from "@/lib/funds-received";
 import { revolutNote, when } from "@/lib/review-format";
 import { ProofFundsCard, QuoteText, QuoteWarning } from "./proof-funds-card";
 import { InvoicesLetterCard, PlanTermsCard, WelcomePackCard } from "./review-payment-cards";
+import { EMPTY_BILLING } from "@/lib/billing";
 import type { BillingDetails } from "@/lib/billing";
 import type { BillingSaveError } from "./review-payment-cards";
 import type { ActAnswer, ActOptions, ReviewApi } from "./review-api";
@@ -128,9 +129,11 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   async function saveBilling(billing: BillingDetails): Promise<BillingSaveError | null> {
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/billing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(billing) });
-      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string; fields?: BillingSaveError["fields"] };
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string; issues?: { path: string; message: string }[] };
       if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: "Billing details saved.", at: "invoice" }); return null; }
-      return { error: data.error || "The billing details could not be saved. Try again.", fields: data.fields };
+      const fields: BillingSaveError["fields"] = {};
+      for (const issue of data.issues ?? []) if (issue.path in EMPTY_BILLING && !(issue.path in fields)) fields[issue.path as keyof BillingDetails] = issue.message;
+      return { error: data.error || "The billing details could not be saved. Try again.", fields };
     } catch { return { error: "We could not reach the server. Try again." }; }
   }
   // Issue #200: an admin clears "Needs Jaden's review" once the opening written for an "Other" struggle is checked.

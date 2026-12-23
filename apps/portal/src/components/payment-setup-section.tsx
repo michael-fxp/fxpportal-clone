@@ -162,7 +162,7 @@ function BillingDetailsFields({ setup, errors, onChange, hint }: { setup: SetupA
           {field("city", "City", "off")}
           {field("postcode", "Postcode", "off")}
           <FormField label="Country" error={errors.billingCountry || undefined}>
-            <Dropdown name="billingCountry" options={BILLING_COUNTRY_OPTIONS} value={setup.billingCountry} placeholder="Choose a country" aria-invalid={errors.billingCountry ? true : undefined}
+            <Dropdown name="billingCountry" options={BILLING_COUNTRY_OPTIONS} value={setup.billingCountry} aria-invalid={errors.billingCountry ? true : undefined}
               onChange={value => onChange({ billingCountry: value })} />
           </FormField>
         </div>

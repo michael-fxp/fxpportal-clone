@@ -130,7 +130,7 @@ function BillingModal({ start, onSave, onClose }: { start: BillingDetails; onSav
           {text("postcode", "Postcode")}
         </div>
         <FormField label="Country" error={fieldError("country")}>
-          <Dropdown name="billing-country" options={BILLING_COUNTRY_OPTIONS} value={values.country} placeholder="Choose a country" aria-invalid={fieldError("country") ? true : undefined} onChange={set("country")} />
+          <Dropdown name="billing-country" options={BILLING_COUNTRY_OPTIONS} value={values.country} aria-invalid={fieldError("country") ? true : undefined} onChange={set("country")} />
         </FormField>
         <ModalFooter>
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>

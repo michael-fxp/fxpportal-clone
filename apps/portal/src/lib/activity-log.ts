@@ -40,7 +40,7 @@ export const PLAN_KIND_RULES: readonly { type: ActivityType; words: readonly str
   { type: "opportunities", words: ["opportunit", "market", "club_"] },
   { type: "contact", words: ["whatsapp", "email", "mail", "letter", "welcome", "reminder", "contact", "message"] },
   { type: "account", words: ["login", "password", "account", "invite", "terms", "sign_in", "parent_"] },
-  { type: "payment", words: ["payment", "paid", "pay_", "funds", "proof", "card", "invoice", "instalment", "installment", "split", "vat", "price", "package", "overdue", "offer", "fx", "bank", "receipt", "upgrade", "due"] },
+  { type: "payment", words: ["payment", "paid", "pay_", "funds", "proof", "card", "invoice", "instalment", "installment", "split", "vat", "price", "package", "overdue", "offer", "fx", "bank", "receipt", "upgrade", "due", "billing"] },
 ];
 export function planKindType(kind: string): ActivityType {
   const text = kind.toLowerCase();

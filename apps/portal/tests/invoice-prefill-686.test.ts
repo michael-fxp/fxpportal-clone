@@ -226,7 +226,9 @@ test("staff edit (O4): the closer who onboarded the player changes the Billing d
     assert.equal((await (await saveBilling(post(`/api/approvals/${SUB}/billing`, { city: "X" }), flow, OTHER_CLOSER, SUB)).json() as { error: string }).error, BILLING_NOT_OWNER);
     assert.equal((await saveBilling(post(`/api/approvals/${SUB}/billing`, {}), flow, ADMIN, SUB)).status, 200);
     assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM plan_billing WHERE submission_id = ?").bind(SUB).first("n"), 0);
-    assert.equal((await saveBilling(post(`/api/approvals/${SUB}/billing`, { country: "Narnia" }), flow, ADMIN, SUB)).status, 400);
+    const narnia = await saveBilling(post(`/api/approvals/${SUB}/billing`, { country: "Narnia" }), flow, ADMIN, SUB);
+    assert.equal(narnia.status, 400);
+    assert.deepEqual(await narnia.json(), { error: "Choose a country from the list.", issues: [{ path: "country", message: "Choose a country from the list." }] }, "the field the Edit window marks");
     const crossSite = new Request(`${ORIGIN}/api/approvals/${SUB}/billing`, { method: "POST", headers: { origin: "https://evil.test", host: "portal.test", "content-type": "application/json" }, body: "{}" });
     assert.equal((await saveBilling(crossSite, flow, ADMIN, SUB)).status, 403);
 
