@@ -196,7 +196,8 @@ body{background:var(--canvas);color:var(--ink)}
 .auth-shell__footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:16px;letter-spacing:.4px;font-weight:500}
 .auth-shell__footer a{font-size:12px;letter-spacing:.2px}
 /* Under 480px the footer is always two lines (#660). Whether its two items fit one line depends on the font: Geist fits from 381px, the Arial fallback from 392px,
-   so between them the footer lost a line when Geist arrived and the card above it moved down 12px (CLS 0.048-0.059 on a 390px phone). */
+   so between them the footer lost a line when Geist arrived and the card above it moved down 12px (CLS 0.048-0.059 on a 390px phone). The widths are for
+   today's footer text; from 480px it has 448px or more (360px needed in the fallback), and about 369px in the 1000px split. */
 @container auth-shell (max-width:479px){.auth-shell__footer{flex-direction:column;align-items:flex-start}}
 /* Links: gold, underlined on hover and focus. The padding and the negative margin make a 44px target without moving the line. */
 .auth-shell[data-theme] a:not(.auth-brand){color:var(--fxp-gold);font-weight:500;text-decoration:none}

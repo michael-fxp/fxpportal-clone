@@ -7,7 +7,7 @@
  *   pnpm perf:auth --url http://localhost:8787 --budget     a local build (scripts/preview-no-key.sh); exits 1 when a value is over AUTH_BUDGET.local
  *   pnpm perf:auth --url https://portal-staging.futxperform1.workers.dev
  *   pnpm perf:auth --url <base> --runs 2 --routes /login,/terms --profiles mobile
- *   pnpm perf:auth --suggest-budget a.json,b.json            print budget lines (+10%, with a floor) from saved runs, measuring nothing
+ *   pnpm perf:auth --suggest-budget a.json,b.json            print budget lines (upper median of the files, +10%, with a floor), measuring nothing
  *
  * It never signs in and sends no web-vitals report (the beacon is dropped, as in scripts/perf-baseline.ts). Page loads (GET) only; `/pay/<token>` counts toward
  * that page's per-address limit like any visitor. Chromium resolves no host but the portal and Google Fonts (OFF_PORTAL), so `/privacy`'s redirect to the marketing site

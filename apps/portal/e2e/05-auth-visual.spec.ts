@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { AUTH_VISUAL } from "./support/auth-visual";
 
 /*
@@ -171,22 +171,45 @@ test.describe("signed-out screens", () => {
     });
   }
 
-  // #660: the footer is as tall in the fallback face as in Geist at every width, so nothing above it moves when Geist arrives (was: 381-391px lost a line, CLS 0.05).
-  test("the footer keeps its height when Geist arrives", async ({ browser, baseURL }) => {
-    const heights = async (blockFonts: boolean) => {
+  /**
+   * #660: the boxes of `selectors` on 4 signed-out screens at widths from 320 to 1280, with the fonts blocked (the fallback face) and with Geist loaded. Each context
+   * first proves which face it drew, so a renamed font file cannot make the two runs the same.
+   */
+  async function boxesByFont(browser: Browser, baseURL: string | undefined, selectors: readonly string[]) {
+    const layout = async (blockFonts: boolean) => {
       const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
       if (blockFonts) await context.route(/\.woff2(\?|$)/, route => route.abort());
       const page = await context.newPage();
-      await page.goto("/login", { waitUntil: "load" });
-      await page.evaluate(() => document.fonts.ready);
-      const measured: Record<number, number> = {};
-      for (const width of [320, 375, 381, 385, 390, 391, 393, 412, 430, 479, 480, 768, 1000, 1280]) {
-        await page.setViewportSize({ width, height: 844 });
-        measured[width] = await page.locator(".auth-shell__footer").evaluate(footer => Math.round(footer.getBoundingClientRect().height));
+      const boxes: Record<string, string> = {};
+      for (const path of ["/login", "/reset-password", "/accept-invite?token=x", "/launch"]) {
+        await page.goto(path, { waitUntil: "load" });
+        const geist = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter(face => face.family === "Geist").map(face => face.status); });
+        expect(geist, `${path}: Geist ${blockFonts ? "blocked" : "loaded"}`).toContain(blockFonts ? "error" : "loaded");
+        if (blockFonts) expect(geist, path).not.toContain("loaded");
+        for (const width of [320, 360, 375, 381, 385, 390, 391, 393, 412, 430, 479, 480, 768, 1000, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          boxes[`${path} @${width}`] = await page.evaluate(list => list.map(selector => {
+            const box = document.querySelector(selector)!.getBoundingClientRect();
+            return `${selector} top ${Math.round(box.top)} height ${Math.round(box.height)}`;
+          }).join(", "), selectors);
+        }
       }
       await context.close();
-      return measured;
+      return boxes;
     };
-    expect(await heights(true)).toEqual(await heights(false));
+    return { fallback: await layout(true), geist: await layout(false) };
+  }
+
+  // #660: was 381-391px, where the footer lost a line when Geist arrived and the card above it moved 12px (CLS 0.05 on a 390px phone).
+  test("the footer keeps its place and height when Geist arrives", async ({ browser, baseURL }) => {
+    const { fallback, geist } = await boxesByFont(browser, baseURL, [".auth-shell__footer"]);
+    expect(fallback).toEqual(geist);
+  });
+
+  // #735: a card title takes one more line in the fallback face on some widths (/launch at 355-386px), so the centred card moves. Remove `test.fail` once fixed.
+  test("the card stays put when Geist arrives", async ({ browser, baseURL }) => {
+    test.fail(true, "#735: card titles re-wrap when Geist loads");
+    const { fallback, geist } = await boxesByFont(browser, baseURL, [".auth-card"]);
+    expect(fallback).toEqual(geist);
   });
 });

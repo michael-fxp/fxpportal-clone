@@ -59,7 +59,7 @@ test("budgetFrom: +10%, at least the floor; CLS 0 gets 0.01", () => {
   assert.equal(budgetFrom("requests", 10), 12);
 });
 
-test("suggestBudget: the higher p75 of several runs, through budgetFrom; skipped rows give no line", () => {
+test("suggestBudget: the higher p75 of 2 runs, through budgetFrom; skipped rows give no line", () => {
   const first = [row([run({ fcp: 1000 })]), row([], { route: "/terms", skipped: "x" })], second = [row([run({ fcp: 1200, lcp: null })])];
   const [suggested, ...rest] = suggestBudget([first, second]);
   assert.equal(rest.length, 0);
@@ -67,6 +67,13 @@ test("suggestBudget: the higher p75 of several runs, through budgetFrom; skipped
   assert.equal(suggested.lcp, 660, "the run with no LCP does not lower it");
   assert.equal(budgetSource(suggested), `{ route: "/login", profile: "desktop", cache: "cold", fcp: 1320, lcp: 660, cls: 0.01, ttfb: 150, total: 50, js: 165000, css: 44000, requests: 22, longTask: 50 },`);
   assert.deepEqual(overBudget(first.slice(0, 1), suggestBudget([first])), [], "a run passes the budget suggested from it");
+});
+
+test("suggestBudget: the upper median of the files' p75, so one run on a bad network sets no line", () => {
+  const files = [400, 3000, 420, 410, 2500].map(ttfb => [row([run({ ttfb })])]);
+  assert.equal(suggestBudget(files)[0].ttfb, budgetFrom("ttfb", 420), "the 3rd of 5");
+  assert.equal(suggestBudget(files.slice(0, 3))[0].ttfb, budgetFrom("ttfb", 420), "the middle of 3");
+  assert.equal(suggestBudget(files.slice(0, 2))[0].ttfb, budgetFrom("ttfb", 3000), "the higher of 2");
 });
 
 /* Issue #660 (slice 6): the first hop's cf-cache-status, and staging's warm lines for the 3 pages Cloudflare's cache keeps. */
@@ -93,12 +100,15 @@ test("edgeSummary: one status on every run, else each status with its count; non
 test("overBudget: a line with `edge` fails unless 3 in 4 runs had that cf-cache-status", () => {
   const warm = (runs: AuthRun[]) => [row(runs, { cache: "warm" })];
   assert.deepEqual(overBudget(warm([run({ edge: "HIT" }), run({ edge: "HIT" })]), [line({ cache: "warm", edge: "HIT" })]), []);
-  assert.deepEqual(overBudget(warm([run({ edge: "HIT" }), run({ edge: "MISS" })]), [line({ cache: "warm", edge: "HIT" })]), ["/login desktop warm: cf-cache-status HIT 1, MISS 1, budget HIT on 3 in 4 runs"]);
-  assert.deepEqual(overBudget(warm([run()]), [line({ cache: "warm", edge: "HIT" })]), ["/login desktop warm: cf-cache-status –, budget HIT on 3 in 4 runs"]);
+  assert.deepEqual(overBudget(warm([run({ edge: "HIT" }), run({ edge: "MISS" })]), [line({ cache: "warm", edge: "HIT" })]), ["/login desktop warm: cf-cache-status HIT 1, MISS 1, budget HIT on at least 2 of 2 runs"]);
+  assert.deepEqual(overBudget(warm([run()]), [line({ cache: "warm", edge: "HIT" })]), ["/login desktop warm: cf-cache-status –, budget HIT on at least 1 of 1 runs"]);
   assert.deepEqual(overBudget(warm([run({ edge: "MISS" })]), [line({ cache: "warm" })]), [], "no `edge`, not checked");
-  const five = (misses: number) => warm(Array.from({ length: 5 }, (_, at) => run({ edge: at < misses ? "MISS" : "HIT" })));
-  assert.deepEqual(overBudget(five(1), [line({ cache: "warm", edge: "HIT" })]), [], "1 miss in 5 is a cache of the colo that has not seen the page yet");
-  assert.deepEqual(overBudget(five(2), [line({ cache: "warm", edge: "HIT" })]), ["/login desktop warm: cf-cache-status MISS 2, HIT 3, budget HIT on 3 in 4 runs"]);
+  const runs = (length: number, misses: number) => warm(Array.from({ length }, (_, at) => run({ edge: at < misses ? "MISS" : "HIT" })));
+  const hit = [line({ cache: "warm", edge: "HIT" })];
+  assert.deepEqual(overBudget(runs(5, 1), hit), [], "1 miss in 5 is a cache of the colo that has not seen the page yet");
+  assert.deepEqual(overBudget(runs(5, 2), hit), ["/login desktop warm: cf-cache-status MISS 2, HIT 3, budget HIT on at least 4 of 5 runs"]);
+  assert.deepEqual(overBudget(runs(4, 1), hit), [], "3 of 4");
+  assert.deepEqual(overBudget(runs(3, 1), hit), ["/login desktop warm: cf-cache-status MISS 1, HIT 2, budget HIT on at least 3 of 3 runs"], "up to 3 runs, every run");
 });
 
 test("suggestBudget keeps `edge: \"HIT\"` on a warm row only when 3 in 4 runs of every file were a HIT, and budgetSource prints it", () => {
@@ -114,7 +124,7 @@ test("suggestBudget keeps `edge: \"HIT\"` on a warm row only when 3 in 4 runs of
 });
 
 // The 80 ms warm TTFB of #660 is for a nearby colo; from the measuring machine one round trip to HKG is about 66 ms, so the HIT is what the staging lines hold (perf-auth.ts).
-test("staging: the warm load of /login, /reset-password and /terms must be a HIT; every staging line holds CLS to 0.000", () => {
+test("staging: the warm load of /login, /reset-password and /terms must be a HIT; every staging line holds CLS to 0.001 (0.000 to 3 places)", () => {
   for (const route of ["/login", "/reset-password", "/terms"] as const) for (const profile of ["desktop", "mobile"] as const) {
     const warm = AUTH_BUDGET.staging.find(entry => entry.route === route && entry.profile === profile && entry.cache === "warm");
     assert.equal(warm?.edge, "HIT", `${route} ${profile}`);

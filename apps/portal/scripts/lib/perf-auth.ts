@@ -57,7 +57,7 @@ export type BudgetLine = { route: AuthRoute; profile: ProfileName; cache: Cache;
 
 /**
  * The budget, per target, so one table serves a local preview of the built Worker (`scripts/preview-no-key.sh`) and staging. Slice 1 sets each line from a measured p75 with `budgetFrom` (+10%, with a floor);
- * each later slice of #660 lowers its own lines. Regenerate a target with `pnpm perf:auth --suggest-budget <run.json>[,<run.json>]` (the higher p75 of the files counts).
+ * each later slice of #660 lowers its own lines. Regenerate a target with `pnpm perf:auth --suggest-budget <run.json>[,<run.json>]` (the upper median of the files' p75 counts).
  */
 export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   // 0.204.0 (#646 auth shell): the built Worker on scripts/preview-no-key.sh, the highest p75 of 4 runs on 19 Dec 2026 (mobile LCP varies about 10% run to run).
@@ -108,45 +108,47 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
     { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 204, js: 1024, css: 1024, requests: 3 },
     { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 207, js: 1024, css: 1024, requests: 3 },
   ],
-  // 0.222.4 (#660 slices 1-7 live since 0.212.0): 3 runs of 5 on 23 Dec 2026 from the Philippines, every load answered by HKG (`Colo of each load`), about 66 ms
-  // round trip, through `--suggest-budget` (+10%, with a floor). The network sets the times, not the portal: `/privacy`, a 308 worker.ts answers with no I/O, takes
-  // 247-291 ms cold (DNS, TCP, TLS and the request, each a round trip) and 81-109 ms warm on desktop, the same as the pages Cloudflare's cache answers (85-115 ms).
-  // So the 80 ms warm TTFB #660 sets for a nearby colo cannot show from here; `edge: "HIT"` on the warm lines is what proves the cache (slice 6). Mobile warm TTFB is
-  // 151 ms on every page, the profile's 150 ms round trip. CLS is 0.001 on every line ("0.000" to 3 places, as #660 writes it): the 390px footer shift (0.048-0.059)
-  // is fixed in auth.css, so until that reaches staging `/launch` mobile cold can still fail its CLS line.
+  // #660 slices 1-7 (live since 0.212.0): 5 runs of 5 on 23 Dec 2026 from the Philippines, every load answered by HKG (`Colo of each load`), through
+  // `--suggest-budget` (the upper median of the 5 runs' p75, +10%, with a floor). Runs 1-3 (0.222.4) had about a 66 ms round trip; runs 4-5 had 170 ms with packet
+  // loss, and staging moved to 0.223.1 between them. The network sets the times, not the portal: `/privacy`, a 308 worker.ts answers with no I/O, takes 247-291 ms
+  // cold on a good run (DNS, TCP, TLS and the request, a round trip each) and up to 926 ms on a bad one; warm it is 81-109 ms, the same as the pages Cloudflare's cache
+  // answers (85-115 ms). So the 80 ms warm TTFB #660 sets for a nearby colo cannot show from here, and a run on a bad network can still cross a time line (run it
+  // again). The lines that catch a portal regression do not depend on the network: js, css, requests, longTask, Server-Timing `total`, CLS and `edge: "HIT"` on the warm
+  // lines (slice 6). Mobile warm TTFB is 201 ms on every page: the profile's 150 ms round trip plus the floor. CLS is set to 0.001 by hand on every line (`budgetFrom`
+  // would give 0.01): #660's "0.000" to 3 places. The 390px footer shift (0.048-0.059) is fixed in auth.css; until that reaches staging, mobile CLS lines can fail.
   staging: [
     { route: "/login", profile: "desktop", cache: "cold", fcp: 612, lcp: 665, cls: 0.001, ttfb: 352, js: 173716, css: 13491, requests: 15, longTask: 50 },
     { route: "/login", profile: "desktop", cache: "warm", fcp: 442, lcp: 530, cls: 0.001, ttfb: 157, js: 173716, css: 13491, requests: 15, longTask: 50, edge: "HIT" },
-    { route: "/reset-password", profile: "desktop", cache: "cold", fcp: 590, lcp: 841, cls: 0.001, ttfb: 347, js: 174343, css: 13491, requests: 16, longTask: 50 },
-    { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 318, lcp: 350, cls: 0.001, ttfb: 163, js: 174343, css: 13491, requests: 16, longTask: 50, edge: "HIT" },
-    { route: "/accept-invite", profile: "desktop", cache: "cold", fcp: 894, lcp: 982, cls: 0.001, ttfb: 715, total: 20, js: 174343, css: 13491, requests: 16, longTask: 50 },
+    { route: "/reset-password", profile: "desktop", cache: "cold", fcp: 590, lcp: 841, cls: 0.001, ttfb: 346, js: 174343, css: 13491, requests: 16, longTask: 50 },
+    { route: "/reset-password", profile: "desktop", cache: "warm", fcp: 318, lcp: 350, cls: 0.001, ttfb: 162, js: 174343, css: 13491, requests: 16, longTask: 50, edge: "HIT" },
+    { route: "/accept-invite", profile: "desktop", cache: "cold", fcp: 872, lcp: 872, cls: 0.001, ttfb: 374, total: 20, js: 174343, css: 13491, requests: 16, longTask: 50 },
     { route: "/accept-invite", profile: "desktop", cache: "warm", fcp: 330, lcp: 358, cls: 0.001, ttfb: 182, total: 20, js: 174343, css: 13491, requests: 16, longTask: 50 },
-    { route: "/change-password", profile: "desktop", cache: "cold", fcp: 876, lcp: 876, cls: 0.001, ttfb: 461, total: 20, js: 173716, css: 13491, requests: 16, longTask: 50 },
-    { route: "/change-password", profile: "desktop", cache: "warm", fcp: 510, lcp: 594, cls: 0.001, ttfb: 254, js: 173716, css: 13491, requests: 16, longTask: 50 },
-    { route: "/launch", profile: "desktop", cache: "cold", fcp: 718, lcp: 788, cls: 0.001, ttfb: 449, total: 20, js: 175916, css: 13491, requests: 15, longTask: 50 },
-    { route: "/launch", profile: "desktop", cache: "warm", fcp: 482, lcp: 550, cls: 0.001, ttfb: 222, total: 20, js: 175916, css: 13491, requests: 15, longTask: 50 },
-    { route: "/pay/[token]", profile: "desktop", cache: "cold", fcp: 678, lcp: 678, cls: 0.001, ttfb: 397, total: 65, js: 181350, css: 13491, requests: 14, longTask: 50 },
-    { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 486, lcp: 486, cls: 0.001, ttfb: 213, total: 64, js: 181350, css: 13491, requests: 14, longTask: 50 },
+    { route: "/change-password", profile: "desktop", cache: "cold", fcp: 876, lcp: 876, cls: 0.001, ttfb: 452, total: 20, js: 173716, css: 13491, requests: 16, longTask: 50 },
+    { route: "/change-password", profile: "desktop", cache: "warm", fcp: 510, lcp: 594, cls: 0.001, ttfb: 253, js: 173716, css: 13491, requests: 16, longTask: 50 },
+    { route: "/launch", profile: "desktop", cache: "cold", fcp: 718, lcp: 788, cls: 0.001, ttfb: 448, total: 20, js: 175916, css: 13491, requests: 15, longTask: 50 },
+    { route: "/launch", profile: "desktop", cache: "warm", fcp: 482, lcp: 550, cls: 0.001, ttfb: 199, total: 20, js: 175916, css: 13491, requests: 15, longTask: 50 },
+    { route: "/pay/[token]", profile: "desktop", cache: "cold", fcp: 678, lcp: 678, cls: 0.001, ttfb: 396, total: 65, js: 181350, css: 13491, requests: 14, longTask: 50 },
+    { route: "/pay/[token]", profile: "desktop", cache: "warm", fcp: 478, lcp: 478, cls: 0.001, ttfb: 212, total: 64, js: 181350, css: 13491, requests: 14, longTask: 50 },
     { route: "/terms", profile: "desktop", cache: "cold", fcp: 581, lcp: 581, cls: 0.001, ttfb: 337, js: 168968, css: 13491, requests: 14, longTask: 50 },
     { route: "/terms", profile: "desktop", cache: "warm", fcp: 506, lcp: 506, cls: 0.001, ttfb: 165, js: 168968, css: 13491, requests: 14, longTask: 50, edge: "HIT" },
     { route: "/privacy", profile: "desktop", cache: "cold", ttfb: 341, js: 1024, css: 1024, requests: 3 },
-    { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 160, js: 1024, css: 1024, requests: 3 },
-    { route: "/login", profile: "mobile", cache: "cold", fcp: 1043, lcp: 1659, cls: 0.001, ttfb: 380, js: 173716, css: 13491, requests: 15, longTask: 128 },
-    { route: "/login", profile: "mobile", cache: "warm", fcp: 819, lcp: 1400, cls: 0.001, ttfb: 201, js: 173716, css: 13491, requests: 15, longTask: 50, edge: "HIT" },
-    { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1078, lcp: 1620, cls: 0.001, ttfb: 394, js: 174343, css: 13491, requests: 16, longTask: 128 },
-    { route: "/reset-password", profile: "mobile", cache: "warm", fcp: 819, lcp: 1408, cls: 0.001, ttfb: 201, js: 174343, css: 13491, requests: 16, longTask: 50, edge: "HIT" },
-    { route: "/accept-invite", profile: "mobile", cache: "cold", fcp: 1034, lcp: 1677, cls: 0.001, ttfb: 382, total: 20, js: 174343, css: 13491, requests: 16, longTask: 129 },
-    { route: "/accept-invite", profile: "mobile", cache: "warm", fcp: 841, lcp: 1395, cls: 0.001, ttfb: 201, total: 20, js: 174343, css: 13491, requests: 16, longTask: 50 },
-    { route: "/change-password", profile: "mobile", cache: "cold", fcp: 1166, lcp: 1787, cls: 0.001, ttfb: 533, total: 20, js: 173716, css: 13491, requests: 16, longTask: 128 },
-    { route: "/change-password", profile: "mobile", cache: "warm", fcp: 995, lcp: 1593, cls: 0.001, ttfb: 366, js: 173716, css: 13491, requests: 16, longTask: 50 },
-    { route: "/launch", profile: "mobile", cache: "cold", fcp: 1052, lcp: 1730, cls: 0.001, ttfb: 414, total: 20, js: 175916, css: 13491, requests: 15, longTask: 128 },
-    { route: "/launch", profile: "mobile", cache: "warm", fcp: 806, lcp: 1404, cls: 0.001, ttfb: 202, total: 20, js: 175916, css: 13491, requests: 15, longTask: 50 },
-    { route: "/pay/[token]", profile: "mobile", cache: "cold", fcp: 924, lcp: 924, cls: 0.001, ttfb: 470, total: 67, js: 181350, css: 13491, requests: 14, longTask: 130 },
-    { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 638, lcp: 638, cls: 0.001, ttfb: 218, total: 66, js: 181350, css: 13491, requests: 14, longTask: 50 },
-    { route: "/terms", profile: "mobile", cache: "cold", fcp: 973, lcp: 973, cls: 0.001, ttfb: 376, js: 168968, css: 13491, requests: 14, longTask: 127 },
-    { route: "/terms", profile: "mobile", cache: "warm", fcp: 744, lcp: 744, cls: 0.001, ttfb: 202, js: 168968, css: 13491, requests: 14, longTask: 50, edge: "HIT" },
-    { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 396, js: 1024, css: 1024, requests: 3 },
-    { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 213, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "desktop", cache: "warm", ttfb: 159, js: 1024, css: 1024, requests: 3 },
+    { route: "/login", profile: "mobile", cache: "cold", fcp: 1043, lcp: 1659, cls: 0.001, ttfb: 380, js: 173716, css: 13491, requests: 15, longTask: 126 },
+    { route: "/login", profile: "mobile", cache: "warm", fcp: 810, lcp: 1400, cls: 0.001, ttfb: 201, js: 173716, css: 13491, requests: 15, longTask: 50, edge: "HIT" },
+    { route: "/reset-password", profile: "mobile", cache: "cold", fcp: 1078, lcp: 1554, cls: 0.001, ttfb: 378, js: 174343, css: 13491, requests: 16, longTask: 124 },
+    { route: "/reset-password", profile: "mobile", cache: "warm", fcp: 814, lcp: 1391, cls: 0.001, ttfb: 201, js: 174343, css: 13491, requests: 16, longTask: 50, edge: "HIT" },
+    { route: "/accept-invite", profile: "mobile", cache: "cold", fcp: 1034, lcp: 1580, cls: 0.001, ttfb: 373, total: 20, js: 174343, css: 13491, requests: 16, longTask: 121 },
+    { route: "/accept-invite", profile: "mobile", cache: "warm", fcp: 819, lcp: 1395, cls: 0.001, ttfb: 201, total: 20, js: 174343, css: 13491, requests: 16, longTask: 50 },
+    { route: "/change-password", profile: "mobile", cache: "cold", fcp: 1166, lcp: 1774, cls: 0.001, ttfb: 532, total: 20, js: 173716, css: 13491, requests: 16, longTask: 114 },
+    { route: "/change-password", profile: "mobile", cache: "warm", fcp: 986, lcp: 1558, cls: 0.001, ttfb: 364, js: 173716, css: 13491, requests: 16, longTask: 50 },
+    { route: "/launch", profile: "mobile", cache: "cold", fcp: 1021, lcp: 1536, cls: 0.001, ttfb: 381, total: 20, js: 175916, css: 13491, requests: 15, longTask: 115 },
+    { route: "/launch", profile: "mobile", cache: "warm", fcp: 806, lcp: 1395, cls: 0.001, ttfb: 201, total: 20, js: 175916, css: 13491, requests: 15, longTask: 50 },
+    { route: "/pay/[token]", profile: "mobile", cache: "cold", fcp: 854, lcp: 854, cls: 0.001, ttfb: 424, total: 66, js: 181350, css: 13491, requests: 14, longTask: 115 },
+    { route: "/pay/[token]", profile: "mobile", cache: "warm", fcp: 638, lcp: 638, cls: 0.001, ttfb: 217, total: 66, js: 181350, css: 13491, requests: 14, longTask: 50 },
+    { route: "/terms", profile: "mobile", cache: "cold", fcp: 973, lcp: 973, cls: 0.001, ttfb: 374, js: 168968, css: 13491, requests: 14, longTask: 116 },
+    { route: "/terms", profile: "mobile", cache: "warm", fcp: 744, lcp: 744, cls: 0.001, ttfb: 201, js: 168968, css: 13491, requests: 14, longTask: 50, edge: "HIT" },
+    { route: "/privacy", profile: "mobile", cache: "cold", ttfb: 388, js: 1024, css: 1024, requests: 3 },
+    { route: "/privacy", profile: "mobile", cache: "warm", ttfb: 212, js: 1024, css: 1024, requests: 3 },
   ],
 };
 
@@ -183,7 +185,7 @@ export function overBudget(rows: readonly AuthRow[], budget: readonly BudgetLine
       if (limit === undefined || limit === null || value === null) continue;
       if (value > limit) problems.push(`${key(row)}: ${LABEL[metric]} ${unit(metric, value)} > budget ${unit(metric, limit)}`);
     }
-    if (line.edge !== undefined && !edgeHeld(row.runs, line.edge)) problems.push(`${key(row)}: cf-cache-status ${edgeSummary(row.runs)}, budget ${line.edge} on 3 in 4 runs`);
+    if (line.edge !== undefined && !edgeHeld(row.runs, line.edge)) problems.push(`${key(row)}: cf-cache-status ${edgeSummary(row.runs)}, budget ${line.edge} on at least ${edgeNeeded(row.runs.length)} of ${row.runs.length} runs`);
   }
   return problems;
 }
@@ -193,25 +195,33 @@ export function overBudget(rows: readonly AuthRow[], budget: readonly BudgetLine
  * a warm load now and then lands on one that has not seen the page yet (1 MISS in 90 warm loads on staging, 23 Dec 2026); a cache that stopped working misses every run.
  */
 export function edgeHeld(runs: readonly AuthRun[], status: string): boolean {
-  return runs.filter(run => run.edge === status).length >= Math.ceil(runs.length * 0.75);
+  return runs.filter(run => run.edge === status).length >= edgeNeeded(runs.length);
 }
+/** The runs `edgeHeld` needs: every run up to 3, then 3 of 4, 4 of 5, 8 of 10. */
+export const edgeNeeded = (runs: number) => Math.ceil(runs * 0.75);
 
-/** Budget lines from one or more measured runs of the whole table: the higher p75 of the runs, through `budgetFrom`. */
+/**
+ * Budget lines from one or more measured runs of the whole table: per metric the upper median of the files' p75 (the higher of 2, the middle of 3, the 3rd of 5),
+ * through `budgetFrom`. One run on a bad network (a 926 ms TTFB for /privacy, which does no I/O, 23 Dec 2026) then sets no line.
+ */
 export function suggestBudget(measured: readonly (readonly AuthRow[])[]): BudgetLine[] {
   const lines = new Map<string, BudgetLine>();
+  const values = new Map<string, Partial<Record<Metric, number[]>>>();
   for (const rows of measured) for (const row of rows) {
     if (row.skipped !== undefined || !row.runs.length) continue;
     const summary = summarize(row.runs);
     const line = lines.get(key(row)) ?? { route: row.route, profile: row.profile, cache: row.cache };
-    for (const metric of METRICS) {
-      const value = summary[metric];
-      if (value === null) continue;
-      line[metric] = Math.max(line[metric] ?? 0, budgetFrom(metric, value));
-    }
+    const seen = values.get(key(row)) ?? {};
+    for (const metric of METRICS) if (summary[metric] !== null) (seen[metric] ??= []).push(summary[metric]!);
     // HIT is kept on a warm row when every file held it (edgeHeld). A cold load is a HIT only when an earlier visitor filled the cache, so it gets no `edge`.
     const edge = row.cache === "warm" && edgeHeld(row.runs, "HIT") && (!lines.has(key(row)) || line.edge === "HIT") ? "HIT" : undefined;
     if (edge) line.edge = edge; else delete line.edge;
     lines.set(key(row), line);
+    values.set(key(row), seen);
+  }
+  for (const [at, line] of lines) for (const [metric, seen] of Object.entries(values.get(at)!) as [Metric, number[]][]) {
+    const sorted = [...seen].sort((a, b) => a - b);
+    line[metric] = budgetFrom(metric, sorted[Math.floor(sorted.length / 2)]);
   }
   return [...lines.values()];
 }
