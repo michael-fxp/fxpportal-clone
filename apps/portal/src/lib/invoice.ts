@@ -115,9 +115,9 @@ const INVOICE_GHL_SLOTS = { street: "invoiceStreet", city: "invoiceCity", postco
  * Issue #686 (with #455 PR 4), pure: the D1 prefill with the address and country filled in source order, and the GHL slots whose value broke the screen's rules (`prefill_invalid`, names only).
  * - Country: the closer's billing country, else (parent payer) Parent Country of Residence when it is a country on the list, else the offer's country. An unreadable Parent Country of
  *   Residence keeps the offer's country and sets the hint.
- * - Street, city, postcode, each on its own: the closer's entry wins; else the player's GHL address when the payer lives there: the player pays, or a parent pays and the parent's country
- *   (closer's billing country, else Parent Country of Residence) is the offer's country, or the parent's country is not known at all and the player is under 18 (O1). Someone else, or
- *   a parent in another country (or an unreadable one), gets no GHL address.
+ * - Street, city, postcode, each on its own: the closer's entry wins; else the player's GHL address when the payer lives there. The payer's country is the closer's billing country,
+ *   else (parent) Parent Country of Residence. Known: the player's address only when it is the offer's country, for a player or a parent payer. Not known: a player payer gets it; a
+ *   parent payer only when the player is under 18 (O1). Someone else, or an unreadable parent country, gets no GHL address.
  * - `ghl` is null when GHL and its D1 copy could not be read: the closer's entry still fills. Only empty fields fill; a GHL value over the field's limit is left out (and logged), never cut.
  */
 export function invoiceFill(prefill: InvoicePrefill, input: { payerKind: string | null; billing: BillingDetails | null; ghl: InvoiceGhlValues | null; playerMinor: boolean }): { prefill: InvoicePrefill; invalid: PrefillSlot[] } {
@@ -131,7 +131,9 @@ export function invoiceFill(prefill: InvoicePrefill, input: { payerKind: string 
     if (COUNTRIES.some(country => country.value === iso)) { next.country = iso; sources.country = "application"; payerCountry = iso; }
     else { next.countryHint = true; invalid.push("parentCountry"); payerCountry = null; }
   }
-  const livesAtPlayerAddress = payerKind === "player" || (payerKind === "parent" && (payerCountry === "" ? input.playerMinor : payerCountry === playerCountry));
+  // A known payer country other than the player's means another address, for a player payer too (the closer typed only a country abroad).
+  const livesAtPlayerAddress = (payerKind === "player" || payerKind === "parent") && payerCountry !== null
+    && (payerCountry ? payerCountry === playerCountry : payerKind === "player" || input.playerMinor);
   for (const field of INVOICE_ADDRESS_FIELDS) {
     if (next[field]) continue;
     if (billing?.[field]) { next[field] = billing[field]; sources[field] = "call"; continue; }

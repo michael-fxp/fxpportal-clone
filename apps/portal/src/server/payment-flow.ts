@@ -1842,7 +1842,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
 }
 
 /** Issue #671: who a staff page or route builds a review for: the signed-in user (role, hubs, status). */
-export type ReviewViewer = PermissionUser & { id: string; status: string };
+export type ReviewViewer = PermissionUser & { id: string; status: string; mustChangePassword?: boolean | null };
 /**
  * Issue #671: the one way a page or route builds the review it shows: the viewer's funds reviewer and funds approver flags (D1), their scope (a closer sees only their own player) and
  * the business clock (`deps.zone`, `deps.now`). A route that answers with another review would drop the approver's buttons or judge the offer in another time zone.
@@ -1851,7 +1851,7 @@ export async function staffReview(deps: Pick<FlowDeps, "database" | "zone" | "no
   const reviewer = await canWithSettings(deps.database, viewer, "funds.review"), approver = reviewer && await canWithSettings(deps.database, viewer, "funds.approve");
   const all = can(viewer, "registrations.all"), active = viewer.status === "active";
   return planReview(deps.database, id, { id: viewer.id, reviewer, approver, owner: all ? undefined : viewer.id, admin: all && active, welcomePack: can(viewer, "welcomePack.manage") && active,
-    billing: can(viewer, "plans.change") && active },
+    billing: can(viewer, "plans.change") && active && !viewer.mustChangePassword },
     { zone: deps.zone, nowMs: (deps.now ?? Date.now)() });
 }
 

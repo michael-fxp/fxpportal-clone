@@ -8,9 +8,10 @@ import type { InvoiceGhlValues, InvoicePrefill } from "../src/lib/invoice";
 import type { BillingDetails } from "../src/lib/billing";
 import { emptySetup, validateSetup } from "../src/lib/payment-plan";
 import { invoicePrefill } from "../src/server/invoice-details";
-import { BILLING_CLOSED, BILLING_NOT_OWNER, saveBilling } from "../src/server/plan-billing";
+import { BILLING_CLOSED, BILLING_NOT_OWNER, BILLING_ON_HOLD, saveBilling } from "../src/server/plan-billing";
+import type { GhlConfig } from "../src/server/ghl";
 import { staffReview } from "../src/server/payment-flow";
-import { exportPlayerData } from "../src/server/privacy";
+import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
 import type { FlowDeps } from "../src/server/payment-flow";
@@ -39,9 +40,9 @@ const fill = (payerKind: string | null, input: { billing?: BillingDetails | null
 /* ---------- Source order ---------- */
 
 test("the closer's entry wins over GHL, field by field; GHL fills the rest; each source has its own label", () => {
-  const { prefill } = fill("player", { billing: billing({ street: "9 Call Road", country: "SG" }) });
+  const { prefill } = fill("player", { billing: billing({ street: "9 Call Road", country: "PH" }) });
   assert.deepEqual(prefill, {
-    ...BASE, country: "SG", street: "9 Call Road", city: "Makati", postcode: "1200",
+    ...BASE, country: "PH", street: "9 Call Road", city: "Makati", postcode: "1200",
     sources: { country: "call", street: "call", city: "application", postcode: "application" },
   });
   const all = fill("player", { billing: billing({ street: "1 A St", city: "B Town", postcode: "C1", country: "GB" }) }).prefill;
@@ -50,6 +51,9 @@ test("the closer's entry wins over GHL, field by field; GHL fills the rest; each
 
 test("player payer: the player's GHL address; without one and without the closer's entry, the fields stay empty", () => {
   assert.deepEqual(fill("player").prefill.sources, { street: "application", city: "application", postcode: "application" });
+  // A closer billing country abroad means another address: never a GB country over a PH street.
+  assert.deepEqual(fill("player", { billing: billing({ country: "GB" }) }).prefill, { ...BASE, country: "GB", sources: { country: "call" } });
+  assert.equal(fill("player", { billing: billing({ country: "PH" }) }).prefill.street, "12 Rizal Street", "the player's own country: the GHL address still fills");
   assert.deepEqual(fill("player", { ghl: { ...GHL, street: "", city: "", postcode: "" } }).prefill, BASE);
 });
 
@@ -232,6 +236,41 @@ test("staff edit (O4): the closer who onboarded the player changes the Billing d
   } finally { await proxy.dispose(); }
 });
 
+test("staff edit: an on-hold registration refuses; saving nothing over nothing writes no event", async () => {
+  const { proxy, database } = await seeded();
+  try {
+    const flow = flowOf(database), events = () => database.prepare("SELECT COUNT(*) AS n FROM plan_events WHERE submission_id = ? AND kind = 'billing_details_saved'").bind(SUB).first("n");
+    assert.equal((await saveBilling(post(`/api/approvals/${SUB}/billing`, {}), flow, ADMIN, SUB)).status, 200);
+    assert.equal(await events(), 0);
+    assert.equal((await staffReview(flow, { ...CLOSER }, SUB))?.canEditBilling, true);
+    assert.equal((await staffReview(flow, { ...CLOSER, mustChangePassword: true }, SUB))?.canEditBilling, false, "the route would refuse this session, so no Edit button");
+    await database.prepare("UPDATE onboarding_submissions SET status = 'rejected' WHERE id = ?").bind(SUB).run();
+    const held = await saveBilling(post(`/api/approvals/${SUB}/billing`, { city: "Cebu" }), flow, ADMIN, SUB);
+    assert.deepEqual([held.status, (await held.json() as { error: string }).error], [409, BILLING_ON_HOLD]);
+    assert.equal(await events(), 0);
+    assert.equal((await staffReview(flow, { ...ADMIN }, SUB))?.canEditBilling, false);
+  } finally { await proxy.dispose(); }
+});
+
+test("invoice screen, parent payer with no known country (O1, server): the player's GHL address only when the plan's date of birth is under 18", async () => {
+  const { proxy, database } = await seeded();
+  try {
+    const down: () => Promise<GhlConfig> = async () => ({ token: "t", locationId: "loc", contactType: "customer", readOnly: true, fetchImpl: async () => { throw new Error("GHL down"); } });
+    await database.batch([
+      database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = 'qa-686-contact' WHERE id = ?").bind(SUB),
+      database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at)
+        VALUES ('qa-686-contact', 'Pat', 'Player', 'pat@example.test', 'active', '{}', ?, '2026-11-18T00:00:00Z', 'test', '2026-11-18T00:00:00Z', '2026-11-18T00:00:00Z')`)
+        .bind(JSON.stringify({ id: "qa-686-contact", address1: "12 Rizal Street", city: "Makati", postalCode: "1200", custom: {} })),
+    ]);
+    const asParent = (dateOfBirth: string) => database.prepare("UPDATE payment_plans SET payer_kind = 'parent', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ dateOfBirth }), SUB).run();
+    const quiet = async <T>(work: () => Promise<T>) => { const error = console.error, warn = console.warn; console.error = () => undefined; console.warn = () => undefined; try { return await work(); } finally { console.error = error; console.warn = warn; } };
+    await asParent("2012-01-01");
+    assert.equal((await quiet(() => invoicePrefill(database, ME, down, NOW)))?.street, "12 Rizal Street", "under 18: the player's address");
+    await asParent("2001-01-01");
+    assert.equal((await quiet(() => invoicePrefill(database, ME, down, NOW)))?.street, undefined, "an adult player: the parent may live elsewhere");
+  } finally { await proxy.dispose(); }
+});
+
 test("staff card: the Billing details row and the Edit button show before the payer confirms, for a viewer who may change them", async () => {
   const { proxy, database } = await seeded();
   try {
@@ -249,11 +288,14 @@ test("staff card: the Billing details row and the Edit button show before the pa
   } finally { await proxy.dispose(); }
 });
 
-test("privacy: the export carries the closer's Billing details", async () => {
-  const { proxy, database } = await seeded();
+test("privacy: the export carries the closer's Billing details and Anonymise deletes them", async () => {
+  const { proxy, database, files } = await seeded();
   try {
     await saveBilling(post(`/api/approvals/${SUB}/billing`, { street: "9 Call Road" }), flowOf(database), { ...CLOSER }, SUB);
     const exported = await exportPlayerData(database, ME, NOW) as Record<string, unknown>;
     assert.deepEqual((exported.billingFromCall as { street: string }[]).map(row => row.street), ["9 Call Road"]);
+    await database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('del-686', ?, 'open', '2026-11-18T00:00:00Z')").bind(ME).run();
+    await anonymisePlayer({ database, files, now: () => NOW }, "del-686", { id: "admin-1" });
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM plan_billing WHERE submission_id = ?").bind(SUB).first("n"), 0);
   } finally { await proxy.dispose(); }
 });

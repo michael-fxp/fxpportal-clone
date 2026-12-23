@@ -120,7 +120,7 @@ export const onboardingManual: Manual = {
         "After the payment, the payer must send the invoice details: full legal name, street, city, postcode, country and invoice email.",
         "The portal fills the address first from your Billing details. A filled field shows the tag from your call.",
         "If a field is empty, the portal uses the address of the player in GHL. A field from GHL shows the tag from application.",
-        "The player address is used when the player pays, or when a parent pays and the parent lives in the country of the player.",
+        "The player address is used when the player pays, or when a parent pays and the parent lives in the country of the player. If your billing country is not the country of the player, the portal does not use the player address.",
         "If the country of the parent is not known, the portal uses the player address only when the player is under 18.",
         "When someone else pays, the portal uses only your Billing details.",
         "If the application has an address, the Billing details show it as a hint. Do a check of it with the payer.",

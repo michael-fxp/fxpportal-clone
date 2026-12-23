@@ -8,8 +8,8 @@ import { requireSameOrigin } from "./security";
  * Issue #686, decision O4: the closer who onboarded the player (or an admin) changes the Billing details on /approvals/[id] until the payer sends the invoice details. The invoice
  * screen then fills from the new values. Nothing is written to GHL, and the VAT state does not move (O5: VAT reads the payer's confirmed country).
  *
- * - One guarded batch: the `billing_details_saved` event is the claim and goes in only while the registration is not on hold and no invoice details exist. The upsert (or, when every
- *   field is empty, the delete) runs only with the claim. 409 when the payer already sent the details.
+ * - One guarded batch: the `billing_details_saved` event is the claim and goes in only while the registration is not rejected (on hold) and no invoice details exist. The upsert (or,
+ *   when every field is empty, the delete) runs only with the claim. 409 when the payer already sent the details or the registration is on hold. Saving nothing over nothing writes nothing.
  * - The event names the fields that hold a value, never the values (privacy: logs and events carry no address).
  */
 
@@ -19,6 +19,7 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 
 export const BILLING_NOT_OWNER = "Only the closer who onboarded this player, or an admin, can change the billing details.";
 export const BILLING_CLOSED = "The payer already sent the invoice details, so the billing details can no longer change here. Reload the page.";
+export const BILLING_ON_HOLD = "This registration is on hold, so its billing details cannot change.";
 
 type Staff = ReviewViewer & { mustChangePassword?: boolean | null };
 
@@ -38,7 +39,10 @@ export async function saveBilling(request: Request, deps: Pick<FlowDeps, "databa
       for (const issue of parsed.error.issues) { const key = issue.path.join(".") || "form"; if (!(key in fields)) fields[key] = issue.message; }
       return json({ error: Object.values(fields)[0] ?? "Check the form and try again.", fields }, 400);
     }
-    const billing = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), eventId = crypto.randomUUID(), names = billingFieldNames(billing);
+    if (plan.status === "rejected") return json({ error: BILLING_ON_HOLD }, 409);
+    const billing = parsed.data;
+    if (!billingGiven(billing) && !(await database.prepare("SELECT 1 FROM plan_billing WHERE submission_id = ?").bind(id).first())) return json({ ok: true, review: await staffReview(deps, user, id) });
+    const at = new Date((deps.now ?? Date.now)()).toISOString(), eventId = crypto.randomUUID(), names = billingFieldNames(billing);
     const open = "EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ? AND flow_version = 2 AND status != 'rejected') AND NOT EXISTS (SELECT 1 FROM invoice_details WHERE submission_id = ?)";
     const claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
     const results = await database.batch([
