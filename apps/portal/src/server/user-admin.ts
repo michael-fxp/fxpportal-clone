@@ -2,12 +2,15 @@ import { z } from "zod";
 import type { createAccountAuth } from "./account-auth";
 import { FINAL_APPROVER_MESSAGE, approverIneligibility } from "@/lib/player-approvals";
 import { MANAGED_ROLES, validateHubs } from "@/lib/hubs";
+import { GHL_USERS_FAILED, ghlUserHolder, readGhlUsers } from "./editor-ghl-user";
+import type { GhlUserDeps } from "./editor-ghl-user";
 import { audit, auditEvents, hubStatements, otherActiveApprovers, userById } from "./users";
 import { requireSameOrigin } from "./security";
 import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import { whatsappDigits } from "@/lib/whatsapp";
-import { can } from "@/lib/permissions";
+import { can, isHighlightEditor } from "@/lib/permissions";
+import { requeueOwnerWrites } from "./video-ghl-writes";
 
 /**
  * Account changes by an admin: the user PATCH and the Player Approver switch. Each handler takes its database and auth so tests can run it
@@ -16,7 +19,7 @@ import { can } from "@/lib/permissions";
  */
 export type UserAdminDeps = { database: D1Database; auth: ReturnType<typeof createAccountAuth> };
 /** The user PATCH can change an email, so it needs the environment for the staging guard. Required, so a caller that leaves it out fails the type check (plan 0081, retro round 1). */
-export type UserPatchDeps = UserAdminDeps & { environment: AppEnvironment };
+export type UserPatchDeps = UserAdminDeps & GhlUserDeps & { environment: AppEnvironment };
 
 const patch = z.object({
   name: z.string().min(1).max(120).optional(),
@@ -26,9 +29,12 @@ const patch = z.object({
   hubs: z.array(z.string()).optional(),
   // Issue #181: the closer's WhatsApp number on their players' contacts card. Empty clears it; anything else must be an E.164 number.
   whatsapp: z.string().max(32).optional(),
+  // Issue #724: the GHL user of a Highlight Editor; null clears it.
+  ghlUserId: z.string().min(1).max(64).nullable().optional(),
 });
 const approverBody = z.strictObject({ enabled: z.boolean() });
 const STALE = "This account changed since you opened it. Reload and try again.";
+const ghlUserTaken = (holder: string) => Response.json({ error: `This GHL user is already linked to ${holder}.` }, { status: 409 });
 
 async function actingAdmin(deps: UserAdminDeps, request: Request) {
   const current = await deps.auth.api.getSession({ headers: request.headers });
@@ -37,7 +43,7 @@ async function actingAdmin(deps: UserAdminDeps, request: Request) {
   return current.user;
 }
 
-/** Edits name, email, role, status and hubs. Changing the role or disabling the account signs the user out. */
+/** Edits name, email, role, status, hubs and the GHL user. Changing the role or disabling the account signs the user out. */
 export async function patchUser(deps: UserPatchDeps, request: Request, id: string): Promise<Response> {
   try {
     requireSameOrigin(request);
@@ -68,14 +74,34 @@ export async function patchUser(deps: UserPatchDeps, request: Request, id: strin
       if (input.whatsapp.trim() && !digits) return Response.json({ error: "Enter the WhatsApp number in international format, such as +44 7700 900123." }, { status: 400 });
       whatsapp = digits ? `+${digits}` : null;
     }
-    const fields = Object.entries({ name: input.name, email: input.email?.toLowerCase(), role: input.role, status: input.status, whatsapp }).filter(([, v]) => v !== undefined);
-    const database = deps.database;
-    await database.batch([
+    // Issue #724: undefined leaves the GHL user as it is. It belongs to Highlight Editors only, so it goes when the account stops being one.
+    const editor = isHighlightEditor({ role, hubs }), database = deps.database;
+    let ghlUserId = input.ghlUserId === target.ghlUserId ? undefined : input.ghlUserId;
+    if (ghlUserId && !editor) return Response.json({ error: "Only a Highlight Editor can have a GHL user." }, { status: 400 });
+    if (!editor && target.ghlUserId) ghlUserId = null;
+    if (ghlUserId) {
+      const listed = await readGhlUsers(deps.ghl).catch(() => null);
+      if (!listed) return Response.json({ error: GHL_USERS_FAILED }, { status: 502 });
+      if (!listed.some(entry => entry.id === ghlUserId)) return Response.json({ error: "Choose a user from the GHL list." }, { status: 400 });
+      const holder = await ghlUserHolder(database, ghlUserId, id);
+      if (holder) return ghlUserTaken(holder);
+    }
+    const fields = Object.entries({ name: input.name, email: input.email?.toLowerCase(), role: input.role, status: input.status, whatsapp, ghl_user_id: ghlUserId }).filter(([, v]) => v !== undefined);
+    const statements = [
       ...(fields.length ? [database.prepare(`UPDATE account SET ${fields.map(([k]) => `${k}=?`).join(",")},updatedAt=CURRENT_TIMESTAMP WHERE id=?`).bind(...fields.map(([, v]) => v), id)] : []),
       ...(hubsChanged ? await hubStatements(id, hubs, database) : []),
       ...(losesApprover ? [database.prepare("UPDATE account SET is_player_approver=0,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(id)] : []),
       ...(roleChanged || hubsChanged || input.status === "disabled" ? [database.prepare("DELETE FROM session WHERE userId=?").bind(id)] : []),
-    ]);
+      ...(ghlUserId ? [requeueOwnerWrites(database, id, new Date().toISOString())] : []),
+    ];
+    // D1 refuses an empty batch (a save of the value already stored).
+    try { if (statements.length) await database.batch(statements); }
+    catch (error) {
+      // Two admins picked one GHL user at once: the unique index refused this save.
+      const holder = ghlUserId && await ghlUserHolder(database, ghlUserId, id);
+      if (holder) return ghlUserTaken(holder);
+      throw error;
+    }
     if (fields.length) await audit(actor.id, "user.updated", id, Object.fromEntries(fields.map(([k, v]) => [k, String(v ?? "")])), database);
     if (hubsChanged) await audit(actor.id, "user.hubs_changed", id, { before: target.role === "staff" ? target.hubs.join(",") : "all", after: hubs.join(",") }, database);
     if (losesApprover) await audit(actor.id, "user.player_approver_changed", id, { before: "true", after: "false", reason: role !== "admin" ? "role_changed" : "status_changed" }, database);

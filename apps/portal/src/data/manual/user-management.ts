@@ -56,6 +56,19 @@ const managedEdit = [
   "The portal does not accept a login email that another account uses.",
 ];
 
+/** Issue #724: the GHL user of a Highlight Editor. */
+const editorGhlUser = [
+  `The account page of a staff member with the ${hubLabel("highlight_editors")} workspace has a GHL user field.`,
+  "Select the GHL user of this person. Click Save GHL user.",
+  "The portal selects the GHL user with the same email before you save. It does not store this selection until you click Save GHL user.",
+  "When the portal assigns a video to this person, it makes the saved GHL user the Owner of the player contact in GHL.",
+  "With no saved GHL user, the portal uses the GHL user with the same email.",
+  "One GHL user can be linked to one editor only.",
+  "When you save a GHL user, the portal tries the missed Owner updates of this editor again. It does not change an Owner that is already set.",
+  "To remove the link, click Clear GHL user. The portal also removes the link when the account loses this workspace or the Staff role.",
+  "The GHL user column in Users shows the linked GHL user of each editor.",
+];
+
 const deactivate = [
   "Go to Users.",
   "Open the row menu of the user. Click Disable.",
@@ -102,7 +115,7 @@ export const userManagement: ManualSection = {
       summary: "A staff member works in the workspaces that an admin gives.",
       create: [...managedCreate(roleLabels.staff), `Select the workspaces in Workspace access. Select a minimum of one workspace.`, `If you select no workspaces, the account gets all staff workspaces except ${offByDefault}.`],
       resendInvite: managedResend,
-      edit: [...managedEdit, "A staff member must have a minimum of one workspace."],
+      edit: [...managedEdit, "A staff member must have a minimum of one workspace.", ...editorGhlUser],
       deactivate,
       access: [
         `You can give these workspaces to staff: ${STAFF_HUBS.map(hub => hub.label).join(", ")}.`,

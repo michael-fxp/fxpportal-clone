@@ -5,9 +5,10 @@ import type { ConfirmOptions } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { allHubOptions, HUB_KEYS, hubOptions, MANAGED_ROLES, roleLabels, STAFF_HUBS } from "@/lib/hubs";
 import type { HubKey, Role } from "@/lib/hubs";
+import { GhlUserSetting } from "./ghl-user-setting";
 
 type AuditEvent = { id: string; action: string; created_at: string; actor_name?: string | null; actor_email?: string | null };
-type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; isFundsApprover?: boolean; canSetFundsApprover?: boolean; isVatReviewer?: boolean; canSetVatReviewer?: boolean; whatsapp?: string; audit?: AuditEvent[] };
+type User = { id: string; name: string; email: string; role: Role; status: string; hubs: HubKey[]; isPlayerApprover: boolean; isFundsReviewer?: boolean; canSetFundsReviewer?: boolean; isFundsApprover?: boolean; canSetFundsApprover?: boolean; isVatReviewer?: boolean; canSetVatReviewer?: boolean; whatsapp?: string; ghlUserId: string | null; audit?: AuditEvent[] };
 const JSON_HEADERS = { "content-type": "application/json" };
 const said = (...parts: string[]) => parts.filter(Boolean).join(" ");
 /** Issue #691: what Disable user asks, from the status list and from the button. `approverNote` is the extra sentence for an account that holds Player Approver. */
@@ -154,6 +155,7 @@ export function UserDetail({ id }: { id: string }) {
           <SelectionDropdown label="Workspace access" multiple maxSelections={locked ? HUB_KEYS.length : STAFF_HUBS.length} options={locked ? allHubOptions : hubOptions} disabled={locked || busy}
             value={u.hubs} help={admin ? "Admins have every workspace." : u.role === "closer" ? "Closers always have the Closers workspace." : "Changing workspace access signs the user out."}
             onChange={value => void update({ hubs: value as HubKey[] }, { title: "Change this user’s workspace access?", body: "Their sessions will be revoked.", confirmLabel: "Change access" })} />
+          <GhlUserSetting user={u} onSaved={setU} />
           <FormField label="Status">
             <Select value={u.status} disabled={busy} onChange={e => void update({ status: e.target.value }, e.target.value === "disabled" ? disableAsk(approverNote) : { title: "Change this account status?", confirmLabel: "Change status" })}>{["invited", "active", "disabled"].map(x => <option key={x}>{x}</option>)}</Select>
           </FormField>

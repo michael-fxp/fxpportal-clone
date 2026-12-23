@@ -5,7 +5,7 @@ import { failureMessage } from "@/lib/http";
 import type { HubKey, Role } from "@/lib/hubs";
 import { RoleHubFields } from "./role-hub-fields";
 
-export type UserRow = { id: string; name: string; email: string; role: Role; status: string; createdAt: string; hubs: HubKey[] };
+export type UserRow = { id: string; name: string; email: string; role: Role; status: string; createdAt: string; hubs: HubKey[]; ghlUserId: string | null; ghlUserName?: string | null };
 export type UserAction = "disable" | "revoke" | "reset-password" | "resend-invite";
 
 async function request(url: string, init: RequestInit) {

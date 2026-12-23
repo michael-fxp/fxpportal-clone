@@ -105,6 +105,12 @@ export function can(user: PermissionUser | null | undefined, action: Action): bo
 export const roleCan = (role: string, action: Action) => can({ role }, action);
 
 /**
+ * Issue #724: a Highlight Editor is staff with the Highlight Editors workspace: the people round robin picks, and the only accounts that hold a GHL user. It reads the account
+ * being shown or edited, not who may act.
+ */
+export const isHighlightEditor = (user: PermissionUser) => user.role === "staff" && !!user.hubs?.includes("highlight_editors");
+
+/**
  * Editor Portal (portal 0.147.1): staff whose only hub is Highlight Editors. They get the two-item editor sidebar (Editor's Task Board and Messages) and land on the board.
  * Admins and staff with any other hub keep the full staff sidebar.
  */
