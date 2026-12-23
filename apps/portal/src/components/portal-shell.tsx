@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { AppShell, Icon, Navbar, SearchField, SidebarNav, SidebarToggle, SidebarUser, Skeleton, StatusBadge, ToastProvider } from "@fxp/design-system";
+import { AppShell, ConfirmProvider, Icon, Navbar, SearchField, SidebarNav, SidebarToggle, SidebarUser, Skeleton, StatusBadge, ToastProvider } from "@fxp/design-system";
 import type { ShellLink, SidebarGroupData } from "@fxp/design-system";
 import { breadcrumbsFor, findDestination, searchPages } from "@/lib/nav";
 import { CrumbTitleContext } from "./crumb-title";
@@ -51,7 +51,7 @@ export function PortalShell({ user, groups, counted, defaultCollapsed, notificat
     if (target?.href) { setJump(""); router.push(target.href); }
   }
   return (
-    <ToastProvider>
+    <ToastProvider><ConfirmProvider>
       <AppShell brand={SHELL_BRAND} brandHref={user.key === "player" ? "/player/home" : user.key === "partner" ? "/partner" : "/"} pathname={pathname} Link={NavLink as ShellLink} defaultCollapsed={defaultCollapsed} inset={user.key === "player"}
         navbar={<Navbar start={<SidebarToggle />} breadcrumbs={breadcrumbsFor(pathname, user.key, crumbTitle, user.hubs)}
           search={<SearchField className="navbar__search" collapsible value={jump} onChange={value => { setJump(value); setMissed(false); }} onSubmit={go} placeholder="Go to page" label="Go to page" invalid={missed}
@@ -62,6 +62,6 @@ export function PortalShell({ user, groups, counted, defaultCollapsed, notificat
         sidebarFooter={<SidebarUser name={user.name} email={user.email} role={user.role} badges={user.badges} menu={[{ label: "Sign out", tone: "danger", onSelect: () => void signOut() }]} />}>
         <CrumbTitleContext.Provider value={setCrumbTitle}><SidebarStepsContext.Provider value={steps}><FootageDraftOwner.Provider value={user.email ?? ""}>{children}</FootageDraftOwner.Provider></SidebarStepsContext.Provider></CrumbTitleContext.Provider>
       </AppShell>
-    </ToastProvider>
+    </ConfirmProvider></ToastProvider>
   );
 }

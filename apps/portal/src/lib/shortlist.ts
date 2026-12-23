@@ -1,7 +1,11 @@
+import { euroText } from "./ghl-balance";
+import { formatMinor } from "./payments";
 import { onboardByText } from "./readiness";
+import type { ShortlistFormState } from "./shortlist-form";
 
 /**
  * Issue #297: the Shortlist, client-safe. A player is shortlisted (clubs see them) when they are live and paid in full, or live with no price on record that an admin checked.
+ * Issue #702: and their Shortlist form is submitted (or they were grandfathered: shortlisted when the form arrived).
  * Nothing is stored as a status: `paymentState` (server/shortlist.ts) and `isShortlisted` work it out on every read.
  */
 
@@ -15,10 +19,12 @@ export type PaymentState = "clear" | "partial" | "unpaid" | "unknown";
 export const PAYMENT_STATES: readonly PaymentState[] = ["clear", "partial", "unpaid", "unknown"];
 export const PAYMENT_STATE_LABEL: Record<PaymentState, string> = { clear: "Paid in full", partial: "Balance outstanding", unpaid: "Not paid", unknown: "No price on record" };
 
-/** Live and paid in full, or live with an unknown payment an admin checked. */
-export function isShortlisted(input: { live: boolean; paymentState: PaymentState; checkedUnknown: boolean }): boolean {
-  if (!input.live) return false;
-  return input.paymentState === "clear" || (input.paymentState === "unknown" && input.checkedUnknown);
+/** Paid in full, or an unknown payment an admin checked: the payment part of the rule (and, with live, the whole rule before issue #702). */
+export const paidForShortlist = (input: { paymentState: PaymentState; checkedUnknown: boolean }) =>
+  input.paymentState === "clear" || (input.paymentState === "unknown" && input.checkedUnknown);
+/** Issue #702: live, paid (`paidForShortlist`) and the Shortlist form counts (`formDone`: submitted, or grandfathered). Pure. */
+export function isShortlisted(input: { live: boolean; paymentState: PaymentState; checkedUnknown: boolean; formDone: boolean }): boolean {
+  return input.live && paidForShortlist(input) && input.formDone;
 }
 
 /**
@@ -72,6 +78,36 @@ export function youtubePrefill(saved: string, raw: string): { url: string; prefi
   const normalized = normalizeYoutubeUrl(raw.trim());
   return normalized ? { url: saved, prefill: normalized } : { url: saved, invalid: true };
 }
+
+/* ---------- The step after the approved video (issue #701) ---------- */
+export const YOUTUBE_STEP_TITLE = "Upload your video to YouTube";
+export const YOUTUBE_CONFIRM_LABEL = "I've uploaded it";
+export const YOUTUBE_UPLOADED_LABEL = "Uploaded";
+export const YOUTUBE_EDIT_LABEL = "Edit link";
+/**
+ * The how-to between the download and the link, in order. A video approved before the five items (#699) has no YouTube Cover, so its thumbnail line does not name one.
+ */
+export const youtubeHowTo = (hasCover: boolean) => [
+  { id: "channel", title: "Upload the video to your YouTube channel" },
+  { id: "thumbnail", title: hasCover ? "Use the YouTube Cover as its thumbnail" : "Choose a thumbnail for it" },
+  { id: "visibility", title: "Set the visibility to Public or Unlisted" },
+] as const;
+
+/** What the link box holds: nothing, a link `normalizeYoutubeUrl` accepts, or text that is not the link of a YouTube video. The button is on only for `valid`; `invalid` also shows the message. */
+export const youtubeFieldState = (value: string): "blank" | "valid" | "invalid" => (!value.trim() ? "blank" : normalizeYoutubeUrl(value) ? "valid" : "invalid");
+
+/** What the settle-date card shows (Home's live screen, the Opportunities lock and the step after the YouTube link): the question, or the agreed date. */
+export type SettleCard = { submissionId: string; agreedOn: string | null; settleOn: string | null; canSet: boolean; min: string; max: string };
+/**
+ * Where the player goes after the YouTube link is saved: a balance owing (the settle date, with the amount left when known), or paid in full (issue #702: the Shortlist form, with its
+ * state: not stored yet, submitted or grandfathered). No third case: nothing shows.
+ */
+export type YoutubeNext = { kind: "settle"; card: SettleCard; owingMinor: number | null; /** The ledger's currency (an old-flow plan may be in USD, GBP...); EUR for a new-flow plan or a GHL balance; "" when not known. */ currency: string }
+  | { kind: "shortlist"; form?: ShortlistFormState };
+/** The amount left in its own currency ("€800", "$800"), or null when the amount or its currency is not known. */
+export const owingText = (owingMinor: number | null, currency: string) => (owingMinor && owingMinor > 0 && currency ? (currency === "EUR" ? euroText(owingMinor) : formatMinor(owingMinor, currency)) : null);
+/** "When can you settle the remaining €1,200?" (in the plan's currency), or the plain question when the amount left is not known. */
+export const settleRemainingQuestion = (owingMinor: number | null, currency = "EUR") => { const owing = owingText(owingMinor, currency); return owing ? `When can you settle the remaining ${owing}?` : SETTLE_QUESTION; };
 
 /**
  * The #162 rule: https only; youtube.com, www.youtube.com, m.youtube.com or youtu.be; `/watch?v=ID`, `/shorts/ID`, `/embed/ID` or `youtu.be/ID` with an 11-character ID.

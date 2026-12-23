@@ -144,6 +144,34 @@ test("tabs, counts, balances and search follow the stored amounts; a corrected s
   } finally { await proxy.dispose(); }
 });
 
+test("issue #718: a new-flow registration's player page shows the plan's program, payment plan and price; an old registration with no price still has none", async () => {
+  const { proxy, database, files } = await openPortalDb();
+  try {
+    await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
+      const ann = await signedIn(database, "ann", "closer"), at = "2026-12-20T10:00:00.000Z";
+      // As the onboarding route stores a new-flow registration: the answers keep the old program name and empty payment fields; the plan row holds the money.
+      const answers = validAnswers({ firstName: "Mateo", lastName: "Demo", playerEmail: "nf@example.test", program: "Double Window", currency: "EUR", totalPrice: "", paymentPlan: "", amountPaid: "" });
+      await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,submitted_by_user_id,submitted_by_email,flow_version) VALUES ('nf',?,?,?,'nf@example.test',?,'[]','funds_received','ann','ann@example.test',2)")
+        .bind(at, at, at, JSON.stringify(answers)).run();
+      await database.prepare(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, created_at, updated_at)
+        VALUES ('nf', 'NF0001', 'REF-NF', 'two_window', '[]', 'full', 250000, 250000, 0, '2026-12-31', 'PH', 'EUR', 'Payer', 'nf@example.test', '+63900', ?, ?)`).bind(at, at).run();
+      await seed(database, [{ id: "old", by: "ann", status: "pending_review" }]);
+      const read = async (id: string) => await (await readPlayer(get(`/api/closers/players/${id}`, ann), params(id))).json() as CloserPlayerDetail;
+      const rows = (detail: CloserPlayerDetail) => Object.fromEntries(detail.groups.flatMap(group => group.rows).map(row => [row.label, row.value]));
+
+      const plan = await read("nf");
+      assert.deepEqual([rows(plan).Program, rows(plan)["Payment plan"], rows(plan).Currency, rows(plan)["Total program price"]], ["Two Window", "Full", "EUR", "€2,500.00"], "the same plan and price as the player's wizard");
+      assert.deepEqual(plan.plan, { priceMinor: 250000, verifiedMinor: 0, remainingMinor: 250000 }, "the Payments card's figures come from the plan, not the old ledger");
+      const listed = (await list(ann)).body.rows.find(row => row.id === "nf");
+      assert.deepEqual([listed?.program, listed?.totalPrice], ["Two Window", "2500.00"], "My Players names the plan's package too");
+
+      const old = await read("old");
+      assert.equal(old.plan, null, "an old registration keeps the ledger Payments card, which says it has no price");
+      assert.deepEqual([rows(old).Program, rows(old)["Payment plan"], rows(old)["Total program price"]], ["Single Window", "", ""], "and its answers as typed");
+    });
+  } finally { await proxy.dispose(); }
+});
+
 test("the Needs Changes count (plan 0050) covers only submissions sent back and not yet corrected, in the viewer's scope", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {

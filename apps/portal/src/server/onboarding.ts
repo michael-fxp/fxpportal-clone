@@ -24,6 +24,7 @@ import { listLines } from "./line-library";
 import { resolveStory } from "./case-studies";
 import type { FlowDeps } from "./payment-flow";
 import { can } from "@/lib/permissions";
+import { notifyOnboarded, onboardedPayment } from "./onboarded-notice";
 
 /**
  * The Player Details submission (plan 0022; closers added by plan 0026; receipt removed by plan 0067): multipart with the answers (a JSON string) and, for a correction, `from`. There is no file:
@@ -35,6 +36,7 @@ import { can } from "@/lib/permissions";
  * One registration per player (plan 0039): an awaiting, pending or approved submission with the same email (case-insensitive, a plus-alias is a different address) that no correction has replaced
  * refuses a new one with a 409 that names its status and the closer who sent it; a rejected or sent-back one does not. The check is read once before anything is saved, and the insert
  * itself is conditional on it (D1 runs a batch as one transaction), so two requests racing for the same player cannot both be saved.
+ * Issue #689: a new registration (not a correction) also writes one bell notice for every other active admin, after the save and best effort (onboarded-notice.ts).
  * Nothing is sent to GHL here and the player is not admitted: a submission reaches GHL only when the approver approves it (see player-approvals.ts).
  * Everything the client may see is generic; details go to the log without answers or personal data.
  */
@@ -281,6 +283,11 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     fail("duplicate_race", 409);
     const duplicate = await findDuplicate(deps.database, answers.playerEmail).catch(() => null);
     return duplicate ? duplicateResponse(duplicate, actor) : generic(409, "Another registration for this player was saved at the same moment. Check the dashboard and try again.");
+  }
+  // Issue #689: every other active admin gets a bell notice for a new registration (a correction sends none). In-app only, best effort, after the save.
+  if (replaces === null) {
+    const noticing = notifyOnboarded(deps.database, { submissionId: id, playerName: `${answers.firstName} ${answers.lastName}`.trim(), submitter: { id: actor.id, name: actor.name?.trim() || actor.email }, status, payment: onboardedPayment(answers, status, setup), at });
+    if (deps.defer) deps.defer(noticing); else await noticing;
   }
   // New flow (plan 0108): a default setup sends the letter, the account and the set-password link now; a non-default split waits and the funds reviewers are alerted (item 4).
   if (setup && deps.flowDeps) {

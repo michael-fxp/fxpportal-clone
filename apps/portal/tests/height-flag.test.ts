@@ -50,6 +50,6 @@ test("the approval takes the tick, nothing else; the history shows who ticked it
   assert.ok(cvAdminMoveSchema.safeParse({ to: "approved" }).success);
   assert.equal(cvAdminMoveSchema.safeParse({ to: "approved", heightChecked: false }).success, false);
   const [item] = cvHistoryItems([{ id: "1", from: "for_review", to: "approved", note: null, actorName: "Ada Admin", at: "2026-12-01T10:00:00.000Z", heightCheck: "ST at 168 cm" }], Date.parse("2026-12-02T10:00:00.000Z"));
-  assert.equal(item.title, "For Review to Approved by Ada Admin · Height flag checked (ST at 168 cm)");
+  assert.equal(item.title, "Approved by Ada Admin · Height flag checked (ST at 168 cm)");
   assert.equal(item.dateTime, "2026-12-01T10:00:00.000Z");
 });

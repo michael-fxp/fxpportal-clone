@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITIONS, POSITION_FAMILIES, POSITION_PICKER_OPTIONS, normalizePassport, normalizePassports, normalizePosition, normalizePositions,
-  POSITION_RULE_REASONS, blockedPair, fitPositions, passportName, passportRegionOf, passportsText, positionChoices, positionFamily, positionProblem, positionSlots, prefillPositions, strictPassports, strictPositions,
+  POSITION_RULE_REASONS, blockedPair, fitPositions, passportName, passportRegionOf, passportsText, positionChoices, positionFamily, positionPlaces, positionProblem, positionSlots, prefillPositions, strictPassports, strictPositions,
 } from "../src/lib/field-lists";
 import { POSITIONS as PLAYER_POSITIONS } from "../src/lib/players";
 import { countryCode, positionCode } from "../src/lib/player-detail";
@@ -86,6 +86,22 @@ test("slots: 1 primary and up to 2 secondary; LW and RW together use one slot", 
   assert.match(positionProblem(["CM", "CAM", "CB", "LW"]), /^Pick up to 3 positions: 1 primary and up to 2 secondary/);
   assert.deepEqual(fitPositions(["CM", "CAM", "LW", "RW", "CB"]), ["CM", "CAM", "LW", "RW"], "an older answer keeps what fits, in order");
   assert.deepEqual(fitPositions(["ST", "LB"]), ["ST", "LB"], "a blocked pair is kept: the form shows the reason and the save asks for a fix");
+});
+
+test("the number on each chip is its slot: LW and RW share one, and the highest number is the slot count (issue #705)", () => {
+  assert.deepEqual(positionPlaces(["CB", "RW", "LW", "CM"]), { CB: 1, RW: 2, LW: 2, CM: 3 });
+  assert.deepEqual(positionPlaces(["CB", "LW", "CM"]), { CB: 1, LW: 2, CM: 3 }, "RW removed: renumbered");
+  assert.deepEqual(positionPlaces(["LW", "CB", "RW"]), { LW: 1, CB: 2, RW: 1 }, "the second winger takes the first one's slot, wherever it sits in the order");
+  assert.deepEqual(positionPlaces([]), {});
+  assert.equal(positionChoices(["CB", "RW", "LW", "CM"]).slots, Math.max(...Object.values(positionChoices(["CB", "RW", "LW", "CM"]).places)));
+  // For every order of four picks the numbers run 1..slots with no gap, and the highest is positionSlots.
+  const pool = ["CB", "RW", "LW", "CM", "ST"];
+  const orders = (items: string[]): string[][] => (items.length < 2 ? [items] : items.flatMap((item, index) => orders([...items.slice(0, index), ...items.slice(index + 1)]).map(rest => [item, ...rest])));
+  for (const order of orders(pool)) {
+    const numbers = Object.values(positionPlaces(order)), slots = positionSlots(order);
+    assert.equal(Math.max(...numbers), slots, order.join(","));
+    assert.deepEqual([...new Set(numbers)].sort(), Array.from({ length: slots }, (_, index) => index + 1), `no gap: ${order.join(",")}`);
+  }
 });
 
 test("the picker's state: the first pick is Primary, the rest Secondary; blocked options carry the reason; no slot left greys out the rest but not the other winger", () => {

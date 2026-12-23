@@ -4,8 +4,9 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { maskBankValue, maskSensitiveText, maskTokens } from "../scripts/mask";
-import { deviceOf, DEVICES, FRAME_COUNT, ROLES, roleFlow, SEQUENCE, shotPath, type Device, type Role } from "../scripts/sequence";
-import { renderSequences } from "../scripts/sequence-html";
+import { deviceOf, DEVICES, FRAME_COUNT, ROLES, roleFlow, SEQUENCE, shotPath, STEP_COUNT, STEP_NUMBERS, stepRole, type Device, type Role } from "../scripts/sequence";
+import { OVERVIEW_TITLE, STEP_CONTENT } from "../scripts/deck-content";
+import { overviewLinks, renderDeck } from "../scripts/sequence-html";
 import { DECK_FONTS } from "../scripts/build";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -25,36 +26,48 @@ function extractSections(doc: string): string[] {
 describe("demo-slides deck integrity (issue #418)", () => {
   const sections = extractSections(html);
 
-  it("has the overview swimlane slide first, then the flow by role, followed by 12 step slides in order", () => {
-    assert.equal(sections.length, 14, `Expected 14 slides (overview, flow by role, 12 steps), found ${sections.length}`);
+  it("has the overview swimlane slide first, then the flow by role, followed by one slide per step in order", () => {
+    assert.equal(sections.length, STEP_COUNT + 2, `Expected ${STEP_COUNT + 2} slides (overview, flow by role, ${STEP_COUNT} steps), found ${sections.length}`);
     assert.match(sections[0], /data-slide="overview"/);
-    for (const lane of ["Player", "Closer", "Admin", "Editor", "System"]) {
-      assert.match(sections[0], new RegExp(`>${lane}<`), `Overview slide must include ${lane} lane`);
-    }
+    for (const role of Object.values(ROLES)) assert.match(sections[0], new RegExp(`>${role.label}<`), `Overview slide must include the ${role.label} lane`);
     assert.match(sections[1], /data-slide="flow"/);
-    for (let step = 1; step <= 12; step++) {
-      assert.match(sections[step + 1], new RegExp(`id="step-${step}" data-step="${step}"`), `Slide ${step + 2} must be step ${step}`);
-    }
+    STEP_NUMBERS.forEach((step, i) => {
+      assert.match(sections[i + 2], new RegExp(`id="step-${step}" data-step="${step}"`), `Slide ${i + 3} must be step ${step}`);
+    });
   });
 
-  it("the overview is a minimal swimlane: title only, 5 lanes, step cards linking to their slides, and the handoff connector layer", () => {
+  it("is an onboarding flow of 10 to 14 steps and 20 to 35 frames, with the four roles the user named", () => {
+    assert.ok(STEP_COUNT >= 10 && STEP_COUNT <= 14, `${STEP_COUNT} steps`);
+    assert.ok(FRAME_COUNT >= 20 && FRAME_COUNT <= 35, `${FRAME_COUNT} frames`);
+    assert.deepEqual(Object.keys(ROLES), ["closer", "player", "admin", "funds_approver"]);
+    assert.equal(ROLES.funds_approver.label, "Funds Approver");
+    for (const role of Object.keys(ROLES) as Role[]) assert.ok(roleFlow(role).length > 0, `${role} has no frames`);
+    assert.deepEqual(Object.keys(STEP_CONTENT).map(Number), STEP_NUMBERS, "Every step has its words in deck-content.ts");
+  });
+
+  it("the overview is a minimal swimlane: title only, one lane per role, step cards linking to their slides, and the handoff connector layer", () => {
     const overview = sections[0];
-    assert.match(overview, /<h1 class="slide-title">Player Onboarding Workflow: Lead to Activation<\/h1>/);
+    assert.match(overview, new RegExp(`<h1 class="slide-title">${OVERVIEW_TITLE}</h1>`));
     assert.doesNotMatch(overview, /slide-eyebrow|slide-subtitle|swim-cols-head/, "Overview header must stay minimal, with no step header strip");
-    assert.deepEqual([...overview.matchAll(/class="swim-lane" data-lane="([a-z]+)"/g)].map(match => match[1]), ["player", "closer", "admin", "editor", "system"]);
-    const nodes = [...overview.matchAll(/<a class="swim-node swim-node--(primary|secondary)" href="#\/step-(\d+)" data-step="(\d+)"/g)];
-    assert.ok(nodes.length >= 12);
-    for (const [, , href, step] of nodes) assert.equal(href, step, "A step card must jump to its own slide");
-    assert.deepEqual([...new Set(nodes.map(match => Number(match[2])))].sort((a, b) => a - b), Array.from({ length: 12 }, (_, i) => i + 1), "Every step has a card");
+    assert.deepEqual([...overview.matchAll(/class="swim-lane" data-lane="([a-z_]+)"/g)].map(match => match[1]), Object.keys(ROLES));
+    const nodes = [...overview.matchAll(/<a class="swim-node swim-node--(primary|secondary)" href="#\/step-(\d+)" data-step="(\d+)" data-lane="([a-z_]+)"/g)];
+    assert.equal(nodes.length, STEP_COUNT, "One card for each step");
+    for (const [, , href, step, lane] of nodes) {
+      assert.equal(href, step, "A step card must jump to its own slide");
+      assert.equal(lane, stepRole(Number(step)), "A step card sits in its role's lane");
+    }
+    assert.deepEqual(nodes.map(match => Number(match[2])).sort((a, b) => a - b), STEP_NUMBERS, "Every step has a card");
     assert.match(overview, /<svg id="handoff-connectors"/);
     assert.match(overview, /<kbd>Esc<\/kbd> Slide grid/);
     assert.match(themeCss, /\.role-chip\s*\{[^}]*text-transform:\s*uppercase/, "Lane names are Title Case in HTML and uppercase in CSS");
+    assert.equal(overviewLinks().length, STEP_COUNT - 1, "A handoff link from each step to the next");
+    assert.match(html, /\[2, "closer", 3, "closer", "bottom"\]/);
   });
 
   it("the flow slide has one tab per role, each with that role's screens across the whole flow in step order", () => {
     const flow = sections[1];
     const roles = Object.keys(ROLES) as Role[];
-    assert.deepEqual([...flow.matchAll(/role="tab" id="flow-tab-([a-z]+)"/g)].map(match => match[1]), roles);
+    assert.deepEqual([...flow.matchAll(/role="tab" id="flow-tab-([a-z_]+)"/g)].map(match => match[1]), roles);
     for (const role of roles) {
       const panel = flow.match(new RegExp(`data-role-panel="${role}"[\\s\\S]*?(?=<div class="flow-panel|<!-- /flow)`));
       assert.ok(panel, `Flow slide missing the ${role} panel`);
@@ -65,7 +78,7 @@ describe("demo-slides deck integrity (issue #418)", () => {
       assert.deepEqual(steps, [...steps].sort((a, b) => a - b), `${role} flow must follow the step order`);
     }
     assert.ok(roleFlow("player").every(({ frame }) => deviceOf(frame) === "mobile"), "Player screens are mobile");
-    for (const role of ["closer", "admin", "editor", "system"] as Role[]) {
+    for (const role of ["closer", "admin", "funds_approver"] as Role[]) {
       assert.ok(roleFlow(role).every(({ frame }) => deviceOf(frame) === "web"), `${role} screens are web`);
     }
     const notes = flow.match(/<aside\s+class="notes">([\s\S]*?)<\/aside>/i);
@@ -87,24 +100,24 @@ describe("demo-slides deck integrity (issue #418)", () => {
   });
 
   it("every step <section> has screenshot, role chip, Trigger, Next state, mini swimlane, and speaker notes", () => {
-    for (let step = 1; step <= 12; step++) {
-      const section = sections[step + 1];
+    STEP_NUMBERS.forEach((step, i) => {
+      const section = sections[i + 2];
       const srcs = [...section.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map(match => match[1]);
       assert.deepEqual(srcs, SEQUENCE[step].map((frame, index) => shotPath(step, index, frame)), `Step ${step} screens missing or out of order`);
-      assert.match(section, /class="role-chip role-chip--(player|closer|admin|editor|system)"/, `Step ${step} missing role chip`);
+      assert.match(section, new RegExp(`class="role-chip role-chip--${stepRole(step)}"`), `Step ${step} missing its role chip`);
       assert.match(section, />Trigger</, `Step ${step} missing Trigger label`);
       assert.match(section, />Next state</, `Step ${step} missing Next state label`);
       assert.match(section, /class="mini-swim"/, `Step ${step} missing mini swimlane`);
       assert.match(section, /mini-swim__cell--current/, `Step ${step} missing highlighted current step in mini swimlane`);
       const noteMatch = section.match(/<aside\s+class="notes">([\s\S]*?)<\/aside>/i);
       assert.ok(noteMatch && noteMatch[1].trim().length >= 40, `Step ${step} missing non-empty <aside class="notes">`);
-    }
+    });
     const overviewNotes = sections[0].match(/<aside\s+class="notes">([\s\S]*?)<\/aside>/i);
     assert.ok(overviewNotes && overviewNotes[1].trim().length >= 40, "Overview slide missing speaker notes");
   });
 
-  it("index.html sequences match scripts/sequence.ts (run pnpm run sequence after editing it)", () => {
-    assert.equal(renderSequences(html), html);
+  it("index.html is the deck sequence.ts and deck-content.ts describe (run pnpm run sequence after editing them)", () => {
+    assert.equal(renderDeck(html), html);
   });
 
   it("shows every mobile screen in an iPhone 11 frame at 414 x 896", () => {
@@ -114,6 +127,12 @@ describe("demo-slides deck integrity (issue #418)", () => {
     assert.equal((html.match(/<div class="iphone">/g) ?? []).length, mobileFrames, "Every mobile frame needs an iPhone frame");
     assert.match(themeCss, /\.iphone\s*\{[^}]*aspect-ratio:\s*450 \/ 932/);
     assert.match(themeCss, /\.iphone__screen::before\s*\{/, "iPhone 11 notch");
+  });
+
+  it("shows a long full-page shot in its frame: the frame scrolls and a click opens it full size", () => {
+    assert.match(themeCss, /\.seq__scroll\s*\{[^}]*overflow-y:\s*auto/, "A tall browser-frame shot scrolls inside its frame");
+    assert.match(themeCss, /\.seq--mobile \.seq__scroll\s*\{[^}]*flex:\s*1/, "A tall phone shot fills the phone's screen and scrolls inside it");
+    assert.match(html, /class="seq__scroll" href="shots\/(web|mobile)\/[^"]+" target="_blank"/, "Every shot links to its full-size file");
   });
 
   it("has the screen modal: a labelled, scrollable dialog with previous, next and close", () => {

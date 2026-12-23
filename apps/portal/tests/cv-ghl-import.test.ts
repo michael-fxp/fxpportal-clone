@@ -189,7 +189,7 @@ test("Check counts writes nothing; Import approved CVs imports good links, count
     ]);
     const admin = await cookieFor(database, "admin-1");
     const press = async (dryRun: boolean) => {
-      const response = await withBindings(database, files, () => cvImportRoute(routeRequest("/api/players/import/cvs", { dryRun }, admin)));
+      const response = await withBindings(database, files, () => cvImportRoute(routeRequest("/api/players/import/cvs", { dryRun }, admin)), { APP_URL: "http://127.0.0.1:3000" });
       assert.equal(response.status, 200);
       return response.json() as Promise<CvImportReport>;
     };
@@ -223,6 +223,8 @@ test("Check counts writes nothing; Import approved CVs imports good links, count
     assert.deepEqual(ghl.calls.filter(call => call.method !== "GET" && call.path !== "/contacts/search"), [], "no GHL write");
     const [audit] = await audits(database, "cv.ghl_import");
     assert.deepEqual([audit.metadata.imported, audit.metadata.failed, audit.metadata.importedIds], [2, 4, ["c-ann", "c-bo"]]);
+    // Issue #667: each imported CV goes through the CV Link switch; with no confirmed partner copy its hosted link says CV not available, so GHL is not written and the CV history says why.
+    assert.deepEqual((await audits(database, "cv.link_not_switched")).map(row => [row.actor_user_id, row.metadata]), ["c-ann", "c-bo"].map(contactId => ["admin-1", { contactId, reason: "no_partner_copy", trigger: "approval" }]));
     assert.doesNotMatch(audit.metadata_json + log.lines.join("\n"), /@example\.test|https?:\/\/|Ann One/, "audit and logs: counts and contact ids only");
 
     // A rerun: nothing imported twice, the failed contacts are not fetched again for the same link.
@@ -276,7 +278,8 @@ test("Attach approved CV: 200 for a contact with no CV, 409 when one exists, 403
     storage = { calls: [], files: {} };
     await seedPlayers(database, [person("c-ann", "Ann", "One", { tags: ACTIVE })]);
     const admin = await cookieFor(database, "admin-1"), staff = await cookieFor(database, "staff-1");
-    const attach = async (cookie: string, file = pdfFile()) => withBindings(database, files, async () => attachRoute(await multipart("/api/cv-review/c-ann/attach", cookie, file), params("c-ann")));
+    const waits: Promise<unknown>[] = [];
+    const attach = async (cookie: string, file = pdfFile()) => withBindings(database, files, async () => attachRoute(await multipart("/api/cv-review/c-ann/attach", cookie, file), params("c-ann")), { APP_URL: "http://127.0.0.1:3000" }, waits);
     assert.equal((await attach(staff)).status, 403);
     assert.equal((await attach("")).status, 401);
     assert.equal((await attach(admin, pdfFile(LOCKED))).status, 422, "a password-protected PDF is refused");
@@ -284,11 +287,14 @@ test("Attach approved CV: 200 for a contact with no CV, 409 when one exists, 403
     assert.equal(await count(database, "player_cvs"), 0);
     const ok = await attach(admin);
     assert.deepEqual([ok.status, await ok.json()], [200, { status: "approved" }]);
+    // Issue #667: after the response, the partner copy starts (no Worker here) and the CV Link switch follows; a CV with a text layer waits for its confirmed copy.
+    await Promise.all(waits);
+    assert.deepEqual((await audits(database, "cv.link_not_switched")).map(entry => entry.metadata), [{ contactId: "c-ann", reason: "no_partner_copy", trigger: "approval" }]);
     const row = await cvRow(database, "c-ann");
     assert.deepEqual([row?.status, row?.source, row?.file_name], ["approved", "own", "approved.pdf"]);
     const review = await readCvReview(database, "c-ann");
     assert.equal(review?.history[0].note, CV_ATTACHED_NOTE);
-    assert.match(cvHistoryItems(review!.history, Date.now())[0].title, /Not started to Approved by admin-1 name: Attached by staff/);
+    assert.match(cvHistoryItems(review!.history, Date.now())[0].title, /Approved by admin-1 name: Attached by staff/);
     assert.equal(cvSourceLabel(review!), "Approved CV attached by staff");
     const conflict = await attach(admin);
     assert.equal(conflict.status, 409);
@@ -329,7 +335,7 @@ test("a migrated player with an imported CV: CV step done, Download CV and Share
     assert.equal(own.headers.get("content-type"), "application/pdf");
     assert.deepEqual(new Uint8Array(await own.arrayBuffer()), PDF);
     const review = await readCvReview(database, "c-ann");
-    assert.match(cvHistoryItems(review!.history, Date.now())[0].title, /Not started to Approved by admin-1 name: Imported from GHL/);
+    assert.match(cvHistoryItems(review!.history, Date.now())[0].title, /Approved by admin-1 name: Imported from GHL/);
     assert.equal(cvSourceLabel(review!), "Approved CV imported from GHL");
     assert.equal(cvSourceLabel({ source: "own", history: [] }), "Own CV, uploaded by the player");
     // Player Detail: an approved CV links to CV Review; with no CV, the summary offers Attach approved CV.

@@ -1,6 +1,7 @@
 /**
- * Captures the onboarding screen sequence for @fxp/demo-slides (issue #418): every frame in sequence.ts as a full-page screenshot,
- * Player screens at iPhone 11 size (414 x 896) into shots/mobile, staff and System screens at web size (1440px) into shots/web.
+ * Captures the LOCAL screen sequence (issue #418): every frame in sequence-local.ts as a full-page screenshot of a local dev server seeded with
+ * fictional players, Player screens at iPhone 11 size (414 x 896) into shots-local/mobile, staff and System screens at web size (1440px) into shots-local/web.
+ * The deck itself is built from staging (`pnpm run capture:staging`, sequence.ts); this script stays as the developer's local check and no longer touches index.html.
  *
  * Safety:
  * - Targets DEMO_BASE_URL (default http://localhost:3000); refuses any non-localhost URL.
@@ -14,7 +15,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -22,8 +23,7 @@ import { fileURLToPath } from "node:url";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { launchBrowser } from "./browser";
 import { DOM_CLEANUP_SCRIPT, maskSensitiveText } from "./mask";
-import { deviceOf, DEVICES, FRAME_COUNT, SEQUENCE, shotPath, type Device } from "./sequence";
-import { INDEX_PATH, renderSequences } from "./sequence-html";
+import { deviceOf, DEVICES, FRAME_COUNT, SEQUENCE, shotPath, type Device } from "./sequence-local";
 import { startStaticServer } from "./server-util";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -31,7 +31,7 @@ const PKG_ROOT = path.resolve(HERE, "..");
 const REPO_ROOT = path.resolve(PKG_ROOT, "../..");
 const PORTAL_DIR = path.join(REPO_ROOT, "apps", "portal");
 const WELCOME_PDF_DIR = path.join(REPO_ROOT, "apps", "welcome-pdf");
-const SHOTS_DIR = path.join(PKG_ROOT, "shots");
+const SHOTS_DIR = path.join(PKG_ROOT, "shots-local");
 
 const BASE_URL = (process.env.DEMO_BASE_URL ?? "http://localhost:3000").replace(/\/+$/, "");
 const LOCAL_PASSWORD = process.env.DEMO_SEED_PASSWORD ?? "SlideDeck!2026";
@@ -909,7 +909,7 @@ async function main(): Promise<void> {
   }
 
   const expected = FRAME_COUNT;
-  console.log(`\nCaptured ${captured} of ${expected} full-page screenshots to apps/demo-slides/shots/{web,mobile}/.`);
+  console.log(`\nCaptured ${captured} of ${expected} full-page screenshots to apps/demo-slides/shots-local/{web,mobile}/.`);
   if (issues.length) {
     console.log(`QA: ${issues.length} console error(s), page error(s) or failed request(s):`);
     for (const issue of issues) console.log(`  [${issue.kind}] ${issue.text} (${issue.url})`);
@@ -917,8 +917,6 @@ async function main(): Promise<void> {
     console.log("QA: no console errors, page errors or failed requests.");
   }
   if (captured !== expected) process.exit(1);
-  writeFileSync(INDEX_PATH, renderSequences(readFileSync(INDEX_PATH, "utf8")), "utf8");
-  console.log("Wrote the Web and Mobile sequences into index.html.");
 }
 
 main().catch(err => {

@@ -234,8 +234,7 @@ body {
 .role-chip--player { --chip-fg: var(--tone-amber-fg); --chip-bg: var(--tone-amber-bg); }
 .role-chip--closer { --chip-fg: var(--tone-blue-fg); --chip-bg: var(--tone-blue-bg); }
 .role-chip--admin { --chip-fg: var(--gold-text); --chip-bg: var(--gold-surface); }
-.role-chip--editor { --chip-fg: var(--tone-green-fg); --chip-bg: var(--tone-green-bg); }
-.role-chip--system { --chip-fg: var(--tone-purple-fg); --chip-bg: var(--tone-purple-bg); }
+.role-chip--funds_approver { --chip-fg: var(--tone-green-fg); --chip-bg: var(--tone-green-bg); }
 
 .route-pill {
   font: 500 12px/1.3 var(--font-mono);
@@ -286,9 +285,9 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 112px repeat(12, minmax(0, 1fr));
+  grid-template-columns: 132px repeat(var(--steps, 12), minmax(0, 1fr));
   align-items: center;
-  column-gap: 20px;
+  column-gap: 14px;
   padding: 12px 8px;
 }
 
@@ -300,6 +299,13 @@ body {
   grid-column: 1;
   display: flex;
   justify-content: center;
+  min-width: 0;
+}
+
+.swim-lane__role .role-chip {
+  padding: 4px 9px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
 }
 
 .swim-node {
@@ -308,7 +314,8 @@ body {
   justify-content: center;
   gap: 2px;
   min-height: 52px;
-  padding: 6px 12px;
+  min-width: 0;
+  padding: 6px 8px;
   border-radius: 8px;
   border: 1px solid var(--line);
   text-decoration: none;
@@ -349,9 +356,10 @@ body {
 }
 
 .swim-node__label {
-  font: 500 13px/1.2 var(--font);
-  letter-spacing: 0.2px;
+  font: 500 12px/1.2 var(--font);
+  letter-spacing: 0.1px;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 .swim-node--secondary .swim-node__label {
@@ -551,7 +559,7 @@ body {
   border-radius: 12px;
   padding: 8px 12px;
   display: grid;
-  grid-template-columns: 74px repeat(12, 1fr);
+  grid-template-columns: 74px repeat(var(--steps, 12), 1fr);
   gap: 4px 6px;
   align-items: center;
 }
@@ -990,7 +998,7 @@ html.reveal-print .reveal .slides .pdf-page > section {
   display: none;
 }
 
-/* Modal: web screens fill the modal; mobile screens sit in a full-height iPhone 11. */
+/* Modal: web screens fill the modal; mobile screens sit in a full-height iPhone 11. `display: contents` keeps the phone's pseudo-elements, so a web screen also hides the notch and side buttons. */
 .shot-modal__stage {
   flex: 1;
   min-height: 0;
@@ -1004,7 +1012,10 @@ html.reveal-print .reveal .slides .pdf-page > section {
   display: contents;
 }
 
-.shot-modal:not([data-device="mobile"]) .iphone__status {
+.shot-modal:not([data-device="mobile"]) .iphone__status,
+.shot-modal:not([data-device="mobile"]) .shot-modal__phone::before,
+.shot-modal:not([data-device="mobile"]) .shot-modal__phone::after,
+.shot-modal:not([data-device="mobile"]) .shot-modal__phone > .iphone__screen::before {
   display: none;
 }
 
@@ -1077,8 +1088,7 @@ html.reveal-print .reveal .slides .pdf-page > section {
 .role-tabs__dot--player { background: var(--tone-amber-fg); }
 .role-tabs__dot--closer { background: var(--tone-blue-fg); }
 .role-tabs__dot--admin { background: var(--gold-text); }
-.role-tabs__dot--editor { background: var(--tone-green-fg); }
-.role-tabs__dot--system { background: var(--tone-purple-fg); }
+.role-tabs__dot--funds_approver { background: var(--tone-green-fg); }
 
 .role-tabs__count {
   font: 600 11px/1 var(--font-mono);

@@ -5,6 +5,7 @@ import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { EditPriceDialog, PaymentsCard } from "../src/components/payments-card";
+import { PlanPaymentsCard } from "../src/components/closer-player-view";
 import { paymentsDetail } from "../src/lib/payments";
 import type { LedgerLine, PaymentsDetail } from "../src/lib/payments";
 
@@ -256,4 +257,12 @@ test("issue #543: the review page's Payments card has the status badge in its he
   const full = card(detail(), "full");
   assert.match(full, /<div class="review-sections review-sections--flat"><section class="review-section"/);
   assert.doesNotMatch(full, /ds-divider|ds-fact-grid/);
+});
+
+test("issue #718: a new-flow registration's Payments card on the closer's page shows the plan's price and no No price set notice; an old one with no price keeps the notice", () => {
+  const plan = html(createElement(PlanPaymentsCard, { id: "nf", currency: "EUR", plan: { priceMinor: 250000, verifiedMinor: 0, remainingMinor: 250000 } }));
+  assert.match(plan, /Total price[\s\S]*?€2,500\.00[\s\S]*?Verified[\s\S]*?€0\.00[\s\S]*?Remaining[\s\S]*?€2,500\.00/);
+  assert.match(plan, /href="\/approvals\/nf"/, "the payments are listed on the payment plan");
+  assert.doesNotMatch(plan, /No price set/);
+  assert.match(card(detail({ lines: [], admin: false, own: true }), "full"), /No price set/, "an old registration with no price still says so");
 });

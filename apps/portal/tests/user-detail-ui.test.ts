@@ -4,6 +4,7 @@ import * as React from "react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ConfirmProvider } from "@fxp/design-system";
 import { UserDetail, UserDetailPending } from "../src/components/user-detail";
 
 /*
@@ -16,7 +17,7 @@ const html = (node: ReactNode) => renderToStaticMarkup(node as never);
 const BACK = /Back to Users|back-link|page-title/;
 
 test("while the account loads, the page shows the loading text and no back link", () => {
-  const markup = html(createElement(UserDetail, { id: "u1" }));
+  const markup = html(createElement(ConfirmProvider, null, createElement(UserDetail, { id: "u1" })));
   assert.doesNotMatch(markup, BACK);
   assert.match(markup, /Loading user…/);
 });

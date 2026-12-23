@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { planReview } from "../src/server/payment-flow";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
+import { ConfirmProvider } from "@fxp/design-system";
 import { FUNDS_REVIEWERS_NOTE, PaymentPlanReview, planDetails, rateLabel } from "../src/components/payment-plan-review";
 import { openPortalDb } from "./portal-db";
 
@@ -22,7 +23,7 @@ async function render(state: SeedState, reviewer: boolean) {
     await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
     await run(database, seedPlayerSql(state, { passwordHash: "hash", now: "2026-11-24T02:00:00.000Z", offerExpiresOn: "2026-11-30" }));
     const review = (await planReview(database, seedSubmissionId(state), { id: "lore", reviewer, approver: false }, { zone: "UTC", nowMs: Date.now() }))!;
-    return { review, html: renderToStaticMarkup(createElement(PaymentPlanReview, { initial: review, invoicing: false })) };
+    return { review, html: renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentPlanReview, { initial: review, invoicing: false }))) };
   } finally { await opened.proxy.dispose(); }
 }
 /** The zone titles in page order. Issue #656: the Payment and Player titles are read by a screen reader only (the section nav names them on screen). */
@@ -48,13 +49,15 @@ test("the zones: Payment and Player always, Needs action only when a card waits 
   const proof = await render("proof_uploaded", true);
   assert.deepEqual(zones(proof.html), ["Needs action", "Payment", "Player"]);
   const needs = zoneSlice(proof.html, "review-needs-action", "review-payment");
-  assert.match(needs, /<h2>Proofs and payments<\/h2>/, "the proof waiting for Funds received leads");
-  assert.match(needs, /Record payment/);
+  assert.match(needs, /class="ds-review-block__title">Proof &amp; Funds Received<\/h2>/, "the proof waiting for Funds received leads");
+  assert.match(needs, /<button[^>]*type="submit"[^>]*>Funds Received<\/button>/, "one button records the payment and ticks Funds Received (issue #693)");
+  assert.doesNotMatch(needs, /Record payment|Proof checked/, "no separate Record payment form and no Proof checked button");
   const plan = zoneSlice(proof.html, "review-payment", "review-player");
-  assert.match(plan, /ds-disclosure__title">Plan terms<\/span>[\s\S]*receipt-slip__title[^"]*"[^>]*>Payment plan<\/h3>/, "the plan table is inside the Plan terms row, open because a proof waits"); assert.match(plan, /ds-disclosure__title">Invoices<\/span>/, "Invoices sits in the plan card as one closed row");
-  assert.doesNotMatch(plan, /Proofs and payments/);
-  assert.match(zoneSlice(proof.html, "review-player", "review-activity"), /<h2>Logins<\/h2>/);
-  assert.ok(waiting.html.indexOf("<h2>Proofs and payments</h2>") > waiting.html.indexOf('id="review-payment"'), "with nothing to record the card sits in Payment");
+  assert.match(plan, /class="ds-review-block__title">Plan Terms &amp; Locked Rates<\/h2>[\s\S]*ds-fact-grid[\s\S]*ds-locked-rates/, "the plan terms are a card that is always open, with the locked rates under the facts (issue #690)");
+  assert.match(plan, /class="ds-review-block__title">Invoices &amp; Letter<\/h2>/, "Invoices & Letter is a card of its own");
+  assert.doesNotMatch(plan, /Proof &amp; Funds Received|ds-disclosure__title">(Plan terms|Invoices)</, "the proof card is in Needs action, and neither is a disclosure any more");
+  assert.match(zoneSlice(proof.html, "review-player", "review-activity"), /class="ds-review-block__title">Logins<\/h2>/);
+  assert.ok(waiting.html.indexOf(">Proofs &amp; Payments</h2>") > waiting.html.indexOf('id="review-payment"'), "with nothing to record the card sits in Payment");
   const activity = proof.html.slice(proof.html.lastIndexOf('<div class="ds-card-header">'));
   assert.match(activity, new RegExp(`^<div class="ds-card-header"><div class="ds-card-header__title"><h2 class="section-title">Activity history</h2><span class="ds-card-header__count">${proof.review.events.length}</span></div><div class="ds-card-header__actions"><a [^>]*>Export CSV</a>`));
   assert.ok(proof.html.indexOf('id="review-player"') < proof.html.indexOf(">Activity history<"), "the Activity history is last");

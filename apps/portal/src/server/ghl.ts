@@ -7,6 +7,7 @@ import { envValue } from "./runtime-env";
 import { matchFieldDefs, mapPlayerDetail } from "@/lib/players";
 import type { GhlContactUpdate } from "@/lib/player-edit";
 import type { FieldDefs, GhlContact, GhlField, GhlFilter, GhlPlayerDetail } from "@/lib/players";
+import type { GhlUser } from "./video-ghl-payload";
 
 const BASE = "https://services.leadconnectorhq.com", VERSION = "2021-07-28", FIELD_TTL_MS = 60 * 60 * 1000;
 /** Issue #334: GHL's own API host and version, for the pre-call CV download (`server/cv-import.ts`): the one other host-bound read, kept here with the API's own. */
@@ -15,8 +16,9 @@ export const GHL_API_HOST = new URL(BASE).hostname, GHL_API_VERSION = VERSION;
 /**
  * `readOnly` (the write gate, `ghlWriteGate`: GHL_READ_ONLY, plan 0055, and on staging the GHL sync switch, issue #329) makes `ghl()` skip every request that would change GHL;
  * reads still go through. `stagingWrites`: staging with the switch on, so each write that is sent is logged (`ghl_write_sent_staging`).
+ * `once` (issue #667): every request is tried once, never again on a timeout, a 429 or a 5xx, for work that must stay short and leaves a failure to a later run.
  */
-export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean; stagingWrites?: boolean };
+export type GhlConfig = { token: string; locationId: string; contactType: string; fetchImpl?: typeof fetch; baseUrl?: string; readOnly?: boolean; stagingWrites?: boolean; once?: boolean };
 
 /** Only a loopback address may replace the GHL API address (to point a local run at a stub); anything else is ignored. */
 export const localBaseUrl = (value: string | undefined) => (value && /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(value.trim()) ? value.trim() : undefined);
@@ -75,6 +77,7 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
   // Issue #329: staging with the GHL sync switch on writes to the production location, so each write sent is logged (method and path only, never the body).
   if (config.stagingWrites && !isGhlRead(method, path)) console.log(JSON.stringify({ event: "ghl_write_sent_staging", method, path: logPath(path) }));
   const call = config.fetchImpl ?? fetch;
+  if (config.once) retry = false;
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     try {
@@ -236,6 +239,8 @@ export type ContactInput = {
   phone?: string;
   /** Custom field values in GHL's input shape (`field_value`). */
   customFields?: { id: string; field_value: string | string[] }[];
+  /** Issue #696 (Assign): the contact type, and the Owner (a GHL user's ID). Each goes in a request of its own (src/server/video-ghl-writes.ts). */
+  type?: string; assignedTo?: string;
 };
 
 /**
@@ -279,6 +284,21 @@ export async function updateContact(config: GhlConfig, contactId: string, contac
 /** The Edit player modal's save (Player Detail): only the changed standard and custom fields. A null date of birth clears it. */
 export async function updatePlayerContact(config: GhlConfig, contactId: string, update: GhlContactUpdate) {
   await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, { method: "PUT", body: JSON.stringify(update) }, "GHL could not be updated, so nothing was saved. Try again.");
+}
+
+const USERS_TTL_MS = 5 * 60 * 1000;
+let usersCache: { at: number; locationId: string; users: GhlUser[] } | undefined;
+export function resetUsersCache() { usersCache = undefined; }
+/**
+ * Issue #696: the users of the GHL location (id and email only; nothing else leaves GHL's answer), cached for 5 minutes in this Worker so a run of Assigns reads the list once.
+ * A read, so it goes through the write gate. Needs the token's users.readonly scope: without it the answer is a GhlError (401 or 403) and the job retries.
+ */
+export async function getLocationUsers(config: GhlConfig): Promise<GhlUser[]> {
+  if (usersCache && usersCache.locationId === config.locationId && Date.now() - usersCache.at < USERS_TTL_MS) return usersCache.users;
+  const data = await ghl(config, `/users/?locationId=${encodeURIComponent(config.locationId)}`, {}, "The GHL users could not be loaded.") as { users?: { id?: string; email?: string }[] };
+  const users = (data.users ?? []).flatMap(user => (user?.id ? [{ id: user.id, email: user.email ?? "" }] : []));
+  usersCache = { at: Date.now(), locationId: config.locationId, users };
+  return users;
 }
 
 /** Delete a contact. Only used to undo a contact that an approval created when a later step failed. */

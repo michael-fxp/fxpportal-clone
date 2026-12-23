@@ -5,6 +5,7 @@ import { Alert, Button, Card, ConfirmModal, DataTable, EmptyState, StatusBadge }
 import { playerDateTime } from "@/lib/dates";
 import { failureMessage } from "@/lib/http";
 import { DELETION_STATUS_LABEL } from "@/lib/privacy";
+import { NavLink } from "./nav-link";
 import type { DeletionRequestRow } from "@/server/privacy";
 
 /** What the admin confirms before anonymising (issue #279). The dialog lists what goes and what stays, and that GHL is not changed. */
@@ -15,6 +16,8 @@ export const ANONYMISE_COPY = {
   kept: "Kept: payment amounts, invoices, payment proofs and every date.",
   ghl: "GHL is not changed: update or delete the contact there by hand.",
   confirm: "Anonymise player",
+  keptTitle: "Contacts left as is",
+  keptLine: "These contacts may belong to someone else, such as a parent or a sibling, so nothing on them was changed. Check each one in Player Detail and in GHL, and remove any of this player's data by hand:",
 } as const;
 
 /**
@@ -24,6 +27,18 @@ export const ANONYMISE_COPY = {
 export function PrivacyRequestsPage({ rows }: { rows: readonly DeletionRequestRow[] }) {
   const router = useRouter();
   return <PrivacyRequestsView rows={rows} onChanged={() => router.refresh()} />;
+}
+
+/**
+ * Issue #722: contacts on the player's registrations that are not provably theirs (a guardian or phone match), left as is. The admin checks each one by hand.
+ * Shown under the table, one per anonymised request, so it keeps the card's full width on a phone, where the table scrolls sideways.
+ */
+export function KeptContacts({ ids, requestedAt }: { ids: readonly string[]; requestedAt: string }) {
+  return (
+    <Alert tone="warning" title={`${ANONYMISE_COPY.keptTitle}: request of ${playerDateTime(requestedAt)}`}>
+      {ANONYMISE_COPY.keptLine} {ids.map((id, index) => <span key={id}>{index ? ", " : ""}<NavLink href={`/players/${encodeURIComponent(id)}`}>{id}</NavLink></span>)}
+    </Alert>
+  );
 }
 
 /** The list and the confirm dialog, without the router (rendered alone in tests). `onChanged` reloads the rows after an anonymise. */
@@ -67,6 +82,7 @@ export function PrivacyRequestsView({ rows, onChanged }: { rows: readonly Deleti
             </tbody>
           </DataTable>
         )}
+        {rows.filter(row => row.keptContacts.length > 0).map(row => <KeptContacts key={row.id} ids={row.keptContacts} requestedAt={row.requestedAt} />)}
       </Card>
       {target && <ConfirmModal open tone="danger" title={ANONYMISE_COPY.title} description={ANONYMISE_COPY.description} confirmLabel={ANONYMISE_COPY.confirm} busy={busy} error={error}
         onConfirm={() => void anonymise()} onClose={() => setTarget(null)}>

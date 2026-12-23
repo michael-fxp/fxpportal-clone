@@ -9,8 +9,9 @@
  * (src/server/password-redirect.ts); their pages are prerendered and cannot read the query or take a POST. Every response then gets its edge cache directive
  * (src/server/edge-cache.ts): Cloudflare's cache in front of this Worker (`cache` in wrangler.jsonc) keeps only the prerendered `/login`, `/reset-password` and
  * `/terms`, and answers them without running this Worker.
+ * Issue #716: a response that states its length (a download such as media.zip) is sent with it (src/server/stated-length.ts); OpenNext's stream loses it.
  * Not type-checked or linted with the app: `.open-next/worker.js` only exists after `opennextjs-cloudflare build`. Keep the logic in chat-gate.ts, edge-redirect.ts,
- * signed-out-redirect.ts, password-redirect.ts, edge-cache.ts and server-timing.ts, which are tested.
+ * signed-out-redirect.ts, password-redirect.ts, edge-cache.ts, stated-length.ts and server-timing.ts, which are tested.
  */
 // @ts-ignore `.open-next/worker.js` is generated at build time
 import { default as handler } from "./.open-next/worker.js";
@@ -20,12 +21,13 @@ import { edgeRedirect } from "./src/server/edge-redirect";
 import { formPostRedirect, passwordRedirect } from "./src/server/password-redirect";
 import { withServerTiming } from "./src/server/server-timing";
 import { signedOutRedirect } from "./src/server/signed-out-redirect";
+import { withStatedLength } from "./src/server/stated-length";
 
 export default {
   async fetch(request: Request, env: { CHAT?: Fetcher }, ctx: ExecutionContext): Promise<Response> {
     const response = edgeRedirect(request) ?? await withServerTiming(async () =>
       signedOutRedirect(request) ?? passwordRedirect(request) ?? formPostRedirect(request) ?? (await chatGate(request, env.CHAT, next => handler.fetch(next, env, ctx))) ?? handler.fetch(request, env, ctx));
-    return withEdgeCachePolicy(request, response);
+    return withStatedLength(request, withEdgeCachePolicy(request, response));
   },
 };
 

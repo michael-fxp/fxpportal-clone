@@ -15,7 +15,7 @@ export APP_URL=http://localhost:$port BUSINESS_TIME_ZONE=Asia/Manila GHL_READ_ON
   GHL_API_BASE=http://127.0.0.1:9 GHL_PRIVATE_TOKEN=$fake GHL_LOCATION_ID=local REQUIRED_CONTACT_TYPE=player GHL_PAGE_LIMIT=100 \
   SEARCH_ENGINE_TOKEN=$fake RESEND_API_KEY=$fake SYNC_CRON_SECRET=${SYNC_CRON_SECRET:-$fake} RESEND_MAIL_FROM=qa@localhost LETTER_MAIL_FROM=qa@localhost \
   BETTER_AUTH_SECRET=$(openssl rand -hex 32) BETTER_AUTH_API_KEY=$fake BETTER_AUTH_SENTINEL=off \
-  CV_FORM_URL=http://localhost:$port/ CV_GENERATOR_URL=http://localhost:$port/ CV_PHOTO_SIGNING_KEY=$(openssl rand -hex 32) \
+  CV_FORM_URL=http://localhost:$port/ \
   ZOHO_BOOKS_ENABLED=false AIRWALLEX_CLIENT_ID=$fake AIRWALLEX_API_KEY=$fake AIRWALLEX_WEBHOOK_SECRET=$fake \
   DEFAULT_INVITE_PASSWORD=$fake SUPPORT_CONTACT=qa@localhost CHAT_SIGNING_KEY=$(openssl rand -hex 32) MESSAGES_V2=false NEXT_TELEMETRY_DISABLED=1 CI=1 PORT=$port
 exec pnpm dev </dev/null

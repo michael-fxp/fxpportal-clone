@@ -98,6 +98,12 @@ export async function storedProfile(config: GhlConfig, database: D1Database, con
 }
 
 /**
+ * Issue #702: the profile from the D1 copy only (`storedProfile` with `d1Only`), for the Shortlist form's staff view and the grandfathering job: undefined with no copy or no stored
+ * field list. Never GHL, so the GHL config `storedProfile` takes is never read here.
+ */
+export const copiedProfile = (database: D1Database, contactId: string) => storedProfile(undefined as unknown as GhlConfig, database, contactId, { d1Only: true });
+
+/**
  * The profile Player Detail and Home show (decisions 2, 4 and 5): the D1 copy when there is one, with no GHL call; else GHL live, as before plan 0084, and nothing
  * is stored. Undefined when neither has the player.
  */

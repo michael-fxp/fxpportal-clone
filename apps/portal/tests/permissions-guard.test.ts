@@ -27,6 +27,7 @@ const ALLOWED: { file: string; line: string; reason: string }[] = [
   { file: "src/lib/hubs.ts", line: 'return role === "admin" ? [...HUB_KEYS]', reason: "which hubs a role stores (effectiveHubs)" },
   { file: "src/lib/hubs.ts", line: 'if (role === "closer" || role === "player" || role === "parent" || role === "partner") return [];', reason: "validating the hubs of an account being saved (validateHubs)" },
   { file: "src/lib/hubs.ts", line: 'if (role === "admin") return [...HUB_KEYS];', reason: "validating the hubs of an account being saved (validateHubs)" },
+  { file: "src/lib/hubs.ts", line: 'if (role !== "staff") return [];', reason: "issue #698: only a staff member's sidebar card shows hub badges (hubBadges), a display rule, not an access check" },
   { file: "src/lib/player-approver-migration.ts", line: 'account.role !== "admin"', reason: "the role of the account a one-off migration would flag, not the session" },
   { file: "src/server/account-auth.ts", line: "(MANAGED_ROLES as readonly string[]).includes(body.role)", reason: "validates the role an admin picks for an account (input), not who may act" },
   { file: "src/server/account-auth.ts", line: 'token.role === "player"', reason: "the role an invite token was issued for picks the landing page" },

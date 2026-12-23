@@ -7,6 +7,10 @@ import { clearLocalPlayerSql, listAdminVideos, listEditingVideos, localPlayerSql
 import { resolveOwnContact } from "../src/server/own-contact";
 import { GET as card, POST as submit } from "../src/app/api/player/video/route";
 import { POST as decide } from "../src/app/api/player/video/decision/route";
+import { PUT as saveYoutubeLink } from "../src/app/api/player/video/youtube/route";
+import { postEntries } from "../src/server/payments-ledger";
+import type { NewEntry } from "../src/server/payments-ledger";
+import { adminShortlist, contactYoutube } from "../src/server/shortlist";
 import { POST as watchGuide } from "../src/app/api/player/video/filming-guide/route";
 import { GUIDE_REQUIRED } from "../src/lib/filming-guide";
 import { POST as assign } from "../src/app/api/videos/[id]/assign/route";
@@ -21,6 +25,7 @@ import { GET as adminBoard } from "../src/app/api/videos/route";
 import type { AdminVideo, PlayerVideoCardData } from "../src/lib/video";
 import { ghlStubAnswer } from "../scripts/verify/ghl-read-stub-answer";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
+import { attachItems } from "./video-items";
 
 /*
  * The player's side of plan 0076 through the real route handlers, with real session cookies from a local D1. GHL is a stub on the loopback address, answered by a fake global fetch.
@@ -49,12 +54,15 @@ test.before(() => {
 });
 test.after(() => { globalThis.fetch = realFetch; });
 
+let current: D1Database;
 async function run<T>(body: (database: D1Database) => Promise<T>) {
   const { proxy, database, files } = await openPortalDb();
+  current = database;
   const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
-  global[CONTEXT] = { env: { ...ENV, DB: database, PORTAL_FILES: files }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
+  const deferred: Promise<unknown>[] = [];
+  global[CONTEXT] = { env: { ...ENV, DB: database, PORTAL_FILES: files }, cf: {}, ctx: { waitUntil: (work: Promise<unknown>) => { deferred.push(work); }, passThroughOnException: () => undefined } };
   resetFieldCache(); requests.length = 0;
-  try { return await body(database); } finally { global[CONTEXT] = previous; await proxy.dispose(); }
+  try { return await body(database); } finally { await Promise.allSettled(deferred); global[CONTEXT] = previous; await proxy.dispose(); }
 }
 async function signedIn(database: D1Database, id: string, role: string, hubs: string[] = []) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)")
@@ -86,13 +94,17 @@ const decision = (cookie: string, body: unknown, origin = ORIGIN) => decide(requ
 const read = async (cookie: string) => await (await card(request("/api/player/video", { cookie }))).json() as PlayerVideoCardData;
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const STAFF = { review, assign, check, start, final };
-const staff = (action: keyof typeof STAFF, id: string, cookie: string, body: unknown = {}) => STAFF[action](request(`/api/videos/${id}/${action}`, { method: "POST", cookie, body }), params(id));
+/** Since issue #699 a send for final check needs all 5 items; the editor's final video and CapCut come in the body, the three others are attached here, as the editor would have uploaded them. */
+async function staff(action: keyof typeof STAFF, id: string, cookie: string, body: unknown = {}) {
+  if (action === "final" && typeof body === "object" && body && "finalUrl" in body) await attachItems(current, id);
+  return STAFF[action](request(`/api/videos/${id}/${action}`, { method: "POST", cookie, body }), params(id));
+}
 const errorOf = async (response: Response) => (await response.json() as { error: string }).error;
 const rowOf = async (database: D1Database, contactId: string) => database.prepare("SELECT id, status, revision_count, missing_files_note, approved_at, cv_url FROM player_videos WHERE ghl_contact_id = ?").bind(contactId).first<{ id: string; status: string; revision_count: number; missing_files_note: string | null; approved_at: string | null; cv_url: string | null }>();
 const eventsOf = async (database: D1Database, id: string) => (await database.prepare("SELECT from_status, to_status, actor_id FROM player_video_events WHERE video_id = ? ORDER BY created_at, rowid").bind(id).all<{ from_status: string | null; to_status: string; actor_id: string }>()).results;
 const count = async (database: D1Database, sql: string) => (await database.prepare(`SELECT COUNT(*) AS n FROM ${sql}`).first<{ n: number }>())!.n;
 const snapshot = async (database: D1Database) => JSON.stringify([(await database.prepare("SELECT * FROM player_videos ORDER BY id").all()).results, (await database.prepare("SELECT id FROM player_video_files ORDER BY id").all()).results, await count(database, "player_video_events")]);
-/** Nothing went to GHL except reads, and nothing anywhere else. */
+/** Nothing went to GHL except reads, and nothing anywhere else. The Assign job (issue #696) writes only in production, so a local run skips it; its writes are proved in video-round-robin-696.test.ts. */
 function assertOnlyGhlReads() {
   assert.deepEqual(requests.filter(call => call.method !== "GET"), [], "no GHL write");
   assert.deepEqual(requests.filter(call => !call.url.startsWith(STUB)), [], "no Resend call or any other host");
@@ -134,11 +146,12 @@ test("a full player run across the three boards: submit, missing files, correct,
     await staff("start", row.id, carla);
     await staff("final", row.id, carla, { finalUrl: "https://example.com/final-1.mp4", capcutUrl: "https://example.com/capcut" });
     seen = await read(pia);
-    assert.ok(seen.state === "video" && seen.video.status === "final_review" && seen.video.finalUrl === "", "a link the admin has not checked stays hidden");
+    assert.ok(seen.state === "video" && seen.video.status === "final_review" && seen.video.finalUrl === "" && !seen.video.deliverables, "a link the admin has not checked stays hidden, and so do the other four items (issue #699)");
     await staff("check", row.id, admin, { decision: "pass" });
     seen = await read(pia);
     assert.ok(seen.state === "video" && seen.video.finalUrl === "https://example.com/final-1.mp4" && seen.video.revisionsLeft === 3);
-    assert.ok(!JSON.stringify(seen).includes("capcut") && !JSON.stringify(seen).includes(row.id) && !JSON.stringify(seen).includes("carla"), "no CapCut link, video ID or editor reaches the player");
+    assert.deepEqual(seen.video.deliverables?.map(item => item.item), ["final", "capcut", "ig_reel", "ig_thumbnail", "yt_cover"], "issue #699: from Player Review on the player sees all 5 items");
+    assert.ok(!JSON.stringify(seen).includes(row.id) && !JSON.stringify(seen).includes("carla"), "no video ID or editor reaches the player");
 
     assert.equal((await decision(pia, { decision: "revise", note: "  " })).status, 400, "a revision needs a note");
     assert.equal((await decision(pia, { decision: "revise", note: "Trim the intro" })).status, 200);
@@ -631,5 +644,60 @@ test("issue #228: clip links are YouTube only on the server; photo links keep an
     const revision = await decision(ola, { decision: "revise", note: "Add this", clips: [{ url: "https://vimeo.com/123", title: "Goal" }] });
     assert.equal(revision.status, 400);
     assert.match(await errorOf(revision), /YouTube link/);
+  });
+});
+
+/**
+ * Issue #701: the YouTube step after the player approves the video. It is on the card only once the video is Done and `shortlist_v1` is on; the link is the confirmation (the route refuses anything
+ * that is not a YouTube video link); once it is saved the card says where the player goes by payment: the settle date for a balance, the Shortlist form's coming-soon card for paid in full.
+ */
+test("issue #701: the YouTube step shows only once the video is approved and shortlist_v1 is on; the saved link opens the step that follows by payment", async () => {
+  await run(async database => {
+    const { admin, carla } = await staffSide(database), pia = await player(database, "pia");
+    const setting = (value: string) => database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(value, "2026-12-01T00:00:00.000Z").run();
+    const youtubeOf = async () => { const seen = await read(pia); assert.equal(seen.state, "video"); return seen.state === "video" ? seen.youtube : undefined; };
+    const link = (url: unknown) => saveYoutubeLink(request("/api/player/video/youtube", { method: "PUT", cookie: pia, body: { url } }));
+    await setting("on");
+    assert.equal((await send(pia)).status, 200);
+    const row = (await rowOf(database, "c-pia"))!;
+    assert.equal(await youtubeOf(), undefined, "submitted: no step yet");
+    await toPlayerReview(row.id, admin, carla);
+    assert.equal(await youtubeOf(), undefined, "in Player Review, not approved: no step yet");
+    assert.equal((await link("https://youtu.be/dQw4w9WgXcQ")).status, 409, "and no link can be saved yet");
+    assert.equal((await decision(pia, { decision: "approve" })).status, 200);
+
+    await setting("off");
+    assert.equal(await youtubeOf(), undefined, "approved with the setting off: today's card");
+    assert.equal((await link("https://youtu.be/dQw4w9WgXcQ")).status, 404);
+    await setting("on");
+    assert.deepEqual(await youtubeOf(), { url: "" }, "approved with the setting on: the step, with no link and nothing after it");
+    const seen = await read(pia);
+    assert.ok(seen.state === "video" && seen.video.deliverables?.map(item => item.item).sort().join() === "capcut,final,ig_reel,ig_thumbnail,yt_cover", "the files for YouTube are on the card");
+
+    for (const bad of ["", "not a link", "https://vimeo.com/123", "https://www.youtube.com/channel/UCabcdefghijklmnopqrstu", "http://www.youtube.com/watch?v=dQw4w9WgXcQ", 42]) {
+      const refused = await link(bad);
+      assert.equal(refused.status, 400, String(bad));
+      assert.equal(await errorOf(refused), "Use the link of your highlights video on YouTube");
+    }
+    assert.equal(await count(database, "player_video_youtube"), 0, "nothing saved by a refused link");
+    for (const good of ["https://youtu.be/dQw4w9WgXcQ?si=abc", "https://www.youtube.com/shorts/dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5s"]) {
+      assert.equal((await link(good)).status, 200, good);
+      assert.deepEqual(await youtubeOf(), { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }, "paid status unknown (no price): saved, nothing follows");
+    }
+    assert.equal(await count(database, "plan_events WHERE kind = 'youtube_link_set'"), 3, "each save is logged on the registration");
+    assert.equal(await contactYoutube(database, "c-pia"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "staff read it where issue #297 shows it: the Players table");
+    assert.equal((await adminShortlist({ database }, "c-pia"))?.youtubeUrl, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "and Player Detail's Shortlist card");
+
+    // A balance: the settle date follows, with the amount left.
+    const entry = (entryId: string, type: NewEntry["type"], amountMinor: number, relatedEntryId?: string): NewEntry => ({
+      entryId, type, submissionId: "s-pia", currency: "EUR", amountMinor, actorUserId: "boss", at: "2026-12-02T10:00:00.000Z", ...(relatedEntryId ? { relatedEntryId } : {}), ...(type === "price" ? {} : { paidOn: "2026-12-02" }),
+    });
+    await postEntries(database, [entry("price", "price", 120000), entry("pay1", "payment_reported", 40000), entry("ver1", "payment_verified", 40000, "pay1")]);
+    const owing = await youtubeOf();
+    assert.ok(owing?.next?.kind === "settle" && owing.next.owingMinor === 80000 && owing.next.card.canSet, "a balance of 800: the settle date is asked");
+    // Paid in full: the Shortlist form is coming.
+    await postEntries(database, [entry("pay2", "payment_reported", 80000), entry("ver2", "payment_verified", 80000, "pay2")]);
+    assert.deepEqual((await youtubeOf())?.next, { kind: "shortlist", form: null });
+    assertOnlyGhlReads();
   });
 });

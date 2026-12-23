@@ -4,6 +4,7 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AIRWALLEX_WEB_LIVE, AIRWALLEX_WEB_SANDBOX, BALANCE_LINK_TEXT, CONVERSION_LINK_TEXT, airwallexBalanceUrl, airwallexConversionUrl, airwallexWeb } from "../src/lib/airwallex-links";
+import { ConfirmProvider } from "@fxp/design-system";
 import { PaymentTaskList } from "../src/components/payment-task-list";
 import { EvidenceEvent } from "../src/components/payment-plan-review";
 import type { PaymentTaskView } from "../src/server/payment-tasks";
@@ -53,7 +54,7 @@ const task = (patch: Partial<PaymentTaskView>): PaymentTaskView => ({
   outcomeLabel: null, reason: null, createdAt: "2026-12-07T01:00:00.000Z", doneAt: null, doneBy: null, depositId: "dep-1", bankReference: "FXP-QAPRUF", payerName: "Ana Lima", note: null,
   request: null, ...patch,
 });
-const list = (tasks: PaymentTaskView[], airwallex = production) => renderToStaticMarkup(createElement(PaymentTaskList, { tasks, approver: false, onAnswer: () => undefined, airwallex }));
+const list = (tasks: PaymentTaskView[], airwallex = production) => renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentTaskList, { tasks, approver: false, onAnswer: () => undefined, airwallex })));
 
 test("#448 an Airwallex convert task, open or done, links to the balance of its currency in a new tab", () => {
   for (const shown of [task({}), task({ status: "done", outcome: "converted", outcomeLabel: "EUR amount entered", doneAt: "2026-12-07T02:00:00.000Z", eurRecorded: "€2,494.00", eurMinor: 249400 })]) {
@@ -69,7 +70,7 @@ test("#448 an Airwallex convert task, open or done, links to the balance of its 
 test("#448 a Revolut convert task, another task kind or no web app shows no Airwallex link", () => {
   assert.doesNotMatch(list([task({ depositId: null })]), /airwallex\.com/);
   assert.doesNotMatch(list([task({ kind: "short_payment", kindLabel: "Short payment" })]), /airwallex\.com/);
-  assert.doesNotMatch(renderToStaticMarkup(createElement(PaymentTaskList, { tasks: [task({})], approver: false, onAnswer: () => undefined })), /airwallex\.com/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(PaymentTaskList, { tasks: [task({})], approver: false, onAnswer: () => undefined }))), /airwallex\.com/);
 });
 
 const payment = (detail: Record<string, unknown>) => ({ at: "2026-12-07T01:00:00.000Z", kind: "airwallex_payment", detail });

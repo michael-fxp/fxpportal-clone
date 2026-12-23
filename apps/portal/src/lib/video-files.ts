@@ -57,24 +57,53 @@ export type FootageUpload = { id: string; url: string; kind: FootageKind };
 export const ONE_MINUTE = 60;
 
 /**
- * The editor's files (plan 0094): the final video (MP4, MOV or WebM up to 2 GB) and the CapCut project as a zip (up to 500 MB), sent in 50 MB parts through R2 multipart,
- * because a Workers request body stops at 100 MB. They live under `videos/<contact id>/edits/`, outside the player's own folder, and share the footage file route.
+ * The editor's files (plan 0094, issue #699): five items, each sent in 50 MB parts through R2 multipart, because a Workers request body stops at 100 MB. They live under
+ * `videos/<contact id>/edits/`, outside the player's own folder, and share the footage file route. `EDIT_RULES` is the one table of what each item takes: its types and its size limit.
+ * WebM is no longer taken for a new final video (issue #699); a WebM final uploaded before stays valid.
  */
-export type EditKind = "final" | "capcut";
-export const MAX_FINAL_BYTES = 2 * 1024 ** 3, MAX_CAPCUT_BYTES = 500 * 1024 ** 2;
+export type EditKind = "final" | "capcut" | "ig_reel" | "ig_thumbnail" | "yt_cover";
+export const EDIT_KINDS: readonly EditKind[] = ["final", "capcut", "ig_reel", "ig_thumbnail", "yt_cover"];
+export const isEditKind = (value: unknown): value is EditKind => EDIT_KINDS.some(kind => kind === value);
+type EditRule = { exts: readonly string[]; max: number; /** Plain words for a refusal: "Choose a final video up to 2 GB." */ noun: string; typeMessage: string };
+export const MAX_FINAL_BYTES = 2 * 1024 ** 3, MAX_CAPCUT_BYTES = 500 * 1024 ** 2, MAX_REEL_BYTES = 1024 ** 3, MAX_IMAGE_ITEM_BYTES = 20 * 1024 ** 2;
+const EDIT_RULES: Record<EditKind, EditRule> = {
+  final: { exts: ["mp4", "mov"], max: MAX_FINAL_BYTES, noun: "a final video", typeMessage: "Choose an MP4 or MOV video. WebM is not accepted for a new final video." },
+  capcut: { exts: ["zip"], max: MAX_CAPCUT_BYTES, noun: "a CapCut ZIP file", typeMessage: "Choose a ZIP file of the CapCut project, or paste its link." },
+  ig_reel: { exts: ["mp4", "mov"], max: MAX_REEL_BYTES, noun: "an IG Reel", typeMessage: "Choose an MP4 or MOV video." },
+  ig_thumbnail: { exts: ["png", "jpg"], max: MAX_IMAGE_ITEM_BYTES, noun: "an IG Thumbnail", typeMessage: "Choose a PNG or JPG image." },
+  yt_cover: { exts: ["png", "jpg"], max: MAX_IMAGE_ITEM_BYTES, noun: "a YouTube Cover", typeMessage: "Choose a PNG or JPG image." },
+};
 export const PART_BYTES = 50 * 1024 ** 2;
 export const ZIP_TYPE = { mime: "application/zip", ext: "zip" } as const;
-export const maxEditBytes = (kind: EditKind) => (kind === "final" ? MAX_FINAL_BYTES : MAX_CAPCUT_BYTES);
+export const maxEditBytes = (kind: EditKind) => EDIT_RULES[kind].max;
 export const maxParts = (kind: EditKind) => Math.ceil(maxEditBytes(kind) / PART_BYTES);
 export const partCount = (size: number) => Math.max(1, Math.ceil(size / PART_BYTES));
-export const FINAL_ACCEPT = CLIP_ACCEPT + ",.mp4,.mov,.webm", CAPCUT_ACCEPT = "application/zip,application/x-zip-compressed,.zip";
-export const FINAL_TYPE_LABEL = CLIP_TYPE_LABEL, CAPCUT_TYPE_LABEL = "ZIP file";
-/** The type of an editor's file from its name's extension, or undefined when the kind does not take it. */
+/** The extensions an item takes, such as ["mp4", "mov"]. */
+export const editExts = (kind: EditKind): readonly string[] => EDIT_RULES[kind].exts;
+/** A size limit in words: "2 GB", "500 MB", "20 MB". */
+export const sizeLimitText = (bytes: number) => (bytes >= 1024 ** 3 ? `${bytes / 1024 ** 3} GB` : `${Math.round(bytes / 1024 ** 2)} MB`);
+const EXT_MIME: Record<string, string> = { mp4: "video/mp4", mov: "video/quicktime", zip: ZIP_TYPE.mime, png: "image/png", jpg: "image/jpeg" };
+const EXT_ACCEPT: Record<string, string> = { mp4: "video/mp4,.mp4", mov: "video/quicktime,.mov", zip: "application/zip,application/x-zip-compressed,.zip", png: "image/png,.png", jpg: "image/jpeg,.jpg,.jpeg" };
+/** The `accept` list of a file input for this item. */
+export const editAccept = (kind: EditKind) => EDIT_RULES[kind].exts.map(ext => EXT_ACCEPT[ext]).join(",");
+export const FINAL_ACCEPT = editAccept("final"), CAPCUT_ACCEPT = editAccept("capcut");
+export const FINAL_TYPE_LABEL = "MP4 or MOV video file", CAPCUT_TYPE_LABEL = "ZIP file";
+/** The type of an editor's file from its name's extension (`.jpeg` is a JPG), or undefined when the item does not take it. */
 export function editType(kind: EditKind, name: string): { mime: string; ext: string } | undefined {
-  const ext = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
-  if (kind === "capcut") return ext === "zip" ? ZIP_TYPE : undefined;
-  return FOOTAGE_TYPES.find(type => type.kind === "clip" && type.ext === ext);
+  const raw = name.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1], ext = raw === "jpeg" ? "jpg" : raw;
+  return ext && EDIT_RULES[kind].exts.includes(ext) ? { mime: EXT_MIME[ext], ext } : undefined;
 }
+/** "Choose a final video up to 2 GB." */
+export const editTooLarge = (kind: EditKind) => `Choose ${EDIT_RULES[kind].noun} up to ${sizeLimitText(EDIT_RULES[kind].max)}.`;
+/** Why this file may not be sent for this item, before anything is stored: a wrong type (415) or over the limit (413); null when it fits. The browser and the server share it, so the words cannot drift. */
+export function editRefusal(kind: EditKind, file: { name: string; size: number }): { status: 415 | 413; message: string } | null {
+  const rule = EDIT_RULES[kind];
+  if (!editType(kind, file.name)) return { status: 415, message: rule.typeMessage };
+  if (file.size > rule.max) return { status: 413, message: editTooLarge(kind) };
+  return null;
+}
+/** The items an uploaded file's extension can belong to: a .zip is the CapCut project, an MP4 or MOV the final video or the IG Reel, a PNG or JPG a thumbnail or a cover. WebM and WebP take none. */
+export const editKindsOfId = (id: string): readonly EditKind[] => { const ext = id.split(".").pop() ?? ""; return EDIT_KINDS.filter(kind => EDIT_RULES[kind].exts.includes(ext)); };
 /** A zip starts with a local file header, `PK 03 04`. */
 export const zipMatches = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 export const editKey = (contactId: string, id: string) => `videos/${contactId}/edits/${id}`;

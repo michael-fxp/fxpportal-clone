@@ -2,7 +2,9 @@ import { can } from "./permissions";
 import { z } from "zod";
 import type { KanbanColumnData } from "@fxp/design-system";
 import { CV_OWN_FILE } from "./cv";
-import { ONE_MINUTE, footageIdOf, kindOfId } from "./video-files";
+import { ONE_MINUTE, editKindsOfId, footageIdOf, kindOfId } from "./video-files";
+import { DELIVERABLE_ITEMS, DELIVERABLE_SPECS, deliverableLabel } from "./video-deliverables";
+import type { Deliverable, DeliverableItem } from "./video-deliverables";
 import type { PlayerCv } from "./cv";
 import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
@@ -10,6 +12,7 @@ import { normalizePositions } from "./field-lists";
 import type { Player } from "./players";
 import { YOUTUBE_CLIP_ERROR, isYoutubeClipLink } from "./filming-guide";
 import type { FilmingGuideGate, FilmingGuideStatus } from "./filming-guide";
+import type { YoutubeNext } from "./shortlist";
 
 /**
  * The Video Highlights rules (plan 0076), pure so every move can be tested. `nextStatus` holds every move and the limit of 3, including the player's moves.
@@ -70,6 +73,8 @@ export function nextStatus(video: VideoState, action: VideoAction, actor: VideoA
   return { ok: true, status: move.to, revisionCount: video.revisionCount };
 }
 
+/** Issue #699: the steps where the editor's items can be added, replaced and removed: the editor is working on the video. In later steps the items are read only. */
+export const ITEM_STATUSES: readonly VideoStatus[] = ["editing", "revision"];
 /** A CapCut link can be saved without moving the video from the moment editing starts until the player approves (the 3-day rule of PR C asks for it during Player Review). */
 export const CAPCUT_STATUSES: readonly VideoStatus[] = ["editing", "revision", "final_review", "player_review"];
 
@@ -81,7 +86,7 @@ export const canManageVideos = (user: VideoViewer) => usable(user) && can(user, 
 export const canUseEditingBoard = (user: VideoViewer) => usable(user) && can(user, "videos.edit");
 
 /** One clip of a submission (issue #88): a link or an uploaded file's portal link, its title and timestamps, and the length the browser read from an uploaded file (null for a link). */
-export type VideoClip = { url: string; title: string; timestamps: string; durationSeconds: number | null };
+export type VideoClip = { url: string; title: string; timestamps: string; durationSeconds: number | null; };
 
 /** A card as the admin board sees it. */
 export type AdminVideo = {
@@ -90,15 +95,21 @@ export type AdminVideo = {
   /** Issue #367: the player's suggested label and its decision. Admin only. */
   labelSuggestion?: LabelSuggestion | null;
   photos: string[]; clips: VideoClip[]; finalUrl: string; capcutUrl: string;
+  /** Issue #697: the original file name of each uploaded photo and clip (same order as `photos` and `clips`), "" for a link or a file sent before names were kept. */
+  photoNames: string[]; clipNames: string[];
+  /** Issue #699: the editor's attached items, newest of each, in the order of `DELIVERABLE_ITEMS`. */
+  deliverables: Deliverable[];
   /** Issue #490: new footage from a live player (`player_videos.is_update`): the card's "Update" badge. */
   update?: true;
   /** Issue #366: the player's first funds are not confirmed yet: Send to editor reads "Waiting for funds" and the server refuses it. */
   waitingForFunds?: boolean;
+  /** Issue #696: "Owner not set in GHL: no GHL user for <editor email>", while no GHL user has the assigned editor's email. Admin only: it names the editor's email. */
+  ownerWarning?: string;
   /** Issue #228: when the player watched the filming guide, or that they did not, or that the gate is off. Admin only. */
   filmingGuide?: FilmingGuideStatus;
 };
 /** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
-export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion" | "filmingGuide">;
+export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion" | "filmingGuide" | "ownerWarning">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
 /** Issue #490: `doneBefore` when an older video is done or the newest is new footage from a live player (the video step stays done; `videoPhase`). */
@@ -151,7 +162,8 @@ export const PLAYER_EDITABLE: readonly VideoStatus[] = ["uploaded", "files_missi
 export type PlayerRevisionState = "with_editor" | "returned" | "approved";
 export type PlayerRevision = { number: number; requestedAt: string; note: string; clips: { title: string; url: string }[]; state: PlayerRevisionState };
 export const PLAYER_REVISION_STATE_LABEL: Record<PlayerRevisionState, string> = { approved: "Approved", returned: "Sent back to you", with_editor: "With the editor" };
-export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; /** Issue #367: the player's own suggestion and where it stands; no staff name. */ labelSuggestion?: LabelSuggestion | null; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string; revisions: PlayerRevision[]; /** Issue #163: only while the player may still withdraw it; the video's ID is not sent otherwise. */ id?: string; canWithdraw?: boolean };
+export type PlayerDeliverable = Pick<Deliverable, "item" | "url" | "fileName">;
+export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; /** Issue #367: the player's own suggestion and where it stands; no staff name. */ labelSuggestion?: LabelSuggestion | null; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string; /** Issue #699: the editor's items (final video, CapCut, IG Reel, IG Thumbnail, YouTube Cover), only from Player Review on. */ deliverables?: PlayerDeliverable[]; revisions: PlayerRevision[]; /** Issue #163: only while the player may still withdraw it; the video's ID is not sent otherwise. */ id?: string; canWithdraw?: boolean };
 /** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
 export type PlayerVideoCardData =
   | { state: "not_ready" }
@@ -164,7 +176,7 @@ export type PlayerVideoCardData =
    * Issue #297: `youtube` once the video is done and `shortlist_v1` is on: the player's YouTube link ("" until they add it).
    * Issue #455 PR 4: with no saved link, `prefill` is the application's Youtube Link (normalised) and `invalid` marks one that is not a YouTube video link.
    */
-  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string; prefill?: string; invalid?: true }; label?: string };
+  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string; prefill?: string; invalid?: true; /** Issue #701: once the link is saved, where the player goes next (see `YoutubeNext`). */ next?: YoutubeNext }; label?: string };
 
 /**
  * The player's own board on their Home (plan 0091), read only: the player's steps in flow order, titled from `PLAYER_VIDEO_LABEL` so the board and the badge never disagree.
@@ -251,16 +263,27 @@ export const checkSchema = z.discriminatedUnion("decision", [
   z.strictObject({ decision: z.literal("pass") }),
   z.strictObject({ decision: z.literal("return"), note: note("what the editor should change") }),
 ]);
-/** An editor's item (plan 0094): the portal link of a file uploaded for this kind, or a full http(s) link. Which video the file belongs to is checked on the server when it is stored. */
-const edited = (name: string, kind: "clip" | "capcut") => z.string().max(2000, `${name} is too long.`).trim()
-  .refine(value => { const id = footageIdOf(value); return id ? kindOfId(id) === kind : !!safeUrl(value); }, `${name} ${LINK_PROBLEM}.`)
-  .transform(value => (footageIdOf(value) ? value : safeUrl(value)));
 /**
- * A final video (an upload or a link) moves the video to Final Check, with a CapCut zip or link; the CapCut item is required unless the video already has one (checked in `submitFinal`).
- * A CapCut item alone is saved without a move and replaces the one before.
+ * An editor's item (plan 0094, issue #699): the portal link of a file uploaded for this item (its extension must be one the item takes), or, where the item allows a link (the final video
+ * and CapCut), a full http(s) link. Which video the file belongs to, its type and its size are checked on the server when it is stored.
  */
-export const finalSchema = z.strictObject({ finalUrl: edited("The final video link", "clip").optional(), capcutUrl: edited("The CapCut link", "capcut").optional() }).refine(value => value.finalUrl || value.capcutUrl, "Add the final video.");
-export const CAPCUT_REQUIRED = "Add the CapCut file or link.";
+export const itemUrlSchema = (item: DeliverableItem) => z.string().max(2000, `The ${deliverableLabel(item)} link is too long.`).trim()
+  .superRefine((value, context) => {
+    const label = deliverableLabel(item), id = footageIdOf(value);
+    if (id) { if (!editKindsOfId(id).includes(item)) context.addIssue({ code: "custom", message: `This file is not a valid ${label}.` }); return; }
+    if (!DELIVERABLE_SPECS[item].link) { context.addIssue({ code: "custom", message: `The ${label} must be an uploaded file, not a link.` }); return; }
+    if (!safeUrl(value)) context.addIssue({ code: "custom", message: `The ${label} link ${LINK_PROBLEM}.` });
+  })
+  .transform(value => (footageIdOf(value) ? value : safeUrl(value)));
+/** The body of an item's save: `PUT /api/videos/<id>/items/<item>`. */
+export const itemSchema = (item: DeliverableItem) => z.strictObject({ url: itemUrlSchema(item) });
+/** The route's `<item>` segment, or undefined for any other text. */
+export const deliverableItemOf = (value: string): DeliverableItem | undefined => DELIVERABLE_ITEMS.find(item => item === value);
+/**
+ * Send for final check (issue #699): `{}` sends the items already attached, and the server refuses it with 409 until all 5 are there. A body with a final video link (an upload or a link) and
+ * a CapCut item saves them in the same move, as before the items were saved one by one; a CapCut item alone is saved without a move and replaces the one before.
+ */
+export const finalSchema = z.strictObject({ finalUrl: itemUrlSchema("final").optional(), capcutUrl: itemUrlSchema("capcut").optional() });
 export const editFileSchema = z.strictObject({ size: z.number().int().positive("Choose a file that is not empty."), name: z.string().trim().min(1).max(300) });
 export const completeSchema = z.strictObject({
   uploadId: z.string().min(1).max(2000), size: z.number().int().positive(),

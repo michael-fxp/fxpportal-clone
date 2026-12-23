@@ -12,10 +12,12 @@ import { EXTRA_CLIPS_MAX } from "@/lib/market";
 import type { LabelState, PlayerRevision, PlayerRevisionState, PlayerVideo, PlayerVideoCardData, VideoClip, VideoStatus } from "@/lib/video";
 import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
+import { DeliveredFiles } from "./editor-deliverables";
+import { youtubeFiles } from "@/lib/video-deliverables";
 import { FootageStrip, footageKind } from "./video-card-modal";
 import { WithdrawButton } from "./withdraw-button";
 import { useJourneyLive } from "./journey-live";
-import { YoutubeLinkField } from "./youtube-link-field";
+import { YoutubeStep } from "./youtube-step";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 import { FILMING_GUIDE_PATH, GUIDE_CAPTION, GUIDE_LOCKED_NOTE, GUIDE_RULES, GUIDE_TICK, GUIDE_TICK_FAILED, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState } from "@/lib/filming-guide";
 import type { FilmingGuideGate } from "@/lib/filming-guide";
@@ -94,6 +96,8 @@ function sendFile(file: File, onProgress: (percent: number) => void, track: (xhr
     track(xhr);
     xhr.open("POST", UPLOAD_PATH);
     xhr.setRequestHeader("content-type", file.type);
+    // Issue #697: the file's own name, so the editor's Download all can keep it. Percent-encoded: a header holds no other characters.
+    if (file.name) xhr.setRequestHeader("x-file-name", encodeURIComponent(file.name).slice(0, 600));
     xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
     xhr.onload = () => {
       let body: { error?: string } & Partial<FootageUpload> = {};
@@ -340,7 +344,7 @@ const GUIDE_ICONS = { best: "star", label: "t-shirt", youtube: "youtube-logo" } 
 function useFilmingGuide(gate: FilmingGuideGate | undefined) {
   const [watchedAt, setWatchedAt] = useState(gate?.watchedAt ?? null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const state = filmingGuideState(gate ? { videoUrl: gate.videoUrl, watchedAt } : null);
-  async function confirm() {
+  async function markWatched() {
     if (busy) return;
     setBusy(true); setError("");
     try {
@@ -351,7 +355,7 @@ function useFilmingGuide(gate: FilmingGuideGate | undefined) {
     } catch { setError(GUIDE_TICK_FAILED); }
     finally { setBusy(false); }
   }
-  return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={busy} error={error} onConfirm={() => void confirm()} /> : null };
+  return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={busy} error={error} onConfirm={() => void markWatched()} /> : null };
 }
 
 /** The gate's markup (pure, for the markup tests): screen 06's title, video, numbered rules and tick, then the written steps. The step's eyebrow and step bar are the wizard's own header. */
@@ -682,7 +686,7 @@ export function RevisionHistory({ revisions }: { revisions: PlayerRevision[] }) 
   );
 }
 
-/** The modal's body for the card: a portal video at its status, or a GHL video link (`complete`). Only what the server sent: no ID, editor, CapCut link or staff note exists here. */
+/** The modal's body for the card: a portal video at its status, or a GHL video link (`complete`). Only what the server sent: no ID, editor or staff note exists here; the editor's files only from Player Review on (issue #699). */
 export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: PlayerVideoCardData; onDone: () => void; /** On Home: the footage form keeps its part in `?part=`. */ partInUrl?: boolean }) {
   if (card.state === "complete") return <div className="video-player-card"><p>Your highlight video is complete.</p><OpenLink href={card.videoUrl} label="Open video" /></div>;
   if (card.state !== "video") return null;
@@ -690,6 +694,8 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
   return (
     <div className="video-player-card">
       {text && <p>{text}</p>}
+      {/* Issue #701 (after #297): once the video is approved and `shortlist_v1` is on, the player uploads it to their own YouTube channel and confirms with the link; then payment decides what follows. */}
+      {card.youtube && <YoutubeStep files={youtubeFiles(video.deliverables, video.finalUrl)} url={card.youtube.url} prefill={card.youtube.prefill} invalid={card.youtube.invalid} next={card.youtube.next} onChanged={onDone} />}
       {(video.finalUrl || (video.status !== "done" && used > 0) || (!editable && (video.onScreenLabel || video.labelSuggestion || video.clipNote))) && (
         <dl className="player-info">
           {video.finalUrl && <div><dt>Final video</dt><dd>{footageIdOf(video.finalUrl)
@@ -701,8 +707,7 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
           {!editable && video.clipNote && <div><dt>Clip note</dt><dd>{video.clipNote}</dd></div>}
         </dl>
       )}
-      {/* Issue #297: once the video is approved, the player may add the YouTube link of their own upload. Optional. */}
-      {card.youtube && <YoutubeLinkField url={card.youtube.url} prefill={card.youtube.prefill} invalid={card.youtube.invalid} />}
+      {video.deliverables && <DeliveredFiles items={video.deliverables} />}
       {video.missingFilesNote && <Alert tone="warning" title="What is missing">{video.missingFilesNote}</Alert>}
       {editable
         ? <SubmissionForm video={video} label={card.label ?? video.onScreenLabel} onDone={onDone} partInUrl={partInUrl} />

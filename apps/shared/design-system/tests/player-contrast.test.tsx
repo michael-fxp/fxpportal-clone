@@ -849,3 +849,20 @@ for (const [fg, what] of [["ink", "the statement title and the feature names"], 
     assert.ok(ratio >= TEXT, `${ratio.toFixed(2)}:1 < ${TEXT}:1`);
   });
 }
+
+test("portal #702 fix 6: the portaled selection list takes the player's dark menu colours on the element itself, with readable rows", () => {
+  // The list carries `data-theme=dark` on itself, so theme.css's ancestor rule `[data-theme=dark] .fxp-selection__menu` never reaches it under a light root (it stayed white).
+  assert.match(styles("theme"), /\[data-theme=dark\] :is\([^)]*\.fxp-selection__menu[^)]*\)\{background:var\(--menu-surface\)/);
+  assert.match(css, /\.ds-player-menu\.fxp-selection__menu\{background:var\(--menu-surface\);color:var\(--ink\);border-color:var\(--control-line\);box-shadow:0 18px 44px #00000066\}/);
+  assert.match(css, /\.ds-player-menu\.fxp-selection__menu>\.fxp-selection__option\{color:var\(--text-secondary\)\}/);
+  assert.match(css, /\.ds-player-menu\.fxp-selection__menu>\.fxp-selection__option:is\(:hover,:focus-within\)\{background:var\(--menu-hover\);color:var\(--ink\)\}/);
+  assert.match(css, /\.ds-player-menu\.fxp-selection__menu>\.fxp-selection__option:is\(\.is-selected,\[aria-selected=true\]\)\{background:var\(--gold-surface\);color:var\(--gold-text\)\}/);
+  assert.match(css, /\.ds-player-menu\.fxp-selection__menu>\.fxp-selection__option\.is-blocked \.fxp-checkbox__label\{color:var\(--text-secondary\)\}/);
+  // The light rules it must beat: onboarding.css's white list (0,1,0) and grey rows (0,2,0), and the blocked row's muted label (0,4,0).
+  assert.ok(wins(specificity(".ds-player-menu.fxp-selection__menu"), specificity(".fxp-selection__menu")));
+  assert.ok(wins(specificity(".ds-player-menu.fxp-selection__menu>.fxp-selection__option:is(:hover,:focus-within)"), specificity(".fxp-selection__menu>.fxp-selection__option:hover")));
+  assert.ok(wins(specificity(".ds-player-menu.fxp-selection__menu>.fxp-selection__option.is-blocked .fxp-checkbox__label"), specificity(".fxp-selection__menu>.fxp-selection__option.is-blocked .fxp-checkbox__label")));
+  for (const [fg, bg, what] of [["text-secondary", "menu-surface", "a row"], ["ink", "menu-hover", "a hovered row"], ["gold-text", "gold-surface", "a selected row"], ["muted", "menu-surface", "the count and empty text"]] as const) {
+    assert.ok(contrast(resolve(fg), resolve(bg)) >= TEXT, `${what}: --${fg} on --${bg}`);
+  }
+});

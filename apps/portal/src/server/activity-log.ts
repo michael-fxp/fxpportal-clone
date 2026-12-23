@@ -36,7 +36,8 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   // Issue #619: a PDF the player or their guardian uploaded to prefill the CV form (an audit row: no CV status moves).
   { key: "cv_upload", playerTab: true, sql: `SELECT 'cv-upload-' || id, ${iso("created_at")}, 'cv_upload', 'prefill_uploaded', 'cv', json_extract(metadata_json, '$.contactId'), NULL, json_extract(metadata_json, '$.contactId'), actor_user_id, '{}'
     FROM audit_events WHERE action = '${CV_PREFILL_UPLOADED}' AND json_valid(metadata_json)` },
-  { key: "video", playerTab: true, sql: `SELECT 'video-' || e.id, ${iso("e.created_at")}, 'video', COALESCE(e.event_kind, e.to_status), 'video', v.ghl_contact_id, NULL, e.video_id, e.actor_id, json_object('from', e.from_status, 'to', e.to_status)
+  // Issue #699: an editor's item save or removal is an event with no move (same status, no kind): it reads as a deliverable update, not a move.
+  { key: "video", playerTab: true, sql: `SELECT 'video-' || e.id, ${iso("e.created_at")}, 'video', CASE WHEN e.event_kind IS NULL AND e.from_status IS e.to_status THEN 'deliverable' ELSE COALESCE(e.event_kind, e.to_status) END, 'video', v.ghl_contact_id, NULL, e.video_id, e.actor_id, json_object('from', e.from_status, 'to', e.to_status)
     FROM player_video_events e JOIN player_videos v ON v.id = e.video_id` },
   // Issue #367: the latest decision on a player's suggested on-screen label (who and when are stored on the video; a new suggestion replaces the old one).
   { key: "video", playerTab: true, sql: `SELECT 'video-label-' || v.id || '-' || v.label_decided_at, ${iso("v.label_decided_at")}, 'video', 'label_' || v.label_state, 'video', v.ghl_contact_id, NULL, v.id, v.label_decided_by, json_object('label', v.label_suggestion)

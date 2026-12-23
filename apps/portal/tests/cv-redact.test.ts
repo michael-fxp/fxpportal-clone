@@ -390,7 +390,7 @@ test("22: on real D1, a candidate reject and a Confirm sent together: exactly on
 });
 
 test("25: the partner copy routes: 401 signed out, 403 other roles and cross-origin POSTs, 404 held player, 409 not approved or old stem; GET works without Origin", async () => {
-  await withPortal(async ({ database, files, env, setWorker }) => {
+  await withPortal(async ({ database, files, env, waits, setWorker }) => {
     setWorker(fakeWorker().worker);
     const row = await approvedCv(database, files, "ann");
     const admin = await signedIn(database, "admin-a", "admin"), staff = await signedIn(database, "staff-a", "staff");
@@ -415,6 +415,10 @@ test("25: the partner copy routes: 401 signed out, 403 other roles and cross-ori
     assert.equal(fetched.status, 200); assert.equal(fetched.headers.get("x-copy-sha256"), copy.sha256); await fetched.body?.cancel();
     assert.equal((await reviewedRoute(post("/api/cv-review/c-ann/redaction/reviewed", admin, { ...copy, stem }), params("c-ann"))).status, 200);
     assert.equal((await confirmRoute(post("/api/cv-review/c-ann/redaction/confirm", admin, { ...copy, expectedConfirmationId: null }), params("c-ann"))).status, 200);
+    // Issue #667: the Confirm then runs the CV Link switch after the response, as the admin who confirmed (here it is recorded, not written: GHL is not set up in this test).
+    await Promise.all(waits);
+    const linked = await database.prepare("SELECT actor_user_id, json_extract(metadata_json, '$.trigger') AS trigger FROM audit_events WHERE action IN ('cv.link_switched', 'cv.link_not_switched') AND json_extract(metadata_json, '$.contactId') = 'c-ann'").all<{ actor_user_id: string; trigger: string }>();
+    assert.deepEqual(linked.results.filter(entry => entry.trigger === "partner_copy"), [{ actor_user_id: "admin-a", trigger: "partner_copy" }]);
     // Held player: a newer new-flow registration before Funds received.
     await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id,flow_version) VALUES ('s-held','2026-11-02T00:00:00.000Z','2026-11-02T00:00:00.000Z','2026-11-02T00:00:00.000Z','ann@example.test','c-ann','{}','[]','awaiting_payment','ann',2)").run();
     assert.equal((await redactedRoute(get(`/api/cv-review/c-ann/redacted${q}`, admin), params("c-ann"))).status, 404, "held");

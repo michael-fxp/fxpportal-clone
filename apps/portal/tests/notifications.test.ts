@@ -12,6 +12,7 @@ import { GET as list } from "../src/app/api/notifications/route";
 import { POST as read } from "../src/app/api/notifications/read/route";
 import { POST as saveSettings } from "../src/app/api/notifications/settings/route";
 import { openPortalDb, sessionCookieFor } from "./portal-db";
+import { attachItems } from "./video-items";
 
 Object.assign(globalThis, { React });
 
@@ -41,6 +42,7 @@ test("each video move tells the right accounts and never the actor", () => run(a
   await submitPlayerVideo(database, { contactId: "c1", name: "Pia", cvUrl: "", videoUrl: "" }, player, { photos: [{ url: "https://example.com/p.jpg", fileKey: null }], clips: [{ url: "https://example.com/c.mp4", title: "Goal", timestamps: "", durationSeconds: null, fileKey: null }], onScreenLabel: "Goal", clipNote: "9" }, at(2));
   await assignEditor(database, VIDEO, admin("a1"), {}, at(3));
   await startEditing(database, VIDEO, editor, at(4));
+  await attachItems(database, VIDEO);
   await submitFinal(database, VIDEO, editor, { finalUrl: "https://example.com/f1.mp4", capcutUrl: "https://example.com/capcut" }, at(5));
   await finalCheck(database, VIDEO, admin("a1"), { decision: "pass" }, at(6));
   await decidePlayerVideo(database, "c1", player, { decision: "revise", note: "Shorter intro" }, at(7));

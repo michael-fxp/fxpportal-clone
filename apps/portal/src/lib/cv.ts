@@ -5,6 +5,7 @@ import { MAX_RECEIPT_BYTES, sniffReceipt } from "./receipt";
 import { safeUrl } from "./players";
 import type { AppEnvironment } from "./version";
 import type { CvAnswers } from "./cv-answers";
+import type { CvLinkHistoryEntry } from "./cv-link-switch";
 
 /**
  * The CV workflow's rules (plan 0075). Pure: the one table of allowed moves, the labels and the file check. The server enforces the moves (`server/cv.ts`); the pages only choose which buttons to show.
@@ -32,18 +33,18 @@ export const CV_OWN_UPLOAD_REMOVED = "Uploading your own CV is no longer accepte
 
 /**
  * Issue #653: the CV lifecycle as ONE table, keyed by (status, actor, action). Every other place that asks "what may happen now" reads it: the server's moves (`server/cv.ts`), the
- * generator token gate (`server/cv-generator.ts`), the form-open check (`server/cv-answers.ts`), the admin's review page, the player's CV card and the queue's "needs an admin".
+ * form-open check (`server/cv-answers.ts`), the admin's review page, the player's CV card and the queue's "needs an admin".
  *
- * `flows` says which kind of CV the row is for (issue #164). A portal CV (`portal_flow = 1`, answers sent from the portal form) is the CV Generator flow: the admin opens the generator,
- * downloads the PDF and uploads it. A legacy CV (GHL form, or no answers row) keeps the manual For Review move and the admin's own PDF.
+ * `flows` says which kind of CV the row is for (issue #164). A portal CV (`portal_flow = 1`, answers sent from the portal form) is the CV Generator flow: the admin copies or opens the `?cv=` CV Generator link
+ * (`generator_link`, issue #695), makes the PDF in the generator and uploads it. The portal makes no PDF itself. A legacy CV (GHL form, or no answers row) keeps the manual For Review move and the admin's own PDF.
  * `to` is the status the action moves the CV to, or null for an action that moves nothing (it still needs the row to be allowed).
  * The side effects of an action sit on its row: the player's in-app notice (`playerNotice`), the admins' (`adminNotice`), the email (`mail`), and `file` for an action that takes the admin's PDF.
  * An action that is not in the table is refused, so a new rule is a new row, not a new branch.
  */
 export type CvFlow = "portal" | "legacy";
 export const cvFlow = (portal?: boolean): CvFlow => (portal ? "portal" : "legacy");
-export type CvAction = "start_form" | "send_to_team" | "approve" | "ask_change" | "request_changes" | "fail_check" | "mark_for_review" | "upload" | "replace" | "open_generator" | "regenerate";
-export type CvNoticeKind = "cv_ready" | "cv_revised" | "cv_failed" | "cv_approved" | "cv_changes_requested" | "cv_regenerated" | "cv_change_request" | "cv_updated" | "cv_update_declined" | "cv_update_request" | "cv_video_link_needed";
+export type CvAction = "start_form" | "send_to_team" | "approve" | "ask_change" | "request_changes" | "fail_check" | "mark_for_review" | "upload" | "replace" | "generator_link";
+export type CvNoticeKind = "cv_ready" | "cv_revised" | "cv_failed" | "cv_approved" | "cv_changes_requested" | "cv_change_request" | "cv_updated" | "cv_update_declined" | "cv_update_request";
 /** The email an action sends after it: the player's "CV ready" (also for a revised PDF), "needs a change", "approved", and "updated" (a replaced approved CV). */
 export type CvMailKind = "cv_ready" | "cv_failed" | "cv_approved" | "cv_updated";
 export type CvRule = { actor: CvActor; from: CvStatus; action: CvAction; flows: readonly CvFlow[]; to: CvStoredStatus | null; playerNotice?: CvNoticeKind; adminNotice?: CvNoticeKind; mail?: CvMailKind; file?: true };
@@ -62,17 +63,14 @@ export const CV_RULES: readonly CvRule[] = [
   // The admin, a legacy GHL form: the manual For Review move, a direct approval, and the PDF.
   { actor: "admin", from: "form_sent", action: "mark_for_review", flows: LEGACY, to: "for_review" },
   { actor: "admin", from: "for_review", action: "approve", flows: LEGACY, to: "approved", playerNotice: "cv_approved", mail: "cv_approved" },
-  // The admin, a portal CV (issue #653): open the CV Generator prefilled with the answers, download the PDF, upload it. An approved CV always has an uploaded PDF, so there is no approval from For Review.
-  { actor: "admin", from: "for_review", action: "open_generator", flows: PORTAL, to: null },
+  // The admin, a portal CV (issue #653, link from #675 and #695): the `?cv=` CV Generator link has the answers and the photo, the PDF is made there and uploaded. An approved CV always has an uploaded PDF, so there is no approval from For Review.
+  { actor: "admin", from: "for_review", action: "generator_link", flows: PORTAL, to: null },
   { actor: "admin", from: "for_review", action: "upload", flows: BOTH, to: "ready_for_player", playerNotice: "cv_ready", mail: "cv_ready", file: true },
   { actor: "admin", from: "for_review", action: "request_changes", flows: BOTH, to: "revision_requested", playerNotice: "cv_changes_requested" },
-  // Issue #654: a change request is a note. The player does not edit or resend the form: the admin makes the change in the generator (a token is issued in For Revision too) and uploads
+  // Issue #654: a change request is a note. The player does not edit or resend the form: the admin makes the change in the generator (the link shows in For Revision too) and uploads
   // the new PDF, which is the only move out of For Revision. The player is told "revised" in the portal and by the same "CV ready" email.
-  { actor: "admin", from: "revision_requested", action: "open_generator", flows: PORTAL, to: null },
+  { actor: "admin", from: "revision_requested", action: "generator_link", flows: PORTAL, to: null },
   { actor: "admin", from: "revision_requested", action: "upload", flows: BOTH, to: "ready_for_player", playerNotice: "cv_revised", mail: "cv_ready", file: true },
-  // The fallback that builds the PDF in the portal from the answers (issue #182): kept in the actions menu, not among the steps.
-  { actor: "admin", from: "for_review", action: "regenerate", flows: PORTAL, to: null },
-  { actor: "admin", from: "approved", action: "regenerate", flows: PORTAL, to: null },
   // Issue #490: a replaced approved CV, on the live player's update request. The status stays approved.
   { actor: "admin", from: "approved", action: "replace", flows: BOTH, to: null, playerNotice: "cv_updated", mail: "cv_updated", file: true },
 ];
@@ -153,7 +151,7 @@ export const CV_VERSION = /^\d{4}$/;
  */
 export const publicCvPage = (version: number, contactId: string) => `/cv/${String(version).padStart(4, "0")}/${encodeURIComponent(contactId)}`;
 /**
- * Issue #182: stable hosted CV link for clubs and partners, `/cv/<contact id>`. Always serves the latest approved version, so links already sent stay up to date after regeneration.
+ * Issue #182: stable hosted CV link for clubs and partners, `/cv/<contact id>`. Always serves the latest approved version, so links already sent stay up to date after a replacement.
  */
 export const hostedCvPage = (contactId: string) => `/cv/${encodeURIComponent(contactId)}`;
 export const hostedCvFile = (contactId: string) => `/cv/${encodeURIComponent(contactId)}/file`;
@@ -193,7 +191,7 @@ export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string; portalFlow?: boolean;
   /** Issue #490: a live player asked for a CV update and it is still open: the row waits on an admin although the CV stays approved. */ updateRequested?: boolean };
-/** One stored version of a player's CV (issue #182), kept for admin history when the CV regenerates. */
+/** One stored version of a player's CV (issue #182), kept for admin history. The portal no longer makes a PDF (issue #695): the first three triggers only name versions it made earlier; new ones are `admin_upload`. */
 export type CvVersionTrigger = "form_submit" | "video_approved" | "admin_regenerate" | "admin_upload";
 export type CvVersion = { id: string; versionNumber: number; fileName: string; highlightVideoUrl: string | null; trigger: CvVersionTrigger; createdAt: string };
 
@@ -209,6 +207,7 @@ export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: strin
   /** Issue #360: the height flag of the submitted answers (staff only), null when there is nothing to check. */ heightFlag?: HeightFlag | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string; versions?: CvVersion[];
   /** Issue #366: the player's first funds are not confirmed yet: Approve shows "Waiting for funds" and the server refuses it. */ waitingForFunds?: boolean;
   /** Issue #619: the prefill PDFs the player or their guardian uploaded, newest first. */ prefillUploads?: CvPrefillUpload[];
+  /** Issue #667: the GHL CV Link rows (switched, or not switched and why), newest first. */ cvLinks?: CvLinkHistoryEntry[];
   /** Issue #654: who asked for the newest change, when there was one. The note is `latestNote`. */ revisionBy?: CvActor;
   /** Issue #490: the live player's open CV update request (what should change), staff only. */ updateRequest?: { id: string; note: string; createdAt: string } | null };
 

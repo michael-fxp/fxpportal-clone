@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { NavLink } from "./nav-link";
-import { Alert, buttonClass, Card, ReviewSections, StatusBadge } from "@fxp/design-system";
+import { Alert, buttonClass, Card, CardHeader, FactGrid, ReviewSections, StatusBadge } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { longDateTime } from "@/lib/dates";
 import { REGISTRATION_LABEL, REGISTRATION_TONE } from "@/lib/closers";
 import type { CloserPlayerDetail } from "@/lib/closers";
 import { PAYMENT_LINK_STATE_LABEL } from "@/lib/payment-link";
+import { formatMinor } from "@/lib/payments";
 import { OnboardingSteps } from "@/components/onboarding-steps";
 import { journeyProgress } from "@/lib/onboarding-progress";
 import { PaymentLinkButton } from "@/components/payment-link-button";
@@ -59,8 +60,27 @@ export function CloserPlayerView({ id }: { id: string }) {
         <h2 className="section-title">Registration summary</h2>
         <ReviewSections variant="flat" sections={detail.groups.map(group => ({ title: group.title, rows: group.rows }))} />
       </Card>
-      <PaymentsCard id={detail.id} />
+      {detail.plan ? <PlanPaymentsCard id={detail.id} plan={detail.plan} currency={detail.currency} /> : <PaymentsCard id={detail.id} />}
       <p className="muted">Invoice status is not tracked yet.</p>
     </div>
+  );
+}
+
+/**
+ * Issue #718: the Payments card of a new-flow registration (plan 0108). Its money is in the payment plan, not the old ledger the full Payments card reads, so this shows the plan's
+ * price, what is verified and what is left, and links to the payment plan, which lists the payments.
+ */
+export function PlanPaymentsCard({ id, plan, currency }: { id: string; plan: NonNullable<CloserPlayerDetail["plan"]>; currency: string }) {
+  const money = (minor: number) => formatMinor(minor, currency);
+  return (
+    <Card>
+      <CardHeader title="Payments" />
+      <FactGrid variant="stats" aria-label="Payment summary" fields={[
+        { label: "Total price", value: money(plan.priceMinor), figure: true },
+        { label: "Verified", value: money(plan.verifiedMinor), figure: true },
+        { label: "Remaining", value: money(plan.remainingMinor), figure: true },
+      ]} />
+      <p className="muted">See the payments on the <NavLink className="link" href={`/approvals/${encodeURIComponent(id)}`}>payment plan</NavLink>.</p>
+    </Card>
   );
 }

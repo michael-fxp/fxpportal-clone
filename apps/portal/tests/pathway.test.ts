@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { emptySetup, validateSetup } from "../src/lib/payment-plan";
-import type { PriceRow } from "../src/lib/price-book";
-import { MISSING_PRICE_ERROR, WINDOW2_LEVEL_ERROR, letterVersion, priceMaths, upcomingWindows, validatePathway, window2WhyOptions } from "../src/lib/pathway";
+import { formFixedPrices } from "../src/lib/price-book";
+import type { CurrencyMode, FixedPrice, PriceRow } from "../src/lib/price-book";
+import { MISSING_PRICE_ERROR, WINDOW2_LEVEL_ERROR, letterVersion, listPrices, listRows, priceMaths, stripPrices, upcomingWindows, validatePathway, window2WhyOptions } from "../src/lib/pathway";
 import { LETTER_SETUP } from "./onboarding-fixtures";
 
 /*
@@ -68,4 +69,42 @@ test("window 1 offers the next 4 January and Summer windows; a window open this 
   assert.deepEqual(upcomingWindows("2027-01-20").map(item => item.label), ["January 2027", "Summer 2027", "January 2028", "Summer 2028"]);
   assert.deepEqual(upcomingWindows("2027-02-01").map(item => item.label), ["Summer 2027", "January 2028", "Summer 2028", "January 2029"]);
   assert.ok(validatePathway({ ...LETTER_SETUP, provenSpender: "", window1: "2026-07" }, TODAY, "one_window").errors.window1, "a past window is refused");
+});
+
+/* ---------- Issue #705: the price strip in the offer currency ---------- */
+
+const fixed = (rowId: string, currency: string, fullMinor: number) => ({ rowId, currency, fullMinor });
+const GBP_FIXED = [fixed("pr-declan-one", "GBP", 140000), fixed("pr-declan-two", "GBP", 220000)];
+
+test("the strip's prices: a currency switched to fixed shows its fixed prices; any other currency shows the Price Book euros and says it is a live rate", () => {
+  const two = DECLAN[1];
+  assert.deepEqual(stripPrices(DECLAN, two, "EUR", GBP_FIXED), { currency: "EUR", oneMinor: 160000, twoMinor: 250000, liveRate: false }, "EUR is the Price Book's own currency");
+  assert.deepEqual(stripPrices(DECLAN, two, "GBP", GBP_FIXED), { currency: "GBP", oneMinor: 140000, twoMinor: 220000, liveRate: false }, "GBP is fixed: its own prices");
+  assert.deepEqual(stripPrices(DECLAN, two, "USD", GBP_FIXED), { currency: "EUR", oneMinor: 160000, twoMinor: 250000, liveRate: true }, "USD is a live rate: euros, converted when sent");
+  assert.deepEqual(stripPrices(DECLAN, DECLAN[0], "GBP", GBP_FIXED), stripPrices(DECLAN, two, "GBP", GBP_FIXED), "the chosen row does not change the list's prices");
+  assert.deepEqual(stripPrices(DECLAN, two, "GBP", []), { currency: "EUR", oneMinor: 160000, twoMinor: 250000, liveRate: true }, "no fixed price at all: euros");
+  assert.equal(stripPrices(DECLAN, two, "", GBP_FIXED).liveRate, false, "no currency yet: nothing to convert");
+  // A fixed price for only one of the two rows would mix currencies in one line, so the whole strip stays in euros (the server also falls back to the live rate for that row).
+  assert.deepEqual(stripPrices(DECLAN, two, "GBP", [GBP_FIXED[1]]), { currency: "EUR", oneMinor: 160000, twoMinor: 250000, liveRate: true });
+  // A list with one program: that program in the currency, the other is not set.
+  assert.deepEqual(stripPrices([DECLAN[1]], DECLAN[1], "GBP", GBP_FIXED), { currency: "GBP", oneMinor: null, twoMinor: 220000, liveRate: false });
+  // An archived row is not part of the list's prices, fixed or not.
+  const archived = [DECLAN[0], { ...DECLAN[1], archived: true, id: "pr-old-two", fullMinor: 100000 }, DECLAN[1]];
+  assert.equal(stripPrices(archived, DECLAN[0], "EUR", []).twoMinor, 250000);
+});
+
+test("listRows and listPrices agree: the chosen row gives its own program, the other is the list's cheapest active row", () => {
+  const more = [...DECLAN, row("pr-declan-two-b", "pl-declan", "two_window", 240000), row("pr-main-one", "pl-main", "one_window", 100000)];
+  const { one, two } = listRows(more, DECLAN[0]);
+  assert.deepEqual([one?.id, two?.id], ["pr-declan-one", "pr-declan-two-b"]);
+  assert.deepEqual(listPrices(more, DECLAN[0]), { oneMinor: one?.fullMinor, twoMinor: two?.fullMinor });
+  assert.deepEqual(listPrices(more, DECLAN[1]), { oneMinor: 160000, twoMinor: 250000 }, "the chosen Two Window row wins for its own program");
+});
+
+test("the form gets only the fixed prices of its own rows in the currencies switched to fixed", () => {
+  const mode = (currency: string, kind: CurrencyMode["mode"]): CurrencyMode => ({ currency, mode: kind, updatedAt: "2026-12-01T00:00:00.000Z", updatedBy: "Lore" });
+  const amount = (rowId: string, currency: string, fullMinor: number): FixedPrice => ({ rowId, currency, fullMinor, firstMinor: 1, secondMinor: 2, updatedAt: "2026-12-01T00:00:00.000Z", updatedBy: "Lore" });
+  const all = [amount("pr-declan-one", "GBP", 140000), amount("pr-declan-one", "USD", 150000), amount("pr-main-one", "GBP", 130000)];
+  assert.deepEqual(formFixedPrices(DECLAN, [mode("GBP", "fixed"), mode("USD", "live")], all), [{ rowId: "pr-declan-one", currency: "GBP", fullMinor: 140000 }]);
+  assert.deepEqual(formFixedPrices(DECLAN, [mode("GBP", "live"), mode("USD", "live")], all), []);
 });

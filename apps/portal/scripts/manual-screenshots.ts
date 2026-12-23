@@ -28,6 +28,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { chromium, type BrowserContext, type Page } from "@playwright/test";
 import { approvalMail } from "../src/lib/approval-notice";
+import { emptyCvAnswers } from "../src/lib/cv-answers";
 import { cvFailedMail, cvReadyMail } from "../src/lib/cv-mail";
 import { DEFAULT_STAFF_HUB_KEYS } from "../src/lib/hubs";
 import { withDefaults } from "../src/lib/onboarding";
@@ -94,8 +95,16 @@ function cvSeed(hash: string) {
     sql.push(`INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password,createdAt,updatedAt) VALUES (${quote(player.accountId)},${quote(`${player.firstName} ${player.lastName}`)},${quote(player.email)},'player','active',1,0,0,${quote(at)},${quote(at)}) ON CONFLICT(id) DO UPDATE SET status='active';`, setPasswordSql(player.accountId, hash));
     const answers = JSON.stringify(withDefaults({ firstName: player.firstName, lastName: player.lastName, program: "VSL", respondentRole: "player", playerEmail: player.email, consent: true }));
     sql.push(`INSERT OR REPLACE INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES (${quote(`s-${player.accountId}`)},${quote(at)},${quote(at)},${quote(at)},${quote(player.email)},${quote(player.contactId)},${quote(answers)},'[]','approved',${quote(player.accountId)});`);
-    sql.push(`DELETE FROM player_cv_events WHERE contact_id = ${quote(player.contactId)};`, `DELETE FROM player_cvs WHERE contact_id = ${quote(player.contactId)};`);
+    sql.push(`DELETE FROM player_cv_events WHERE contact_id = ${quote(player.contactId)};`, `DELETE FROM player_cvs WHERE contact_id = ${quote(player.contactId)};`, `DELETE FROM player_cv_answers WHERE contact_id = ${quote(player.contactId)};`);
     if (player.status === "not_started") return;
+    // Issue #695: a CV in For Review, For Revision or Approved was sent from the portal form, so it has submitted answers and the key of the public photo copy. CV Review then shows the CV Generator link
+    // (Copy, Open). The key points at no object in the local R2; the page only builds the link from it.
+    if (PORTAL_FORM_STATUSES.includes(player.status)) {
+      const filled = JSON.stringify({ ...emptyCvAnswers(), name: `${player.firstName} ${player.lastName}`, position: "CM", aboutMe: "Made-up sample answers for the portal manual. Central midfielder who links defence and attack and wins the ball back high up the pitch.",
+        personal: { dob: "2006-01-01", pob: "Sample City", passport: "Exampleland", currentClub: "Example FC", height: "178 cm", weight: "70 kg", foot: "Right" }, contact: { phone: "+1 201 555 0100", email: player.email },
+        clubs: [{ name: "Example FC", country: "Exampleland", years: "2024 to now" }], languages: [{ name: "English", level: "Native" }], photoFileId: `${"0".repeat(31)}1.jpg` });
+      sql.push(`INSERT INTO player_cv_answers(contact_id,answers,revision,submitted_answers,submitted_revision,submission_id,portal_flow,submitted_at,public_photo_key,updated_at) VALUES (${quote(player.contactId)},${quote(filled)},1,${quote(filled)},1,${quote(`manual-cv-submission-${player.slug}`)},1,${quote(ago(300))},${quote(`cv-photos/00000000-0000-4000-8000-${String(index).padStart(12, "0")}.jpg`)},${quote(ago(300))});`);
+    }
     const path = MANUAL_CV_PATHS[player.status];
     // Each player's last change is a few minutes apart, so the queue order is stable; the moves of one player are 30 minutes apart.
     const end = 5 + index * 7, times = path.map((_, step) => ago(end + (path.length - 1 - step) * 30));
@@ -112,6 +121,8 @@ function cvSeed(hash: string) {
   return sql.join("\n");
 }
 const cvFiles: { key: string; name: string }[] = [];
+/** The CV statuses whose seeded player sent the portal form (they get answers and a public photo key). */
+const PORTAL_FORM_STATUSES: readonly string[] = ["for_review", "revision_requested", "approved"];
 
 /** The sample PDFs, in the local R2 only (`--local`). */
 function putCvFiles() {
@@ -245,8 +256,7 @@ try {
     await capture(page, "cv-review/admin-queue");
     for (const [status, name] of [["own_check", "admin-own-check"], ["for_review", "admin-for-review"], ["revision_requested", "admin-revision"], ["approved", "admin-approved"]] as const) {
       await go(page, `/cv-review/${manualCvPlayer(status).contactId}`);
-      // For Revision: the note of the player is in the history, low on the page.
-      if (status === "revision_requested") { await page.getByRole("heading", { name: "History" }).scrollIntoViewIfNeeded(); await page.mouse.wheel(0, 400); await settle(page); }
+      // Issue #695: in For Revision the note of the player is at the top of the Generate & Upload CV card, so the page needs no scroll.
       await capture(page, `cv-review/${name}`);
     }
     // The player side: a separate context for each made-up player, with the same block.
