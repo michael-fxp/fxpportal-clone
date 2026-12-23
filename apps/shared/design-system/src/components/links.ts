@@ -115,3 +115,11 @@ export function linkHost(host: string): LinkHost {
   if (TRANSFERMARKT.test(name)) return { label: "Transfermarkt", icon: "link" };
   return { label: name, icon: "link" };
 }
+
+/** A link as short text to read, not to open: the host without `www.`, then the path and query ("youtube.com/watch?v=abc"). Text that is not a link stays as it is. */
+export function linkPreview(href: string): string {
+  try {
+    const url = new URL(href);
+    return `${url.host.replace(/^www\./, "")}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
+  } catch { return href; }
+}

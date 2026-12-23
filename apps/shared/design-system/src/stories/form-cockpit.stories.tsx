@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
-import { ActionRow, Button, CardNote, Checkbox, ChoiceGroup, CheckboxGroup, FormSection, PriceStrip, SummaryGrid, TextPreview, ToneChip } from "@fxp/design-system";
+import { ActionRow, AnswerCard, AnswerHeader, Button, CardNote, Checkbox, ChoiceGroup, CheckboxGroup, FormSection, LinkRow, PriceStrip, RankedPositions, SaveRow, StatusBadge, SummaryGrid, TextPreview, ToneChip } from "@fxp/design-system";
 
 const meta = {
   title: "Form cockpit",
@@ -92,5 +92,26 @@ export const TilesAndStruckOptions: Story = {
     await userEvent.click(canvas.getByRole("checkbox", { name: /Get seen by clubs/ }));
     await expect(canvas.getByText("2 / 2 selected")).toBeInTheDocument();
     await expect(canvas.getByRole("checkbox", { name: /Earn a living/ })).toBeDisabled();
+  },
+};
+
+export const SavedAnswers: Story = {
+  name: "AnswerHeader, AnswerCard, RankedPositions, LinkRow and SaveRow",
+  render: () => (
+    <div className="fxp-stack" style={{ maxWidth: 420 }}>
+      <AnswerHeader title="Shortlist form" status="Submitted on 23 Dec 2026" intro="Clubs read these answers when the team puts you forward." action={<Button type="button" variant="secondary" icon="edit">Edit</Button>} />
+      <AnswerCard title="Club & availability" badge={<StatusBadge tone="gold">Active</StatusBadge>}>
+        <SummaryGrid variant="facts" items={[{ key: "club", label: "Current club", value: "FC Madeup" }, { key: "contract", label: "Contract expiry", value: "30 Jun 2027", figure: true }, { key: "from", label: "Available date", value: "20 Jan 2027", figure: true }, { key: "where", label: "Preferences", value: "Spain" }]} />
+      </AnswerCard>
+      <AnswerCard title="Positions & eligibility">
+        <RankedPositions label="Positions" codes={["ST", "RW", "CM"]} />
+        <SummaryGrid variant="flat" items={[{ key: "passports", label: "Passports held", value: "Italy" }, { key: "visas", label: "Visas held", value: "None" }]} />
+      </AnswerCard>
+      <AnswerCard title="Scouting links" flush><div><LinkRow icon="play-circle" label="Video highlight" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ" /><LinkRow icon="film" label="Full match link" href="https://www.dropbox.com/s/abc/match.mp4" /></div></AnswerCard>
+      <SaveRow><Button type="button">Save changes</Button><Button type="button" variant="secondary">Cancel</Button></SaveRow>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByRole("link", { name: /Video highlight/ })).toHaveAttribute("target", "_blank");
   },
 };
