@@ -528,8 +528,10 @@ export function fullyPaidMail(input: { to: string; playerName: string; payer: bo
   return { to: input.to, subject: subjectFor(input.playerName, "you're fully paid"), ...renderEmail({ preheader: "Your program is fully paid.", logoUrl: emailLogoUrl(link), label: "Payment received", headline: "You're fully paid.", blocks }) };
 }
 
+/** Who opened the payment screen for the 15-minute unpaid closer alert (issue #738). */
+export type PaymentScreenViewer = "player" | "guardian";
 /** Issue #592: the six admin flags (lib/admin-flags.ts) use the same notice and email, titled "<spec title>: <name>". */
-export type FlagKind = "check" | "funds" | "card" | "closer" | "expired_invoice" | "second_expiry" | AdminFlagKind;
+export type FlagKind = "check" | "funds" | "card" | "closer" | "expired_invoice" | "second_expiry" | "payment_screen_unpaid" | AdminFlagKind;
 export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string> = {
   ...(Object.fromEntries(ADMIN_FLAG_KINDS.map(kind => [kind, (name: string) => `${ADMIN_FLAG_LABEL[kind]}: ${name}`])) as Record<AdminFlagKind, (name: string) => string>),
   check: (name, seq) => `${(seq ?? 1) > 2 ? `Instalment ${seq} proof` : seq === 2 ? "Second payment proof" : "Proof"} not checked in 24 hours: ${name}`,
@@ -538,6 +540,7 @@ export const FLAG_TITLE: Record<FlagKind, (name: string, seq?: number) => string
   closer: name => `Offer ends in 24 hours with no payment: ${name}`,
   expired_invoice: name => `Offer expired with an open card link: ${name}`,
   second_expiry: name => `Offer ended a second time: ${name}`,
+  payment_screen_unpaid: name => `${name} opened the payment screen and hasn't paid yet`,
 };
 export const FLAG_BODY: Record<FlagKind, string> = {
   ...ADMIN_FLAG_BODY,
@@ -547,14 +550,25 @@ export const FLAG_BODY: Record<FlagKind, string> = {
   closer: "The offer ends within 24 hours. Contact the player, or set a new expiry date on the registration.",
   expired_invoice: "Cancel the unpaid Shopify invoice, then record Invoice cancelled. The portal removes the link.",
   second_expiry: "The reopened offer ended with no payment. The player cannot reopen it again. Contact the player, or set a new expiry date on the registration.",
+  payment_screen_unpaid: "The player opened the payment screen over 15 minutes ago and has not uploaded proof of payment yet. Follow up while the offer is open.",
 };
-/** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2); a timed offer its exact time and zone (issue #152). */
-export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }) => kind === "closer" && expiry
-  ? `The offer ends ${expiry.deadline ? `on ${expiry.deadline}` : `at the end of ${expiryWhen(expiry.date, expiry.today)}`}. Contact the player, or set a new expiry date on the registration.` : FLAG_BODY[kind];
+/** The flag title; issue #738 distinguishes when a linked parent/guardian opened the payment screen for the player. */
+export const flagTitle = (kind: FlagKind, name: string, options?: { seq?: number; viewer?: PaymentScreenViewer }) => kind === "payment_screen_unpaid" && options?.viewer === "guardian"
+  ? `Parent/guardian opened the payment screen for ${name} and hasn't paid yet` : FLAG_TITLE[kind](name, options?.seq);
+/** The flag body; the closer flag names the expiry date, or "today" (review round 6, item 2); a timed offer its exact time and zone (issue #152); issue #738 names player vs parent/guardian. */
+export const flagBody = (kind: FlagKind, expiry?: { date: string; today: string; deadline?: string }, options?: { name?: string; viewer?: PaymentScreenViewer }) => {
+  if (kind === "closer" && expiry) return `The offer ends ${expiry.deadline ? `on ${expiry.deadline}` : `at the end of ${expiryWhen(expiry.date, expiry.today)}`}. Contact the player, or set a new expiry date on the registration.`;
+  if (kind === "payment_screen_unpaid") {
+    const who = bodyLine(options?.name ?? "");
+    if (options?.viewer === "guardian") return `A linked parent/guardian opened the payment screen for ${who || "the player"} over 15 minutes ago and has not uploaded proof of payment yet. Follow up while the offer is open.`;
+    if (who) return `${who} opened the payment screen over 15 minutes ago and has not uploaded proof of payment yet. Follow up while the offer is open.`;
+  }
+  return FLAG_BODY[kind];
+};
 /** Not in the issue #337 design: the staff Black Card, today's words (the subject was already the first line; now it is the headline). */
-export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string }; /** The button's words; "Open the registration" when not given (issue #592: "Open the flags"). */ open?: string }): Mail {
+export function staffFlagMail(input: { to: string; kind: FlagKind; playerName: string; reviewUrl: string; seq?: number; expiry?: { date: string; today: string; deadline?: string }; viewer?: PaymentScreenViewer; /** The button's words; "Open the registration" when not given (issue #592: "Open the flags"). */ open?: string }): Mail {
   const name = bodyLine(input.playerName) || "A player";
-  const subject = FLAG_TITLE[input.kind](name, input.seq), body = flagBody(input.kind, input.expiry);
+  const subject = flagTitle(input.kind, name, { seq: input.seq, viewer: input.viewer }), body = flagBody(input.kind, input.expiry, { name, viewer: input.viewer });
   return { to: input.to, subject, ...renderEmail({ preheader: subject, logoUrl: emailLogoUrl(input.reviewUrl), headline: subject, staff: true, blocks: [emailParagraph(body), emailButton(input.reviewUrl, input.open ?? "Open the registration")] }) };
 }
 
