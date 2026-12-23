@@ -4,6 +4,7 @@ import { NavLink } from "./nav-link";
 import { ActionMenu, Alert, Avatar, Card, FormField, Icon, Modal, RecordDataTable, Select } from "@fxp/design-system";
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 import { canUseCloserDashboard, hubLabel, roleLabels, STAFF_HUB_KEYS } from "@/lib/hubs";
+import { isHighlightEditor } from "@/lib/permissions";
 import { InviteForm } from "./invite-form";
 import { actionCopy, ConfirmUserAction, EditUserForm } from "./user-actions";
 import type { UserAction, UserRow } from "./user-actions";
@@ -18,10 +19,17 @@ function hubSummary(row: Row) {
   if (!row.hubs.length) return <span className="muted">No workspaces</span>;
   return <span className="ds-hub-chips">{row.hubs.slice(0, 2).map(key => <span className="ds-hub-chip" key={key}>{hubLabel(key)}</span>)}{row.hubs.length > 2 && <span className="ds-hub-chip" title={row.hubs.slice(2).map(hubLabel).join(", ")}>+{row.hubs.length - 2}</span>}</span>;
 }
+/** Issue #724: the GHL user of a Highlight Editor. The name is read from GHL with the list, so a linked editor can be without it. */
+function ghlUserCell(row: Row) {
+  if (!isHighlightEditor(row)) return <span className="muted">—</span>;
+  if (!row.ghlUserId) return <span className="muted">Not linked</span>;
+  return row.ghlUserName ?? "Linked (name not loaded)";
+}
 const columns: DataTableColumn<Row>[] = [
   { key: "name", header: "User", sortable: true, render: row => <NavLink className="ds-table-person" href={`/users/${row.id}`}><Avatar name={row.name} seed={row.email} size="sm" className="ds-table-avatar" decorative /><span>{row.name}<small>{row.email}</small></span></NavLink> },
   { key: "role", header: "Role", sortable: true, render: row => roleNames[row.role] ?? row.role },
   { key: "hubs", header: "Workspace access", render: hubSummary },
+  { key: "ghlUser", header: "GHL user", render: ghlUserCell },
   { key: "closerDashboard", header: "Closer Dashboard", render: row => canUseCloserDashboard(row.role) ? "Yes" : <span className="muted">No</span> },
   { key: "email", header: "Email address", render: row => row.email },
   { key: "createdAt", header: "Date added", sortable: true, render: row => <span className="ds-table-date"><Icon name="calendar" size={16} />{new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric", timeZone: "Asia/Manila" }).format(new Date(row.createdAt.endsWith("Z") ? row.createdAt : row.createdAt.replace(" ", "T") + "Z"))}</span> },

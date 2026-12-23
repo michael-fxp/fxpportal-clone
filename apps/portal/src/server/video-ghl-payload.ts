@@ -23,11 +23,11 @@ export const tagsToAdd = (): string[] => [...ASSIGN_TAGS];
 export const typeUpdate = () => ({ type: CUSTOMER_TYPE });
 export const ownerUpdate = (userId: string) => ({ assignedTo: userId });
 
-/** A user of the GHL location, reduced to what the match needs. */
-export type GhlUser = { id: string; email: string };
+/** A user of the GHL location, reduced to what the match and the admin's list (issue #724) need. */
+export type GhlUser = { id: string; email: string; name: string };
 const normal = (email: string | null | undefined) => (email ?? "").trim().toLowerCase();
 /** The GHL user whose email is the editor's portal email, ignoring case and surrounding spaces; none for an empty email. */
-export function ghlUserFor(users: readonly GhlUser[], editorEmail: string | null | undefined): GhlUser | undefined {
+export function ghlUserFor<T extends { email: string }>(users: readonly T[], editorEmail: string | null | undefined): T | undefined {
   const wanted = normal(editorEmail);
   return wanted ? users.find(user => normal(user.email) === wanted) : undefined;
 }

@@ -1,6 +1,7 @@
 import { getAuth } from "@/server/auth";
 import { audit, hubStatements, listUsers } from "@/server/users";
 import { db } from "@/server/db";
+import { withGhlUserNames } from "@/server/editor-ghl-user";
 import { requireSameOrigin } from "@/server/security";
 import { MANAGED_ROLES, validateHubs } from "@/lib/hubs";
 import { z } from "zod";
@@ -21,7 +22,8 @@ export async function GET(request: Request) {
     const p = new URL(request.url).searchParams;
     const pageSize = Number(p.get("pageSize") ?? "25");
     if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) return Response.json({ error: "Invalid page size." }, { status: 400 });
-    return Response.json(await listUsers(searchText(p.get("q")), p.get("role") || "", p.get("status") || "", Math.max(1, Number(p.get("page")) || 1), p.get("sort") || "createdAt", p.get("direction") || "desc", pageSize));
+    const list = await listUsers(searchText(p.get("q")), p.get("role") || "", p.get("status") || "", Math.max(1, Number(p.get("page")) || 1), p.get("sort") || "createdAt", p.get("direction") || "desc", pageSize);
+    return Response.json({ ...list, rows: await withGhlUserNames(list.rows) });
   } catch (error) { return error instanceof Response ? error : Response.json({ error: "Unable to load users" }, { status: 500 }); }
 }
 

@@ -290,13 +290,13 @@ const USERS_TTL_MS = 5 * 60 * 1000;
 let usersCache: { at: number; locationId: string; users: GhlUser[] } | undefined;
 export function resetUsersCache() { usersCache = undefined; }
 /**
- * Issue #696: the users of the GHL location (id and email only; nothing else leaves GHL's answer), cached for 5 minutes in this Worker so a run of Assigns reads the list once.
+ * Issue #696: the users of the GHL location (id, email and, for the admin's GHL user list of issue #724, name; nothing else leaves GHL's answer), cached for 5 minutes in this Worker so a run of Assigns reads the list once.
  * A read, so it goes through the write gate. Needs the token's users.readonly scope: without it the answer is a GhlError (401 or 403) and the job retries.
  */
 export async function getLocationUsers(config: GhlConfig): Promise<GhlUser[]> {
   if (usersCache && usersCache.locationId === config.locationId && Date.now() - usersCache.at < USERS_TTL_MS) return usersCache.users;
-  const data = await ghl(config, `/users/?locationId=${encodeURIComponent(config.locationId)}`, {}, "The GHL users could not be loaded.") as { users?: { id?: string; email?: string }[] };
-  const users = (data.users ?? []).flatMap(user => (user?.id ? [{ id: user.id, email: user.email ?? "" }] : []));
+  const data = await ghl(config, `/users/?locationId=${encodeURIComponent(config.locationId)}`, {}, "The GHL users could not be loaded.") as { users?: { id?: string; email?: string; name?: string; firstName?: string; lastName?: string }[] };
+  const users = (data.users ?? []).flatMap(user => (user?.id ? [{ id: user.id, email: user.email ?? "", name: user.name?.trim() || [user.firstName, user.lastName].filter(Boolean).join(" ").trim() }] : []));
   usersCache = { at: Date.now(), locationId: config.locationId, users };
   return users;
 }
