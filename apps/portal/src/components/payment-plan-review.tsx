@@ -132,8 +132,9 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string; issues?: { path: string; message: string }[] };
       if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: "Billing details saved.", at: "invoice" }); return null; }
       const fields: BillingSaveError["fields"] = {};
-      for (const issue of data.issues ?? []) if (issue.path in EMPTY_BILLING && !(issue.path in fields)) fields[issue.path as keyof BillingDetails] = issue.message;
-      return { error: data.error || "The billing details could not be saved. Try again.", fields };
+      for (const issue of data.issues ?? []) if (Object.hasOwn(EMPTY_BILLING, issue.path) && !Object.hasOwn(fields, issue.path)) fields[issue.path as keyof BillingDetails] = issue.message;
+      const fallback = "The billing details could not be saved. Try again.";
+      return { error: response.status >= 500 ? fallback : data.error || fallback, fields };
     } catch { return { error: "We could not reach the server. Try again." }; }
   }
   // Issue #200: an admin clears "Needs Jaden's review" once the opening written for an "Other" struggle is checked.

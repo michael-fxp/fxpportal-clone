@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -229,6 +229,14 @@ test("staff edit (O4): the closer who onboarded the player changes the Billing d
     const narnia = await saveBilling(post(`/api/approvals/${SUB}/billing`, { country: "Narnia" }), flow, ADMIN, SUB);
     assert.equal(narnia.status, 400);
     assert.deepEqual(await narnia.json(), { error: "Choose a country from the list.", issues: [{ path: "country", message: "Choose a country from the list." }] }, "the field the Edit window marks");
+    // A D1 failure is a defect: 500, one log line with the event name only, and no address in it.
+    const failing = { prepare: (query: string) => database.prepare(query), batch: () => Promise.reject(new Error("D1 down: 9 Call Road")) } as unknown as D1Database;
+    const lines: string[] = [], logged = mock.method(console, "error", (line: string) => { lines.push(String(line)); });
+    try {
+      const broken = await saveBilling(post(`/api/approvals/${SUB}/billing`, { street: "9 Call Road" }), flowOf(failing), ADMIN, SUB);
+      assert.equal(broken.status, 500);
+      assert.deepEqual(lines, [JSON.stringify({ event: "billing_details_failed" })]);
+    } finally { logged.mock.restore(); }
     const crossSite = new Request(`${ORIGIN}/api/approvals/${SUB}/billing`, { method: "POST", headers: { origin: "https://evil.test", host: "portal.test", "content-type": "application/json" }, body: "{}" });
     assert.equal((await saveBilling(crossSite, flow, ADMIN, SUB)).status, 403);
 
