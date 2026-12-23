@@ -1,22 +1,22 @@
 /**
- * Phase A: capture the whole player onboarding flow on STAGING, from the closer's setup through Profile live, the live portal and an opportunity request, to What's next
- * (see ../README.md, Phase A).
+ * Phase A: capture the whole player lifecycle on STAGING (issue #682, portal 0.224.0) and check it end to end: a test lead in GHL found and prefilled by the closer, a split EUR plan, the
+ * Payment wizard and its proof, the portal CV form, two Airwallex Sandbox deposit simulations (Payment 1 and Payment 2) that reach staging as real `deposit.settled` webhooks, the live CV
+ * Generator with a change request and the bell, the video edit, the shortlist and balance lock, and the opportunity request through Stage 2 (see ../README.md, Phase A).
  *
  * One headless Chromium-family profile per role (BROWSER: Helium on macOS by default; on Linux, for example /usr/bin/google-chrome) (closer, admin, editor: desktop 1480x832 @1x; player: iPhone 11, 414x896 @2x), each in a throwaway --user-data-dir under WORK_DIR.
  * Each contiguous device segment is encoded to assets/seg-<n>.mp4 at once (raw JPEG frames deleted), and capture/marks.json is written at the end.
  *
- * No GHL and no Airwallex (owner decision, demo-video 0.8.0): the closer types the player in by hand (no lead pick), the capture stops unless Settings > GHL sync is off, and the admin
- * records the bank transfer and ticks Funds received by hand on /approvals/<id>.
- * Off camera: staff sign-in (auth API), the letter PDF download and the email frames (the portal's own templates, built by a temporary script).
- * On screen: every page shows as the portal renders it, with no masks, blurs or redactions (owner decision, issue #460): staging emails and bank details are readable.
- * Only the Next.js dev overlay is hidden. The address bar is not recorded (the build draws its own from the captured URL).
+ * It is also the check: every phase asserts the screen, the same screen after a reload (a second, unrecorded tab) and the database (SELECT only), and a run fails on any console error, page error or
+ * response >= 400 that guards.mjs does not list. Before anything is written it refuses a URL that is not staging, a /api/health that is not staging and ready on main's version, a GHL sync switch that is
+ * on, a missing shortlist_v1 or payment_flow_v2 setting, and (for the Airwallex phases) a missing sandbox key file. At the end it tears down everything the run made (teardown.mjs).
  *
- * Phases (each a checkpoint): closer, letter, password, unpaid, payment, proof, ready, cv, footage, footage2, videos, funds, youre, review, editdone, playerreview, live, portal, request, next.
- * Off camera before the live portal: the admin creates one open opportunity that fits the player (API, made-up details, no club name, no salary). It is closed and
- * archived when the capture ends (or with CLEANUP=1).
- * RESUME=1 FROM=<phase> rolls the recording back to that phase's start and records it again (state.json and marks-partial.json in WORK_DIR).
+ * Off camera: staff sign-in (auth API), the letter PDF download, the email frames (the portal's own templates, built by a temporary script), the Airwallex calls, the reload checks.
+ * On screen: every page shows as the portal renders it, with no masks, blurs or redactions (owner decision, issues #460 and #682): the test lead's details show; only test players appear. Only the Next.js dev overlay is hidden.
  *
- *   STAFF_ENV=~/.config/fxp/staging-demo.env CLOSER_EMAIL=… ADMIN_EMAIL=… EDITOR_EMAIL=… PLAYER_EMAIL=… node capture/capture.mjs
+ * Phases (each a checkpoint): see PHASES below. RESUME=1 FROM=<phase> rolls the recording back to that phase's start and records it again (state.json and marks-partial.json in WORK_DIR).
+ * CLEANUP=1 runs no phase and only tears down what state.json says the run made.
+ *
+ *   STAFF_ENV=~/.config/fxp/staging-demo.env AIRWALLEX_SANDBOX_ENV_FILE=… LEAD_QUERY="<name of a test lead in GHL>" CLOSER_EMAIL=… ADMIN_EMAIL=… EDITOR_EMAIL=… node capture/capture.mjs
  */
 import { execFileSync, execSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -24,47 +24,104 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, request as httpRequest } from "playwright-core";
+import { chromium } from "playwright-core";
+import { airwallexSandbox, compact, parseEnv, readSandboxCredentials } from "./airwallex.mjs";
+import { GENERATOR_ORIGIN, STAGING_ORIGIN, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, isTestAddress, makeLog, stagingRefusal } from "./guards.mjs";
+import { pdfContentDigest } from "./pdf.mjs";
 import { makeSamples } from "./samples.mjs";
+import { PHOTO_KEY, SAFE_ID, STAGING_BUCKET, STAGING_DB, COLUMNS_SQL, preexistingQueries, r2Prefixes, targetsOf, teardown } from "./teardown.mjs";
 
+const GENERATOR_HOST = new URL(GENERATOR_ORIGIN).host;
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "..");
-const B = process.env.PORTAL_URL ?? "https://portal-staging.futxperform1.workers.dev", HOST = new URL(B).host;
-const WORK = process.env.WORK_DIR ?? "/tmp/demo", MAIL_DIR = path.join(WORK, "mail"), FRAMES = path.join(WORK, "frames"), SAMPLES_DIR = path.join(WORK, "samples"), SHOTS = path.join(WORK, "shots");
+const B = process.env.PORTAL_URL ?? STAGING_ORIGIN, HOST = (() => { try { return new URL(B).host; } catch { return ""; } })();
+const WORK = process.env.WORK_DIR ?? "/tmp/demo", MAIL_DIR = path.join(WORK, "mail"), FRAMES = path.join(WORK, "frames"), SAMPLES_DIR = path.join(WORK, "samples"), SHOTS = path.join(WORK, "shots"), CV_DIR = path.join(WORK, "cv");
 const PORTAL = process.env.PORTAL_DIR ?? path.resolve(ROOT, "../portal");
 const HELIUM = process.env.BROWSER ?? (process.platform === "darwin" ? "/Applications/Helium.app/Contents/MacOS/Helium" : "/usr/bin/google-chrome");
 const MAIL_PORT = Number(process.env.MAIL_PORT ?? 8765), MAILB = `http://127.0.0.1:${MAIL_PORT}`;
 const need = k => { const v = process.env[k]; if (!v) throw new Error(`${k} is required`); return v; };
-const EMAILS = { closer: need("CLOSER_EMAIL"), admin: need("ADMIN_EMAIL"), editor: need("EDITOR_EMAIL") }, PLAYER_EMAIL = need("PLAYER_EMAIL");
+const refuse = why => { console.error(`REFUSED: ${why}`); process.exit(2); };
+
+// ---------- Guard 1 (AC 1): staging only, before anything is read, started or written ----------
+{ const why = stagingRefusal(B); if (why) refuse(why); }
+// The player's address is a throwaway @example.test one (decision 3): the lead's own email never receives mail. If staging's mail guard breaks the flow for it, the run says so and the owner's
+// test address is used instead (PLAYER_EMAIL=chpecson+demo_player<n>@gmail.com, never the lead's).
+const resumedEmail = (process.env.RESUME || process.env.CLEANUP) && fs.existsSync(path.join(process.env.WORK_DIR ?? "/tmp/demo", "state.json")) ? JSON.parse(fs.readFileSync(path.join(process.env.WORK_DIR ?? "/tmp/demo", "state.json"), "utf8")).playerEmail : "";
+const PLAYER_EMAIL = process.env.PLAYER_EMAIL ?? (resumedEmail || `demo-player-${crypto.randomBytes(4).toString("hex")}@example.test`);
+if (!isTestAddress(PLAYER_EMAIL)) refuse("PLAYER_EMAIL must be a throwaway @example.test address or the owner's chpecson+<label>@gmail.com test address.");
+const EMAILS = { closer: need("CLOSER_EMAIL"), admin: need("ADMIN_EMAIL"), editor: need("EDITOR_EMAIL") };
+const LEAD_QUERY = process.env.LEAD_QUERY ?? "";
 // The staff password is read in this process only and never printed (STAFF_ENV, KEY=value lines).
-const SECRETS = Object.fromEntries(fs.readFileSync(need("STAFF_ENV").replace(/^~/, os.homedir()), "utf8").split("\n").map(l => l.replace(/^export\s+/, "").match(/^([A-Z0-9_]+)=(.*)$/)).filter(Boolean).map(([, k, v]) => [k, v.trim().replace(/^(['"])(.*)\1$/, "$2")]));
+const SECRETS = parseEnv(fs.readFileSync(need("STAFF_ENV").replace(/^~/, os.homedir()), "utf8"));
 const STAFF_PASS = SECRETS.DEMO_STAFF_PASSWORD;
+if (!STAFF_PASS) refuse("STAFF_ENV has no DEMO_STAFF_PASSWORD.");
 const DESKTOP = { w: 1480, h: 832, dpr: 1 }, PHONE = { w: 414, h: 896, dpr: 2 };
-for (const d of [WORK, MAIL_DIR, SHOTS]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+for (const d of [WORK, MAIL_DIR, SHOTS, CV_DIR]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
 // ---------- State, checkpoints ----------
-const PHASES = ["closer", "letter", "password", "unpaid", "payment", "proof", "ready", "cv", "footage", "footage2", "videos", "funds", "youre", "review", "assign", "editdone", "finalcheck", "playerreview", "live", "portal", "request", "next"];
+const PHASES = ["closer", "letter", "password", "unpaid", "payment", "proof", "ready", "cv", "cvreview", "pay1", "youre", "generator", "bell", "footage", "footage2", "videos", "review", "assign", "editdone", "finalcheck", "playerreview", "live", "shortlist", "pay2", "shortlistform", "portal", "request", "next"];
 const STATE_FILE = path.join(WORK, "state.json"), PARTIAL = path.join(WORK, "marks-partial.json");
-const RESUME = !!process.env.RESUME, FROM = RESUME ? PHASES.indexOf(process.env.FROM ?? "closer") : 0;
+const CLEANUP = !!process.env.CLEANUP;
+const RESUME = !!process.env.RESUME || CLEANUP, FROM = RESUME && !CLEANUP ? PHASES.indexOf(process.env.FROM ?? "closer") : 0;
 if (FROM < 0) throw new Error(`FROM must be one of ${PHASES.join(", ")}`);
-// The player is typed in by hand (no GHL lead): a made-up name, Philippines, and a made-up WhatsApp number.
-const PLAYER = { first: process.env.PLAYER_FIRST ?? "Mateo", last: process.env.PLAYER_LAST ?? "Varga", country: "Philippines", countryCode: "PH", whatsapp: "917 555 0142" };
-const state = RESUME ? JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) : { id: "", reference: "", contactId: "", first: PLAYER.first, last: PLAYER.last, checkpoints: {}, verified: {}, blocked: {} };
+// UNTIL=<phase> stops after that phase (a partial run: marks.json is not written, and the teardown runs once the phases up to it are verified).
+const LAST = process.env.UNTIL ? PHASES.indexOf(process.env.UNTIL) : PHASES.length - 1;
+if (LAST < 0) throw new Error(`UNTIL must be one of ${PHASES.join(", ")}`);
+// SKIP=<phase>,<phase> leaves those phases out of a partial run (for a rehearsal of the later phases while a step they depend on cannot run); such a run never writes marks.json.
+const SKIPPED = new Set((process.env.SKIP ?? "").split(",").filter(Boolean));
+for (const name of SKIPPED) if (!PHASES.includes(name)) throw new Error(`SKIP names an unknown phase: ${name}`);
+const PLAYER = { country: "Philippines", countryCode: "PH", whatsapp: "917 555 0142" };
+/** Issue #686: the payer's address the closer types in Billing details (made up, in the player's country). */
+const BILLING = { street: "12 Rizal Street", city: "Makati", postcode: "1226" };
+const state = RESUME ? JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) : { id: "", reference: "", contactId: "", first: "", last: "", leadEmail: "", playerEmail: PLAYER_EMAIL, accountId: "", checkpoints: {}, verified: {}, blocked: {}, guards: {}, checks: [], protectedTables: [], depositIds: [] };
 const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
+if (state.playerEmail !== PLAYER_EMAIL && RESUME) refuse(`this state belongs to ${state.playerEmail}: run with PLAYER_EMAIL set to it.`);
 const passFile = path.join(WORK, "player-pass");
 if (!fs.existsSync(passFile)) fs.writeFileSync(passFile, `Fxp-${crypto.randomBytes(9).toString("base64url")}-26!`, { mode: 0o600 });
 const PLAYER_PASS = fs.readFileSync(passFile, "utf8").trim();
 const SAMPLES = makeSamples(SAMPLES_DIR, {}, { clipSeconds: 65, clips: 2, final: true });
 
-// ---------- Staging D1, read only ----------
+// ---------- Guard 2 (AC 1): /api/health says staging, ready, and the version of apps/portal on main (the checkout this runs from) ----------
+const portalVersion = JSON.parse(fs.readFileSync(path.join(PORTAL, "package.json"), "utf8")).version;
+// A passing edge fault can answer once with an HTML page: up to three tries.
+let health = null;
+for (let i = 0; i < 3 && !health; i++) { health = await fetch(`${B}/api/health`, { headers: { "cache-control": "no-cache" } }).then(r => r.json()).catch(() => null); if (!health) await new Promise(r => setTimeout(r, 3000)); }
+{ const why = healthRefusal(health, portalVersion); if (why) refuse(why); }
+state.version = health.version;
+// ---------- Guard 3 (AC 9): the Airwallex phases need the sandbox key file, and only the demo API ever answers (airwallex.mjs refuses any other base) ----------
+const NEEDS_AIRWALLEX = !CLEANUP && PHASES.slice(FROM, LAST + 1).some(name => (name === "pay1" || name === "pay2") && !SKIPPED.has(name));
+let AW = null, AW_ACCOUNT = null;
+if (NEEDS_AIRWALLEX) { try { const creds = readSandboxCredentials(); AW_ACCOUNT = creds.globalAccountId ?? null; AW = airwallexSandbox(creds); } catch (e) { refuse(e.message); } }
+
+// ---------- Staging D1: SELECT only, except the teardown's one write (teardown.mjs) ----------
+const d1 = extra => execFileSync("pnpm", ["exec", "wrangler", "d1", "execute", STAGING_DB, "--remote", "--env", "staging", ...extra], { cwd: PORTAL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 128 * 1024 * 1024 });
 const sql = q => {
-  if (!/^\s*SELECT\b/i.test(q)) throw new Error("read-only: SELECT only");
+  if (!isReadOnlySql(q)) throw new Error(`read-only: SELECT only (${q.slice(0, 40)})`);
   for (let i = 0; ; i++) {
-    try {
-      const out = execFileSync("pnpm", ["exec", "wrangler", "d1", "execute", "portal-db-staging", "--remote", "--env", "staging", "--json", "--command", q], { cwd: PORTAL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-      return JSON.parse(out.slice(out.indexOf("[")))[0].results;
-    } catch (e) { if (i >= 3) throw e; execSync("sleep 2"); }
+    try { const out = d1(["--json", "--command", q]); return JSON.parse(out.slice(out.indexOf("[")))[0].results; }
+    catch (e) { if (i >= 3) throw e; execSync("sleep 2"); }
   }
 };
+function d1Write(statements) {
+  const file = path.join(WORK, "teardown.sql"); fs.writeFileSync(file, statements, { mode: 0o600 });
+  try { d1(["--yes", "--file", file]); } finally { fs.rmSync(file, { force: true }); }
+}
+/** The bucket's objects under the run's folders, through the Cloudflare API (the token of the shell, else wrangler's own login). Only keys under those folders are ever deleted. */
+async function r2Clear(prefixes) {
+  const token = process.env.CLOUDFLARE_API_TOKEN ?? JSON.parse(execFileSync("pnpm", ["exec", "wrangler", "auth", "token", "--json"], { cwd: PORTAL, encoding: "utf8" })).token;
+  const account = process.env.CLOUDFLARE_ACCOUNT_ID ?? (await (await fetch("https://api.cloudflare.com/client/v4/accounts", { headers: { authorization: `Bearer ${token}` } })).json()).result?.[0]?.id;
+  if (!token || !account) throw new Error("no Cloudflare token or account for the R2 clean-up");
+  const api = async (method, query) => { const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets/${STAGING_BUCKET}/objects${query}`, { method, headers: { authorization: `Bearer ${token}` } }); const body = await res.json().catch(() => null); if (!res.ok || body?.success === false) throw new Error(`R2 ${method} answered ${res.status}`); return body; };
+  let deleted = 0;
+  for (const folder of prefixes) {
+    let cursor;
+    do {
+      const page = await api("GET", `?prefix=${encodeURIComponent(folder)}&per_page=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+      for (const item of page.result ?? []) { if (!item.key.startsWith(folder)) throw new Error(`refusing to delete ${item.key}: not under ${folder}`); await api("DELETE", `/${item.key.split("/").map(encodeURIComponent).join("/")}`); deleted++; }
+      cursor = page.result_info?.is_truncated ? page.result_info.cursor : undefined;
+    } while (cursor);
+  }
+  return deleted;
+}
 
 // ---------- Recording model (virtual clock over segments) ----------
 let rec = { steps: [], markers: [], waits: [], typing: [], chrome: [], segments: [], cards: [] }, segBaseMs = 0, segCount = 0;
@@ -74,8 +131,15 @@ if (RESUME && fs.existsSync(PARTIAL)) {
   if (cp) { for (const k of Object.keys(rec)) rec[k] = (prev[k] ?? []).slice(0, cp.lengths[k] ?? 0); segBaseMs = cp.segBaseMs; segCount = cp.segCount; if (rec.steps.at(-1)) rec.steps.at(-1).tEnd = null; }
   else { for (const k of Object.keys(rec)) rec[k] = prev[k] ?? []; segBaseMs = prev.durationMs ?? 0; segCount = rec.segments.length; }
 }
-fs.mkdirSync(path.join(ROOT, "assets"), { recursive: true });
-for (const f of fs.readdirSync(path.join(ROOT, "assets")).filter(f => /^seg-\d+\.mp4$/.test(f))) if (Number(f.match(/\d+/)[0]) > segCount) fs.rmSync(path.join(ROOT, "assets", f));
+// Footage is encoded into WORK_DIR/assets (a rehearsal: WORK_DIR/rehearse/assets, so it keeps a failed film run's footage for its resume); only a whole run that passed copies it into assets/ (with marks.json).
+const SEG_ROOT = process.env.REHEARSE ? path.join(WORK, "rehearse") : WORK, isSegment = f => /^seg-\d+\.mp4$/.test(f);
+fs.mkdirSync(path.join(SEG_ROOT, "assets"), { recursive: true });
+for (const f of fs.readdirSync(path.join(SEG_ROOT, "assets")).filter(isSegment)) if (Number(f.match(/\d+/)[0]) > segCount) fs.rmSync(path.join(SEG_ROOT, "assets", f));
+function publishFootage() {
+  const to = path.join(ROOT, "assets"); fs.mkdirSync(to, { recursive: true });
+  for (const f of fs.readdirSync(to).filter(isSegment)) fs.rmSync(path.join(to, f));
+  for (const f of fs.readdirSync(path.join(SEG_ROOT, "assets")).filter(isSegment)) fs.copyFileSync(path.join(SEG_ROOT, "assets", f), path.join(to, f));
+}
 fs.rmSync(FRAMES, { recursive: true, force: true }); fs.mkdirSync(FRAMES, { recursive: true });
 const { steps, markers, waits, typing, chrome, segments, cards } = rec;
 const now = () => Date.now();
@@ -85,9 +149,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let segWallStart = null, segFrames = [], segSeq = 0, segDevice = null, cdp = null, active = null;
 const rel = () => (segWallStart == null ? segBaseMs : segBaseMs + Math.max(0, now() - segWallStart));
 
-// Stepper labels: the real order since issue #366 (CV and footage open once the proof is sent, before the funds), named after the journey tracker where a step is one.
-const STEP_LABEL = { 1: "Closer setup", 2: "Letter", 3: "Set password", 4: "Payment", 5: "Proof sent", 6: "CV", 7: "Footage", 8: "Funds received", 9: "You're in", 10: "Team review",
-  11: "Editing done", 12: "Player review", 13: "Profile live", 14: "Live portal", 15: "Opportunity request", 16: "What's next" };
+// Stepper labels: the lifecycle of the PRD (issue #682), named after the journey tracker where a step is one. Payment 1 and Payment 2 are the two Airwallex Sandbox deposits.
+const STEP_LABEL = { 1: "Closer setup", 2: "Letter", 3: "Set password", 4: "Payment", 5: "Proof sent", 6: "CV", 7: "Payment 1", 8: "You're in", 9: "CV Generator", 10: "CV approved",
+  11: "Footage", 12: "Team review", 13: "Editing done", 14: "Player review", 15: "Shortlist", 16: "Payment 2", 17: "Shortlist form", 18: "Opportunity request", 19: "What's next" };
 function step(n, role, caption) {
   const t = rel(); const last = steps.at(-1); if (last && last.tEnd == null) last.tEnd = t;
   steps.push({ n, label: STEP_LABEL[n], role, caption, tStart: t, tEnd: null });
@@ -142,9 +206,13 @@ async function ctxFor(name, phone = false) {
 }
 const ctx = { closer: await ctxFor("closer"), admin: await ctxFor("admin"), editor: await ctxFor("editor"), player: await ctxFor("player", true) };
 const isPhone = page => page.context() === ctx.player;
+const roleOf = page => Object.entries(ctx).find(([, c]) => c === page.context())?.[0] ?? "page";
+/** AC 7: every console error, page error and response >= 400 of the portal is logged here, page by page (other hosts: the CV Generator, the local mail view, are not the portal's). */
+const LOG = makeLog(HOST), used = new Map();
 async function prep(page) {
   page.setDefaultTimeout(30000);
   page.on("dialog", d => d.accept());
+  LOG.watch(page, roleOf(page));
   const script = isPhone(page) ? TOUCH_CURSOR : DESKTOP_CURSOR;
   await page.addInitScript(script);
   await page.evaluate(script).catch(() => {});
@@ -153,7 +221,10 @@ const pages = {};
 for (const [k, c] of Object.entries(ctx)) { pages[k] = c.pages()[0] ?? await c.newPage(); await prep(pages[k]); }
 const { closer, admin, editor, player } = pages;
 await (await ctx.player.newCDPSession(player)).send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 44, bottom: 24, left: 0, right: 0 } }).catch(() => console.error("(no safe-area override)"));
+/** Signs in through the auth API, unless the role's profile still holds a session for that address: staging answers 429 for 15 minutes after about 12 sign-ins in a short time. */
 async function signIn(c, email, password) {
+  const s = await c.request.get(`${B}/api/auth/get-session`, { headers: GET_H }).catch(() => null);
+  if (s?.ok() && (await s.json().catch(() => null))?.user?.email?.toLowerCase() === email.toLowerCase()) return;
   const r = await c.request.post(`${B}/api/auth/sign-in/email`, { headers: { origin: B, "content-type": "application/json" }, data: { email, password } });
   if (r.status() !== 200) throw new Error(`sign in answered ${r.status()}`);
 }
@@ -165,7 +236,7 @@ async function flushSegment() {
   if (!segDevice || !segFrames.length) { segWallStart = null; segFrames = []; return; }
   const durMs = Math.max(100, now() - segWallStart);
   const spec = segDevice === "phone" ? PHONE : DESKTOP, physW = spec.w * spec.dpr, physH = spec.h * spec.dpr;
-  const idx = ++segCount, segDir = path.join(FRAMES, `seg-${idx}`), relFile = `assets/seg-${idx}.mp4`, outFile = path.join(ROOT, relFile);
+  const idx = ++segCount, segDir = path.join(FRAMES, `seg-${idx}`), relFile = `assets/seg-${idx}.mp4`, outFile = path.join(SEG_ROOT, relFile);
   const lines = [];
   for (let i = 0; i < segFrames.length; i++) {
     const t0 = segFrames[i].t, t1 = segFrames[i + 1]?.t ?? (segWallStart + durMs);
@@ -298,7 +369,11 @@ async function choose(p, name, option, label, typeIt = false) {
 }
 async function chooseNth(p, name, n, label) { await click(p, await trigger(p, name), label); await pause(300); await click(p, p.getByRole("option").nth(n), `${label} option`); }
 const value = async (p, name) => (await p.locator(`select[name="${name}"]`).inputValue().catch(() => "")) || "";
-const radio = (p, name, v, label) => click(p, p.locator(`input[name=${name}][value="${v}"]`).locator("xpath=.."), label);
+/** A ChoiceGroup (segmented, tiles or list, #705): its pill with that label, clicked unless it is already the choice. */
+async function choice(p, name, label, mark) {
+  const pill = p.locator(`fieldset:has(input[name="${name}"]) [role=radio]`).filter({ hasText: new RegExp(`^\\s*${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }).first();
+  if ((await pill.getAttribute("aria-checked")) === "true") await hover(p, pill, mark, 500); else await click(p, pill, mark);
+}
 async function pickDate(p, triggerLoc, iso, label) {
   const [y, m, d] = iso.split("-").map(Number);
   await click(p, triggerLoc, label); await pause(400);
@@ -329,11 +404,14 @@ function startMailServer() {
 }
 let mails = null;
 function buildMails() {
-  const input = path.join(MAIL_DIR, "input.json");
-  const row = sql(`SELECT s.player_email, s.answers_json, p.reference, p.package, p.windows, p.payment_option, p.bt_price_minor, p.split_first_minor, p.split_second_minor, p.standard_price_minor, p.saving_minor, p.split_due_date, p.first_funds_on, p.offer_expires_on, p.offer_deadline_at, p.offer_zone, p.invite_link, p.letter_snapshot_json FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0];
+  const input = path.join(MAIL_DIR, "input.json"), builder = path.join(PORTAL, "scripts", ".demo-mails.tmp.ts");
+  const row = sql(`SELECT s.player_email, s.answers_json, p.reference, p.package, p.windows, p.payment_option, p.bt_price_minor, p.split_first_minor, p.split_second_minor, p.standard_price_minor, p.saving_minor, p.split_due_date, p.first_funds_on, p.offer_expires_on, p.offer_deadline_at, p.offer_zone, p.invite_link, p.letter_snapshot_json, COALESCE(x.second_due_pick_required, 0) AS pick_required FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id LEFT JOIN payment_plan_extras x ON x.submission_id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0];
   const answers = JSON.parse(row.answers_json), snapshot = row.letter_snapshot_json, inviteLink = row.invite_link?.replace(/^https?:\/\/[^/]+/, B); delete row.answers_json; delete row.letter_snapshot_json; delete row.invite_link;
   fs.writeFileSync(input, JSON.stringify({ plan: row, snapshot, playerName: `${answers.firstName} ${answers.lastName}`.trim(), firstName: answers.firstName, baseUrl: B, inviteLink }), { mode: 0o600 });
-  execFileSync("pnpm", ["exec", "tsx", "scripts/.demo-mails.tmp.ts", input, path.join(MAIL_DIR, "mails.json")], { cwd: PORTAL, stdio: "inherit" });
+  // The builder imports the portal's own templates through `@/`, which resolves only inside apps/portal: a copy for this run, deleted at once, never committed.
+  fs.copyFileSync(path.join(HERE, "mail-builder.ts"), builder);
+  try { execFileSync("pnpm", ["exec", "tsx", "scripts/.demo-mails.tmp.ts", input, path.join(MAIL_DIR, "mails.json")], { cwd: PORTAL, stdio: "inherit" }); }
+  finally { fs.rmSync(builder, { force: true }); }
   mails = JSON.parse(fs.readFileSync(path.join(MAIL_DIR, "mails.json"), "utf8"));
 }
 /** The stored letter PDF (staff route, as the admin), pages 1 to 3 as PNG at 160 dpi, shown as printed. */
@@ -361,16 +439,112 @@ async function showMail(key, attach, chromeInfo) {
   await showPage(`${key}.html`, m.subject, 420, chromeInfo);
 }
 
-// ---------- No GHL: the capture runs only while Settings > GHL sync is off (read as the admin, off camera). Staging's GHL is read-only, so nothing reaches GHL. ----------
-async function ghlSyncOff() {
-  const r = await ctx.admin.request.get(`${B}/api/settings/ghl-sync`, { headers: { origin: B, "sec-fetch-site": "same-origin" } });
-  if (!r.ok()) throw new Error(`ghl-sync read ${r.status()}`);
-  if ((await r.json()).sync?.on) throw new Error("GHL sync is on in Settings: turn it off before the capture (no GHL writes)");
+// ---------- Pre-flight (AC 1), before anything is written: no GHL writes, the settings the flow needs, and a lead that is not onboarded yet ----------
+const JSON_H = { origin: B, "content-type": "application/json", "sec-fetch-site": "same-origin" }, GET_H = { origin: B, "sec-fetch-site": "same-origin" };
+async function ghlGuard() {
+  const r = await ctx.admin.request.get(`${B}/api/settings/ghl-sync`, { headers: GET_H });
+  const why = ghlRefusal({ settingRows: sql("SELECT key, value FROM portal_settings WHERE key = 'ghl_staging_writes'"), apiSync: r.ok() ? (await r.json()).sync : undefined });
+  if (why) throw new Error(why);
+}
+const setting = key => sql(`SELECT value FROM portal_settings WHERE key = '${key}'`)[0]?.value ?? null;
+function settingsGuard() {
+  if (setting("payment_flow_v2") !== "on") throw new Error("payment_flow_v2 is not on in staging's portal_settings: new registrations would not use the new flow.");
+  // Issue #297's YouTube link, the Shortlist card and the shortlist rule are behind this setting. The capture does not write settings (D1 writes are for the teardown only): an admin sets it once.
+  if (setting("shortlist_v1") !== "on") throw new Error("shortlist_v1 is not 'on' in staging's portal_settings, so the YouTube link and the Shortlist card of #297 do not exist: turn it on first (INSERT OR REPLACE INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', 'on', datetime('now'))).");
+}
+/** The lead the closer finds: searched read-only through the portal's own suggest route, as the closer. Never written to. */
+async function findLead() {
+  if (!LEAD_QUERY) throw new Error("LEAD_QUERY is required: the name (or part of it) of a test lead in GHL (@example.test or chpecson+…) to search on staging.");
+  const r = await ctx.closer.request.get(`${B}/api/onboarding/contacts/suggest?q=${encodeURIComponent(LEAD_QUERY)}`, { headers: GET_H });
+  if (!r.ok()) throw new Error(`lead search answered ${r.status()}`);
+  const body = await r.json(), list = body.contacts ?? body.matches ?? body.results ?? (Array.isArray(body) ? body : []);
+  if (!list.length) throw new Error(`the GHL lead search found nobody for "${LEAD_QUERY}"`);
+  // Test players only: the film shows the whole match list, so every match must be a test lead, not only the one picked.
+  if (!list.every(match => isTestAddress(match.email))) throw new Error(`a match for "${LEAD_QUERY}" is not a test lead (@example.test or chpecson+…): pick a LEAD_QUERY that finds test leads only`);
+  return list[0];
+}
+/** The tables (named in `queries`, see teardown.mjs) that hold a row: 5 counts in one SELECT (D1 refuses more than 5 compound terms), not one wrangler call each. */
+function tablesHolding(queries) {
+  const held = new Set();
+  for (let i = 0; i < queries.length; i += 5) {
+    for (const r of sql(queries.slice(i, i + 5).map(q => `SELECT '${q.table}' AS t, (${q.sql}) AS n`).join(" UNION ALL "))) if (r.n > 0) held.add(r.t);
+  }
+  return [...held];
+}
+/** The lead has no registration on staging yet, and the tables that already hold a row for their contact ID are remembered: the teardown never touches those. */
+function leadGuard(lead) {
+  const rows = sql(`SELECT id FROM onboarding_submissions WHERE ghl_contact_id = '${lead.id.replace(/'/g, "")}'`);
+  if (rows.length) throw new Error(`the lead already has ${rows.length} registration(s) on staging: pick a lead that is not onboarded.`);
+  state.protectedTables = tablesHolding(preexistingQueries(sql(COLUMNS_SQL), [lead.id])); save();
+}
+/** AC 7: a recorded check. The label is what the step proves; a false check stops the phase. */
+function expect(label, ok, detail = "") {
+  state.checks.push({ phase: current, label, ok: !!ok, ...(detail ? { detail: String(detail).slice(0, 160) } : {}) });
+  console.error(`  ${ok ? "ok  " : "FAIL"} ${label}${!ok && detail ? ` (${String(detail).slice(0, 160)})` : ""}`);
+  if (!ok) throw new Error(`check failed: ${label}${detail ? ` (${String(detail).slice(0, 120)})` : ""}`);
+}
+let current = "";
+/** AC 7: the same screen after a full reload, in a second tab of the same role that is never recorded. */
+async function fresh(role, url, fn) {
+  const q = await ctx[role].newPage(); await prep(q);
+  try { await q.goto(url.startsWith("http") ? url : B + url, { timeout: 60000 }); await settle(q, 900); return await fn(q); } finally { await q.close().catch(() => {}); }
+}
+const planRow = () => sql(`SELECT s.status, s.ghl_contact_id AS cid, p.lead_contact_id AS lead, p.reference, p.payment_option, p.split_first_minor AS first, p.split_second_minor AS second, p.settlement_currency AS cur, p.funds_received_at, p.split_due_date, p.invite_link IS NOT NULL AS inv, p.letter_snapshot_json IS NOT NULL AS snap, x.second_due_picked_at, x.club_outreach_started_at FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id LEFT JOIN payment_plan_extras x ON x.submission_id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0] ?? {};
+const payments = () => sql(`SELECT seq, source, deposit_id, amount_minor, currency, method FROM plan_payments WHERE submission_id = '${state.id}' AND recorded_at IS NOT NULL ORDER BY seq`);
+const cvStatus = () => sql(`SELECT status FROM player_cvs WHERE contact_id = '${state.contactId}'`)[0]?.status ?? null;
+
+// ---------- The filming guide (AC 5): the admin sets the guide's link through the portal's own payment settings; the teardown restores what was there ----------
+const GUIDE_URL = process.env.FILMING_GUIDE_URL ?? "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4";
+async function setFilmingGuide(url) {
+  const r = await ctx.admin.request.put(`${B}/api/settings/payment`, { headers: JSON_H, data: { filmingGuideVideoUrl: url } });
+  if (!r.ok()) throw new Error(`the filming guide setting answered ${r.status()}`);
+}
+async function ensureFilmingGuide() {
+  if (!("guideBefore" in state)) { state.guideBefore = setting("filming_guide_video_url"); save(); }
+  if (setting("filming_guide_video_url") !== GUIDE_URL) await setFilmingGuide(GUIDE_URL);
+}
+
+// ---------- Airwallex Sandbox (decisions 9, 10, 14): a simulated EUR deposit with the plan's reference; staging's own webhook does the rest ----------
+/**
+ * The EUR global account the deposits are simulated into: the one named in the key file (`AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID`, step 0's report), else the only EUR account the key can list.
+ * Owner decision, 21 Dec 2026 (step 0's report): the sandbox's EUR account is not the account whose bank details staging's Payment wizard shows (the IBANs end differently), and the deposits go
+ * into it anyway; staging's bank settings stay as they are, and staging matches each deposit by the plan's payment reference, not by account. The two endings are recorded, never compared.
+ */
+async function globalAccount() {
+  if (state.globalAccountId) return state.globalAccountId;
+  const listed = AW_ACCOUNT ? [] : await AW.eurGlobalAccounts().catch(() => []);
+  const id = AW_ACCOUNT ?? (listed.length === 1 ? listed[0].id : null);
+  if (!id) throw new Error("no EUR global account: the key file needs AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID (step 0's report), because the key cannot list the global accounts or the account has more than one in EUR.");
+  state.globalAccountId = id; state.ibanEndings = { shownByStaging: compact(state.iban).slice(-4), sandboxAccount: listed[0]?.number?.slice(-4) ?? null }; save();
+  return id;
+}
+/** Simulates one deposit and waits for staging's `deposit.settled` processing to record it. Answers the recorded plan_payments row. */
+async function simulateAndSettle(seq, amountMinor) {
+  // A resume after the deposit was recorded sends no second one.
+  const done = payments().find(p => p.seq === seq && p.source === "airwallex");
+  if (done) return { row: done, depositId: done.deposit_id };
+  const made = await AW.simulateDeposit({ globalAccountId: await globalAccount(), amountMinor, reference: state.reference, payerName: NAME() });
+  state.depositIds.push(made.id); save();
+  // The sandbox answers PENDING and settles the deposit a moment later (that sends deposit.settled); only a refusal stops here.
+  if (!["PENDING", "SETTLED"].includes(made.status)) throw new Error(`the sandbox answered deposit status ${made.status}, not PENDING or SETTLED`);
+  const kept = await AW.readDeposit(made.id).catch(() => null);
+  if (kept?.readable) expect(`the sandbox kept the reference ${state.reference} on deposit ${made.id}`, kept.reference.toUpperCase().replace(/\s+/g, "").includes(state.reference.toUpperCase().replace(/\s+/g, "")), kept.status);
+  let row;
+  // Staging reads the deposit back when deposit.settled arrives. Staging runs no payment cron, so a read-back that was not settled yet is never retried.
+  for (let i = 0; i < 90 && !row; i++) { await sleep(4000); row = payments().find(p => p.seq === seq && p.source === "airwallex"); }
+  if (!row) {
+    const held = sql(`SELECT state FROM airwallex_deposits WHERE deposit_id = '${made.id}'`)[0]?.state;
+    if (held === "received") throw new Error(`staging got the webhook for deposit ${made.id} but its read-back was not settled, and staging runs no payment cron to read it again: RESUME=1 FROM=${current} sends a fresh deposit`);
+    throw new Error(`staging did not record payment ${seq} within 6 minutes of the simulated deposit (deposit ${made.id}, state ${held ?? "no row"}): check that the sandbox's deposit.settled webhook points at ${HOST}`);
+  }
+  const dep = sql(`SELECT state, event_id FROM airwallex_deposits WHERE deposit_id = '${made.id}'`)[0];
+  expect(`staging recorded deposit ${made.id} (state ${dep?.state})`, dep?.state === "recorded");
+  save();
+  return { row, depositId: made.id };
 }
 
 // ---------- The staff-created opportunity (decision 5): off camera, as the admin, made-up details, no club name (no division), no salary ----------
 const LEVEL_TIERS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"];
-const JSON_H = { origin: B, "content-type": "application/json", "sec-fetch-site": "same-origin" };
 async function ensureOpportunity() {
   // Criterion 5: no salary or club name on camera. Since #482 a published Opportunity Bank row can sit on the player's tab with a salary, perks or the partner's team; stop if any other is open.
   const others = sql(`SELECT count(*) AS n FROM opportunities WHERE status = 'open' AND archived_at IS NULL AND (salary IS NOT NULL OR bank_id IS NOT NULL OR division IS NOT NULL)${state.opportunityId ? ` AND id <> '${state.opportunityId}'` : ""}`)[0]?.n ?? 0;
@@ -387,17 +561,42 @@ async function ensureOpportunity() {
   if (!o.ok()) throw new Error(`opening the opportunity answered ${o.status()}`);
   console.error(`opportunity created and opened (${tier}, DE, ST)`);
 }
-/** Clean-up (criterion 9): the staff-created opportunity is closed, then archived. Each PATCH carries one key. */
-async function retireOpportunity() {
-  if (!state.opportunityId || state.opportunityRetired) return;
-  const url = `${B}/api/opportunities/${encodeURIComponent(state.opportunityId)}`;
-  const c = await ctx.admin.request.patch(url, { headers: JSON_H, data: { status: "closed" } });
-  const a = await ctx.admin.request.patch(url, { headers: JSON_H, data: { archived: true } });
-  state.opportunityRetired = c.ok() && a.ok() ? { closed: true, archived: true, at: new Date().toISOString() } : null; save();
-  console.error(`opportunity closed ${c.status()}, archived ${a.status()}`);
-}
 const videoStatus = () => sql(`SELECT status FROM player_videos WHERE ghl_contact_id = '${state.contactId}'`)[0]?.status;
 async function untilStatus(want, max = 90) { for (let i = 0; i < max / 3; i++) { if (videoStatus() === want) return; await sleep(3000); } throw new Error(`the video did not reach ${want}`); }
+
+// ---------- Teardown (AC 7): removes what this run made, by the ids in its state file, and checks that it is gone ----------
+async function runTeardown() {
+  if (!state.id && !state.contactId && !state.accountId) return { nothing: "this run wrote nothing" };
+  // The one setting the run changed (the filming guide's link) goes back to what it was.
+  if ("guideBefore" in state && setting("filming_guide_video_url") === GUIDE_URL && state.guideBefore !== GUIDE_URL) { await setFilmingGuide(state.guideBefore ?? ""); }
+  // By address only when the pre-flight saw no account for it, so the account found was made by this run.
+  const accounts = state.accountId ? [state.accountId] : state.emailFreeAtStart ? sql(`SELECT id FROM account WHERE lower(email) = '${PLAYER_EMAIL.toLowerCase().replace(/'/g, "")}'`).map(r => r.id) : [];
+  // A plan is keyed by its submission (it has no id of its own); its invitations are the other ids it holds.
+  const plans = state.id ? sql(`SELECT invite_id AS a, parent_invite_id AS b FROM payment_plans WHERE submission_id = '${state.id}'`).flatMap(r => [r.a, r.b]) : [];
+  // The public CV photo (`cv-photos/<uuid>.<ext>`, #695) lives outside the run's folders: its key is read (and kept in the state) before its row goes.
+  // The run's contact is the placeholder the plan made (`skipped-…`, no GHL write on staging), never the lead it was linked to.
+  if (state.contactId && (state.contactId === state.leadId || !/^skipped-/.test(state.contactId))) throw new Error("the state's contact id is not this run's placeholder contact, so the teardown will not touch it: tear it down by hand");
+  if (state.contactId) { state.photoKeys = [...new Set([...(state.photoKeys ?? []), ...sql(`SELECT public_photo_key AS k FROM player_cv_answers WHERE contact_id = '${state.contactId.replace(/'/g, "")}' AND public_photo_key IS NOT NULL`).map(r => r.k)])]; save(); }
+  // Every id the state holds must pass SAFE_ID: an id dropped here would be neither deleted nor looked for afterwards.
+  const oddKeys = (state.photoKeys ?? []).filter(key => !PHOTO_KEY.test(String(key)));
+  if (oddKeys.length) throw new Error(`${oddKeys.length} photo key(s) are not cv-photos/<uuid>.<ext>, so the teardown cannot delete them: remove them by hand`);
+  const stateIds = [state.id, state.contactId, ...accounts, ...plans, ...state.depositIds, state.opportunityId].filter(Boolean);
+  const unsafe = stateIds.filter(id => !SAFE_ID.test(String(id)));
+  if (unsafe.length) throw new Error(`${unsafe.length} id(s) in the state are not id-shaped, so the teardown cannot target them: tear them down by hand`);
+  const targets = targetsOf({ submissions: [state.id], contacts: [state.contactId], accounts, extra: [...plans, ...state.depositIds, state.opportunityId].filter(Boolean), objects: state.photoKeys ?? [] });
+  const result = await teardown({ read: sql, write: d1Write, r2Clear }, targets);
+  // Nothing of the run is left: no row names its ids, the account is gone, the R2 folders are empty. The lead's rows that existed before the run (protected tables) are not looked at.
+  const columns = sql(COLUMNS_SQL), own = [targets.submissions, targets.contacts, targets.accounts, targets.extra].flat(), left = [];
+  left.push(...tablesHolding(preexistingQueries(columns, own)));
+  if (state.leadId) left.push(...tablesHolding(preexistingQueries(columns, [state.leadId])).filter(table => !state.protectedTables.includes(table)).map(table => `${table} (lead)`));
+  if (targets.accounts.length && sql(`SELECT count(*) AS n FROM account WHERE id IN (${targets.accounts.map(id => `'${id}'`).join(",")})`)[0].n > 0) left.push("account");
+  const again = await r2Clear(r2Prefixes(targets));
+  if (left.length || again) throw new Error(`the teardown left ${[...new Set(left)].join(", ") || "no rows"} and ${again} R2 object(s)`);
+  // The filming guide is what it was before the run: the same value, or empty when there was none.
+  const guideNow = setting("filming_guide_video_url") ?? "";
+  if ("guideBefore" in state && guideNow !== (state.guideBefore ?? "")) throw new Error("the teardown did not put the filming guide setting back");
+  return { ...result, protectedTables: state.protectedTables, leftRows: 0, leftObjects: 0, filmingGuideRestored: true };
+}
 
 // ---------- Phases ----------
 const fails = [];
@@ -406,10 +605,18 @@ function writeMarks(partial = true) {
   const out = { size: { w: DESKTOP.w, h: DESKTOP.h }, phoneSize: PHONE, durationMs: segBaseMs, ...rec, player: { name: `${state.first} ${state.last}`.trim() }, fails };
   fs.writeFileSync(partial ? PARTIAL : path.join(HERE, "marks.json"), JSON.stringify(out, null, 2) + "\n");
 }
+/** AC 7: what the portal logged during the phase (console errors, page errors, responses >= 400) is expected (guards.mjs lists each, with its reason) or it fails the phase. */
+function drainGuard(name) {
+  const d = LOG.drain(used), bad = [...d.unexpected.network, ...d.unexpected.console, ...d.unexpected.pageErrors];
+  state.guards[name] = { expected: d.expected.length, unexpected: bad.length, taken: { network: d.taken.network.length, console: d.taken.console.length, pageErrors: d.taken.pageErrors.length } };
+  state.expected = [...(state.expected ?? []).filter(e => e.phase !== name), ...d.expected.map(e => ({ phase: name, ...e }))]; save();
+  if (bad.length) throw new Error(`the portal logged ${bad.length} unexpected error(s) in ${name}: ${bad.slice(0, 3).join(" | ").slice(0, 400)}`);
+}
 async function run(name, fn) {
-  if (PHASES.indexOf(name) < FROM || process.env.CLEANUP) return;
+  if (PHASES.indexOf(name) < FROM || PHASES.indexOf(name) > LAST || SKIPPED.has(name) || CLEANUP) return;
+  current = name;
   await flushSegment(); active = null; checkpoint(name);
-  try { await fn(); await sleep(4000); state.verified[name] = true; delete state.blocked[name]; save(); await flushSegment(); active = null; writeMarks(); }
+  try { await ghlGuard(); await fn(); await sleep(4000); await flushSegment(); active = null; drainGuard(name); state.verified[name] = true; delete state.blocked[name]; save(); writeMarks(); }
   catch (e) {
     const why = e.message.split("\n")[0].slice(0, 200);
     fails.push(`${name}: ${why}`); state.blocked[name] = why; save();
@@ -420,95 +627,220 @@ async function run(name, fn) {
 }
 const portal = (pathname, title) => ({ url: `${HOST}${pathname}`, title });
 const NAME = () => `${state.first} ${state.last}`.trim();
+const enc = encodeURIComponent;
+const approvals = () => `/approvals/${enc(state.id)}`;
+/** A calendar day in a time zone, as YYYY-MM-DD, `plus` days from today. */
+const dayIn = (zone, plus = 0) => { const d = new Date(Date.now() + plus * 86400000); return new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d); };
+const longDay = iso => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+/** True when the page shows the text (at least once). */
+const shows = async (p, re) => (await p.getByText(re).count()) > 0;
+/** A Dropdown shows the option it holds: hover it when it is right already, else choose it (the lead's prefill may have set a value). */
+async function ensureSelect(p, name, option, label, typeIt = false) {
+  const t = await trigger(p, name), now = (await t.innerText().catch(() => "")).trim();
+  if (now && now.toLowerCase().includes(option.toLowerCase())) await hover(p, t, label, 500); else await choose(p, name, option, label, typeIt);
+}
+const emptyText = t => !t.trim() || /^(choose|select|pick|add|full date|no )/i.test(t.trim());
+/** The player's second payment date: opens the calendar (it opens on the 4-week mark), goes back to the month of the earliest day, and picks it. */
+async function pickSecondDate(p, iso) {
+  const label = longDay(iso), day = () => p.getByRole("button", { name: new RegExp(`^${label}`) });
+  await click(p, p.locator('button:has(.ds-date-picker__value)').first(), "Second payment date"); await pause(500);
+  for (let i = 0; i < 3 && !(await day().count()); i++) await click(p, p.getByRole("button", { name: /previous month/i }), "Previous month");
+  await click(p, day().first(), `Second payment date: ${iso}`);
+}
+/** Staging's own CV Generator export (issue #675): the link is opened in a new tab, the form fills from it, `revise(g)` (the change request) edits the form, and Download PDF makes the file in the browser. */
+async function exportCv(a, url, file, revise = null) {
+  const g = await ctx.admin.newPage(); await prep(g);
+  // What the generator tab sends out besides loading its page: every request of that tab is looked at for the player's name (as typed, or in a URL or a body that is percent-encoded once or twice).
+  let downloaded = false;
+  const names = [state.first, state.last].filter(Boolean).flatMap(n => [n, encodeURIComponent(n), encodeURIComponent(encodeURIComponent(n))]), holdsName = text => names.some(n => text.includes(n)), seen = [];
+  g.on("request", r => {
+    const u = new URL(r.url()), isPage = r.isNavigationRequest() && u.host === GENERATOR_HOST && r.method() === "GET";
+    if (isPage) return;
+    seen.push({ host: u.host, method: r.method(), path: u.pathname, afterDownload: downloaded, named: holdsName(r.url()) || holdsName(r.postData() ?? "") });
+  });
+  try {
+    await g.goto(url, { waitUntil: "load", timeout: 90000 }); await sleep(5000);
+    await focus(g, { url: "futxperform.com/pages/admin-cv-generator-2026", title: "CV Generator · FUTXPERFORM" });
+    marker("hover", "CV Generator filled from the link"); await pause(2600);
+    if (revise) await revise(g);
+    const download = g.waitForEvent("download", { timeout: 90000 });
+    downloaded = true;
+    await click(g, g.getByRole("button", { name: /Download PDF/i }).first(), "Download PDF");
+    const d = await download; await d.saveAs(file); await pause(1200);
+  } finally { await flushSegment(); active = null; await g.close().catch(() => {}); }
+  const named = seen.filter(x => x.named), hosts = [...new Set(seen.map(x => x.host))];
+  state.generatorRequests = { total: seen.length, hosts: hosts.length, named: named.length, namedAfterDownload: named.filter(x => x.afterDownload).length }; save();
+  // The page's own storefront analytics (on the store's domain) record the page address, which holds the answers; the export itself sends nothing, and no other host or path ever holds the name.
+  const leaks = generatorLeaks(named);
+  expect("the generator tab sent the player's name nowhere but the store's own analytics of its page view", !leaks.length, `${leaks.length} of ${seen.length} requests (${[...new Set(leaks.map(x => `${x.method} ${x.host}${x.path}`))].slice(0, 4).join("; ")})`);
+  const size = fs.statSync(file).size;
+  expect("the CV Generator exported a PDF in the browser", size > 5000 && fs.readFileSync(file).subarray(0, 4).toString() === "%PDF", `${size} bytes`);
+  return file;
+}
+/** Player Detail's Shortlist card sits in the Overview's "Market & Opportunities" section, which starts closed: opened on camera (`a`) or in a reload check (`fast`). */
+async function openShortlist(a, fast = false) {
+  const card = a.locator("#shortlist");
+  if (!(await card.isVisible().catch(() => false))) {
+    const head = a.getByRole("button", { name: /Market & Opportunities/ }).first();
+    if (fast) await head.click(); else await click(a, head, "Market & Opportunities");
+  }
+  await card.waitFor();
+  return card;
+}
+/** The bell of a page: its label says how many notices are unread. */
+const bell = p => p.getByRole("button", { name: /^Notifications/ }).first();
 
 try {
+  // Pre-flight (AC 1): sign in, then refuse a GHL sync that is on or a missing setting, and choose the lead, before anything is written.
   await signIn(ctx.admin, EMAILS.admin, STAFF_PASS);
-  await ghlSyncOff();
   await signIn(ctx.closer, EMAILS.closer, STAFF_PASS);
   await signIn(ctx.editor, EMAILS.editor, STAFF_PASS);
-  if (RESUME && FROM >= PHASES.indexOf("password")) await signIn(ctx.player, PLAYER_EMAIL, PLAYER_PASS).catch(() => {});
+  await ghlGuard();
+  if (!CLEANUP) {
+    settingsGuard();
+    if (!RESUME) {
+      // The teardown deletes the player's account: refuse an address that already has one, so only an account this run made can ever be a target.
+      if (sql(`SELECT count(*) AS n FROM account WHERE lower(email) = '${PLAYER_EMAIL.toLowerCase().replace(/'/g, "")}'`)[0].n > 0) throw new Error(`${PLAYER_EMAIL} already has an account on staging: use a fresh PLAYER_EMAIL.`);
+      state.emailFreeAtStart = true;
+      const lead = await findLead(); leadGuard(lead); state.leadId = lead.id; state.leadMatchEmail = lead.email; save();
+    }
+    if (RESUME && FROM >= PHASES.indexOf("password")) await signIn(ctx.player, PLAYER_EMAIL, PLAYER_PASS).catch(() => {});
+    console.error(`pre-flight ok: staging ${state.version}, GHL sync off, settings on, lead chosen, ${state.protectedTables.length} protected table(s)`);
+  }
 
-  // 1. Closer setup: no GHL lead (owner decision): the closer types the player in by hand, then the date of birth, the position rules, the letter fields, and Save.
+  // 1. Closer setup: the closer finds the test lead in GHL (read-only), the form fills from it, the email is overwritten with a throwaway one, and the plan is a split EUR plan.
   await run("closer", async () => {
     const p = closer;
     await go(p, "/onboarding");
-    const expand = p.getByRole("button", { name: "Expand all sections" });
-    if (await expand.count()) { await expand.click(); await sleep(800); }
+    // The form keeps a draft on the device (#705): start from a blank form, not from an earlier run's answers.
+    if (await shows(p, /earlier answers were restored/)) { await p.evaluate(() => localStorage.clear()); await go(p, "/onboarding"); }
     await p.evaluate(() => scrollTo(0, 0));
     await focus(p, portal("/onboarding", "Onboard player · FUTXPERFORM"));
-    step(1, "Closer", "Register the player on the call: typed in by hand, date of birth, positions, Pay in full, the letter fields");
-    await hover(p, p.locator("h1").first(), "Onboard player", 1100);
-    await hoverIf(p, p.getByText(/Onboarding\s*Details being entered/).first(), "Journey tracker", 700);
-    await type(p, p.locator("input[name=firstName]"), PLAYER.first, "First name");
-    await type(p, p.locator("input[name=lastName]"), PLAYER.last, "Last name");
-    await type(p, p.locator("input[name=playerEmail]"), PLAYER_EMAIL, "Player email");
+    step(1, "Closer", "Register the player on the call: find the lead in GHL, the form fills in, a split EUR plan, the letter fields");
+    await hover(p, p.locator("h1").first(), "Onboard player", 1000);
+    await hoverIf(p, p.getByText("Details being entered").first(), "Journey tracker", 600);
+    expect("the form has no Nationality input (#658)", (await p.locator('[name=nationality], label:has-text("Nationality")').count()) === 0);
+    // The lead lookup (#648 to #650): typed like the closer would, the match list, a pick, and the fill from GHL and the pre-call form. The lead is a test lead (findLead refuses any other).
+    const search = p.locator("input[name=leadSearch]");
+    await hover(p, search, "Lead lookup", 900);
+    await click(p, search, "Find the lead");
+    const t0 = rel(); await p.keyboard.type(LEAD_QUERY, { delay: 70 }); typing.push({ label: "Lead search", tStart: t0, tEnd: rel() });
+    await wait("lead search", () => p.getByRole("option").first().waitFor({ timeout: 60000 }));
+    const listed = await p.getByRole("option").count();
+    expect("the GHL lead search lists a match", listed > 0, `${listed} listed`);
+    // Checked before an option is hovered or picked: every option is a test lead, and the first is the lead the pre-flight chose.
+    const optionTexts = await p.getByRole("option").allInnerTexts();
+    expect("every match on screen is a test lead", optionTexts.every(text => (text.match(/[^\s@]+@[^\s@]+/g) ?? []).every(isTestAddress) && /@example\.test|chpecson\+/i.test(text)), `${optionTexts.length} options`);
+    expect("the first match is the lead the pre-flight chose", !state.leadMatchEmail || optionTexts[0].toLowerCase().includes(state.leadMatchEmail.toLowerCase()));
+    await hover(p, p.getByRole("option").first(), "Lead found", 1700);
+    await click(p, p.getByRole("option").first(), "Pick the lead");
+    await wait("prefill", () => p.getByText(/^Filled from /).first().waitFor({ timeout: 90000 }));
+    await hover(p, p.getByText(/^Filled from /).first(), "Filled from the lead", 1800);
+    await hoverIf(p, p.getByRole("list", { name: "Player details" }).or(p.locator('[aria-label="Player details"]')).first(), "Player details from the lead", 1400);
+    // Issue #705: the player's contact details sit in the "Edit player details" modal; the page shows their summary.
+    await click(p, p.locator("#contact").getByRole("button", { name: "Edit", exact: true }), "Edit player details");
+    const m = p.getByRole("dialog", { name: "Edit player details" });
+    await m.waitFor();
+    state.first = (await m.locator("input[name=firstName]").inputValue()).trim(); state.last = (await m.locator("input[name=lastName]").inputValue()).trim();
+    state.leadEmail = (await m.locator("input[name=playerEmail]").inputValue()).trim(); save();
+    expect("the prefilled lead is a test lead", isTestAddress(state.leadEmail));
+    expect("the lead's name and email filled in the form", !!state.first && !!state.last && state.leadEmail.includes("@"), `${state.first ? "first " : ""}${state.last ? "last " : ""}${state.leadEmail ? "email" : ""}`);
+    await hover(p, m.locator("input[name=firstName]"), "First name from the lead", 700);
+    await hover(p, m.locator("input[name=lastName]"), "Last name from the lead", 600);
+    // Decision 3: the closer overwrites the lead's address with a fresh throwaway one before Save, and the picked lead stays.
+    await type(p, m.locator("input[name=playerEmail]"), PLAYER_EMAIL, "Throwaway email");
+    await hoverIf(p, m.getByText("Editing the email keeps the picked lead.").first(), "Keeps the picked lead", 1500);
     tempo = 0.5;
-    await click(p, p.locator("button.phone-country").first(), "WhatsApp country"); await pause(300);
-    await p.keyboard.type(PLAYER.country, { delay: 30 }); await pause(300);
-    await click(p, p.locator(`button.phone-country-option[aria-label^="${PLAYER.country} "]`).first(), PLAYER.country);
+    if (!(await m.locator("input[name=whatsapp_national]").inputValue()).trim()) {
+      await click(p, m.locator("button.phone-country").first(), "WhatsApp country"); await pause(300);
+      await p.keyboard.type(PLAYER.country, { delay: 30 }); await pause(300);
+      await click(p, p.locator(`button.phone-country-option[aria-label^="${PLAYER.country} "]`).first(), PLAYER.country);
+      tempo = 1; await type(p, m.locator("input[name=whatsapp_national]"), PLAYER.whatsapp, "WhatsApp"); tempo = 0.5;
+    } else await hover(p, m.locator("input[name=whatsapp_national]"), "WhatsApp from the lead", 700);
+    // The player lives in the Philippines (the lead's form says Cyprus): the closer corrects it on the call, which also keeps the EU home question honest.
+    if (!(await value(p, "country")).match(new RegExp(`^${PLAYER.countryCode}$`, "i"))) await choose(p, "country", PLAYER.country, "Country", true); else await hover(p, await trigger(p, "country"), "Country from the lead", 600);
+    const dob = m.locator("button:has(.ds-date-picker__value)").first();
+    if (emptyText(await dob.innerText())) await pickDate(p, dob, "2004-05-14", "Date of birth"); else await hover(p, dob, "Date of birth from the lead", 700);
     tempo = 1;
-    await type(p, p.locator("input[name=whatsapp_national]"), PLAYER.whatsapp, "WhatsApp");
+    await click(p, m.getByRole("button", { name: "Save changes" }), "Save player details");
+    await m.waitFor({ state: "hidden" });
+    await hover(p, p.locator('[aria-label="Player details"]').first(), "Player details", 1000);
     tempo = 0.5;
-    await choose(p, "country", PLAYER.country, "Country", true);
-    await pickDate(p, p.locator('button:has(.ds-date-picker__value)').first(), "2004-05-14", "Date of birth");
-    await hover(p, p.getByText("Under 18: a parent pays.").first(), "Date of birth required", 700);
-    await pickValues(p, "button#passports", [PLAYER.countryCode], "Passports", PLAYER.country);
-    await p.keyboard.press("Escape"); await pause(300);
+    if (emptyText(await p.locator("button#passports").first().innerText())) { await pickValues(p, "button#passports", [PLAYER.countryCode], "Passports", PLAYER.country); await p.keyboard.press("Escape"); await pause(300); }
+    else await hover(p, p.locator("button#passports").first(), "Passports from the lead", 600);
     tempo = 1;
-    await pickValues(p, "button#positions", ["ST"], "Positions");
-    const blocked = p.locator('label.fxp-selection__option.is-blocked:has(input[value="RB"])').first();
-    await hover(p, blocked, "Position rule", 2600);
-    await p.keyboard.press("Escape"); await pause(400);
+    const st = p.locator("#contact").getByRole("button", { name: /^ST\b/ }).first();
+    if ((await st.getAttribute("aria-pressed")) !== "true") await click(p, st, "Position: ST"); else await hover(p, st, "Position from the lead", 700);
     tempo = 0.5;
-    await choose(p, "package", "Two Window", "Program");
-    await choose(p, "priceRowId", "€2,500 in full, or €1,600 + €1,000", "Price Book price");
-    if ((await value(p, "paymentOption")) !== "full") await choose(p, "paymentOption", "Full", "Pay in full");
-    else await hover(p, await trigger(p, "paymentOption"), "Pay in full", 600);
-    if ((await value(p, "currency")) !== "EUR") await choose(p, "currency", "EUR", "Currency"); else await hover(p, await trigger(p, "currency"), "Currency", 500);
-    await radio(p, "expiryPreset", "7d", "Offer expiry");
-    await radio(p, "euHome", "no", "VAT question");
+    await choice(p, "package", "Two Window", "Program");
+    await ensureSelect(p, "priceRowId", "€2,500 in full, or €1,600 + €1,000", "Price Book price");
+    await choice(p, "paymentOption", "Split", "Split payment");
+    await hoverIf(p, p.getByText(/The player picks the second payment date in their portal/).first(), "Player picks the second date", 1800);
+    await choice(p, "expiryPreset", "7 days", "Offer expiry");
+    await choice(p, "euHome", "No", "VAT question");
+    await ensureSelect(p, "currency", "EUR", "Currency");
     await hoverIf(p, p.getByText("Player is paying").first(), "Payer", 600);
-    await radio(p, "commitment", "committed_two", "Commitment");
-    await choose(p, "window1", "Summer 2027", "Window 1");
-    await choose(p, "window1Level", "Semi pro", "Window 1 level");
-    await p.waitForFunction(() => document.querySelector("select[name=window1Why]")?.options.length > 1);
-    await chooseNth(p, "window1Why", 0, "Why window 1");
-    await choose(p, "window2Months", "6 months later", "Window 2 timing");
-    await choose(p, "window2Level", "Low pro", "Window 2 level");
-    await p.waitForFunction(() => !document.querySelector("select[name=window2Why]")?.disabled && document.querySelector("select[name=window2Why]")?.options.length > 1);
-    await chooseNth(p, "window2Why", 0, "Why window 2");
+    // Issue #686: the optional, collapsed Billing details under the payer; the invoice details screen fills from it first.
     tempo = 1;
-    await hover(p, await trigger(p, "playingLevel"), "Letter fields", 900);
+    const billing = p.locator("details.form-disclosure").filter({ has: p.locator("summary", { hasText: /^Billing details/ }) }).first();
+    if (!(await billing.evaluate(d => d.open))) await click(p, billing.locator("summary"), "Billing details");
+    else await hover(p, billing.locator("summary"), "Billing details", 900);
+    await hoverIf(p, billing.getByText(/^The payer sees this address/).first(), "Billing details help", 1200);
     tempo = 0.5;
-    if (!(await value(p, "playingLevel"))) await choose(p, "playingLevel", "Amateur", "Current level");
-    if (!(await value(p, "goalMove")) || (await value(p, "goalMove")) === "other") await choose(p, "goalMove", "Sign my first paid contract", "The move");
-    else await hover(p, await trigger(p, "goalMove"), "The move", 600);
-    const purpose = p.locator('button[id^="selection-"]').first();
-    if (!/\w/.test((await purpose.innerText()).replace(/Choose.*/, ""))) { await click(p, purpose, "What it's for"); await pause(300); await click(p, p.locator("label.fxp-selection__option").first(), "Purpose"); await p.keyboard.press("Escape"); await pause(300); }
+    await type(p, billing.locator(`input[name=billingStreet]`), BILLING.street, "Billing street");
+    await type(p, billing.locator(`input[name=billingCity]`), BILLING.city, "Billing city");
+    await type(p, billing.locator(`input[name=billingPostcode]`), BILLING.postcode, "Billing postcode");
+    await choose(p, "billingCountry", PLAYER.country, "Billing country", true);
+    tempo = 1;
+    await hover(p, billing, "Billing details filled", 1200);
+    tempo = 0.5;
+    await choice(p, "commitment", "Committed Two Window", "Commitment");
+    await choice(p, "window1", "Summer 2027", "Window 1");
+    await choice(p, "window1Level", "Semi pro", "Window 1 level");
+    await choice(p, "window2Months", "6 months later", "Window 2 timing");
+    await choice(p, "window2Level", "Low pro", "Window 2 level");
+    // The why lines are picked for the windows (#705); the closer only reads them.
+    await wait("why lines", () => p.waitForFunction(() => !/Choose the (window|timing) first/.test(document.querySelector("#pathway")?.textContent ?? ""), null, { timeout: 15000 }));
+    tempo = 1;
+    await hoverIf(p, p.getByText(/^Why window 1:/).first(), "Why window 1", 900);
+    await hoverIf(p, p.getByText(/^Why window 2:/).first(), "Why window 2", 700);
+    tempo = 0.5;
+    await choice(p, "playingLevel", "Amateur", "Current level");
+    await choice(p, "goalMove", "Sign my first paid contract", "The move");
+    const purpose = p.locator("input[name=goalPurposes]").first();
+    if (!(await p.locator("input[name=goalPurposes]:checked").count())) await tick(p, purpose, "What it's for");
     for (const v of ["scandinavia", "central_europe"]) await tick(p, p.locator(`input[name=targetRegions][value="${v}"]`), `Region: ${v}`);
     for (const v of ["no_mens_minutes", "weak_video"]) await tick(p, p.locator(`input[name=struggles][value="${v}"]`), `Struggle: ${v}`);
-    await wait("letter opening", () => p.waitForFunction(() => (document.querySelector("textarea[name=letterOpening]")?.value || "").length > 40));
     tempo = 1;
-    await hover(p, p.locator("textarea[name=letterOpening]"), "Letter opening", 1400);
+    // The letter's copy and route sit in the "Edit acceptance letter & route" modal.
+    await click(p, p.getByRole("button", { name: "Edit copy & route" }), "Edit copy & route");
+    const lm = p.getByRole("dialog", { name: "Edit acceptance letter & route" });
+    await lm.waitFor();
+    await wait("letter opening", () => p.waitForFunction(() => (document.querySelector("[role=dialog] textarea[name=letterOpening]")?.value || "").length > 40, null, { timeout: 20000 }));
+    await hover(p, lm.locator("textarea[name=letterOpening]"), "Letter opening", 1400);
     tempo = 0.5;
     if (!(await value(p, "route"))) await chooseNth(p, "route", 0, "Route"); else await hover(p, await trigger(p, "route"), "Suggested route", 700);
     if ((await value(p, "targetCountry")) === "") await choose(p, "targetCountry", "Germany", "Target country", true);
     const storyId = await p.locator("select[name=caseStudy]").getAttribute("id");
     await wait("case studies", () => p.waitForFunction(i => !document.getElementById(`${i}-trigger`)?.disabled, storyId));
+    if (!(await value(p, "caseStudy"))) await chooseNth(p, "caseStudy", 0, "Case study"); else await hover(p, await trigger(p, "caseStudy"), "Case study", 600);
+    if (!(await lm.locator("textarea[name=pathway]").inputValue()).trim()) await type(p, lm.locator("textarea[name=pathway]"), "Semi-pro minutes first, then a step up six months later.", "Why this pathway");
+    else await hover(p, lm.locator("textarea[name=pathway]"), "Why this pathway", 600);
+    tempo = 1;
+    await click(p, lm.getByRole("button", { name: "Save changes" }), "Save letter copy");
+    await lm.waitFor({ state: "hidden" });
     await tick(p, p.locator("input[name=routeConfirmed]"), "Route confirmed");
-    if (!(await p.locator("textarea[name=pathway]").inputValue()).trim()) await type(p, p.locator("textarea[name=pathway]"), "Semi-pro minutes first, then a step up six months later.", "Why this pathway");
-    else await hover(p, p.locator("textarea[name=pathway]"), "Why this pathway", 600);
     await tick(p, p.locator("input[name=consent]"), "Consent");
     tempo = 1;
-    if (process.env.REHEARSE === "save") {
-      // Rehearsal of the save with every write from the closer page aborted: shows what the form refuses, and nothing reaches staging.
+    if (process.env.REHEARSE) {
+      // Rehearsal: every write from the closer page is aborted and the save shows what the form refuses; nothing reaches staging.
       await p.route(() => true, route => { const q = route.request(); if (q.method() === "GET") return route.continue(); console.error("REHEARSE aborted:", q.method(), q.url().replace(B, ""), (q.postData() || "").length, "bytes"); return route.abort(); });
       await click(p, p.getByRole("button", { name: "Save registration" }), "Save registration (rehearsal)"); await sleep(5000);
       const notes = await p.evaluate(() => [...document.querySelectorAll('[role=alert], [aria-invalid=true], .ds-field__error, .fxp-field__error, [class*=error]')].map(e => `${e.tagName}#${e.id || e.getAttribute("name") || ""}: ${(e.textContent || "").trim().slice(0, 160)}`).filter(Boolean));
       await p.screenshot({ path: path.join(SHOTS, "rehearse-save.png") });
       console.error("REHEARSE save notes:", JSON.stringify(notes, null, 1));
+      throw new Error("rehearsal: stopped before the save");
     }
-    if (process.env.REHEARSE) throw new Error("rehearsal: stopped before the save");
     await click(p, p.getByRole("button", { name: "Save registration" }), "Save registration");
     await wait("save", async () => {
       await p.waitForURL(u => /^\/closers\/.+/.test(u.pathname), { timeout: 120000 }).catch(async e => {
@@ -518,7 +850,6 @@ try {
       await settle(p, 1200);
       state.id = decodeURIComponent(new URL(p.url()).pathname.split("/").pop()); save();
       for (let i = 0; i < 40; i++) {
-        // No GHL lead: staging's read-only GHL gives the player a portal-only contact ID (`skipped-…`), which the video boards key on.
         const r = sql(`SELECT p.reference, p.invite_link IS NOT NULL AS inv, p.letter_snapshot_json IS NOT NULL AS snap, s.ghl_contact_id AS cid FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0];
         if (r?.reference && r.inv && r.snap && r.cid) { state.reference = r.reference; state.contactId = r.cid; save(); break; }
         await sleep(1500);
@@ -528,12 +859,27 @@ try {
     setChrome(`${HOST}${new URL(p.url()).pathname}`, `${NAME()} · FUTXPERFORM`);
     await hover(p, p.getByText("Awaiting payment").first(), "Saved", 1800);
     await hoverIf(p, p.getByText("Registration summary").first(), "Registration summary", 1400);
+    // AC 2 and 3: the registration is linked to the GHL lead that was picked, on a split EUR plan of €1,600.00 then €1,000.00 with the second date not chosen yet, the throwaway address on the account.
+    const plan = planRow(), mail = sql(`SELECT player_email FROM onboarding_submissions WHERE id = '${state.id}'`)[0]?.player_email;
+    // With GHL read-only the portal writes no contact: the registration's own contact id is a local placeholder, and the picked lead is kept on the plan (`lead_contact_id`).
+    expect("the plan is linked to the GHL lead that was picked", plan.lead === state.leadId, "lead id differs");
+    expect("no contact was created in GHL: the registration holds a skipped placeholder id", /^skip/i.test(plan.cid ?? ""), "contact id is not a placeholder");
+    expect("the plan is a split EUR plan: €1,600.00 then €1,000.00", plan.payment_option === "split" && plan.first === 160000 && plan.second === 100000 && plan.cur === "EUR", `${plan.payment_option} ${plan.first}/${plan.second} ${plan.cur}`);
+    expect("the second payment date is not chosen yet (the player picks it)", !plan.second_due_picked_at);
+    expect("the registration holds the throwaway address, not the lead's", mail?.toLowerCase() === PLAYER_EMAIL.toLowerCase() && mail?.toLowerCase() !== state.leadEmail.toLowerCase());
+    expect("the plan has an invite link and a letter snapshot", !!plan.inv && !!plan.snap);
+    const bill = sql(`SELECT street, city, postcode, country FROM plan_billing WHERE submission_id = '${state.id}'`)[0] ?? {};
+    expect("the closer's Billing details are saved on the plan (plan_billing)", bill.street === BILLING.street && bill.city === BILLING.city && bill.postcode === BILLING.postcode && bill.country === PLAYER.countryCode, Object.keys(bill).filter(k => bill[k]).join(" "));
+    await fresh("closer", `/closers/${enc(state.id)}`, async q => { expect("after a reload the registration still shows Awaiting payment", await shows(q, /Awaiting payment/)); });
   });
 
   // 2. Letter: the email and the PDF.
   await run("letter", async () => {
     startMailServer(); buildMails();
     const pgs = await letterPages();
+    expect("the stored Acceptance Letter PDF has pages", pgs.length >= 1, `${pgs.length} pages`);
+    expect("the letter email shows the split: €1,600.00 now and €1,000.00 later", /1,600\.00/.test(mails.letter.html) && /1,000\.00/.test(mails.letter.html));
+    expect("the letter email carries the set-password button", /accept-invite|set-password|Set your password|Set password/i.test(mails.letter.html));
     step(2, "Email", "One email: the Acceptance Letter and the button to the portal");
     await showMail("letter", "FUTXPERFORM-Acceptance-Letter.pdf", { url: "mail.example.test/inbox", title: "Inbox · Acceptance Letter" });
     const W0 = 860;
@@ -562,6 +908,11 @@ try {
     await click(p, p.getByRole("button", { name: /Set password/i }), "Set password");
     await wait("set password", async () => { await p.waitForURL(u => !u.pathname.startsWith("/accept-invite"), { timeout: 30000 }); await settle(p, 1200); });
     if (!p.url().includes("/player/home")) await wait("home", () => go(p, "/player/home"));
+    const account = sql(`SELECT id, status FROM account WHERE lower(email) = '${PLAYER_EMAIL.toLowerCase().replace(/'/g, "")}'`)[0];
+    state.accountId = account?.id ?? ""; save();
+    expect("the player's account is active with the throwaway address", account?.status === "active", account?.status);
+    expect("the player is on Home after setting the password", p.url().includes("/player/home"), p.url().replace(B, ""));
+    await fresh("player", "/player/home", async q => { expect("a reload keeps the player signed in on Home", q.url().includes("/player/home") && !(await shows(q, /Sign in/))); });
   });
 
   // 3 (cont.). The unpaid Home (redesigned): Spot held with its countdown, the welcome video, Waiting for you inside, the market, the portal preview. Its own checkpoint, so a
@@ -589,29 +940,42 @@ try {
     await toTop(p);
   });
 
-  // 4. Payment: €2,500.00 in full, bank details in full, proof, review.
+  // 4. Payment: the first of two payments (€1,600.00), the bank details, the second payment date the player picks, the proof, the review.
   const cur = p => p.locator(".pay-wizard__step:not([hidden])"), cont = p => p.locator(".pay-wizard__step:not([hidden]), .pay-wizard__nav").getByRole("button", { name: "Continue" }).first();
   await run("payment", async () => {
     const p = player;
     if (!p.url().includes("/player/home")) await offCamera(() => go(p, "/player/home"));
     await focus(p);
-    step(4, "Player", "Payment: €2,500.00 in full, bank details, proof, review");
+    step(4, "Player", "Payment: the first of two payments, bank details, the second date, proof, review");
     await click(p, p.getByRole("link", { name: /Secure my spot/i }).or(p.getByRole("button", { name: /Secure my spot/i })).first(), "Complete your payment");
     await wait("payment wizard", async () => { await p.locator(".pay-wizard").first().waitFor({ timeout: 30000 }); await settle(p, 800); });
-    await hover(p, cur(p).getByText("€2,500.00").first(), "Price", 1600);
-    await hoverIf(p, cur(p).getByText("In full").first(), "In full", 900);
+    await hover(p, cur(p).getByText("€1,600.00").first(), "First payment", 1600);
+    await hoverIf(p, cur(p).getByText(/then €1,000\.00|Split|First of two/).first(), "Then the second payment", 1100);
     await hoverIf(p, cur(p).getByText("Bank transfer").first(), "How you pay", 700);
     await click(p, cont(p), "Continue"); await pause(900);
     await hover(p, cur(p).locator(".ds-bank__row--reference, .ds-bank__reference").first(), "Payment reference", 1400);
-    await hoverIf(p, cur(p).getByText("€2,500.00").first(), "Amount due", 1400);
-    for (const row of (await cur(p).locator(".ds-bank__row").all()).slice(0, 5)) await hoverIf(p, row, "Bank row", 650);
+    await hoverIf(p, cur(p).getByText("€1,600.00").first(), "Amount due", 1400);
+    const bankRows = await cur(p).locator(".ds-bank__row").all();
+    for (const row of bankRows.slice(0, 5)) await hoverIf(p, row, "Bank row", 650);
+    // The IBAN on screen is the one the Airwallex Sandbox's EUR account must match (AC 9): read here, compared in globalAccount().
+    const rows = await cur(p).locator(".ds-bank__row").allInnerTexts();
+    state.iban = (rows.map(t => t.match(/\b[A-Z]{2}\d{2}[A-Z0-9 ]{10,32}\b/)?.[0]).find(Boolean) ?? "").replace(/\s+/g, ""); save();
+    expect("the wizard shows the plan's payment reference", await shows(cur(p), new RegExp(state.reference.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&"))), "reference not on screen");
+    // Issue #186: the player picks the second payment date, from tomorrow (the offer zone's tomorrow) up to 6 weeks.
+    const zone = sql(`SELECT offer_zone FROM payment_plans WHERE submission_id = '${state.id}'`)[0]?.offer_zone || "UTC";
+    state.secondDue = dayIn(zone, 1); save();
+    await hover(p, p.locator('label:has-text("Second payment date")').first().or(p.getByText("Second payment date *").first()), "Second payment date", 1400);
+    await pickSecondDate(p, state.secondDue);
+    await hoverIf(p, p.getByText(/Pay €1,000\.00 by this date/).first(), "Pay by this date", 1200);
     await hover(p, cur(p).locator(".upload-zone").or(cur(p).getByText(/Drag your proof here/)).first(), "Upload proof", 700);
     await cur(p).locator("input[type=file]").first().setInputFiles(path.join(HERE, "proof.png")); await pause(1100);
     await hoverIf(p, cur(p).getByText("proof.png").first(), "proof.png", 900);
     await click(p, cont(p), "Continue"); await pause(900);
     const rv = p.locator(".pay-review");
-    for (const sec of (await rv.locator(".pay-review__section").all()).slice(0, 3)) await hoverIf(p, sec, "Review row", 650);
+    for (const sec of (await rv.locator(".pay-review__section").all()).slice(0, 4)) await hoverIf(p, sec, "Review row", 650);
+    await hoverIf(p, rv.getByText(/Second payment/).first(), "Second payment on review", 1300);
     await hover(p, rv.locator(".pay-review__total").first(), "You send", 1200);
+    expect("nothing is sent yet: no payment row holds a proof", sql(`SELECT count(*) AS n FROM plan_payments WHERE submission_id = '${state.id}' AND uploaded_at IS NOT NULL`)[0].n === 0);
   });
 
   // 5. Proof sent: the tick, Send proof, the invoice details, then CV and footage open at once; staff see Waiting for funds later.
@@ -620,16 +984,29 @@ try {
     step(5, "Player", "Proof sent: invoice details, then CV and footage open at once");
     await tick(p, p.locator("input[name=sentTick]"), "I sent and agree"); await pause(800);
     await click(p, p.getByRole("button", { name: /I have paid|Send proof/i }), "I have paid");
-    await wait("send proof", async () => { await p.locator("input[name=street]").waitFor({ timeout: 45000 }); await settle(p, 800); });
+    await wait("send proof", async () => { await p.locator("input[name=confirm]").waitFor({ timeout: 45000 }); await settle(p, 800); });
     await hover(p, p.getByRole("heading", { name: /invoice details|Confirmed Payment Invoice/i }).first(), "Invoice screen", 1700);
-    await type(p, p.locator("input[name=street]"), "12 Demo Street", "Street");
-    await type(p, p.locator("input[name=city]"), "Limassol", "City");
-    await type(p, p.locator("input[name=postcode]"), "4815", "Postcode");
-    if (!(await value(p, "country"))) await choose(p, "country", "Cyprus", "Invoice country", true);
+    // Issue #686: every field is known (the closer's Billing details fill the address, "from your call"), so the screen opens on a short summary with the confirm box unticked.
+    const grid = p.locator('dl[aria-label="Your invoice details"]').first(), box = p.locator(".ds-summary-grid").filter({ has: grid }).first();
+    expect("the invoice screen opens on the short summary, not the full form", await grid.isVisible() && !(await p.locator("input[name=street]").count()));
+    expect("the summary shows the closer's address, tagged from your call", await grid.getByText(BILLING.street).first().isVisible() && await grid.getByText("from your call").first().isVisible());
+    expect("the confirm box is not ticked for the payer", !(await p.locator("input[name=confirm]").isChecked()));
+    await hoverIf(p, p.getByText(/^We filled in your details/).first(), "We filled in your details", 1200);
+    await hover(p, box, "Invoice summary", 1800);
+    await hoverIf(p, grid.getByText("from your call").first(), "From your call", 1400);
+    await hoverIf(p, box.getByRole("button", { name: /Edit/ }).first(), "Invoice Edit link", 900);
     await tick(p, p.locator("input[name=confirm]"), "Confirm invoice details");
     if (await p.locator("input[name=terms]").count()) await tick(p, p.locator("input[name=terms]"), "Terms of Service");
     await click(p, p.getByRole("button", { name: /Save my invoice details|Generate my invoice/i }), "Save invoice details");
-    await wait("invoice saved", async () => { await p.locator("input[name=street]").waitFor({ state: "detached", timeout: 45000 }); await settle(p, 1000); });
+    await wait("invoice saved", async () => { await p.locator("input[name=confirm]").waitFor({ state: "detached", timeout: 45000 }); await settle(p, 1000); });
+    const inv = sql(`SELECT street, city, postcode, country FROM invoice_details WHERE submission_id = '${state.id}'`)[0] ?? {};
+    expect("the invoice details hold the closer's Billing details", inv.street === BILLING.street && inv.city === BILLING.city && inv.postcode === BILLING.postcode && inv.country === PLAYER.countryCode, Object.keys(inv).filter(k => inv[k]).join(" "));
+    // AC 4: the proof is in, the second date the player picked is on the plan, and the plan waits for the funds.
+    const sent = planRow(), first = payments()[0], proofRow = sql(`SELECT seq, uploaded_at FROM plan_payments WHERE submission_id = '${state.id}' ORDER BY seq`);
+    expect("the plan is Proof uploaded", sent.status === "proof_uploaded", sent.status);
+    expect("the player's proof of Payment 1 is stored", proofRow.some(r => r.seq === 1 && r.uploaded_at), JSON.stringify(proofRow.map(r => r.seq)));
+    expect(`the second payment date the player picked (${state.secondDue}) is on the plan`, sent.split_due_date === state.secondDue && !!sent.second_due_picked_at, `${sent.split_due_date}`);
+    expect("no payment is recorded yet and Funds received is not set", !sent.funds_received_at && !first);
     // Since #227 the new-flow Home is the Window ready checklist: the payment row waits with the team (Verifying), then Player details, then the CV and the footage.
     await wait("home", () => go(p, "/player/home"));
     await hoverIf(p, p.locator('section[aria-label="Window ready"]').first(), "Window ready", 1300);
@@ -672,7 +1049,9 @@ try {
     await hover(p, p.getByRole("button", { name: /Remove photo/ }).first(), "Photo added", 600);
     const val = async sel => (await p.locator(sel).first().inputValue().catch(() => "")).trim();
     if (!(await val('[name="personal.pob"]'))) await type(p, p.locator('[name="personal.pob"]'), "Manila, Philippines", "Place of birth");
-    if (!(await val('[name="personal.height"]'))) await type(p, p.locator('[name="personal.height"]'), "181 cm", "Height");
+    // Issue #622: Height and Weight are numbers in a unit box (cm, kg); the form stores "<cm> cm" and "<kg> kg", and Send to team needs both.
+    if (!(await val('[name="personal.height"]'))) await type(p, p.locator('[name="personal.height"]'), "181", "Height");
+    if (!(await val('[name="personal.weight"]'))) await type(p, p.locator('[name="personal.weight"]'), "74", "Weight");
     if (!(await value(p, "personal.foot"))) await choose(p, "personal.foot", "Right", "Preferred foot");
     if (!(await val('[name="clubs.0.name"]'))) await type(p, p.locator('[name="clubs.0.name"]'), "Limassol Lions FC", "Club");
     if (!(await val('[name="clubs.0.country"]'))) await type(p, p.locator('[name="clubs.0.country"]'), "Cyprus, amateur league", "Division");
@@ -692,17 +1071,180 @@ try {
     await click(p, p.getByRole("button", { name: /Send to team/i }), "Send to team");
     await wait("cv sent", async () => { await p.getByText(/has been generated/).first().waitFor({ timeout: 90000 }); await settle(p, 800); });
     await hover(p, p.getByText(/has been generated/).first(), "CV generated", 2000);
-    await hoverIf(p, p.getByRole("button", { name: /Preview my CV/ }), "Preview my CV", 900);
+    expect("the CV is For Review in the database", cvStatus() === "for_review", cvStatus());
+    state.photoKeys = sql(`SELECT public_photo_key AS k FROM player_cv_answers WHERE contact_id = '${state.contactId}' AND public_photo_key IS NOT NULL`).map(r => r.k); save();
+    await fresh("player", "/player/home?step=cv", async q => { expect("after a reload the CV is still generated and with the team", await shows(q, /has been generated/)); });
+  });
+
+  // 6 (cont.). CV Review: the CV is in and the admin can already work on it with the generator (#675). Only the player's Approve waits for the funds (#366), which the bell phase shows.
+  await run("cvreview", async () => {
     const a = admin;
     await offCamera(() => go(a, "/cv-review"));
     await focus(a, portal("/cv-review", "CV Review · FUTXPERFORM"));
-    role("Admin", "CV Review: the CV is in, Approve waits for the funds");
+    role("Admin", "CV Review: the CV is in, and the admin opens it with the generator");
     const row = a.getByRole("link", { name: NAME(), exact: true }).first();
     await hover(a, row, "CV Review queue", 1300);
     await click(a, row, "Open the CV");
     await wait("cv detail", async () => { await a.waitForURL(u => /\/cv-review\/.+/.test(u.pathname)); await settle(a, 900); });
     setChrome(`${HOST}${new URL(a.url()).pathname}`, `CV Review · ${NAME()}`);
-    await hover(a, a.getByRole("button", { name: "Waiting for funds" }).first(), "Waiting for funds", 2600);
+    // Issue #695: one "Generate & Upload CV" card: the CV Generator link (Copy, Open) and the PDF upload.
+    await hover(a, a.getByRole("heading", { name: "Generate & Upload CV" }).first(), "Next step", 1500);
+    await hoverIf(a, a.locator(".cv-review__link").first(), "Open CV Generator", 1800);
+    await hoverIf(a, a.getByText("Upload generated PDF").first(), "Upload generated PDF", 1200);
+    expect("the admin sees the CV Generator link and the PDF upload while the funds are still out", await shows(a, /CV Generator link/) && await shows(a, /Upload generated PDF/));
+    expect("the funds are not in yet: Funds received is not set", !planRow().funds_received_at);
+  });
+
+  // 7. Payment 1 (AC 4 and 9): a simulated EUR deposit in the Airwallex Sandbox with the plan's payment reference. Staging's own `deposit.settled` webhook records it and sets Funds received; nobody ticks it by hand.
+  const untilFunds = async (max = 90) => { for (let i = 0; i < max / 3; i++) { if (planRow().funds_received_at) return true; await sleep(3000); } return false; };
+  await run("pay1", async () => {
+    const a = admin;
+    await offCamera(() => go(a, approvals()));
+    await focus(a, portal(approvals(), "Approvals · FUTXPERFORM"));
+    step(7, "Admin", `Payment 1: €1,600.00 reaches the bank, reference ${state.reference}, and the portal records it by itself`);
+    await hover(a, a.locator("h1").first(), "Approvals before", 1200);
+    await hoverIf(a, a.getByText(/Amount due now/).first(), "Amount due now", 1400);
+    await hoverIf(a, a.getByText(/^Next action$/i).first().locator("xpath=.."), "Funds not received yet", 1500);
+    const before = planRow();
+    // A resume after the deposit was recorded films the review again; the check before the deposit belongs to the first pass.
+    if (!payments().some(r => r.seq === 1 && r.source === "airwallex")) expect("before the deposit the plan is Proof uploaded and Funds received is not set", before.status === "proof_uploaded" && !before.funds_received_at, before.status);
+    // Off camera: the sandbox call and staging's webhook (up to 18 minutes). Only api-demo.airwallex.com is ever called.
+    const { row, depositId } = await offCamera(() => simulateAndSettle(1, before.first));
+    expect("payment 1 is recorded as an Airwallex deposit of €1,600.00 in EUR", row.source === "airwallex" && row.amount_minor === before.first && row.currency === "EUR", `${row.source} ${row.amount_minor} ${row.currency}`);
+    expect("staging set Funds received by itself", await untilFunds(), "funds_received_at is still empty");
+    const after = planRow();
+    // Fully paid is when club outreach starts (`club_outreach_started_at`); `paid_in_full_at` is only the player's "I paid in full" choice for a split (#178).
+    expect("the plan is not fully paid yet (a second payment is due): club outreach has not started", !after.club_outreach_started_at, after.status);
+    state.pay1 = { depositId, status: after.status, fundsReceivedAt: after.funds_received_at }; save();
+    await offCamera(() => go(a, approvals()));
+    await focus(a, portal(approvals(), "Approvals · FUTXPERFORM"));
+    role("Admin", "Payment 1 recorded by the Airwallex webhook: Funds received");
+    // The scannable review (#656, #690): the Funds received chip, the amount still due with the date the player picked, then the Airwallex line in the Activity history.
+    await hover(a, a.getByText("Funds received", { exact: true }).first(), "First payment received", 1800);
+    await hover(a, a.getByText("Amount still due").first().locator("xpath=.."), "€1,000.00 still due", 1800);
+    await click(a, a.locator("main").getByRole("navigation", { name: "Sections" }).filter({ hasText: "Payment" }).getByText("Activity").first(), "Activity");
+    const search = a.getByPlaceholder("Search events");
+    await type(a, search, "Airwallex", "Search the Activity history");
+    await wait("airwallex line", () => a.locator("strong").filter({ hasText: /^Airwallex payment$/ }).first().waitFor({ timeout: 15000 }));
+    await hover(a, a.locator("strong").filter({ hasText: /^Airwallex payment$/ }).first().locator("xpath=.."), "Airwallex payment", 2200);
+    await fresh("admin", approvals(), async q => {
+      expect("after a reload the approval shows Funds received", await shows(q, /^Funds received$/));
+      expect("after a reload the approval still shows the remaining €1,000.00 as Amount still due", await shows(q, /^Amount still due$/) && await shows(q, /€1,000\.00/));
+      await q.getByPlaceholder("Search events").fill("Airwallex"); await sleep(800);
+      expect("after a reload the activity lists the Airwallex payment", (await q.locator("strong").filter({ hasText: /^Airwallex payment$/ }).count()) > 0);
+    });
+  });
+
+  // 9. You're in: the email, then the player's screen.
+  await run("youre", async () => {
+    step(8, "Email", "You're in: the email, then the portal");
+    if (!mails) { startMailServer(); buildMails(); }
+    expect("the You're in email names the plan's payment reference", mails.youre.html.includes(state.reference), mails.youre.subject);
+    await showMail("youre", "FUTXPERFORM-Welcome-Pack.pdf", { url: "mail.example.test/inbox", title: "Inbox · You're in" });
+    const p = player; await focus(p);
+    role("Player", "You're in, with the next two business days");
+    await wait("home", () => go(p, "/player/home"));
+    const yi = p.getByText(/You're in,/i).first();
+    if (!(await yi.count())) await wait("step", () => go(p, "/player/home?step=onboarding"));
+    await hover(p, p.getByText(/You're in,/i).first(), "You're in screen", 2200);
+    await hoverIf(p, p.getByRole("heading", { name: /next 2 business days/i }), "Next 2 business days", 1800);
+  });
+
+  // 9. CV Generator (#675, #653 to #655): the admin's generator link holds the player's answers, the CV is made in the browser (the page is the production website's, loaded to fill from the link and to export the PDF), uploaded, and sent to the player.
+  const cvUntil = async (want, max = 60) => { for (let i = 0; i < max / 3; i++) { if (cvStatus() === want) return; await sleep(3000); } throw new Error(`the CV did not reach ${want} (it is ${cvStatus()})`); };
+  const notices = kind => sql(`SELECT count(*) AS n FROM notifications WHERE account_id = '${state.accountId}' AND kind = '${kind}'`)[0].n;
+  const generatorUrl = async a => { const url = await a.locator(".cv-review__link input[readonly]").first().inputValue(); if (!url.startsWith("https://futxperform.com/pages/admin-cv-generator-2026?cv=")) throw new Error("the CV Generator link is not the generator page of the website"); return url; };
+  // The player's change request, made in the generator (it keeps its form in the tab and the browser's own storage only): a shorter About me and the second club.
+  const SHORT_ABOUT = "I am a striker who attacks the near post and presses from the front.", SECOND_CLUB = { name: "Paphos Rovers FC", country: "Cyprus, amateur league", years: "2019 to 2022" };
+  async function reviseCv(g) {
+    const summary = g.locator('textarea[data-bind="summary"]').first();
+    await type(g, summary, SHORT_ABOUT, "Shorter About me");
+    await click(g, g.locator('[data-action="add-club"]').first(), "Add a club"); await pause(500);
+    for (const field of ["name", "country", "years"]) await type(g, g.locator(`[data-club-field="${field}"]`).last(), SECOND_CLUB[field], `Second club ${field}`);
+    await hover(g, g.locator("#fxpPreviewClubs").first(), "Revised CV preview", 1800);
+    const preview = await g.evaluate(() => ({ about: document.querySelector("#fxpPreviewSummary")?.textContent.trim(), clubs: document.querySelector("#fxpPreviewClubs")?.textContent ?? "" }));
+    expect("the revised CV has the shorter About me", preview.about === SHORT_ABOUT, preview.about?.slice(0, 80));
+    expect("the revised CV lists the second club", preview.clubs.includes(SECOND_CLUB.name) && preview.clubs.includes(SECOND_CLUB.years));
+  }
+  async function uploadCv(a, file, label) {
+    await a.locator("input[type=file]").first().setInputFiles(file); await pause(900);
+    await click(a, a.getByRole("button", { name: "Upload PDF" }), label);
+    await wait("cv upload", () => cvUntil("ready_for_player", 90));
+    await hover(a, a.getByText(/Sent to Player/).first(), "Sent to Player", 1700);
+  }
+  await run("generator", async () => {
+    const a = admin, file = path.join(CV_DIR, "cv-1.pdf");
+    await offCamera(() => go(a, "/cv-review"));
+    await focus(a, portal("/cv-review", "CV Review · FUTXPERFORM"));
+    step(9, "Admin", "CV Review: the generator link holds the player's answers, the CV is made in the browser and sent to the player");
+    const row = a.getByRole("link", { name: NAME(), exact: true }).first();
+    await hover(a, row, "CV Review queue", 1200);
+    await click(a, row, "Open the CV");
+    await wait("cv detail", async () => { await a.waitForURL(u => /\/cv-review\/.+/.test(u.pathname)); await settle(a, 900); });
+    setChrome(`${HOST}${new URL(a.url()).pathname}`, `CV Review · ${NAME()}`);
+    expect("the CV is For Review with the funds in, so the admin can work on it", cvStatus() === "for_review", cvStatus());
+    await hoverIf(a, a.getByRole("heading", { name: "Generate & Upload CV" }).first(), "CV Generator steps", 1400);
+    await hoverIf(a, a.locator(".cv-review__link").first(), "CV Generator link", 1800);
+    const url = await generatorUrl(a);
+    await exportCv(a, url, file);
+    await focus(a, portal(new URL(a.url()).pathname, `CV Review · ${NAME()}`));
+    await uploadCv(a, file, "Upload PDF");
+    expect("the PDF is stored and the CV is Sent to Player", !!sql(`SELECT file_key FROM player_cvs WHERE contact_id = '${state.contactId}'`)[0]?.file_key && cvStatus() === "ready_for_player");
+    expect("the player got a bell notice and the CV is ready", notices("cv_ready") === 1, `${notices("cv_ready")} notices`);
+    await fresh("admin", `/cv-review/${enc(state.contactId)}`, async q => { expect("after a reload the CV shows Sent to Player", await shows(q, /Sent to Player/)); });
+  });
+
+  // 10. The bell and the change request (#654, #655): the player is told, asks for a change, the admin revises, the player approves. The hosted CV link then works.
+  await run("bell", async () => {
+    const p = player, a = admin;
+    // Before the profile is live the bell sits in the top bar of Messages only (#563), so the player opens it there.
+    await offCamera(() => go(p, "/player/messages"));
+    await focus(p);
+    step(10, "Player", "The bell says the CV is ready, the player asks for a change, the revised CV arrives, the player approves it");
+    await hover(p, bell(p), "The bell: 1 unread", 1500);
+    await click(p, bell(p), "Open the bell"); await pause(700);
+    await hover(p, p.getByText("Your CV is ready to review").first(), "Your CV is ready to review", 1900);
+    await click(p, p.getByText("Your CV is ready to review").first(), "Open the notice");
+    await wait("cv step", async () => { await p.waitForURL(/step=cv/, { timeout: 20000 }); await settle(p, 900); });
+    await hover(p, p.getByText(/Your CV is ready\. Have a look/).first(), "Your CV is ready", 1500);
+    await hoverIf(p, p.getByRole("link", { name: /Open my CV/ }).or(p.getByRole("button", { name: /Open my CV/ })).first(), "Open my CV", 1200);
+    await click(p, p.getByRole("button", { name: "Ask for a change" }), "Ask for a change");
+    const ask = p.getByRole("dialog").last();
+    await type(p, ask.getByLabel("What should change?"), "Please add my second club to the history and make the About me shorter.", "What should change");
+    await click(p, ask.getByRole("button", { name: "Send" }), "Send the change request");
+    await wait("change request", () => cvUntil("revision_requested", 60));
+    expect("the CV is For Revision with the player's note", cvStatus() === "revision_requested", cvStatus());
+    await hoverIf(p, p.getByText(/With the team/).first(), "With the team", 1400);
+    // The admin: the bell and the note, then the revised PDF out of the generator.
+    await offCamera(() => go(a, `/cv-review/${enc(state.contactId)}`));
+    await focus(a, portal(`/cv-review/${enc(state.contactId)}`, `CV Review · ${NAME()}`));
+    role("Admin", "The player asked for a change: the admin revises the CV and sends it again");
+    await hover(a, a.getByText("The player asked for a change").first(), "The player asked for a change", 2400);
+    await hoverIf(a, a.getByText(/make the About me shorter/).first(), "The player's note", 1600);
+    const url = await generatorUrl(a), file = path.join(CV_DIR, "cv-2.pdf");
+    await exportCv(a, url, file, reviseCv);
+    const digest = f => pdfContentDigest(fs.readFileSync(f));
+    expect("the revised PDF's content is not the first PDF's", digest(file) !== digest(path.join(CV_DIR, "cv-1.pdf")));
+    await focus(a, portal(new URL(a.url()).pathname, `CV Review · ${NAME()}`));
+    await uploadCv(a, file, "Upload the revised PDF");
+    expect("the player got the revised-CV notice", notices("cv_revised") === 1, `${notices("cv_revised")} notices`);
+    // The player approves.
+    await offCamera(() => go(p, "/player/messages"));
+    await focus(p);
+    role("Player", "The revised CV arrives in the bell and the player approves it");
+    await hover(p, bell(p), "The bell: the revised CV", 1300);
+    await click(p, bell(p), "Open the bell"); await pause(700);
+    await hover(p, p.getByText("Your revised CV is ready").first(), "Your revised CV is ready", 1800);
+    await click(p, p.getByText("Your revised CV is ready").first(), "Open the notice");
+    await wait("cv step", async () => { await p.waitForURL(/step=cv/, { timeout: 20000 }); await settle(p, 900); });
+    await click(p, p.getByRole("button", { name: "Approve", exact: true }), "Approve the CV");
+    await wait("approved", () => cvUntil("approved", 60));
+    await hover(p, p.getByRole("link", { name: /Open CV/ }).or(p.getByRole("button", { name: /Open CV/ })).first(), "CV approved", 1800);
+    // The player's own approval sends the approval email, not a bell notice (lib/cv.ts CV_RULES); only staff approvals add one.
+    expect("the CV is Approved", cvStatus() === "approved", cvStatus());
+    const hosted = await ctx.player.request.get(`${B}/cv/${enc(state.contactId)}`, { headers: GET_H });
+    expect("the hosted CV link answers", hosted.status() === 200, `status ${hosted.status()}`);
+    await fresh("player", "/player/home?step=cv", async q => { expect("after a reload the CV is still Approved", await shows(q, /Open CV/) && !(await shows(q, /Ask for a change/))); });
   });
 
   const footageKit = p => ({
@@ -712,10 +1254,12 @@ try {
   });
   const STAMPS = ["0:05 - 0:20 Run in behind, 0:40 - 0:55 Near-post header", "0:10 - 0:25 Hold-up play, 0:45 - 1:00 Finish"];
 
-  // 7. Footage: the filming guide gate, the running total to 2:00, the label from the CV, In review; the Videos card waits for funds.
+  // 11. Footage: the filming guide gate, the running total to 2:00, the label from the CV, In review; the Videos card is ready for the admin (the funds are in).
   await run("footage", async () => {
-    const p = player; await focus(p);
-    step(7, "Player", "Footage: the filming guide, two clips past 2:00, the label from the CV");
+    const p = player;
+    await offCamera(() => ensureFilmingGuide());
+    await focus(p);
+    step(11, "Player", "Footage: the filming guide, two clips past 2:00, the label from the CV");
     await wait("footage", () => go(p, "/player/home?step=video"));
     const { part, next, quiet } = footageKit(p);
     await hoverIf(p, p.getByText("Before you start").first(), "Before you start", 1100);
@@ -726,6 +1270,7 @@ try {
     const v = part().locator("video.ds-guide__video").first();
     const gate = await v.count() > 0;
     state.filmingGuide = gate ? "gate shown" : "gate off"; save();
+    expect("the filming guide gate is shown before the clips", gate);
     if (gate) {
       await hover(p, part().locator(".ds-guide").first(), "Filming guide", 1200);
       await hoverIf(p, part().getByText("Unlocks after the guide").first(), "Clips locked", 1300);
@@ -777,118 +1322,56 @@ try {
     await hoverIf(p, p.getByText("On-screen label").first(), "Label sent", 1300);
   });
 
-  // 7 (cont.). In Videos the admin's Send to editor waits for the funds. Its own checkpoint (the footage is sent once).
+  // 11 (cont.). In Videos the footage is in and the admin's Next is open, since the funds are in. Its own checkpoint (the footage is sent once).
   await run("videos", async () => {
     const a = admin;
     await offCamera(() => go(a, "/video"));
     await focus(a, portal("/video", "Videos · FUTXPERFORM"));
-    role("Admin", "Videos: the footage is in, Send to editor waits for the funds");
+    role("Admin", "Videos: the footage is in, and Next is open because the funds are in");
     const card = a.getByRole("button", { name: NAME(), exact: true }).first();
     await hover(a, card, "Videos card", 1100);
     await click(a, card, "Open card");
     const dlg = a.getByRole("dialog").last(); await wait("card", () => dlg.waitFor());
     await hoverIf(a, dlg.getByText(/Watched on/).first(), "Filming guide watched", 1300);
-    await hover(a, dlg.getByRole("button", { name: "Waiting for funds" }).first(), "Waiting for funds", 2400);
+    await hover(a, dlg.getByRole("button", { name: "Next", exact: true }), "Next is open", 2200);
+    expect("the footage is In review and the funds are in, so Next is open", videoStatus() === "admin_review", videoStatus());
     await a.keyboard.press("Escape"); await pause(500);
   });
 
-  // 8. Funds received, by hand (no Airwallex, owner decision): the admin checks the proof, records the bank transfer (method, full amount, date), then ticks Funds received.
-  const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Nicosia" }).format(new Date());
-  await run("funds", async () => {
-    const a = admin;
-    const plan = () => sql(`SELECT s.status, p.funds_received_at FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE p.submission_id = '${state.id}'`)[0] ?? {};
-    await offCamera(() => go(a, `/approvals/${encodeURIComponent(state.id)}`));
-    await focus(a, portal(`/approvals/${encodeURIComponent(state.id)}`, "Approvals · FUTXPERFORM"));
-    step(8, "Admin", `Funds received: the admin records the bank transfer, reference ${state.reference}`);
-    await hover(a, a.locator("h1").first(), "Approvals before", 1200);
-    await hoverIf(a, a.getByText(/Amount due now/).first(), "Amount due now", 1400);
-    await hoverIf(a, a.getByRole("button", { name: "Funds received" }).first(), "Funds not received yet", 1300);
-    if (!plan().funds_received_at) {
-      const proofChecked = a.getByRole("button", { name: "Proof checked" }).first();
-      if (await proofChecked.count()) { await click(a, proofChecked, "Proof checked"); await wait("proof checked", () => a.getByText("Proof checked.").first().waitFor({ timeout: 30000 }).catch(() => {})); }
-      const form = a.locator('form[aria-label="Record payment"]');
-      if (await form.count()) {
-        await hover(a, form.getByRole("heading", { name: "Record payment" }), "Record payment", 1400);
-        await hoverIf(a, await trigger(a, "method"), "Method: Bank transfer", 1100);
-        await type(a, form.locator("input[name=amount]"), "2500.00", "Amount received");
-        const [, , d] = today().split("-").map(Number);
-        await click(a, form.locator('button:has(.ds-date-picker__value)').first(), "Date received"); await pause(400);
-        await click(a, a.locator(".ds-date-picker__popover").last().locator("button").filter({ hasText: new RegExp(`^${d}$`) }).first(), `Date received: ${d}`);
-        await click(a, form.getByRole("button", { name: "Record payment" }), "Record the payment");
-        await wait("recorded", () => a.getByText("Payment recorded.").first().waitFor({ timeout: 45000 }));
-        await hoverIf(a, a.getByText(/received \d/).first(), "Payment recorded", 1600);
-      }
-      const funds = a.getByRole("button", { name: /^(Funds received|Accept as paid in full)$/ }).first();
-      await wait("funds enabled", () => a.waitForFunction(() => [...document.querySelectorAll("button")].some(b => /^(Funds received|Accept as paid in full)$/.test(b.textContent.trim()) && !b.disabled), null, { timeout: 30000 }));
-      await click(a, funds, "Tick Funds received");
-      await wait("funds", async () => { for (let i = 0; i < 30 && !plan().funds_received_at; i++) await sleep(2000); });
-    }
-    const after = plan();
-    state.funds = { by: "hand", status: after.status ?? null, fundsReceivedAt: after.funds_received_at ?? null }; save();
-    if (!after.funds_received_at) throw new Error(`Funds received was not set (status ${after.status ?? "none"})`);
-    role("Admin", "Funds received, ticked by the admin");
-    await wait("reload", () => go(a, `/approvals/${encodeURIComponent(state.id)}`));
-    await hover(a, a.getByText("Funds received").first(), "Funds received", 1800);
-    await hoverIf(a, a.getByText(/Fully paid/).first(), "Fully paid", 1400);
-    await hoverIf(a, a.getByText(/€2,500\.00 received/).first(), "Amount recorded", 1600);
-  });
-
-  // 9. You're in: the email, then the player's screen.
-  await run("youre", async () => {
-    step(9, "Email", "You're in: the email, then the portal");
-    if (!mails) { startMailServer(); buildMails(); }
-    await showMail("youre", "FUTXPERFORM-Welcome-Pack.pdf", { url: "mail.example.test/inbox", title: "Inbox · You're in" });
-    const p = player; await focus(p);
-    role("Player", "You're in, with the next two business days");
-    await wait("home", () => go(p, "/player/home"));
-    const yi = p.getByText(/You're in,/i).first();
-    if (!(await yi.count())) await wait("step", () => go(p, "/player/home?step=onboarding"));
-    await hover(p, p.getByText(/You're in,/i).first(), "You're in screen", 2200);
-    await hoverIf(p, p.getByRole("heading", { name: /next 2 business days/i }), "Next 2 business days", 1800);
-    await hoverIf(p, p.getByRole("button", { name: /Highlight video.*Current step/ }), "Highlight video current", 1500);
-  });
-
-  // 10. Team review: the admin approves the CV and sends the footage to an editor; the editor starts editing.
+  // 12. Team review: the admin sends the footage to an editor (the CV is approved already, by the player); the editor starts editing.
   await run("review", async () => {
     const a = admin;
-    await offCamera(() => go(a, "/cv-review"));
-    await focus(a, portal("/cv-review", "CV Review · FUTXPERFORM"));
-    step(10, "Admin", "CV Review: open the PDF, then Approve");
-    const row = a.getByRole("link", { name: NAME(), exact: true }).first();
-    await click(a, row, "Open the player's CV");
-    await wait("cv detail", async () => { await a.waitForURL(u => /\/cv-review\/.+/.test(u.pathname)); await settle(a, 900); });
-    setChrome(`${HOST}${new URL(a.url()).pathname}`, `CV Review · ${NAME()}`);
-    await click(a, a.getByRole("link", { name: "Open PDF" }).or(a.getByRole("button", { name: "Open PDF" })).first(), "Open PDF");
-    await wait("pdf", async () => { await a.getByRole("dialog").getByText(/Page 1 of/).first().waitFor({ timeout: 90000 }); await sleep(1500); });
-    marker("hover", "CV PDF"); beat(true); await pause(3600); beat(false);
-    await a.keyboard.press("Escape"); await pause(700);
-    await click(a, a.getByRole("button", { name: "Approve", exact: true }).first(), "Approve"); await pause(600);
-    await click(a, a.getByRole("dialog").getByRole("button", { name: "Approve", exact: true }), "Confirm approve");
-    await wait("approve", () => a.getByText(/^Approved\./).first().waitFor({ timeout: 45000 }));
-    await hover(a, a.getByText(/^Approved\./).first(), "Approved", 1600);
-    role("Admin", "Videos: Next sends the footage to an editor");
-    await wait("videos", () => go(a, "/video"));
-    setChrome(`${HOST}/video`, "Videos · FUTXPERFORM");
+    await offCamera(() => go(a, "/video"));
+    await focus(a, portal("/video", "Videos · FUTXPERFORM"));
+    step(12, "Admin", "Videos: Next sends the footage to an editor, who starts editing");
     const card = a.getByRole("button", { name: NAME(), exact: true }).first();
+    await hover(a, card, "Videos card", 1000);
     await click(a, card, "Open card");
     const dlg = a.getByRole("dialog").last(); await wait("card", () => dlg.waitFor());
     await click(a, dlg.getByRole("button", { name: "Next", exact: true }), "Next");
     await wait("assigned", async () => { for (let i = 0; i < 20; i++) { const r = sql(`SELECT v.status, a.email FROM player_videos v LEFT JOIN account a ON a.id = v.assigned_editor_id WHERE v.ghl_contact_id = '${state.contactId}'`)[0]; if (r?.status === "ready_for_editing") { state.editor = r.email === EMAILS.editor ? "demo editor" : "another editor"; save(); break; } await sleep(1500); } });
+    expect("the footage is Ready for Editing", videoStatus() === "ready_for_editing", videoStatus());
   });
 
-  // 10 (continued). The footage goes to the demo editor (Change editor when Next picked another one); the editor starts editing.
+  // 12 (continued). The footage goes to the demo editor (Change editor when Next picked another one); the editor starts editing.
   await run("assign", async () => {
     const a = admin;
     const who = () => sql(`SELECT v.status, a.email FROM player_videos v LEFT JOIN account a ON a.id = v.assigned_editor_id WHERE v.ghl_contact_id = '${state.contactId}'`)[0] ?? {};
-    if (!["editing", "final_review", "player_review", "done"].includes(videoStatus()) && who().email !== EMAILS.editor) {
+    // Next picks the editor by round robin (#696); the card's Editor menu then hands the footage to the demo editor (it is shown even when the round robin picked them).
+    if (!["editing", "final_review", "player_review", "done"].includes(videoStatus())) {
       await offCamera(() => go(a, "/video"));
       await focus(a, portal("/video", "Videos · FUTXPERFORM"));
       role("Admin", "Videos: the footage goes to the demo editor");
       await click(a, a.getByRole("button", { name: NAME(), exact: true }).first(), "Open card");
       const d2 = a.getByRole("dialog").last(); await wait("card", () => d2.waitFor());
       await click(a, d2.getByRole("combobox", { name: "Change editor" }), "Change editor"); await pause(400);
-      await click(a, a.getByRole("option", { name: "FXP Demo Editor", exact: true }).first(), "FXP Demo Editor"); await pause(400);
-      await click(a, d2.locator('button[type="submit"]', { hasText: "Change editor" }), "Change editor");
+      const demo = a.getByRole("option", { name: /^(FXP )?Demo Editor$/ }).first();
+      if (who().email === EMAILS.editor) { await hover(a, demo, "Demo Editor", 900); await a.keyboard.press("Escape"); await pause(300); }
+      else {
+        await click(a, demo, "Demo Editor"); await pause(400);
+        const confirm = d2.locator('button[type="submit"]', { hasText: "Change editor" });
+        if (await confirm.count()) await click(a, confirm, "Change editor");
+      }
       await wait("reassigned", async () => { for (let i = 0; i < 20 && who().email !== EMAILS.editor; i++) await sleep(1500); });
       if (who().email !== EMAILS.editor) throw new Error(`the video is not assigned to the demo editor (${who().email})`);
       await a.keyboard.press("Escape"); await pause(500);
@@ -914,13 +1397,13 @@ try {
     await hoverIf(e, ecard, "Editing", 1800);
   });
 
-  // 11. Editing done: the redesigned Editor Portal (#476): the two-item sidebar, the Editor Task Modal, the final video and the CapCut link, Send for final check; then the
+  // 13. Editing done: the redesigned Editor Portal (#476): the two-item sidebar, the Editor Task Modal, the final video and the CapCut link, Send for final check; then the
   // admin's Final Check passes it to the player.
   await run("editdone", async () => {
     const e = editor;
     await offCamera(() => go(e, "/video/editing"));
     await focus(e, portal("/video/editing", "Editor's Task Board · FUTXPERFORM"));
-    step(11, "Editor", "Editor Portal: the task board, the final video, Send for final check");
+    step(13, "Editor", "Editor Portal: the task board, the final video, Send for final check");
     await hoverIf(e, e.getByRole("link", { name: "Editor's Task Board" }).first(), "Editor sidebar", 1500);
     await hoverIf(e, e.getByRole("link", { name: "Messages", exact: true }).first(), "Sidebar Messages", 900);
     // A resume after the send (the portal only moves forward) films the board and the Final Check again.
@@ -932,12 +1415,29 @@ try {
     const ed = e.getByRole("dialog").last(); await wait("task", () => ed.waitFor());
     marker("hover", "Editor Task Modal"); await pause(1800);
     await hoverIf(e, ed.getByRole("heading", { name: "Deliverables" }).first(), "Deliverables", 1000);
-    await hoverIf(e, ed.getByText(/Drag the final video here/).first(), "Final video", 800);
-    await ed.getByLabel("Upload the final video", { exact: true }).setInputFiles(SAMPLES.final);
-    await wait("final upload", () => ed.getByText("Video · Ready to submit").first().waitFor({ timeout: 300000 }));
-    await hover(e, ed.getByText("Video · Ready to submit").first(), "Final video uploaded", 1500);
-    const capcut = ed.getByLabel("Paste CapCut link");
-    if (await capcut.count()) await type(e, capcut, "https://example.test/capcut/demo-project", "CapCut link");
+    // Issue #699: five deliverables before Send for final check: the final video, the CapCut project (a made-up share link), the IG Reel, the IG Thumbnail and the YouTube Cover.
+    const attach = async (item, file, label) => {
+      if (await ed.getByRole("button", { name: `Remove ${item}` }).count()) return;
+      const chooser = e.waitForEvent("filechooser");
+      await click(e, ed.getByRole("button", { name: `Choose file for ${item}` }), label);
+      await (await chooser).setFiles(file);
+      await wait(`${item} upload`, () => ed.getByRole("button", { name: `Remove ${item}` }).waitFor({ timeout: 300000 }));
+    };
+    await attach("Final video", SAMPLES.final, "Final video");
+    await hover(e, ed.getByRole("button", { name: "Remove Final video" }).locator("xpath=ancestor::li[1]"), "Final video uploaded", 1500);
+    if (!(await ed.getByRole("button", { name: "Remove CapCut" }).count())) {
+      await click(e, ed.getByRole("button", { name: "Link for CapCut" }), "CapCut link");
+      const capcut = ed.getByLabel("Paste CapCut share link");
+      await type(e, capcut, "https://example.test/capcut/demo-project", "CapCut link");
+      await click(e, capcut.locator("xpath=ancestor::form[1]").getByRole("button", { name: "Save" }), "Save CapCut link");
+      await wait("capcut", () => ed.getByRole("button", { name: "Remove CapCut" }).waitFor({ timeout: 60000 }));
+    }
+    tempo = 0.5;
+    await attach("IG Reel", SAMPLES.final, "IG Reel");
+    await attach("IG Thumbnail", SAMPLES.photos[0], "IG Thumbnail");
+    await attach("YouTube Cover", SAMPLES.photos.at(-1), "YouTube Cover");
+    tempo = 1;
+    expect("all five deliverables are attached", (await ed.getByRole("button", { name: /^Remove (Final video|CapCut|IG Reel|IG Thumbnail|YouTube Cover)$/ }).count()) === 5);
     await click(e, ed.getByRole("button", { name: "Send for final check" }), "Send for final check");
     await wait("final check", () => untilStatus("final_review"));
     await hoverIf(e, ed.getByText("Submitted for final check").first(), "Submitted for final check", 1700);
@@ -947,7 +1447,7 @@ try {
     await hoverIf(e, e.getByRole("button", { name: NAME(), exact: true }).first(), "Final Check column", 1600);
   });
 
-  // 11 (continued). The admin's Final Check passes the edit to the player.
+  // 13 (continued). The admin's Final Check passes the edit to the player.
   await run("finalcheck", async () => {
     const a = admin;
     await offCamera(() => go(a, "/video"));
@@ -969,14 +1469,13 @@ try {
     await hoverIf(a, a.getByRole("button", { name: NAME(), exact: true }).first(), "Player Review column", 1600);
   });
 
-  // 12. Player review: Home's Window ready score (the video is the last row), the final video, Approve video.
+  // 14. Player review: Home's Window ready score (the video is the last row), the final video, Approve video.
   // 13. Profile live: the approval takes the score to 100 and "You are live to clubs" (pack screen 07) shows at once, ONE time per player (the next render claims it as seen),
   // so it is filmed right after the approval, before any other page; then Enter the portal, the live Home, and the editor's card in Done.
   const liveScreen = async p => {
     const done = p.getByText("You are live to clubs").first();
     await done.waitFor({ timeout: 20000 }).catch(() => {});
     if (!await done.count()) return false;
-    step(13, "Player", "Profile live: the player is live to clubs");
     // On staging 0.186.1 the screen can show for only about a second after Approve video before the video step page reloads in its place: it is filmed while it
     // shows, with Enter the portal when it is still there, else Home opens on camera.
     marker("hover", "You are live"); beat(true);
@@ -991,7 +1490,7 @@ try {
     const p = player;
     await offCamera(() => go(p, "/player/home"));
     await focus(p);
-    step(12, "Player", "Player review: watch the final video, then approve it");
+    step(14, "Player", "Player review: watch the final video, then approve it; the profile goes live");
     await hoverIf(p, p.locator('section[aria-label="Window ready"]').first(), "Window ready score", 2000);
     await hoverIf(p, p.locator('section[aria-label="Window ready"] li, section[aria-label="Window ready"] [class*=row]').filter({ hasText: "Highlights video" }).last(), "Highlights row", 1400);
     await wait("video step", () => go(p, "/player/home?step=video"));
@@ -1000,12 +1499,16 @@ try {
     await click(p, tile, "Play the final video");
     marker("hover", "Final video plays"); beat(true); await pause(4500); beat(false);
     if (await p.getByRole("dialog").count()) { await p.keyboard.press("Escape"); await pause(600); }
-    await hover(p, p.getByRole("heading", { name: "Your review" }).first(), "Your review", 1400);
-    if (videoStatus() === "player_review") {
+    // A resume after the approval (the video is done and "You are live to clubs" was shown) has no review left to film.
+    if (videoStatus() !== "player_review") state.youAreLive ??= "already seen";
+    else {
+      await hover(p, p.getByRole("heading", { name: "Your review" }).first(), "Your review", 1400);
       await click(p, p.getByRole("button", { name: "Approve video" }), "Approve video");
       marker("hover", "Video approved");
       state.youAreLive = await liveScreen(p) ? "shown" : "not shown after the approval"; save();
+      expect("\"You are live to clubs\" shows right after the approval", state.youAreLive === "shown");
     }
+    expect("the video is Done after the player's approval", videoStatus() === "done", videoStatus());
   });
 
   // 13 (cont.). Without the screen after the approval (a resume), the first Home load may still open it; then the editor's card in Done.
@@ -1015,9 +1518,11 @@ try {
       await offCamera(() => go(p, "/player/home"));
       await focus(p);
       if (await liveScreen(p)) state.youAreLive = "shown";
-      else { step(13, "Player", "Profile live: the player is live to clubs"); state.youAreLive = "already seen"; await hoverIf(p, p.getByText("Your status").first(), "Live Home", 1800); }
+      else { state.youAreLive = "already seen"; await hoverIf(p, p.getByText("Your status").first(), "Live Home", 1800); }
       save();
     }
+    // AC 5: the film must hold the screen; a resume that finds it already seen fails here instead of writing a film without it.
+    expect("\"You are live to clubs\" was captured", state.youAreLive === "shown", state.youAreLive);
     const e = editor;
     await offCamera(() => go(e, "/video/editing"));
     await focus(e, portal("/video/editing", "Editor's Task Board · FUTXPERFORM"));
@@ -1025,17 +1530,146 @@ try {
     await hoverIf(e, e.getByRole("button", { name: NAME(), exact: true }).first(), "Done column", 2200);
   });
 
-  // 14. The live portal: Home, Market, Opportunities (the fitting opportunity under Fits me, Strong fit), Me (club card, Download CV, Share card), Membership.
+  // 15. Shortlist and the balance lock (#297, #598): the player adds the YouTube link of the approved video; the Shortlist card says Not shortlisted while the balance is owed; opportunity requests are locked until the plan is paid in full.
+  const YOUTUBE = "https://www.youtube.com/watch?v=aqz-KE-bpKQ";
+  await run("shortlist", async () => {
+    const p = player, a = admin;
+    await offCamera(() => ensureOpportunity());
+    await offCamera(() => go(p, "/player/home?step=video"));
+    await focus(p);
+    step(15, "Player", "Shortlist: the YouTube link of the approved video, and the balance lock until the plan is paid in full");
+    // Issue #701: under the approved video, the upload-to-YouTube step: the files, the how-to, then the link and "I've uploaded it".
+    const yt = p.locator('section[aria-label="Upload your video to YouTube"]').first();
+    await hover(p, yt.locator("h3").first(), "Upload your video to YouTube", 1600);
+    await hoverIf(p, yt.getByText("Download your files").first(), "Download your files", 1400);
+    // A resume after the link was saved films the step as it is.
+    if (!(await yt.getByText("Uploaded", { exact: true }).count())) {
+      const section = p.locator('section[aria-label="YouTube link"]');
+      await hover(p, section, "YouTube link", 1200);
+      await type(p, section.locator("input[type=url]"), YOUTUBE, "YouTube link");
+      await click(p, section.getByRole("button", { name: "I've uploaded it" }), "I've uploaded it");
+      await wait("youtube", () => yt.getByText("Uploaded", { exact: true }).first().waitFor({ timeout: 45000 }));
+    }
+    await hover(p, yt.getByText("Uploaded", { exact: true }).first(), "YouTube link saved", 1500);
+    // A balance is owed, so the next line is the second payment's agreed date (the player picked it in the Payment wizard).
+    await hoverIf(p, p.getByText(/remaining$/).first(), "Balance remaining", 2200);
+    expect("the YouTube link is stored in its normal form", sql(`SELECT y.url FROM player_video_youtube y JOIN player_videos v ON v.id = y.video_id WHERE v.ghl_contact_id = '${state.contactId}'`)[0]?.url === YOUTUBE);
+    await fresh("player", "/player/home?step=video", async q => { expect("after a reload the YouTube step shows the link as Uploaded", (await q.locator('section[aria-label="Upload your video to YouTube"]').getByText("Uploaded", { exact: true }).count()) > 0 && (await q.getByText(YOUTUBE).count()) > 0); });
+    // The Shortlist card of the player's page (admin): live, but the balance is outstanding.
+    await offCamera(() => go(a, `/players/${enc(state.contactId)}`));
+    await focus(a, portal(`/players/${enc(state.contactId)}`, `${NAME()} · FUTXPERFORM`));
+    role("Admin", "The Shortlist card: the player is live but the balance is outstanding");
+    const sc = await openShortlist(a);
+    await hover(a, sc.getByRole("heading", { name: "Shortlist", exact: true }), "Shortlist card", 1400);
+    await hover(a, sc.getByText(/Not shortlisted: balance outstanding/).first(), "Not shortlisted: balance outstanding", 2200);
+    await hoverIf(a, sc.getByText("Balance outstanding").first(), "Balance outstanding", 1200);
+    await hoverIf(a, sc.getByText(/Open on YouTube/).first(), "YouTube link on the card", 1400);
+    expect("the Shortlist card says Not shortlisted: balance outstanding", (await sc.getByText(/Not shortlisted: balance outstanding/).count()) > 0);
+    // The balance lock on the player's Opportunities tab: the fitting opportunity is there, requests wait for the last payment.
+    await offCamera(() => go(p, "/player/opportunities"));
+    await focus(p);
+    role("Player", "Opportunities: requests are locked until the plan is paid in full");
+    await hover(p, p.locator("article.ds-opportunity-card").first(), "The fitting opportunity", 1500);
+    await hover(p, p.getByText(/Plan not fully paid/).first(), "Plan not fully paid", 2600);
+    await hoverIf(p, p.getByText(/once your program is fully paid/).first(), "Once your program is fully paid", 1800);
+    expect("opportunity requests are locked while the plan is not fully paid", await shows(p, /Plan not fully paid/));
+    expect("no request exists yet", sql(`SELECT count(*) AS n FROM opportunity_requests WHERE account_id = '${state.accountId}'`)[0].n === 0);
+    await fresh("player", "/player/opportunities", async q => { expect("after a reload the lock is still there", await shows(q, /Plan not fully paid/)); });
+  });
+
+  // 16. Payment 2 (AC 5 and 9): a second simulated deposit of €1,000.00 with the same reference. The plan is Paid in full, the balance lock opens and the player is shortlisted.
+  await run("pay2", async () => {
+    const a = admin, p = player;
+    await offCamera(() => go(a, approvals()));
+    await focus(a, portal(approvals(), "Approvals · FUTXPERFORM"));
+    step(16, "Admin", `Payment 2: €1,000.00 reaches the bank on the date the player picked, and the plan is paid in full`);
+    await hoverIf(a, a.getByText("Funds received", { exact: true }).first(), "First payment received", 1500);
+    await hoverIf(a, a.getByText("Amount still due").first().locator("xpath=.."), "Second payment due", 1600);
+    const before = planRow();
+    if (!payments().some(r => r.seq === 2 && r.source === "airwallex")) expect(`the second payment is due on the date the player picked (${state.secondDue})`, before.split_due_date === state.secondDue && !before.club_outreach_started_at, `${before.split_due_date}`);
+    const { row, depositId } = await offCamera(() => simulateAndSettle(2, before.second));
+    expect("payment 2 is recorded as an Airwallex deposit of €1,000.00 in EUR", row.source === "airwallex" && row.amount_minor === before.second && row.currency === "EUR", `${row.source} ${row.amount_minor} ${row.currency}`);
+    let after = planRow();
+    for (let i = 0; i < 30 && !after.club_outreach_started_at; i++) { await sleep(3000); after = planRow(); }
+    expect("the plan is Paid in full: club outreach has started", !!after.club_outreach_started_at, `outreach ${!!after.club_outreach_started_at}`);
+    expect("both payments are Airwallex deposits, in order", payments().map(r => `${r.seq}:${r.source}`).join(",") === "1:airwallex,2:airwallex", payments().map(r => `${r.seq}:${r.source}`).join(","));
+    state.pay2 = { depositId, clubOutreachStartedAt: after.club_outreach_started_at }; save();
+    await offCamera(() => go(a, approvals()));
+    await focus(a, portal(approvals(), "Approvals · FUTXPERFORM"));
+    role("Admin", "Payment 2 recorded: Paid in full");
+    await hover(a, a.getByText("Paid in full").first(), "Paid in full", 2000);
+    await fresh("admin", approvals(), async q => { expect("after a reload the approval says Paid in full", await shows(q, /Paid in full/)); });
+    await offCamera(() => go(a, `/players/${enc(state.contactId)}`));
+    await focus(a, portal(`/players/${enc(state.contactId)}`, `${NAME()} · FUTXPERFORM`));
+    role("Admin", "The Shortlist card: paid in full, the Shortlist form is next");
+    const sc = await openShortlist(a);
+    await hoverIf(a, sc.getByText("Paid in full").first(), "Paid in full on the card", 1400);
+    // Issue #702: Shortlisted means live, paid in full and the Shortlist form submitted.
+    await hover(a, sc.getByText("Not shortlisted: form not submitted").first(), "Not shortlisted: form not submitted", 2400);
+    expect("the Shortlist card says Not shortlisted: form not submitted (live and paid in full)", (await sc.getByText(/Not shortlisted: form not submitted/).count()) > 0);
+    // The lock is gone for the player.
+    await offCamera(() => go(p, "/player/opportunities"));
+    await focus(p);
+    role("Player", "Opportunities: the lock is gone, the opportunity can be requested");
+    await hover(p, p.locator("article.ds-opportunity-card").first(), "The opportunity, unlocked", 1800);
+    expect("the balance lock is gone and the request button is there", !(await shows(p, /Plan not fully paid/)) && (await p.getByRole("button", { name: "Request this opportunity" }).count()) > 0);
+  });
+
+  // 17. Shortlist form (#702): paid in full, the player fills in the Shortlist form (free agent, no visa: no club name on camera) and submits it; the admin's card says Shortlisted.
+  await run("shortlistform", async () => {
+    const p = player, a = admin;
+    await offCamera(() => go(p, "/player/home"));
+    await focus(p);
+    step(17, "Player", "Shortlist form: the answers clubs see, submitted once the plan is paid in full");
+    const submittedRow = () => sql(`SELECT submitted_at, answers_json FROM shortlist_forms WHERE account_id = '${state.accountId}'`)[0];
+    if (submittedRow()?.submitted_at) { console.error("  (resume: the Shortlist form is already submitted)"); await go(p, "/player/shortlist"); }
+    else {
+    const card = p.getByText("Fill in your Shortlist form").first();
+    await hover(p, card, "Fill in your Shortlist form", 1800);
+    await click(p, p.getByRole("link", { name: "Open the form" }).first(), "Open the form");
+    await wait("form", async () => { await p.waitForURL(/\/player\/shortlist/, { timeout: 30000 }); await settle(p, 800); });
+    await hover(p, p.locator('[aria-label="Your details"]').first(), "Your details", 1600);
+    await tick(p, p.getByRole("checkbox", { name: /I'm a free agent/ }), "I'm a free agent");
+    const passports = p.locator("button#shortlist-passports").first();
+    if (emptyText(await passports.innerText())) { await pickValues(p, "button#shortlist-passports", [PLAYER.countryCode], "Passports held", PLAYER.country); await p.keyboard.press("Escape"); await pause(300); }
+    else await hover(p, passports, "Passports held", 800);
+    await tick(p, p.getByRole("checkbox", { name: /I don't hold a visa/ }), "I don't hold a visa");
+    const st = p.locator("form.shortlist-form").getByRole("button", { name: /^ST\b/ }).first();
+    if ((await st.getAttribute("aria-pressed")) !== "true") await click(p, st, "Position: ST"); else await hover(p, st, "Positions", 800);
+    // Free agent and no visa hide their dates: the one date left is the available date.
+    await pickDate(p, p.locator("form.shortlist-form button:has(.ds-date-picker__value)").first(), dayIn("Asia/Manila", 30), "Available date");
+    const countries = p.locator("button#shortlist-countries").first();
+    if (emptyText(await countries.innerText())) { await pickValues(p, "button#shortlist-countries", ["DE"], "Country preferences", "Germany"); await p.keyboard.press("Escape"); await pause(300); }
+    else await hover(p, countries, "Country preferences", 800);
+    const video = p.locator("form.shortlist-form input[name=videoHighlight]");
+    if ((await video.inputValue()).trim() === YOUTUBE) await hover(p, video, "Video highlight from the YouTube step", 1600); else await type(p, video, YOUTUBE, "Video highlight");
+    await click(p, p.locator("form.shortlist-form").getByRole("button", { name: "Submit" }), "Submit");
+    }
+    const badge = p.getByText(/^Submitted on /).first();
+    await wait("submitted", () => badge.waitFor({ timeout: 45000 }));
+    await hover(p, badge, "Shortlist form submitted", 2000);
+    const form = submittedRow(), answers = JSON.parse(form?.answers_json ?? "{}");
+    expect("the Shortlist form is stored as submitted, free agent with no visa, the YouTube link as the highlight", !!form?.submitted_at && answers.freeAgent === true && answers.noVisa === true && answers.videoHighlight === YOUTUBE, `${!!form?.submitted_at} ${answers.freeAgent} ${answers.noVisa}`);
+    await fresh("player", "/player/shortlist", async q => { expect("after a reload the form still says Submitted", await shows(q, /^Submitted on /)); });
+    await offCamera(() => go(a, `/players/${enc(state.contactId)}`));
+    await focus(a, portal(`/players/${enc(state.contactId)}`, `${NAME()} · FUTXPERFORM`));
+    role("Admin", "The Shortlist card: Shortlisted");
+    const sc = await openShortlist(a);
+    await hover(a, sc.getByText("Shortlisted", { exact: true }).first(), "Shortlisted", 2400);
+    await hoverIf(a, sc.getByText("Submitted").first(), "Form submitted on the card", 1200);
+    expect("the Shortlist card says Shortlisted (live, paid in full and the form submitted)", (await sc.getByText("Shortlisted", { exact: true }).count()) > 0);
+    await fresh("admin", `/players/${enc(state.contactId)}`, async q => { expect("after a reload the player is still Shortlisted", (await (await openShortlist(q, true)).getByText("Shortlisted", { exact: true }).count()) > 0); });
+  });
+
+  // 18. The live portal: Home, Market, Opportunities (the fitting opportunity under Fits me, Strong fit), Me (club card, Download CV, Share card), Membership.
   const tab = (p, name) => p.locator("nav.ds-player-tabs").getByRole("link", { name, exact: true }).first();
   await run("portal", async () => {
     await offCamera(() => ensureOpportunity());
     const p = player;
     await offCamera(() => go(p, "/player/home"));
     await focus(p);
-    step(14, "Player", "The live portal: Home, Market, Opportunities and Me, with its Membership link");
+    step(18, "Player", "The live portal: Home, Market, Opportunities and Me; then the opportunity request through Stage 2");
     await hoverIf(p, p.getByText("Your status").first(), "Live status", 1800);
-    await hoverIf(p, p.getByText("One thing today").first(), "One thing today", 1700);
-    await hoverIf(p, p.getByText(/Days (to|until) the/).first(), "Window countdown", 1700);
     await hoverIf(p, p.getByText("New opportunities that fit you").first(), "New opportunities", 1700);
     await click(p, tab(p, "Market"), "Market");
     await wait("market", async () => { await p.waitForURL(/\/player\/market/, { timeout: 30000 }).catch(() => {}); await settle(p, 800); });
@@ -1058,12 +1692,12 @@ try {
     await hoverIf(p, p.getByText("Window 1", { exact: true }).first(), "Membership window", 1300);
   });
 
-  // 15. Opportunity request: the player ticks "I believe I meet the requirements" and sends it; the staff mark it Sent to club on /opportunities; the Requested tab shows it.
+  // 17 (cont.). Opportunity request: the player ticks "I believe I meet the requirements" and sends it; the staff mark it Sent to club on /opportunities; the Requested tab shows it.
   await run("request", async () => {
     const p = player;
     await offCamera(() => go(p, "/player/opportunities"));
     await focus(p);
-    step(15, "Player", "Request the opportunity; the staff send it to the club");
+    role("Player", "Request the opportunity; the staff send it to the club");
     const card = p.locator("article.ds-opportunity-card").first();
     await hover(p, card, "Opportunity card", 1500);
     // A resume after the request films the Requested state and the staff side again.
@@ -1075,6 +1709,9 @@ try {
     }
     await wait("requested", () => p.getByRole("button", { name: "Requested" }).first().waitFor({ timeout: 45000 }));
     await hover(p, p.getByRole("button", { name: "Requested" }).first(), "Requested", 1500);
+    const asked = () => sql(`SELECT status FROM opportunity_requests WHERE account_id = '${state.accountId}' AND opportunity_id = '${state.opportunityId}'`)[0]?.status;
+    expect("the request is stored as requested (or already Sent to club on a resume)", asked() === "requested" || (RESUME && asked() === "sent_to_club"), asked());
+    await fresh("player", "/player/opportunities", async q => { expect("after a reload the card shows Requested", (await q.getByRole("button", { name: "Requested" }).count()) > 0); });
     const a = admin;
     await offCamera(() => go(a, "/opportunities"));
     await focus(a, portal("/opportunities", "Opportunities log · FUTXPERFORM"));
@@ -1086,23 +1723,29 @@ try {
       await wait("sent", () => row.getByRole("button", { name: "Club responded" }).waitFor({ timeout: 45000 }));
     }
     await hover(a, row, "Sent to club", 1800);
+    expect("the request is Sent to club (Stage 2)", asked() === "sent_to_club", asked());
     await offCamera(() => go(p, "/player/opportunities?tab=requested"));
     await focus(p);
     role("Player", "Requested: the status is Sent to club");
     await hoverIf(p, p.getByRole("tab", { name: "Requested" }).first(), "Requested tab", 1000);
     await hover(p, p.getByText("Sent to club").first(), "Requested status", 2400);
+    expect("the player's Requested tab says Sent to club", await shows(p, /Sent to club/));
   });
 
-  // 16. What's next: the player's live Home and Market at stage 2, and the admin's journey at the end state.
+  // 19. What's next: the player's live Home and Market at stage 2, and the admin's journey at the end state.
   await run("next", async () => {
     const p = player;
     await offCamera(() => go(p, "/player/home"));
     await focus(p);
-    step(16, "Player", "What's next: the player's stage and the admin's journey");
+    step(19, "Player", "What's next: the player's stage and the admin's journey");
     await hoverIf(p, p.getByText("Your status").first(), "Player status", 2000);
     await click(p, tab(p, "Market"), "Market");
     await wait("market", async () => { await p.waitForURL(/\/player\/market/, { timeout: 30000 }).catch(() => go(p, "/player/market")); await settle(p, 800); });
     await hoverIf(p, p.getByText("Profile live").first(), "Player stage timeline", 2400);
+    expect("the player's Market shows the Profile live stage", await shows(p, /Profile live/));
+    expect("the player is at Stage 2, Being presented", await shows(p, /being presented/i) && sql(`SELECT stage FROM player_stages WHERE account_id = '${state.accountId}'`)[0]?.stage === 2);
+    const end = planRow();
+    expect("at the end the plan is paid in full and club outreach has started", !!end.club_outreach_started_at && payments().length === 2);
     const a = admin;
     await offCamera(() => go(a, `/approvals/${encodeURIComponent(state.id)}`));
     await focus(a, portal(`/approvals/${encodeURIComponent(state.id)}`, "Approvals · FUTXPERFORM"));
@@ -1111,7 +1754,14 @@ try {
     await a.mouse.move(700, 300, { steps: 6 }); beat(true);
     await pause(1200);
     await toTop(a);
-    for (const label of ["Payment", "CV Upload", "Video Highlights", "Shortlist", "Opportunities"]) await hoverIf(a, a.locator(".progress-steps .progress-step").filter({ has: a.locator(".progress-step__title", { hasText: label }) }), `Admin tracker: ${label}`, 1600);
+    // #543/#690: the journey is the Pathway chip's popover, pinned open by a click.
+    await click(a, a.locator("button.ds-steps-chip").first(), "Pathway");
+    const panel = a.locator(".ds-steps-popover");
+    await wait("pathway", () => panel.waitFor({ timeout: 15000 }));
+    // Shortlist and Opportunities are always "Coming soon" in journeyProgress (portal 0.223.1), so the film shows the four stops that complete.
+    for (const label of ["Onboarding", "Payment", "CV Upload", "Video Highlights"]) await hoverIf(a, panel.locator(".ds-steps-popover__step").filter({ has: a.locator(".ds-steps-popover__title", { hasText: label }) }), `Admin tracker: ${label}`, 700);
+    const done = await panel.locator(".ds-steps-popover__step--complete .ds-steps-popover__title").allInnerTexts();
+    expect("the admin's Pathway shows Onboarding, Payment, CV Upload and Video Highlights complete", ["Onboarding", "Payment", "CV Upload", "Video Highlights"].every(t => done.includes(t)), done.join(", "));
     await pause(1500); beat(false);
   });
 } catch (err) {
@@ -1122,13 +1772,26 @@ try {
   await flushSegment().catch(e => console.error("flush failed", e));
   if (steps.at(-1)) steps.at(-1).tEnd ??= segBaseMs;
   writeMarks(true);
-  const done = state.verified.next;
-  if (done || process.env.CLEANUP) await retireOpportunity().catch(e => console.error("opportunity clean-up FAILED:", e.message));
-  if (done) writeMarks(false);
+  // What the portal logged after the last drained phase (a failed phase never drained its own).
+  { const rest = LOG.drain(used); state.guards.rest = { expected: rest.expected.length, unexpected: rest.clean ? 0 : [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors].length, taken: { network: rest.taken.network.length, console: rest.taken.console.length, pageErrors: rest.taken.pageErrors.length } };
+    for (const line of [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors]) { console.error("UNEXPECTED:", line.slice(0, 300)); fails.push(`after the last phase: ${line.slice(0, 200)}`); } }
+  const allDone = PHASES.slice(0, LAST + 1).filter(name => !SKIPPED.has(name)).every(name => state.verified[name]), wholeRun = LAST === PHASES.length - 1 && !SKIPPED.size;
+  // The teardown (AC 7): after a whole run, or on request (CLEANUP=1). A failed run keeps its rows so that RESUME=1 FROM=<phase> can go on; CLEANUP=1 removes them. NO_TEARDOWN=1 keeps a good run's rows.
+  if ((allDone && !process.env.NO_TEARDOWN && !fails.length) || CLEANUP) {
+    try { state.teardown = await runTeardown(); console.error("teardown ok:", JSON.stringify(state.teardown)); }
+    catch (e) { console.error("TEARDOWN FAILED:", e.message); fails.push(`teardown: ${e.message.split("\n")[0].slice(0, 200)}`); state.teardown = { failed: e.message.split("\n")[0].slice(0, 300) }; }
+  }
+  if (allDone && wholeRun && !fails.length && !CLEANUP) { publishFootage(); writeMarks(false); }
   save();
   mailServer?.kill();
   fs.rmSync(FRAMES, { recursive: true, force: true });
   for (const c of Object.values(ctx)) await c.close().catch(() => {});
-  console.log(JSON.stringify({ steps: steps.length, segments: segments.length, seconds: segBaseMs / 1000, fails, verified: Object.keys(state.verified), blocked: state.blocked, funds: state.funds, filmingGuide: state.filmingGuide, youAreLive: state.youAreLive, opportunity: state.opportunity, opportunityRetired: state.opportunityRetired }));
+  const sum = pick => Object.values(state.guards).reduce((n, g) => n + pick(g), 0);
+  console.log(JSON.stringify({
+    steps: steps.length, segments: segments.length, seconds: segBaseMs / 1000, fails, verified: Object.keys(state.verified), blocked: state.blocked,
+    checks: { total: state.checks.length, failed: state.checks.filter(c => !c.ok).length },
+    portal: { consoleErrors: sum(g => g.taken.console), pageErrors: sum(g => g.taken.pageErrors), failedResponsesAndRequests: sum(g => g.taken.network), expected: sum(g => g.expected), unexpected: sum(g => g.unexpected) },
+    payments: { pay1: state.pay1, pay2: state.pay2 }, youAreLive: state.youAreLive, opportunity: state.opportunity, teardown: state.teardown,
+  }));
   process.exit(fails.length ? 1 : 0);
 }
