@@ -1,12 +1,12 @@
 import { GhlError, getLocationUsers, updateContact, updateTags } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import type { FlowDeps } from "./payment-flow";
-import { ghlUserFor, ownerUpdate, stepsDue, tagsToAdd, typeUpdate } from "./video-ghl-payload";
+import { OWNER_UNMATCHED, ghlUserFor, ownerUpdate, stepsDue, tagsToAdd, typeUpdate } from "./video-ghl-payload";
 import type { StepProgress, VideoGhlStep } from "./video-ghl-payload";
 
 /**
- * Issue #696 (epic #703): after an Assign, the player's GHL contact gets the tags `pro_pathway` and `cv_complete`, the contact type `customer` and Owner (`assignedTo`, the GHL user
- * whose email is the editor's portal email). A reassign sets Owner only. Same shape as the payment writes of issue #506 (`ghl-payment-writes.ts`), kept apart so the video routes
+ * Issue #696 (epic #703): after an Assign, the player's GHL contact gets the tags `pro_pathway` and `cv_complete`, the contact type `customer` and Owner (`assignedTo`, the editor's
+ * GHL user: the one saved on their account, issue #724, else the one whose email is their portal email). A reassign sets Owner only. Same shape as the payment writes of issue #506 (`ghl-payment-writes.ts`), kept apart so the video routes
  * load nothing of the payment flow.
  *
  * 1. `queueVideoGhlWrite`: one `video_ghl_writes` row (migration 0124) per video, upserted in the same D1 batch as the assignment, only when that batch assigned. The assignment
@@ -16,8 +16,8 @@ import type { StepProgress, VideoGhlStep } from "./video-ghl-payload";
  *    (staging, local) the row is skipped for good and logged. A portal-only contact (`skipped-` ID) is skipped for good too: it is never written.
  * 3. Each step still due is tried (`stepsDue`: tags, type, owner), and a step that fails does not stop the others: GHL's public contact update lists `assignedTo` but not `type`,
  *    so a refusal of the type must never keep the Owner from being set. A written step is stamped, so a retry repeats only what is missing. Every request is idempotent.
- * 4. No GHL user has the editor's email: the owner step fails with `owner:no_ghl_user` and is retried (a user may be added in GHL); the admin's video modal shows the warning
- *    (`ownerWarning`). A failed try waits 15, 30, 60 then 120 minutes; the 5th failure gives up with a log line. Logs hold event names and short codes only, never an address.
+ * 4. No saved GHL user and none has the editor's email: the owner step fails with `owner:no_ghl_user` and is retried (a user may be added in GHL); the admin's video modal shows the warning
+ *    (`ownerWarning`). Saving the editor's GHL user queues those again (`requeueOwnerWrites`). A failed try waits 15, 30, 60 then 120 minutes; the 5th failure gives up with a log line. Logs hold event names and short codes only, never an address.
  */
 export const VIDEO_GHL_TRIES = 5;
 export const VIDEO_GHL_RETRY_BASE_MS = 15 * 60_000;
@@ -30,7 +30,7 @@ type Row = StepProgress & {
   video_id: string; editor_id: string; attempts: number; last_error: string | null; next_at: string; claimed_until: string | null; queued_at: string;
   done_at: string | null; failed_at: string | null; skipped_at: string | null; skip_reason: string | null;
 };
-type RunRow = Row & { editor_email: string | null; contact_id: string | null };
+type RunRow = Row & { editor_email: string | null; editor_ghl_user_id: string | null; contact_id: string | null };
 
 /** A row still to be sent: not complete, not given up, not skipped. */
 const OPEN = "done_at IS NULL AND failed_at IS NULL AND skipped_at IS NULL";
@@ -51,6 +51,15 @@ export function queueVideoGhlWrite(database: D1Database, input: { videoId: strin
     .bind(input.videoId, input.editorId, first ? 1 : 0, input.at, input.at, input.eventId);
 }
 
+/**
+ * Issue #724: the editor's GHL user was saved, so their Owner writes that gave up or found no match go back into the queue, in the save's batch. A written Owner and a skipped
+ * job stay as they are. `queued_at` moves, so a try that was already running cannot put its old failure back (`fail`).
+ */
+export function requeueOwnerWrites(database: D1Database, editorId: string, at: string): D1PreparedStatement {
+  return database.prepare(`UPDATE video_ghl_writes SET attempts = 0, failed_at = NULL, last_error = NULL, next_at = ?, queued_at = ?
+    WHERE editor_id = ? AND owner_done_at IS NULL AND skipped_at IS NULL AND (failed_at IS NOT NULL OR instr(last_error, '${OWNER_UNMATCHED}') > 0)`).bind(at, at, editorId);
+}
+
 /** A short code for a failed step: GHL's status (`ghl_502`), the portal's own reason, or the unmatched owner. Never a message. */
 const errorCode = (error: unknown) => error instanceof GhlError ? `ghl_${error.upstream ?? error.status}` : error instanceof OwnerUnmatched ? "no_ghl_user" : "error";
 class OwnerUnmatched extends Error {}
@@ -59,9 +68,9 @@ class OwnerUnmatched extends Error {}
 async function write(config: GhlConfig, step: VideoGhlStep, row: RunRow, contactId: string) {
   if (step === "tags") return updateTags(config, contactId, "add", tagsToAdd());
   if (step === "type") return updateContact(config, contactId, typeUpdate());
-  const user = ghlUserFor(await getLocationUsers(config), row.editor_email);
-  if (!user) throw new OwnerUnmatched();
-  return updateContact(config, contactId, ownerUpdate(user.id));
+  const userId = row.editor_ghl_user_id ?? ghlUserFor(await getLocationUsers(config), row.editor_email)?.id;
+  if (!userId) throw new OwnerUnmatched();
+  return updateContact(config, contactId, ownerUpdate(userId));
 }
 
 /** One job, once: a lease on the row, then the gate, then each step still due. Never throws. */
@@ -73,7 +82,7 @@ export async function runVideoGhlWrite(deps: VideoGhlDeps, videoId: string): Pro
       .bind(until, videoId, at, at).run();
     if (claim.meta.changes !== 1) return "busy";
     claimed = true;
-    const row = await database.prepare(`SELECT w.*, a.email AS editor_email, v.ghl_contact_id AS contact_id FROM video_ghl_writes w
+    const row = await database.prepare(`SELECT w.*, a.email AS editor_email, a.ghl_user_id AS editor_ghl_user_id, v.ghl_contact_id AS contact_id FROM video_ghl_writes w
       JOIN player_videos v ON v.id = w.video_id LEFT JOIN account a ON a.id = w.editor_id WHERE w.video_id = ?`).bind(videoId).first<RunRow>();
     if (!row) return "busy";
     // A portal-only contact is never written (the ID was made up when GHL was read-only).
@@ -118,12 +127,12 @@ async function skip(database: D1Database, row: Row, at: string, reason: string):
   return "skipped";
 }
 
-/** A failed try: counted, with its codes and the next try's time; the last one gives up, logged. A try for an editor who has since been replaced counts for nothing. */
+/** A failed try: counted, with its codes and the next try's time; the last one gives up, logged. A try for an editor who has since been replaced, or for a row queued again since it started, counts for nothing. */
 async function fail(database: D1Database, row: Row, nowMs: number, codes: string): Promise<VideoGhlOutcome> {
   const attempts = row.attempts + 1, error = codes.slice(0, 200), last = attempts >= VIDEO_GHL_TRIES;
   log(last ? "video_ghl_write_gave_up" : "video_ghl_write_failed", { videoId: row.video_id, attempt: attempts, code: error });
-  await database.prepare(`UPDATE video_ghl_writes SET attempts = ?, last_error = ?, next_at = ?, failed_at = ? WHERE video_id = ? AND editor_id = ? AND ${OPEN}`)
-    .bind(attempts, error, iso(nowMs + VIDEO_GHL_RETRY_BASE_MS * 2 ** (attempts - 1)), last ? iso(nowMs) : null, row.video_id, row.editor_id).run();
+  await database.prepare(`UPDATE video_ghl_writes SET attempts = ?, last_error = ?, next_at = ?, failed_at = ? WHERE video_id = ? AND editor_id = ? AND queued_at = ? AND ${OPEN}`)
+    .bind(attempts, error, iso(nowMs + VIDEO_GHL_RETRY_BASE_MS * 2 ** (attempts - 1)), last ? iso(nowMs) : null, row.video_id, row.editor_id, row.queued_at).run();
   return last ? "failed" : "retry";
 }
 
