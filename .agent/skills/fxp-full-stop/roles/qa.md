@@ -21,12 +21,17 @@ Only after the orchestrator confirms the PR is deployed to staging (gate 2). Fro
 
 Two comments (`gh pr comment <number> --body-file <file>`), after checking the text holds no secret. Upload the evidence as `fxp-qa` run step 7 and the role say (under `pr-<number>/`).
 
-1. `### QA report`
+1. `### fxp-qa report`, as Markdown (not in a code block). The table is the one of the `fxp-qa` skill ("Independent gate"): AC1, AC2, … are the plan's Acceptance items in order, one row each.
 
 ```
 PR: <number>   Plan: <path>   Date: <date>
-Local browser checks (fxp-qa, local database)
-  1. <criterion>: PASS | FAIL, evidence (what was seen), screenshot name or video time
+Tested SHA: <40 characters>
+QA model: <model>
+
+| ID | Result | Evidence |
+|---|---|---|
+| AC1 | PASS / FAIL / NOT CHECKED | screenshot name, video time, or the test or command in backticks |
+
 Staging end-to-end run: <passed/failed/skipped counts, or "not run: gate 2 declined">
 Failed or 4xx/5xx requests, console errors: as the verify report lists them
 Not tested: each item with the reason
