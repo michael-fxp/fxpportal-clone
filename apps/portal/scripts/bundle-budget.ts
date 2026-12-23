@@ -49,20 +49,19 @@ export function budgetProblems(handlerBytes: number, chunkSizes: readonly number
 const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1);
 
 /**
- * First-load gzip bytes per `(auth)` route: 0.204.0's build + 5% (#660 slice 1). Each later slice of #660 lowers its own lines. A new `(auth)` route fails until it has a line.
- * `/privacy` is no route since slice 3: worker.ts answers its 308 (src/server/edge-redirect.ts). CSS: 0.210.0's auth bundle (12,269 bytes) + 5% (slice 4).
+ * First-load gzip bytes per `(auth)` route: the build + 5% (#660 slice 1), redone on 0.223.2's build (23 Dec 2026), the last #660 change; a new `(auth)` route fails
+ * until it has a line. `/privacy` is no route since slice 3: worker.ts answers its 308 (src/server/edge-redirect.ts). CSS: the one auth bundle file, 12,276 bytes.
  */
 export const AUTH_BYTE_BUDGET: Record<string, { js: number; css: number }> = {
-  // JS: 0.211.0's build + 5% (#660 slice 5).
-  "/login": { js: 168_922, css: 12_883 },
-  "/reset-password": { js: 169_515, css: 12_883 },
+  "/login": { js: 165_821, css: 12_890 },
+  "/reset-password": { js: 166_419, css: 12_890 },
   // Slice 6: the reset link's page (/reset-password?token=…, rewritten in next.config.ts), the form /reset-password had before; the same line.
-  "/reset-password/link": { js: 169_515, css: 12_883 },
-  "/accept-invite": { js: 169_515, css: 12_883 },
-  "/change-password": { js: 167_338, css: 12_883 },
-  "/launch": { js: 171_024, css: 12_883 },
-  "/pay/[token]": { js: 176_026, css: 12_883 },
-  "/terms": { js: 164_390, css: 12_883 },
+  "/reset-password/link": { js: 166_419, css: 12_890 },
+  "/accept-invite": { js: 166_419, css: 12_890 },
+  "/change-password": { js: 164_238, css: 12_890 },
+  "/launch": { js: 167_924, css: 12_890 },
+  "/pay/[token]": { js: 173_107, css: 12_890 },
+  "/terms": { js: 161_286, css: 12_890 },
 };
 
 /** Slice 4: the most CSS files an `(auth)` route may load first, and flag-icons (a `.fi-xx` country class) may not be in any of them. */

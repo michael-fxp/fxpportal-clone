@@ -170,4 +170,23 @@ test.describe("signed-out screens", () => {
       await shot(page, `launch-password-${width}-field-error`);
     });
   }
+
+  // #660: the footer is as tall in the fallback face as in Geist at every width, so nothing above it moves when Geist arrives (was: 381-391px lost a line, CLS 0.05).
+  test("the footer keeps its height when Geist arrives", async ({ browser, baseURL }) => {
+    const heights = async (blockFonts: boolean) => {
+      const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+      if (blockFonts) await context.route(/\.woff2(\?|$)/, route => route.abort());
+      const page = await context.newPage();
+      await page.goto("/login", { waitUntil: "load" });
+      await page.evaluate(() => document.fonts.ready);
+      const measured: Record<number, number> = {};
+      for (const width of [320, 375, 381, 385, 390, 391, 393, 412, 430, 479, 480, 768, 1000, 1280]) {
+        await page.setViewportSize({ width, height: 844 });
+        measured[width] = await page.locator(".auth-shell__footer").evaluate(footer => Math.round(footer.getBoundingClientRect().height));
+      }
+      await context.close();
+      return measured;
+    };
+    expect(await heights(true)).toEqual(await heights(false));
+  });
 });

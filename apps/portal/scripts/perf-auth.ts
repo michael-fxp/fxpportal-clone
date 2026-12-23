@@ -19,7 +19,7 @@ import { resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { chromium } from "@playwright/test";
 import type { Browser, BrowserContext, Page, Request, Response } from "@playwright/test";
-import { AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetSource, markdownTable, overBudget, parseServerTiming, PROFILES, suggestBudget } from "./lib/perf-auth";
+import { AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetSource, coloOf, coloSummary, markdownTable, overBudget, parseServerTiming, PROFILES, suggestBudget } from "./lib/perf-auth";
 import type { AuthRoute, AuthRow, AuthRun, Cache, ProfileName } from "./lib/perf-auth";
 import { clsFromShifts, serverTimes, targetOf } from "./lib/perf-baseline";
 
@@ -114,6 +114,7 @@ async function load(page: Page, baseUrl: string, path: string): Promise<AuthRun>
       js: sum("js"), css: sum("css"), requests, googleFonts, status: firstResponse.status(), finalUrl: offPortal ? new URL(firstResponse.headers().location ?? "", page.url()).href : page.url(),
       longTask: raw ? Math.round(raw.longTask) : null,
       edge: firstResponse.headers()["cf-cache-status"] ?? null,
+      colo: coloOf(firstResponse.headers()["cf-ray"]),
     };
   } finally { page.off("request", onRequest); page.off("response", onResponse); }
 }
@@ -163,7 +164,8 @@ async function main() {
   const file = resolve(OUT_DIR, `auth-${target}-${at.replace(/[:.]/g, "-")}.json`);
   writeFileSync(file, JSON.stringify({ target, baseUrl, at, runs, rows }, null, 2));
   console.log(markdownTable(rows, `### ${target} (${baseUrl}), ${at}, p75 of ${runs} runs, signed out`, baseUrl));
-  console.log(`\nRaw runs: ${file}`);
+  console.log(`\nColo of each load (cf-ray): ${coloSummary(rows)}`);
+  console.log(`Raw runs: ${file}`);
   if (!args.includes("--budget")) return;
   if (target === "production") { console.error("\nNo budget for production yet (#660 slice 9): --budget checks local and staging only."); process.exitCode = 1; return; }
   const budget = AUTH_BUDGET[target].filter(line => routes.includes(line.route) && profiles.includes(line.profile));
