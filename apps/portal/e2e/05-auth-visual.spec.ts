@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 import { AUTH_VISUAL } from "./support/auth-visual";
 
 /*
@@ -170,4 +170,50 @@ test.describe("signed-out screens", () => {
       await shot(page, `launch-password-${width}-field-error`);
     });
   }
+
+  /**
+   * #660: the boxes of `selectors` on 4 signed-out screens at widths from 320 to 1280, with the fonts blocked (the fallback face) and with Geist loaded. Each context
+   * first proves which face it drew, so a renamed font file cannot make the two runs the same.
+   */
+  async function boxesByFont(browser: Browser, baseURL: string | undefined, selectors: readonly string[]) {
+    const layout = async (blockFonts: boolean) => {
+      const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+      if (blockFonts) await context.route(/\.woff2(\?|$)/, route => route.abort());
+      const page = await context.newPage();
+      const boxes: Record<string, string> = {};
+      for (const path of ["/login", "/reset-password", "/accept-invite?token=x", "/launch"]) {
+        await page.goto(path, { waitUntil: "load" });
+        const geist = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter(face => face.family === "Geist").map(face => face.status); });
+        expect(geist, `${path}: Geist ${blockFonts ? "blocked" : "loaded"}`).toContain(blockFonts ? "error" : "loaded");
+        if (blockFonts) expect(geist, path).not.toContain("loaded");
+        for (const width of [320, 360, 375, 381, 385, 390, 391, 393, 412, 430, 479, 480, 768, 1000, 1280]) {
+          await page.setViewportSize({ width, height: 844 });
+          boxes[`${path} @${width}`] = await page.evaluate(list => list.map(selector => {
+            const box = document.querySelector(selector)!.getBoundingClientRect();
+            return `${selector} top ${Math.round(box.top)} height ${Math.round(box.height)}`;
+          }).join(", "), selectors);
+        }
+      }
+      await context.close();
+      return boxes;
+    };
+    return { fallback: await layout(true), geist: await layout(false) };
+  }
+
+  // #660: was 381-391px, where the footer lost a line when Geist arrived and the card above it moved 12px (CLS 0.05 on a 390px phone).
+  test("the footer keeps its place and height when Geist arrives", async ({ browser, baseURL }) => {
+    const { fallback, geist } = await boxesByFont(browser, baseURL, [".auth-shell__footer"]);
+    expect(fallback).toEqual(geist);
+  });
+
+  // #735: a card title takes one more line in the fallback face on some widths, so the centred card moves. The card stays put outside the bands #735 measured (on
+  // macOS; linux fonts may move a band edge a pixel, so a width near an edge may or may not move). Once #735 is fixed nothing moves and the test must change with it.
+  test("the card moves only inside the bands #735 lists", async ({ browser, baseURL }) => {
+    const bands: Record<string, [number, number][]> = { "/launch": [[355, 386], [1000, 1004]], "/accept-invite?token=x": [[357, 368]], "/reset-password": [[320, 333]] };
+    const { fallback, geist } = await boxesByFont(browser, baseURL, [".auth-card"]);
+    const moved = Object.keys(geist).filter(at => fallback[at] !== geist[at]);
+    const outside = moved.filter(at => { const [path, width] = at.split(" @"); return !(bands[path] ?? []).some(([from, to]) => +width >= from && +width <= to); });
+    expect(outside).toEqual([]);
+    expect(moved).toEqual(expect.arrayContaining(["/launch @360", "/launch @375"]));
+  });
 });
