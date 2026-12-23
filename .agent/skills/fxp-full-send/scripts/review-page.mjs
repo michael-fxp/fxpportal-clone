@@ -97,8 +97,11 @@ async function main(args) {
     const { report, evidence } = evidenceOf(comments), rows = tableOf(report?.body, ["id", "result", "evidence"]);
     if (!rows) throw new Error(`PR #${number} has no QA report with a criteria table`);
     const embedded = [];
-    for (const item of evidence) embedded.push(await embed(item.body_html, load));
-    if (evidence.some(item => /user-attachments/.test(item.body)) && !embedded.some(html => html.includes("data:"))) throw new Error(`PR #${number}: the captures could not be embedded`);
+    for (const item of evidence) {
+      const html = await embed(item.body_html, load);
+      if (/user-attachments/.test(item.body) && !html.includes("data:")) throw new Error(`PR #${number}: the captures could not be embedded`);
+      embedded.push(html);
+    }
     prs.push({ number: Number(number), issue: Number(issue), title: pr.title, url: pr.html_url, sha: fieldOf(report.body, "Tested SHA") ?? "", model: fieldOf(report.body, "QA model") ?? "", evidence: embedded,
       criteria: criteria.rows.map(row => { const found = rows.find(other => other.id === row.id); return { ...row, result: found?.result.replace(/[*`_]/g, "") ?? "MISSING", evidence: found?.evidence ?? "" }; }) });
   }
