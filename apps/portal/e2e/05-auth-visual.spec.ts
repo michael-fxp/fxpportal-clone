@@ -206,11 +206,14 @@ test.describe("signed-out screens", () => {
     expect(fallback).toEqual(geist);
   });
 
-  // #735: a card title takes one more line in the fallback face on some widths, so the centred card moves. The card stays put everywhere else; once #735 is fixed
-  // this list is empty and the test must change with it.
-  test("the card moves only at the widths #735 lists", async ({ browser, baseURL }) => {
+  // #735: a card title takes one more line in the fallback face on some widths, so the centred card moves. The card stays put outside the bands #735 measured (on
+  // macOS; linux fonts may move a band edge a pixel, so a width near an edge may or may not move). Once #735 is fixed nothing moves and the test must change with it.
+  test("the card moves only inside the bands #735 lists", async ({ browser, baseURL }) => {
+    const bands: Record<string, [number, number][]> = { "/launch": [[355, 386], [1000, 1004]], "/accept-invite?token=x": [[357, 368]], "/reset-password": [[320, 333]] };
     const { fallback, geist } = await boxesByFont(browser, baseURL, [".auth-card"]);
-    const moved = Object.keys(geist).filter(at => fallback[at] !== geist[at]).sort();
-    expect(moved).toEqual(["/accept-invite?token=x @360", "/launch @1000", "/launch @360", "/launch @375", "/launch @381", "/launch @385", "/reset-password @320"]);
+    const moved = Object.keys(geist).filter(at => fallback[at] !== geist[at]);
+    const outside = moved.filter(at => { const [path, width] = at.split(" @"); return !(bands[path] ?? []).some(([from, to]) => +width >= from && +width <= to); });
+    expect(outside).toEqual([]);
+    expect(moved).toEqual(expect.arrayContaining(["/launch @360", "/launch @375"]));
   });
 });

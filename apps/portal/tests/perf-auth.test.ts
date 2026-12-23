@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetFrom, budgetSource, byteSum, coloOf, coloSummary, edgeSummary, markdownTable, overBudget, parseServerTiming, PROFILES, splitBudget, suggestBudget, summarize } from "../scripts/lib/perf-auth";
+import { advisoryOverruns, AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetFrom, budgetSource, byteSum, coloOf, coloSummary, edgeSummary, markdownTable, overBudget, parseServerTiming, PROFILES, splitBudget, suggestBudget, summarize } from "../scripts/lib/perf-auth";
 import type { AuthRow, AuthRun, BudgetLine } from "../scripts/lib/perf-auth";
 
 // Issue #660, slice 1: the pure parts of `pnpm perf:auth`.
@@ -87,6 +87,15 @@ test("splitBudget: the gate keeps every metric but FCP, LCP and TTFB (and edge);
   assert.deepEqual(overBudget(slow, gate), [], "a slow network does not fail the gate");
   assert.deepEqual(overBudget(slow, advisory), ["/login desktop warm: FCP 900 ms > budget 500 ms", "/login desktop warm: TTFB 400 ms > budget 150 ms"]);
   assert.deepEqual(overBudget([row([run({ js: 200_000, edge: "MISS" })], { cache: "warm" })], gate), ["/login desktop warm: JS gzip 195.3 KB > budget 156.3 KB", "/login desktop warm: cf-cache-status MISS, budget HIT on at least 1 of 1 runs"]);
+});
+
+test("advisoryOverruns: warns only for measured rows with an advisory line, so a local run (no advisory lines) or a row with no line warns nothing", () => {
+  const { advisory } = splitBudget([line({ cache: "warm" })]);
+  const slow = row([run({ fcp: 900 })], { cache: "warm" });
+  assert.deepEqual(advisoryOverruns([slow], advisory), ["/login desktop warm: FCP 900 ms > budget 500 ms"]);
+  assert.deepEqual(advisoryOverruns([slow], []), [], "local: no false 'no budget line' warnings");
+  assert.deepEqual(advisoryOverruns([slow, row([run({ fcp: 900 })], { route: "/terms", cache: "warm" })], advisory), ["/login desktop warm: FCP 900 ms > budget 500 ms"]);
+  assert.deepEqual(advisoryOverruns([row([], { cache: "warm" }), row([run()], { cache: "warm", skipped: "x" })], advisory), [], "unmeasured rows are the gate's to report");
 });
 
 /* Issue #660 (slice 6): the first hop's cf-cache-status, and staging's warm lines for the 3 pages Cloudflare's cache keeps. */

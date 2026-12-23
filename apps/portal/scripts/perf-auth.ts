@@ -20,7 +20,7 @@ import { resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { chromium } from "@playwright/test";
 import type { Browser, BrowserContext, Page, Request, Response } from "@playwright/test";
-import { AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetSource, coloOf, coloSummary, markdownTable, overBudget, parseServerTiming, PROFILES, splitBudget, suggestBudget } from "./lib/perf-auth";
+import { advisoryOverruns, AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetSource, coloOf, coloSummary, markdownTable, overBudget, parseServerTiming, PROFILES, splitBudget, suggestBudget } from "./lib/perf-auth";
 import type { AuthRoute, AuthRow, AuthRun, Cache, ProfileName } from "./lib/perf-auth";
 import { clsFromShifts, serverTimes, targetOf } from "./lib/perf-baseline";
 
@@ -172,7 +172,7 @@ async function main() {
   const budget = AUTH_BUDGET[target].filter(line => routes.includes(line.route) && profiles.includes(line.profile));
   // Staging: FCP, LCP and TTFB are the measuring machine's network (NETWORK_METRICS), so their overruns are warnings; local has no network in between.
   const { gate, advisory } = target === "staging" ? splitBudget(budget) : { gate: budget, advisory: [] };
-  const slow = overBudget(rows.filter(row => row.skipped === undefined && row.runs.length), advisory);
+  const slow = advisoryOverruns(rows, advisory);
   if (slow.length) { console.warn(`\nOver the ${target} time lines, a warning (the network sets them, see scripts/lib/perf-auth.ts):`); for (const line of slow) console.warn(`  ${line}`); }
   const problems = overBudget(rows, gate);
   if (problems.length) { console.error(`\nOver the ${target} budget (scripts/lib/perf-auth.ts):`); for (const problem of problems) console.error(`  ${problem}`); process.exitCode = 1; }

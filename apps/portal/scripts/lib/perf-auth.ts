@@ -225,14 +225,15 @@ export function suggestBudget(measured: readonly (readonly AuthRow[])[]): Budget
       const sorted = [...list].sort((a, b) => a - b);
       line[metric] = budgetFrom(metric, sorted[Math.floor(sorted.length / 2)]);
     }
-    if (hits >= half && hits > 0) line.edge = "HIT";
+    if (files && hits >= half) line.edge = "HIT";
     return line;
   });
 }
 
 /**
  * The metrics the measuring machine's network sets on staging (see AUTH_BUDGET.staging): from the Philippines a whole run can move them, so an overrun there is a
- * warning. Every other metric (bytes, requests, longest task, Server-Timing, CLS, `edge`) is the gate.
+ * warning. Every other metric (bytes, requests, longest task, Server-Timing, CLS, `edge`) is the gate. The longest task depends on the measuring machine's CPU, not
+ * the network: measure on an idle machine.
  */
 export const NETWORK_METRICS = ["fcp", "lcp", "ttfb"] as const satisfies readonly Metric[];
 /** `budget` in two: `gate`, each line without `metrics`, and `advisory`, each line with only `metrics` (no `edge`). */
@@ -240,6 +241,12 @@ export function splitBudget(budget: readonly BudgetLine[], metrics: readonly Met
   const gate = budget.map(line => Object.fromEntries(Object.entries(line).filter(([name]) => !(metrics as readonly string[]).includes(name))) as BudgetLine);
   const advisory = budget.map(({ route, profile, cache, ...rest }) => ({ route, profile, cache, ...Object.fromEntries(metrics.filter(metric => rest[metric] !== undefined).map(metric => [metric, rest[metric]])) }));
   return { gate, advisory };
+}
+
+/** The advisory overruns, as warnings: measured rows that have an advisory line only, so a row with no line (or a local run, with no advisory lines) warns nothing. */
+export function advisoryOverruns(rows: readonly AuthRow[], advisory: readonly BudgetLine[]): string[] {
+  const lines = new Set(advisory.map(key));
+  return overBudget(rows.filter(row => row.skipped === undefined && row.runs.length && lines.has(key(row))), advisory);
 }
 
 /** A budget line as one line of TypeScript, for pasting into AUTH_BUDGET. */
