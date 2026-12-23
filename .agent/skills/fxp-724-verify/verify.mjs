@@ -223,7 +223,7 @@ async function browserChecks() {
   if (target === "local") {
     password = randomBytes(18).toString("base64url"); admin = email(IDS.admin);
     stub = await startStub();
-    expect(spawnSync("pnpm", ["--filter", "@fxp/portal", "db:migrate:local"], { cwd: REPO, encoding: "utf8" }).status === 0, "local migrations failed");
+    expect(spawnSync("pnpm", ["--filter", "@fxp/portal", "db:migrate:local"], { cwd: REPO, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).status === 0, "local migrations failed");
   }
   expect(password, "set STAGING_SEED_PASSWORD");
   if (!yes) { for (const ac of [1, 2, 3]) note(`AC${ac}`, null, "needs --yes to create the test editors"); return; }
