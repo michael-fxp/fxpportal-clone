@@ -1093,7 +1093,7 @@ try {
     const before = planRow();
     // A resume after the deposit was recorded films the review again; the check before the deposit belongs to the first pass.
     if (!payments().some(r => r.seq === 1 && r.source === "airwallex")) expect("before the deposit the plan is Proof uploaded and Funds received is not set", before.status === "proof_uploaded" && !before.funds_received_at, before.status);
-    // Off camera: the sandbox call and staging's webhook (up to 6 minutes). Only api-demo.airwallex.com is ever called.
+    // Off camera: the sandbox call and staging's webhook (up to 18 minutes). Only api-demo.airwallex.com is ever called.
     const { row, depositId } = await offCamera(() => simulateAndSettle(1, before.first));
     expect("payment 1 is recorded as an Airwallex deposit of €1,600.00 in EUR", row.source === "airwallex" && row.amount_minor === before.first && row.currency === "EUR", `${row.source} ${row.amount_minor} ${row.currency}`);
     expect("staging set Funds received by itself", await untilFunds(), "funds_received_at is still empty");
