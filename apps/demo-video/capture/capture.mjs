@@ -524,8 +524,9 @@ async function simulateAndSettle(seq, amountMinor) {
   const kept = await AW.readDeposit(made.id).catch(() => null);
   if (kept?.readable) expect(`the sandbox kept the reference ${state.reference} on deposit ${made.id}`, kept.reference.toUpperCase().replace(/\s+/g, "").includes(state.reference.toUpperCase().replace(/\s+/g, "")), kept.status);
   let row;
-  for (let i = 0; i < 90 && !row; i++) { await sleep(4000); row = payments().find(p => p.seq === seq && p.source === "airwallex"); }
-  if (!row) throw new Error(`staging did not record payment ${seq} within 6 minutes of the simulated deposit (deposit ${made.id}): check that the sandbox's deposit.settled webhook points at ${HOST}`);
+  // Staging reads the deposit back at once; when the sandbox still says PENDING, its 15-minute cron (runAirwallexJobs) reads it again, so the wait covers one cron.
+  for (let i = 0; i < 270 && !row; i++) { await sleep(4000); row = payments().find(p => p.seq === seq && p.source === "airwallex"); }
+  if (!row) throw new Error(`staging did not record payment ${seq} within 18 minutes of the simulated deposit (deposit ${made.id}): check that the sandbox's deposit.settled webhook points at ${HOST}`);
   const dep = sql(`SELECT state, event_id FROM airwallex_deposits WHERE deposit_id = '${made.id}'`)[0];
   expect(`staging recorded deposit ${made.id} (state ${dep?.state})`, dep?.state === "recorded");
   save();
