@@ -77,7 +77,7 @@ const FKS = [{ t: "payment_plans", c: "submission_id", r: "onboarding_submission
 
 test("teardown SQL deletes children before parents, accounts last, and only by the run's ids", () => {
   const targets = targetsOf({ submissions: ["sub-1-0000000000"], contacts: ["contact-1abcdefgh"], accounts: ["acct-1-000000000"], extra: ["dep-1-0000000000"] });
-  const sql = cleanupSql(COLUMNS, FKS, targets, ["player_contacts"]);
+  const sql = cleanupSql(COLUMNS, FKS, targets);
   const lines = sql.trim().split(";\n").map(line => line.replace(/;$/, ""));
   const at = table => lines.findIndex(line => line.startsWith(`DELETE FROM "${table}" `));
   assert.ok(at("payments") < at("onboarding_submissions"), "payments before submissions");
@@ -85,12 +85,15 @@ test("teardown SQL deletes children before parents, accounts last, and only by t
   assert.ok(at("credential") < at("account"));
   assert.equal(lines.at(-1).startsWith('DELETE FROM "account"'), true);
   assert.ok(lines.every(line => line.includes("'sub-1-0000000000'") || line.includes("'acct-1-000000000'") || line.includes("'contact-1abcdefgh'") || line.includes("IN (SELECT")), "every statement names a run id or a parent row");
-  assert.equal(at("player_contacts"), -1, "a protected table is not deleted from");
+  assert.ok(at("player_contacts") >= 0, "a table that also holds the lead's rows is still cleaned of the run's own rows (only by run ids)");
   assert.ok(lines.find(line => line.startsWith('DELETE FROM "audit_events"')).includes("LIKE"), "audit rows are found by the ids in their metadata, not by actor");
   assert.ok(lines.find(line => line.startsWith('DELETE FROM "letter_files"')).includes("LIKE"), "key columns match by id text");
 });
 
 test("an id that is not id-shaped is never a target, and an empty run tears nothing down", () => {
+  const objects = targetsOf({ objects: ["cv-photos/0b6f4c2e-8f53-4c5e-9d1a-2f3b4c5d6e7f.png", "cv-photos/../letters/x.pdf", "letters/abc.pdf"] }).objects;
+  assert.deepEqual(objects, ["cv-photos/0b6f4c2e-8f53-4c5e-9d1a-2f3b4c5d6e7f.png"], "only an exact public CV photo key is an object target");
+  assert.ok(r2Prefixes({ ...targetsOf({}), objects }).includes(objects[0]));
   assert.deepEqual(targetsOf({ submissions: ["ok-1-00000000000", "x'; DROP TABLE account;--", "", 5, "short-1"] }).submissions, ["ok-1-00000000000"]);
   assert.throws(() => cleanupSql(COLUMNS, FKS, targetsOf({})), /no targets/);
 });

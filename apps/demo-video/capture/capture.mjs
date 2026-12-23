@@ -28,7 +28,7 @@ import { chromium } from "playwright-core";
 import { airwallexSandbox, compact, parseEnv, readSandboxCredentials } from "./airwallex.mjs";
 import { GENERATOR_ORIGIN, STAGING_ORIGIN, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, isTestAddress, makeLog, stagingRefusal } from "./guards.mjs";
 import { makeSamples } from "./samples.mjs";
-import { STAGING_BUCKET, STAGING_DB, COLUMNS_SQL, preexistingQueries, r2Prefixes, targetsOf, teardown } from "./teardown.mjs";
+import { SAFE_ID, STAGING_BUCKET, STAGING_DB, COLUMNS_SQL, preexistingQueries, r2Prefixes, targetsOf, teardown } from "./teardown.mjs";
 
 const GENERATOR_HOST = new URL(GENERATOR_ORIGIN).host;
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, "..");
@@ -130,8 +130,10 @@ if (RESUME && fs.existsSync(PARTIAL)) {
   if (cp) { for (const k of Object.keys(rec)) rec[k] = (prev[k] ?? []).slice(0, cp.lengths[k] ?? 0); segBaseMs = cp.segBaseMs; segCount = cp.segCount; if (rec.steps.at(-1)) rec.steps.at(-1).tEnd = null; }
   else { for (const k of Object.keys(rec)) rec[k] = prev[k] ?? []; segBaseMs = prev.durationMs ?? 0; segCount = rec.segments.length; }
 }
-fs.mkdirSync(path.join(ROOT, "assets"), { recursive: true });
-for (const f of fs.readdirSync(path.join(ROOT, "assets")).filter(f => /^seg-\d+\.mp4$/.test(f))) if (Number(f.match(/\d+/)[0]) > segCount) fs.rmSync(path.join(ROOT, "assets", f));
+// A rehearsal keeps its footage in WORK_DIR: a fresh run clears the segments it does not resume, and the film's own segments in assets/ must survive a rehearsal.
+const SEG_ROOT = process.env.REHEARSE ? WORK : ROOT;
+fs.mkdirSync(path.join(SEG_ROOT, "assets"), { recursive: true });
+for (const f of fs.readdirSync(path.join(SEG_ROOT, "assets")).filter(f => /^seg-\d+\.mp4$/.test(f))) if (Number(f.match(/\d+/)[0]) > segCount) fs.rmSync(path.join(SEG_ROOT, "assets", f));
 fs.rmSync(FRAMES, { recursive: true, force: true }); fs.mkdirSync(FRAMES, { recursive: true });
 const { steps, markers, waits, typing, chrome, segments, cards } = rec;
 const now = () => Date.now();
@@ -228,7 +230,7 @@ async function flushSegment() {
   if (!segDevice || !segFrames.length) { segWallStart = null; segFrames = []; return; }
   const durMs = Math.max(100, now() - segWallStart);
   const spec = segDevice === "phone" ? PHONE : DESKTOP, physW = spec.w * spec.dpr, physH = spec.h * spec.dpr;
-  const idx = ++segCount, segDir = path.join(FRAMES, `seg-${idx}`), relFile = `assets/seg-${idx}.mp4`, outFile = path.join(ROOT, relFile);
+  const idx = ++segCount, segDir = path.join(FRAMES, `seg-${idx}`), relFile = `assets/seg-${idx}.mp4`, outFile = path.join(SEG_ROOT, relFile);
   const lines = [];
   for (let i = 0; i < segFrames.length; i++) {
     const t0 = segFrames[i].t, t1 = segFrames[i + 1]?.t ?? (segWallStart + durMs);
@@ -526,7 +528,6 @@ async function simulateAndSettle(seq, amountMinor) {
   if (!row) throw new Error(`staging did not record payment ${seq} within 6 minutes of the simulated deposit (deposit ${made.id}): check that the sandbox's deposit.settled webhook points at ${HOST}`);
   const dep = sql(`SELECT state, event_id FROM airwallex_deposits WHERE deposit_id = '${made.id}'`)[0];
   expect(`staging recorded deposit ${made.id} (state ${dep?.state})`, dep?.state === "recorded");
-  if (dep?.event_id) state.depositIds.push(dep.event_id);
   save();
   return { row, depositId: made.id };
 }
@@ -557,22 +558,29 @@ async function runTeardown() {
   if (!state.id && !state.contactId && !state.accountId) return { nothing: "this run wrote nothing" };
   // The one setting the run changed (the filming guide's link) goes back to what it was.
   if ("guideBefore" in state && setting("filming_guide_video_url") === GUIDE_URL && state.guideBefore !== GUIDE_URL) { await setFilmingGuide(state.guideBefore ?? ""); }
-  const accounts = state.accountId ? [state.accountId] : sql(`SELECT id FROM account WHERE lower(email) = '${PLAYER_EMAIL.toLowerCase().replace(/'/g, "")}'`).map(r => r.id);
+  // By address only when the pre-flight saw no account for it, so the account found was made by this run.
+  const accounts = state.accountId ? [state.accountId] : state.emailFreeAtStart ? sql(`SELECT id FROM account WHERE lower(email) = '${PLAYER_EMAIL.toLowerCase().replace(/'/g, "")}'`).map(r => r.id) : [];
   // A plan is keyed by its submission (it has no id of its own); its invitations are the other ids it holds.
   const plans = state.id ? sql(`SELECT invite_id AS a, parent_invite_id AS b FROM payment_plans WHERE submission_id = '${state.id}'`).flatMap(r => [r.a, r.b]) : [];
-  const targets = targetsOf({ submissions: [state.id], contacts: [state.contactId], accounts, extra: [...plans, ...state.depositIds, state.opportunityId].filter(Boolean) });
-  const result = await teardown({ read: sql, write: d1Write, r2Clear }, targets, state.protectedTables);
+  // The public CV photo (`cv-photos/<uuid>.<ext>`, #695) lives outside the run's folders: its key is read (and kept in the state) before its row goes.
+  if (state.contactId) { state.photoKeys = [...new Set([...(state.photoKeys ?? []), ...sql(`SELECT public_photo_key AS k FROM player_cv_answers WHERE contact_id = '${state.contactId.replace(/'/g, "")}' AND public_photo_key IS NOT NULL`).map(r => r.k)])]; save(); }
+  // Every id the state holds must pass SAFE_ID: an id dropped here would be neither deleted nor looked for afterwards.
+  const stateIds = [state.id, state.contactId, ...accounts, ...plans, ...state.depositIds, state.opportunityId].filter(Boolean);
+  const unsafe = stateIds.filter(id => !SAFE_ID.test(String(id)));
+  if (unsafe.length) throw new Error(`${unsafe.length} id(s) in the state are not id-shaped, so the teardown cannot target them: tear them down by hand`);
+  const targets = targetsOf({ submissions: [state.id], contacts: [state.contactId], accounts, extra: [...plans, ...state.depositIds, state.opportunityId].filter(Boolean), objects: state.photoKeys ?? [] });
+  const result = await teardown({ read: sql, write: d1Write, r2Clear }, targets);
   // Nothing of the run is left: no row names its ids, the account is gone, the R2 folders are empty. The lead's rows that existed before the run (protected tables) are not looked at.
-  const columns = sql(COLUMNS_SQL), own = [targets.submissions, targets.accounts, targets.extra].flat(), left = [];
+  const columns = sql(COLUMNS_SQL), own = [targets.submissions, targets.contacts, targets.accounts, targets.extra].flat(), left = [];
   left.push(...tablesHolding(preexistingQueries(columns, own)));
-  left.push(...tablesHolding(preexistingQueries(columns, [...targets.contacts, state.leadId].filter(Boolean))).filter(table => !state.protectedTables.includes(table)).map(table => `${table} (lead)`));
+  if (state.leadId) left.push(...tablesHolding(preexistingQueries(columns, [state.leadId])).filter(table => !state.protectedTables.includes(table)).map(table => `${table} (lead)`));
   if (targets.accounts.length && sql(`SELECT count(*) AS n FROM account WHERE id IN (${targets.accounts.map(id => `'${id}'`).join(",")})`)[0].n > 0) left.push("account");
   const again = await r2Clear(r2Prefixes(targets));
   if (left.length || again) throw new Error(`the teardown left ${[...new Set(left)].join(", ") || "no rows"} and ${again} R2 object(s)`);
   // The filming guide is what it was before the run: the same value, or empty when there was none.
   const guideNow = setting("filming_guide_video_url") ?? "";
   if ("guideBefore" in state && guideNow !== (state.guideBefore ?? "")) throw new Error("the teardown did not put the filming guide setting back");
-  return { ...result, leftRows: 0, leftObjects: 0, filmingGuideRestored: true };
+  return { ...result, protectedTables: state.protectedTables, leftRows: 0, leftObjects: 0, filmingGuideRestored: true };
 }
 
 // ---------- Phases ----------
@@ -674,7 +682,12 @@ try {
   await ghlGuard();
   if (!CLEANUP) {
     settingsGuard();
-    if (!RESUME) { const lead = await findLead(); leadGuard(lead); state.leadId = lead.id; state.leadMatchEmail = lead.email; save(); }
+    if (!RESUME) {
+      // The teardown deletes the player's account: refuse an address that already has one, so only an account this run made can ever be a target.
+      if (sql(`SELECT count(*) AS n FROM account WHERE lower(email) = '${PLAYER_EMAIL.toLowerCase().replace(/'/g, "")}'`)[0].n > 0) throw new Error(`${PLAYER_EMAIL} already has an account on staging: use a fresh PLAYER_EMAIL.`);
+      state.emailFreeAtStart = true;
+      const lead = await findLead(); leadGuard(lead); state.leadId = lead.id; state.leadMatchEmail = lead.email; save();
+    }
     if (RESUME && FROM >= PHASES.indexOf("password")) await signIn(ctx.player, PLAYER_EMAIL, PLAYER_PASS).catch(() => {});
     console.error(`pre-flight ok: staging ${state.version}, GHL sync off, settings on, lead chosen, ${state.protectedTables.length} protected table(s)`);
   }
@@ -699,7 +712,7 @@ try {
     await wait("lead search", () => p.getByRole("option").first().waitFor({ timeout: 60000 }));
     const listed = await p.getByRole("option").count();
     expect("the GHL lead search lists a match", listed > 0, `${listed} listed`);
-    // Checked before the list is filmed: every option is a test lead, and the first is the lead the pre-flight chose.
+    // Checked before an option is hovered or picked: every option is a test lead, and the first is the lead the pre-flight chose.
     const optionTexts = await p.getByRole("option").allInnerTexts();
     expect("every match on screen is a test lead", optionTexts.every(text => (text.match(/[^\s@]+@[^\s@]+/g) ?? []).every(isTestAddress) && /@example\.test|chpecson\+/i.test(text)), `${optionTexts.length} options`);
     expect("the first match is the lead the pre-flight chose", !state.leadMatchEmail || optionTexts[0].toLowerCase().includes(state.leadMatchEmail.toLowerCase()));
@@ -1043,6 +1056,7 @@ try {
     await wait("cv sent", async () => { await p.getByText(/has been generated/).first().waitFor({ timeout: 90000 }); await settle(p, 800); });
     await hover(p, p.getByText(/has been generated/).first(), "CV generated", 2000);
     expect("the CV is For Review in the database", cvStatus() === "for_review", cvStatus());
+    state.photoKeys = sql(`SELECT public_photo_key AS k FROM player_cv_answers WHERE contact_id = '${state.contactId}' AND public_photo_key IS NOT NULL`).map(r => r.k); save();
     await fresh("player", "/player/home?step=cv", async q => { expect("after a reload the CV is still generated and with the team", await shows(q, /has been generated/)); });
   });
 
@@ -1476,6 +1490,8 @@ try {
       else { state.youAreLive = "already seen"; await hoverIf(p, p.getByText("Your status").first(), "Live Home", 1800); }
       save();
     }
+    // AC 5: the film must hold the screen; a resume that finds it already seen fails here instead of writing a film without it.
+    expect("\"You are live to clubs\" was captured", state.youAreLive === "shown", state.youAreLive);
     const e = editor;
     await offCamera(() => go(e, "/video/editing"));
     await focus(e, portal("/video/editing", "Editor's Task Board · FUTXPERFORM"));
@@ -1663,7 +1679,7 @@ try {
     await wait("requested", () => p.getByRole("button", { name: "Requested" }).first().waitFor({ timeout: 45000 }));
     await hover(p, p.getByRole("button", { name: "Requested" }).first(), "Requested", 1500);
     const asked = () => sql(`SELECT status FROM opportunity_requests WHERE account_id = '${state.accountId}' AND opportunity_id = '${state.opportunityId}'`)[0]?.status;
-    expect("the request is stored as requested", asked() === "requested", asked());
+    expect("the request is stored as requested (or already Sent to club on a resume)", asked() === "requested" || (RESUME && asked() === "sent_to_club"), asked());
     await fresh("player", "/player/opportunities", async q => { expect("after a reload the card shows Requested", (await q.getByRole("button", { name: "Requested" }).count()) > 0); });
     const a = admin;
     await offCamera(() => go(a, "/opportunities"));

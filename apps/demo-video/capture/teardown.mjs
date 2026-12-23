@@ -4,8 +4,9 @@
  *
  * How it stays exact:
  * - the targets are ids the run itself wrote to its state file (submission, contact, plan, deposits, events, the throwaway player account, the opportunity), never a pattern over other data;
- * - the lead's GHL contact ID is not a target: the tables that held a row for it before the run (`protectedTables`, found before the first mutation) are left alone, and after the
- *   teardown the capture checks that no other table names it;
+ * - the lead's GHL contact ID is not a target, so no row is deleted for it; after the teardown the capture checks that no table names it except the ones that already did before
+ *   the run (`protectedTables`, found before the first mutation);
+ * - the public CV photo (`cv-photos/<uuid>.<ext>`) is an exact key the capture read before the rows went (`objects`);
  * - the SQL is built from the database's own schema (every id-like column and every foreign key), children first, as .agent/skills/fxp-epic-657-verify/cleanup.mjs does.
  * Staging only: the database is portal-db-staging with `--env staging`, the bucket is portal-files-staging.
  */
@@ -23,10 +24,12 @@ export const COLUMNS_SQL = "SELECT m.name t, p.name c FROM sqlite_master m JOIN 
 /** Every foreign key: child table and column, parent table and column. */
 export const FOREIGN_KEYS_SQL = "SELECT m.name t, f.\"from\" c, f.\"table\" r, f.\"to\" rc FROM sqlite_master m JOIN pragma_foreign_key_list(m.name) f WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%' AND m.name NOT LIKE '_cf_%'";
 
-/** The ids a run owns, from its state: only ids that look like ids are kept. */
-export function targetsOf({ submissions = [], contacts = [], accounts = [], extra = [] }) {
+/** An exact R2 key of the run outside its folders: the public CV photo (#695). */
+export const PHOTO_KEY = /^cv-photos\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp)$/i;
+/** The ids a run owns, from its state: only ids that look like ids are kept (the capture refuses a state that holds any other). `objects`: exact R2 keys (PHOTO_KEY only). */
+export function targetsOf({ submissions = [], contacts = [], accounts = [], extra = [], objects = [] }) {
   const clean = ids => [...new Set(ids.filter(id => typeof id === "string" && SAFE_ID.test(id)))];
-  return { submissions: clean(submissions), contacts: clean(contacts), accounts: clean(accounts), extra: clean(extra) };
+  return { submissions: clean(submissions), contacts: clean(contacts), accounts: clean(accounts), extra: clean(extra), objects: [...new Set(objects.filter(key => typeof key === "string" && PHOTO_KEY.test(key)))] };
 }
 
 /**
@@ -64,16 +67,16 @@ function orderedDeletes(fks, own, keep = new Set(["d1_migrations"])) {
 const addOwn = (own, table, condition) => own.set(table, [...(own.get(table) ?? []), condition]);
 
 /**
- * The teardown SQL, one statement per line. `columns`/`fks`: rows of COLUMNS_SQL and FOREIGN_KEYS_SQL. `targets`: `targetsOf(...)`. `protectedTables`: tables that held a row for a
- * target before the run (never deleted from by id; a foreign key from a deleted parent still takes its children).
+ * The teardown SQL, one statement per line. `columns`/`fks`: rows of COLUMNS_SQL and FOREIGN_KEYS_SQL. `targets`: `targetsOf(...)`. Every target is an id the run made, so a row naming
+ * one is the run's in any table.
  */
-export function cleanupSql(columns, fks, targets, protectedTables = []) {
-  const ids = [...targets.submissions, ...targets.contacts, ...targets.accounts, ...targets.extra], own = new Map(), skip = new Set(protectedTables);
+export function cleanupSql(columns, fks, targets) {
+  const ids = [...targets.submissions, ...targets.contacts, ...targets.accounts, ...targets.extra], own = new Map();
   if (!ids.length) throw new Error("no targets: nothing to tear down");
   // One term for any number of ids: SQLite refuses an expression deeper than 100, and a chain of OR (one LIKE for each id) is that deep.
   const holds = (column, values) => `EXISTS (SELECT 1 FROM (VALUES ${values.map(value => `('${String(value).replace(/'/g, "''")}')`).join(",")}) WHERE ${column} LIKE '%' || column1 || '%')`;
   for (const { t, c } of columns) {
-    if (!safe(t) || !safe(c) || t === "account" || skip.has(t)) continue;
+    if (!safe(t) || !safe(c) || t === "account") continue;
     if (ID_COLUMN.test(c)) addOwn(own, t, `"${c}" IN (${list(ids)})`);
     else if (KEY_COLUMN.test(c)) addOwn(own, t, holds(`"${c}"`, ids));
   }
@@ -89,17 +92,17 @@ export function r2Prefixes(targets) {
   return [
     ...targets.contacts.filter(safeId).flatMap(id => [`cv/${id}/`, `cv-upload/${id}/`, `cv-redacted/${id}/`, `cvs/${id}/`, `videos/${id}/`]),
     ...targets.submissions.filter(safeId).flatMap(id => [`submissions/${id}/`, `letters/${id}/`, `plans/${id}/`, `invoices/${id}/`, `cv-answers/${id}/`]),
+    ...(targets.objects ?? []),
   ];
 }
 
 /**
- * The whole teardown. `io`: { read(sql) -> rows, write(sql), r2Clear(prefixes) -> count }. `state.protectedTables` is what `preexistingTables` found before the run.
- * Answers a summary with counts only.
+ * The whole teardown. `io`: { read(sql) -> rows, write(sql), r2Clear(prefixes) -> count }. Answers a summary with counts only.
  */
-export async function teardown(io, targets, protectedTables = []) {
+export async function teardown(io, targets) {
   const columns = io.read(COLUMNS_SQL), fks = io.read(FOREIGN_KEYS_SQL);
-  const sql = cleanupSql(columns, fks, targets, protectedTables);
+  const sql = cleanupSql(columns, fks, targets);
   io.write(sql);
   const objects = await io.r2Clear(r2Prefixes(targets));
-  return { statements: sql.split(";\n").filter(Boolean).length, r2Objects: objects, protectedTables };
+  return { statements: sql.split(";\n").filter(Boolean).length, r2Objects: objects };
 }

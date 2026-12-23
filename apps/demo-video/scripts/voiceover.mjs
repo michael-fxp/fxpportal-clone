@@ -48,6 +48,8 @@ const lines = [];
 for (const row of rows) {
   const texts = row.text.split(/\s+\/\/\s+/), groups = texts.map((raw, k) => {
     const anchor = raw.match(/^\[\[(.+?)\]\]\s*/), text = anchor ? raw.slice(anchor[0].length) : raw;
+    // An anchor counts only at the start of a part; anywhere else it would be spoken and captioned as text.
+    if (text.includes("[[")) throw new Error(`step ${row.n}: a [[marker]] is only allowed at the start of a part: "${raw.slice(0, 60)}"`);
     const file = `assets/vo/step-${row.n}${texts.length > 1 ? `-${k + 1}` : ""}.wav`;
     return { file, text, ...(anchor ? { anchor: anchor[1] } : {}), ...speak(text, path.join(ROOT, file), `${row.n}-${k}`) };
   });
