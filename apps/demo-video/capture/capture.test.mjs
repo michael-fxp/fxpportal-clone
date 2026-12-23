@@ -165,3 +165,10 @@ test("the generator tab may send the name only to the store's own analytics", ()
   assert.equal(generatorLeaks([{ ...own, path: "/cart/add.js" }]).length, 1, "another path");
   assert.equal(generatorLeaks([{ ...own, method: "GET" }]).length, 1, "a GET is not the beacon");
 });
+
+test("script.md: a [[marker]] only opens a voice part (after the step's cell or a ' // ')", () => {
+  const script = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "script.md"), "utf8").split("\n").filter(line => line.startsWith("| ")).join("\n");
+  const inline = [...script.matchAll(/\[\[/g)].filter(m => !/(\| |\/\/ )$/.test(script.slice(Math.max(0, m.index - 3), m.index)));
+  assert.ok(/\[\[/.test(script), "the table has markers");
+  assert.deepEqual(inline.map(m => script.slice(m.index, m.index + 40)), []);
+});

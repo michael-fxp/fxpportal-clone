@@ -130,10 +130,15 @@ if (RESUME && fs.existsSync(PARTIAL)) {
   if (cp) { for (const k of Object.keys(rec)) rec[k] = (prev[k] ?? []).slice(0, cp.lengths[k] ?? 0); segBaseMs = cp.segBaseMs; segCount = cp.segCount; if (rec.steps.at(-1)) rec.steps.at(-1).tEnd = null; }
   else { for (const k of Object.keys(rec)) rec[k] = prev[k] ?? []; segBaseMs = prev.durationMs ?? 0; segCount = rec.segments.length; }
 }
-// A rehearsal keeps its footage in WORK_DIR: a fresh run clears the segments it does not resume, and the film's own segments in assets/ must survive a rehearsal.
-const SEG_ROOT = process.env.REHEARSE ? WORK : ROOT;
+// Footage is encoded into WORK_DIR/assets; only a whole run that passed copies it into assets/ (with marks.json), so a failed run or a rehearsal never touches the film.
+const SEG_ROOT = WORK, isSegment = f => /^seg-\d+\.mp4$/.test(f);
 fs.mkdirSync(path.join(SEG_ROOT, "assets"), { recursive: true });
-for (const f of fs.readdirSync(path.join(SEG_ROOT, "assets")).filter(f => /^seg-\d+\.mp4$/.test(f))) if (Number(f.match(/\d+/)[0]) > segCount) fs.rmSync(path.join(SEG_ROOT, "assets", f));
+for (const f of fs.readdirSync(path.join(SEG_ROOT, "assets")).filter(isSegment)) if (Number(f.match(/\d+/)[0]) > segCount) fs.rmSync(path.join(SEG_ROOT, "assets", f));
+function publishFootage() {
+  const to = path.join(ROOT, "assets"); fs.mkdirSync(to, { recursive: true });
+  for (const f of fs.readdirSync(to).filter(isSegment)) fs.rmSync(path.join(to, f));
+  for (const f of fs.readdirSync(path.join(SEG_ROOT, "assets")).filter(isSegment)) fs.copyFileSync(path.join(SEG_ROOT, "assets", f), path.join(to, f));
+}
 fs.rmSync(FRAMES, { recursive: true, force: true }); fs.mkdirSync(FRAMES, { recursive: true });
 const { steps, markers, waits, typing, chrome, segments, cards } = rec;
 const now = () => Date.now();
@@ -524,9 +529,13 @@ async function simulateAndSettle(seq, amountMinor) {
   const kept = await AW.readDeposit(made.id).catch(() => null);
   if (kept?.readable) expect(`the sandbox kept the reference ${state.reference} on deposit ${made.id}`, kept.reference.toUpperCase().replace(/\s+/g, "").includes(state.reference.toUpperCase().replace(/\s+/g, "")), kept.status);
   let row;
-  // Staging reads the deposit back at once; when the sandbox still says PENDING, its 15-minute cron (runAirwallexJobs) reads it again, so the wait covers one cron.
-  for (let i = 0; i < 270 && !row; i++) { await sleep(4000); row = payments().find(p => p.seq === seq && p.source === "airwallex"); }
-  if (!row) throw new Error(`staging did not record payment ${seq} within 18 minutes of the simulated deposit (deposit ${made.id}): check that the sandbox's deposit.settled webhook points at ${HOST}`);
+  // Staging reads the deposit back when deposit.settled arrives. Staging runs no payment cron, so a read-back that was not settled yet is never retried.
+  for (let i = 0; i < 90 && !row; i++) { await sleep(4000); row = payments().find(p => p.seq === seq && p.source === "airwallex"); }
+  if (!row) {
+    const held = sql(`SELECT state FROM airwallex_deposits WHERE deposit_id = '${made.id}'`)[0]?.state;
+    if (held === "received") throw new Error(`staging got the webhook for deposit ${made.id} but its read-back was not settled, and staging runs no payment cron to read it again: RESUME=1 FROM=${current} sends a fresh deposit`);
+    throw new Error(`staging did not record payment ${seq} within 6 minutes of the simulated deposit (deposit ${made.id}, state ${held ?? "no row"}): check that the sandbox's deposit.settled webhook points at ${HOST}`);
+  }
   const dep = sql(`SELECT state, event_id FROM airwallex_deposits WHERE deposit_id = '${made.id}'`)[0];
   expect(`staging recorded deposit ${made.id} (state ${dep?.state})`, dep?.state === "recorded");
   save();
@@ -564,8 +573,12 @@ async function runTeardown() {
   // A plan is keyed by its submission (it has no id of its own); its invitations are the other ids it holds.
   const plans = state.id ? sql(`SELECT invite_id AS a, parent_invite_id AS b FROM payment_plans WHERE submission_id = '${state.id}'`).flatMap(r => [r.a, r.b]) : [];
   // The public CV photo (`cv-photos/<uuid>.<ext>`, #695) lives outside the run's folders: its key is read (and kept in the state) before its row goes.
+  // The run's contact is the placeholder the plan made (`skipped-…`, no GHL write on staging), never the lead it was linked to.
+  if (state.contactId && (state.contactId === state.leadId || !/^skipped-/.test(state.contactId))) throw new Error("the state's contact id is not this run's placeholder contact, so the teardown will not touch it: tear it down by hand");
   if (state.contactId) { state.photoKeys = [...new Set([...(state.photoKeys ?? []), ...sql(`SELECT public_photo_key AS k FROM player_cv_answers WHERE contact_id = '${state.contactId.replace(/'/g, "")}' AND public_photo_key IS NOT NULL`).map(r => r.k)])]; save(); }
   // Every id the state holds must pass SAFE_ID: an id dropped here would be neither deleted nor looked for afterwards.
+  const oddKeys = (state.photoKeys ?? []).filter(key => !PHOTO_KEY.test(String(key)));
+  if (oddKeys.length) throw new Error(`${oddKeys.length} photo key(s) are not cv-photos/<uuid>.<ext>, so the teardown cannot delete them: remove them by hand`);
   const stateIds = [state.id, state.contactId, ...accounts, ...plans, ...state.depositIds, state.opportunityId].filter(Boolean);
   const unsafe = stateIds.filter(id => !SAFE_ID.test(String(id)));
   if (unsafe.length) throw new Error(`${unsafe.length} id(s) in the state are not id-shaped, so the teardown cannot target them: tear them down by hand`);
@@ -633,8 +646,8 @@ async function pickSecondDate(p, iso) {
   for (let i = 0; i < 3 && !(await day().count()); i++) await click(p, p.getByRole("button", { name: /previous month/i }), "Previous month");
   await click(p, day().first(), `Second payment date: ${iso}`);
 }
-/** Staging's own CV Generator export (issue #675): the link is opened in a new tab, the form fills from it, and Download PDF makes the file in the browser. Answers the file's path. */
-async function exportCv(a, url, file) {
+/** Staging's own CV Generator export (issue #675): the link is opened in a new tab, the form fills from it, `revise(g)` (the change request) edits the form, and Download PDF makes the file in the browser. */
+async function exportCv(a, url, file, revise = null) {
   const g = await ctx.admin.newPage(); await prep(g);
   // What the generator tab sends out besides loading its page: every request of that tab is looked at for the player's name (as typed, or in a URL or a body that is percent-encoded once or twice).
   let downloaded = false;
@@ -648,6 +661,7 @@ async function exportCv(a, url, file) {
     await g.goto(url, { waitUntil: "load", timeout: 90000 }); await sleep(5000);
     await focus(g, { url: "futxperform.com/pages/admin-cv-generator-2026", title: "CV Generator · FUTXPERFORM" });
     marker("hover", "CV Generator filled from the link"); await pause(2600);
+    if (revise) await revise(g);
     const download = g.waitForEvent("download", { timeout: 90000 });
     downloaded = true;
     await click(g, g.getByRole("button", { name: /Download PDF/i }).first(), "Download PDF");
@@ -1139,6 +1153,18 @@ try {
   const cvUntil = async (want, max = 60) => { for (let i = 0; i < max / 3; i++) { if (cvStatus() === want) return; await sleep(3000); } throw new Error(`the CV did not reach ${want} (it is ${cvStatus()})`); };
   const notices = kind => sql(`SELECT count(*) AS n FROM notifications WHERE account_id = '${state.accountId}' AND kind = '${kind}'`)[0].n;
   const generatorUrl = async a => { const url = await a.locator(".cv-review__link input[readonly]").first().inputValue(); if (!url.startsWith("https://futxperform.com/pages/admin-cv-generator-2026?cv=")) throw new Error("the CV Generator link is not the generator page of the website"); return url; };
+  // The player's change request, made in the generator (it keeps its form in the tab and the browser's own storage only): a shorter About me and the second club.
+  const SHORT_ABOUT = "I am a striker who attacks the near post and presses from the front.", SECOND_CLUB = { name: "Paphos Rovers FC", country: "Cyprus, amateur league", years: "2019 to 2022" };
+  async function reviseCv(g) {
+    const summary = g.locator('textarea[data-bind="summary"]').first();
+    await type(g, summary, SHORT_ABOUT, "Shorter About me");
+    await click(g, g.locator('[data-action="add-club"]').first(), "Add a club"); await pause(500);
+    for (const field of ["name", "country", "years"]) await type(g, g.locator(`[data-club-field="${field}"]`).last(), SECOND_CLUB[field], `Second club ${field}`);
+    await hover(g, g.locator("#fxpPreviewClubs").first(), "Revised CV preview", 1800);
+    const preview = await g.evaluate(() => ({ about: document.querySelector("#fxpPreviewSummary")?.textContent.trim(), clubs: document.querySelector("#fxpPreviewClubs")?.textContent ?? "" }));
+    expect("the revised CV has the shorter About me", preview.about === SHORT_ABOUT, preview.about?.slice(0, 80));
+    expect("the revised CV lists the second club", preview.clubs.includes(SECOND_CLUB.name) && preview.clubs.includes(SECOND_CLUB.years));
+  }
   async function uploadCv(a, file, label) {
     await a.locator("input[type=file]").first().setInputFiles(file); await pause(900);
     await click(a, a.getByRole("button", { name: "Upload PDF" }), label);
@@ -1178,7 +1204,7 @@ try {
     await click(p, bell(p), "Open the bell"); await pause(700);
     await hover(p, p.getByText("Your CV is ready to review").first(), "Your CV is ready to review", 1900);
     await click(p, p.getByText("Your CV is ready to review").first(), "Open the notice");
-    await wait("cv step", async () => { await p.waitForURL(/step=cv/, { timeout: 20000 }).catch(() => go(p, "/player/home?step=cv")); await settle(p, 900); });
+    await wait("cv step", async () => { await p.waitForURL(/step=cv/, { timeout: 20000 }); await settle(p, 900); });
     await hover(p, p.getByText(/Your CV is ready\. Have a look/).first(), "Your CV is ready", 1500);
     await hoverIf(p, p.getByRole("link", { name: /Open my CV/ }).or(p.getByRole("button", { name: /Open my CV/ })).first(), "Open my CV", 1200);
     await click(p, p.getByRole("button", { name: "Ask for a change" }), "Ask for a change");
@@ -1195,7 +1221,9 @@ try {
     await hover(a, a.getByText("The player asked for a change").first(), "The player asked for a change", 2400);
     await hoverIf(a, a.getByText(/make the About me shorter/).first(), "The player's note", 1600);
     const url = await generatorUrl(a), file = path.join(CV_DIR, "cv-2.pdf");
-    await exportCv(a, url, file);
+    await exportCv(a, url, file, reviseCv);
+    const digest = f => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
+    expect("the revised PDF is not the first PDF", digest(file) !== digest(path.join(CV_DIR, "cv-1.pdf")));
     await focus(a, portal(new URL(a.url()).pathname, `CV Review · ${NAME()}`));
     await uploadCv(a, file, "Upload the revised PDF");
     expect("the player got the revised-CV notice", notices("cv_revised") === 1, `${notices("cv_revised")} notices`);
@@ -1207,7 +1235,7 @@ try {
     await click(p, bell(p), "Open the bell"); await pause(700);
     await hover(p, p.getByText("Your revised CV is ready").first(), "Your revised CV is ready", 1800);
     await click(p, p.getByText("Your revised CV is ready").first(), "Open the notice");
-    await wait("cv step", async () => { await p.waitForURL(/step=cv/, { timeout: 20000 }).catch(() => go(p, "/player/home?step=cv")); await settle(p, 900); });
+    await wait("cv step", async () => { await p.waitForURL(/step=cv/, { timeout: 20000 }); await settle(p, 900); });
     await click(p, p.getByRole("button", { name: "Approve", exact: true }), "Approve the CV");
     await wait("approved", () => cvUntil("approved", 60));
     await hover(p, p.getByRole("link", { name: /Open CV/ }).or(p.getByRole("button", { name: /Open CV/ })).first(), "CV approved", 1800);
@@ -1471,7 +1499,8 @@ try {
     marker("hover", "Final video plays"); beat(true); await pause(4500); beat(false);
     if (await p.getByRole("dialog").count()) { await p.keyboard.press("Escape"); await pause(600); }
     // A resume after the approval (the video is done and "You are live to clubs" was shown) has no review left to film.
-    if (videoStatus() === "player_review") {
+    if (videoStatus() !== "player_review") state.youAreLive ??= "already seen";
+    else {
       await hover(p, p.getByRole("heading", { name: "Your review" }).first(), "Your review", 1400);
       await click(p, p.getByRole("button", { name: "Approve video" }), "Approve video");
       marker("hover", "Video approved");
@@ -1751,7 +1780,7 @@ try {
     try { state.teardown = await runTeardown(); console.error("teardown ok:", JSON.stringify(state.teardown)); }
     catch (e) { console.error("TEARDOWN FAILED:", e.message); fails.push(`teardown: ${e.message.split("\n")[0].slice(0, 200)}`); state.teardown = { failed: e.message.split("\n")[0].slice(0, 300) }; }
   }
-  if (allDone && wholeRun && !fails.length) writeMarks(false);
+  if (allDone && wholeRun && !fails.length && !CLEANUP) { publishFootage(); writeMarks(false); }
   save();
   mailServer?.kill();
   fs.rmSync(FRAMES, { recursive: true, force: true });
