@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { cx } from "./utils";
 
 /**
@@ -25,5 +26,29 @@ export function PositionChips({ primary = [], secondary = [], unknown = false, n
         </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * A player's positions in the order they were picked, each with its number: the first is gold and says "Primary". `places` gives the number a chip shows, so two positions that
+ * share a slot (LW and RW) show the same one, as in the ordered `ChipToggleGroup`. Renders nothing for no positions.
+ */
+export function RankedPositions({ label, codes, places, names, className }: {
+  label: string; codes: readonly string[]; places?: Readonly<Record<string, number>>; /** Full names for short codes, used as the chip's title. */ names?: Readonly<Record<string, string>>; className?: string;
+}) {
+  const labelId = useId();
+  if (!codes.length) return null;
+  return (
+    <div className={cx("ds-ranked", className)}>
+      <span id={labelId} className="ds-ranked__label">{label}</span>
+      <ol className="ds-ranked__list" aria-labelledby={labelId}>
+        {codes.map((code, index) => (
+          <li key={code} className={cx("ds-ranked__item", index === 0 && "ds-ranked__item--primary")} title={names?.[code]}>
+            <span className="ds-ranked__place" aria-hidden="true">{places?.[code] ?? index + 1}</span>
+            {code}{index === 0 && " · Primary"}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
