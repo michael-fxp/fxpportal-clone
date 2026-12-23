@@ -13,6 +13,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     requireSameOrigin(request);
     const user = await cvUser(request, "cv.review"), { id } = await params;
     if (!CONTACT_ID.test(id)) return cvAnswer({ error: "CV not found." }, 404);
-    return cvAnswer(await replaceApprovedCv(await db(), await cvFiles(), () => cvMailDeps(request), id, user.id, await readCvUpload(request), await afterApproveHook().catch(() => undefined)));
+    return cvAnswer(await replaceApprovedCv(await db(), await cvFiles(), () => cvMailDeps(request), id, user.id, await readCvUpload(request), await afterApproveHook(user.id).catch(() => undefined)));
   } catch (error) { return cvFailure(error, "cv_update_replace_failed", "The CV could not be replaced. Try again."); }
 }

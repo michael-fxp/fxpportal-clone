@@ -3,6 +3,8 @@ import { actorIdOf } from "@/lib/portal-context";
 import { CV_OWN_UPLOAD_REMOVED, CV_PREFILL_UPLOADED, CV_REVIEW_URL_MESSAGE, checkCvFile, cvAdminMoveSchema, cvCan, cvDecisionSchema, cvFlow, cvFormAddress, cvReviewUrl, cvRevisionBy, cvRule } from "@/lib/cv";
 import type { CvAction, CvActor, CvFlow, CvMailKind, CvMailResult, CvQueueRow, CvReview, CvRule, CvSource, CvStatus, CvStoredStatus, PlayerCv } from "@/lib/cv";
 import { cvApprovedMail, cvFailedMail, cvReadyMail, cvUpdatedMail } from "@/lib/cv-mail";
+import { CV_LINK_AFTER_LABEL, CV_LINK_AUDIT_ACTION, CV_LINK_NOT_SWITCHED_ACTION } from "@/lib/cv-link-switch";
+import type { CvLinkAfterReason, CvLinkHistoryEntry } from "@/lib/cv-link-switch";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
 import { cleanFileName } from "@/lib/receipt";
 import { cvDeletable, cvFileIdOf } from "@/lib/withdrawals";
@@ -248,6 +250,18 @@ export async function readStaffCv(database: D1Database, contactId: string) {
   return await isHeld(database, contactId) ? null : readCv(database, contactId);
 }
 
+/** Issue #667: the GHL CV Link rows of this contact for the CV history (an approval's or the batch's switch, or a link not switched), newest first, with who acted. */
+async function cvLinkHistory(database: D1Database, contactId: string): Promise<CvLinkHistoryEntry[]> {
+  const { results } = await database.prepare(`SELECT e.id, e.action, e.metadata_json, e.created_at, a.name AS actor_name, a.role AS actor_role FROM audit_events e LEFT JOIN account a ON a.id = e.actor_user_id
+      WHERE e.action IN (?, ?) AND json_valid(e.metadata_json) AND json_extract(e.metadata_json, '$.contactId') = ? ORDER BY e.created_at DESC, e.rowid DESC`).bind(CV_LINK_AUDIT_ACTION, CV_LINK_NOT_SWITCHED_ACTION, contactId)
+    .all<{ id: string; action: string; metadata_json: string; created_at: string; actor_name: string | null; actor_role: string | null }>();
+  return results.flatMap((row): CvLinkHistoryEntry[] => {
+    const meta = JSON.parse(row.metadata_json) as Record<string, unknown>, base = { id: row.id, at: row.created_at, actorName: isGuardianRole(row.actor_role) ? guardianActorLabel(row.actor_name) : row.actor_name };
+    if (row.action === CV_LINK_AUDIT_ACTION) return [{ ...base, kind: "switched" as const, from: String(meta.from ?? ""), to: String(meta.to ?? ""), batch: typeof meta.runId === "string" }];
+    return meta.reason && Object.hasOwn(CV_LINK_AFTER_LABEL, String(meta.reason)) ? [{ ...base, kind: "not_switched" as const, reason: meta.reason as CvLinkAfterReason, trigger: meta.trigger === "partner_copy" ? "partner_copy" as const : "approval" as const }] : [];
+  });
+}
+
 /** The admin's review page for one contact, or undefined with no record. */
 export async function readCvReview(database: D1Database, contactId: string): Promise<CvReview | undefined> {
   const row = await readStaffCv(database, contactId);
@@ -262,6 +276,7 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
       WHERE e.action = ? AND json_valid(e.metadata_json) AND json_extract(e.metadata_json, '$.contactId') = ? ORDER BY e.created_at DESC, e.rowid DESC`).bind(CV_PREFILL_UPLOADED, contactId)
     .all<{ id: string; created_at: string; actor_name: string | null; actor_role: string | null }>();
   const prefillUploads = uploads.results.map(upload => ({ id: upload.id, actorName: isGuardianRole(upload.actor_role) ? guardianActorLabel(upload.actor_name) : upload.actor_name, at: upload.created_at }));
+  const cvLinks = await cvLinkHistory(database, contactId);
   if (cvNeedsUploadEntry(row, history.length)) history.push({ id: "first-upload", from: "not_started", to: "own_check", note: null, actorName: null, at: row.created_at, firstUpload: true });
   // Issue #164: the submitted copy only, never the live draft; the newest note is the player's latest change request.
   const answers = await database.prepare("SELECT submitted_answers, submission_id, portal_flow FROM player_cv_answers WHERE contact_id = ?").bind(contactId).first<{ submitted_answers: string | null; submission_id: string | null; portal_flow: number }>();
@@ -271,7 +286,7 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
   const submitted = answers?.submitted_answers ? readCvAnswers(answers.submitted_answers) : null;
   return {
     contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
-    history, ...(prefillUploads.length ? { prefillUploads } : {}), answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, ...(revisionBy ? { revisionBy } : {}), versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
+    history, ...(prefillUploads.length ? { prefillUploads } : {}), ...(cvLinks.length ? { cvLinks } : {}), answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, ...(revisionBy ? { revisionBy } : {}), versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
     ...(await waitingForFunds(database, contactId) ? { waitingForFunds: true } : {}),
     ...await openCvUpdateRequest(database, contactId).then(request => (request ? { updateRequest: request, updateRequested: true } : {}), () => ({})),
   };
