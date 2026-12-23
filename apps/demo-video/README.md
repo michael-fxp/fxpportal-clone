@@ -1,82 +1,101 @@
-# Demo video: the whole player onboarding on staging, closer setup to the live portal
+# Demo video: the whole player lifecycle on staging, from the closer's call to a request sent to a club
 
-A narrated walkthrough of the whole player onboarding flow, recorded on the staging portal (`https://portal-staging.futxperform1.workers.dev`), in 16 steps (issue #483; demo-video 0.8.0: no GHL, no Airwallex, captured on Linux). The order is the real one since issue #366: the CV and the footage open once the proof is sent, and the staff buttons wait for the funds. The film goes on past the team review to the end of onboarding: the edit, the player's review, Profile live, the live portal and an opportunity request. The demo player is a new-flow player; `/launch` and the migrated-player Home are not filmed.
+A narrated walkthrough of the whole player lifecycle, recorded on the staging portal (`https://portal-staging.futxperform1.workers.dev`, portal 0.223.1), in 19 steps (issue #682). Every player in it is a test player: the lead is a test lead in GHL (an `@example.test` address) and the player's account is a fresh `@example.test` address. `capture/capture.mjs` is also the strict end-to-end check of that flow: every step asserts the screen, the same screen after a reload, and the database (SELECT only), and a run fails on any console error, page error or unexpected response of 400 or more.
 
-1. Closer setup: there is no GHL lead; the closer types the player in by hand (first and last name, email, WhatsApp number, country, date of birth (required), passport), sets the positions (a blocked option is greyed out with its reason), the Price Book price (Two Window, €2,500.00, Pay in full), the offer expiry, the VAT question, the Pathway and the Acceptance Letter fields, and saves.
-2. Letter: the Acceptance Letter email (the R2 copy of issue #361) and the PDF: dates in DD/MM/YYYY, the "what holds you back" table once, the investment and the bank details in full.
-3. Set password: the welcome by first name, then the unpaid Home (redesigned since 0.6.0): Spot held with its countdown, the welcome video, Waiting for you inside (issue #362), the market line, the preview of each part of the portal and the contacts card (the closer by email, no WhatsApp button). The old journey tracker is no longer on this screen.
-4. Payment: the wizard (plan €2,500.00 in full, bank details with the reference and the amount due, proof, review).
-5. Proof sent: the "I sent … and agree" tick, Send proof, the invoice details, Verifying, the player's details, then CV and footage open at once (issue #366).
-6. CV: no Rules step (issue #365), DD/MM/YYYY, a photo, the language levels (Basic, Conversational, Fluent, Native), About me with its live 200 to 400 count; the CV is generated; in CV Review the admin's Approve shows Waiting for funds.
-7. Footage: the CV photo reused, the filming guide gate (issue #228: watch to the end, then tick), two clips with a running total past 2:00 (issue #367), the on-screen label from the CV, In review; in Videos the admin's button shows Waiting for funds.
-8. Funds received, by hand: on `/approvals/<id>` the admin checks the proof, records the bank transfer (method Bank transfer, the full €2,500.00, the date received), then ticks Funds received; the plan shows Funds received, paid in full.
-9. You're in: the email, then the You're in screen.
-10. Team review: the admin opens the CV PDF and approves it, Next sends the footage to an editor (the demo editor; Change editor is used only when Next picks another one), and the editor starts editing on the redesigned Editor Portal (#476).
-11. Editing done: the editor's two-item sidebar (Editor's Task Board, Messages), the Editor Task Modal, the final video upload and the CapCut link, Send for final check; the admin's Final Check and Pass to player.
-12. Player review: Home's Window ready score with the highlights video as the last row, the final video, Approve video.
-13. Profile live: right after the approval, "You are live to clubs" (pack screen 07) shows once (the next render claims it as seen, so it is filmed at once, and Enter the portal is pressed while it shows; on staging 0.186.1 it can show for only about a second before the video step page reloads in its place), then the live Home; the editor's card moves to Done. The player's ring is never drawn at 100 (the first Home load at 100 opens this screen); the admin's ring at 100 shows in step 16.
-14. Live portal: live Home (status, new opportunities), Market (stage timeline, markets), Opportunities (Fits me, Strong fit), Me (How clubs see you, Download CV, Share card) and its Membership link.
-15. Opportunity request: the player ticks "I believe I meet the requirements" (#489) and sends the request; the staff mark it Sent to club on `/opportunities`; the player's Requested tab shows Sent to club.
-16. What's next: the player's new stage (Being presented, stage 2 of 5) and the admin's journey at the end state.
+1. Closer setup: the closer searches a test lead on `/onboarding` (read-only), picks it, and the form fills from GHL and the pre-call form (there is no Nationality input, #658). The redesigned form (#705) keeps the contact details in the Edit player details modal: the lead's email is overwritten with a throwaway `@example.test` address, the country is set to the Philippines and the date of birth is added. The plan is a split EUR plan (€1,600.00 then €1,000.00) on the Price Book; the closer sets no second date. The level, goal, regions and struggles are tiles; the letter copy and the route are in the Edit acceptance letter & route modal.
+2. Letter: the Acceptance Letter email and the PDF, with the split amounts.
+3. Set password: the unified auth shell (#646), then the unpaid Home (Spot held, welcome video, Waiting for you inside, portal preview).
+4. Payment: the wizard for the first payment (€1,600.00), the bank details with the reference, the second payment date the player picks (tomorrow to 6 weeks, issue #186), proof, review.
+5. Proof sent: the tick, Send proof, the invoice details, the player's details, then CV and footage open at once.
+6. CV: the FXP CV form (height and weight are numbers, #622), sent to the team (For Review); CV Review opens on the Generate & Upload CV card (the CV Generator link and the PDF upload, #695) while the funds are still out (only the player's own Approve waits for them, #366).
+7. Payment 1: a simulated EUR deposit of €1,600.00 in the Airwallex Sandbox with the plan's payment reference. Staging receives `deposit.settled`, records it (`source = 'airwallex'`) and sets Funds received. Nobody ticks it. The review (`/approvals/<id>`, #656, #690) shows Funds received, the €1,000.00 still due on the date the player picked, and the Airwallex payment in the Activity history.
+8. You're in: the email, then the You're in screen.
+9. CV Generator (#675): the admin's `?cv=` link opens the live generator (the production website's page, loaded only to fill from the link), exports the PDF in the browser, and uploads it (Sent to Player).
+10. CV approved (#653 to #655): the player's bell (in the top bar of Messages: before the profile is live no other page draws it, #563), Ask for a change (note only), the admin's revised PDF, the bell again, Approve (the player's own approval sends the approval email, not a bell notice); the hosted `/cv/<contactId>` page answers.
+11. Footage: the filming guide gate (#228), two clips past 2:00 (#367), the on-screen label, In review; Next is open in Videos.
+12. Team review: Next sends the footage to the next editor in turn (round robin, #696); on the card the admin hands it to the demo editor, who starts editing.
+13. Editing done: the Editor Portal (#476), the five deliverables (#699: the final video, a made-up CapCut share link, the IG Reel, the IG Thumbnail and the YouTube Cover), Send for final check, the admin's Pass to player.
+14. Player review: the final video, Approve video; "You are live to clubs" shows once, then the live Home.
+15. Shortlist (#297, #598, #701): the upload-to-YouTube step under the approved video (`shortlist_v1`: the files, the link, I've uploaded it), the €1,000.00 still owed on its agreed date, the Shortlist card says Not shortlisted: balance outstanding, and opportunity requests are locked (Plan not fully paid).
+16. Payment 2: a second simulated deposit of €1,000.00 with the same reference; the plan is Paid in full (club outreach starts), the card says Not shortlisted: form not submitted, and the lock opens.
+17. Shortlist form (#702): Home's card opens `/player/shortlist`; the player is a free agent with no visa (no club name on camera), picks the available date and the country preferences, the video link comes from the YouTube step, and Submit; the admin's card says Shortlisted. The portal opens the form only once the plan is paid in full, so it follows Payment 2.
+18. Opportunity request: the live portal (Home, Market, Opportunities, Me, Membership), then the player's request (#489) and Sent to club on `/opportunities`, the Requested tab.
+19. What's next: the player's Stage 2 (Being presented) and the admin's journey at the end state.
 
 It is made with HyperFrames only. `assets/` (raw footage, voiceover) and `out/` (the render) are not in git.
 
 ## Acceptance criteria
 
-Every new recording must meet all of these. Check each one on the snapshots (`pnpm dlx hyperframes@0.9.70 snapshot`) and on the rendered file before it replaces the current video.
+Check each one on the capture's summary, the snapshots (`pnpm dlx hyperframes@0.9.70 snapshot`) and the rendered file before the video replaces the current one. The capture's own checks cover the first seven (see Phase A).
 
-- [ ] Every step above is on screen, in order, under its stepper label: Closer setup, Letter, Set password, Payment, Proof sent, CV, Footage, Funds received, You're in, Team review, Editing done, Player review, Profile live, Live portal, Opportunity request, What's next.
-- [ ] The capture ran on staging, and `/api/health` reported staging, ready and the same version as `main`.
-- [ ] Closer setup shows the player typed in by hand (no GHL lead, no prefill), the required date of birth, a blocked position greyed out with its reason, and the letter fields.
-- [ ] No GHL: the capture ran with Settings > GHL sync off, and nothing was written to GHL.
-- [ ] The letter email has the R2 copy of issue #361 (no line asking the player to agree to the terms); the PDF shows DD/MM/YYYY dates and the fixes table once.
-- [ ] Unpaid Home shows Spot held with its countdown, the welcome video, the Waiting for you inside cards and the portal preview.
-- [ ] Full payment only: €2,500.00 in full. No caption or voiceover line mentions a split payment.
-- [ ] After the proof, the CV and the footage open at once, and the staff buttons show Waiting for funds until Funds received.
-- [ ] Funds received is recorded by hand on `/approvals/<id>`: the admin records the bank transfer (method, full amount, date), then ticks Funds received (never set in D1). No Airwallex deposit.
-- [ ] The CV step has no Rules step, uses DD/MM/YYYY, offers Basic, Conversational, Fluent and Native, counts About me live, reuses the CV photo for the footage, and the admin approves the generated CV.
-- [ ] The footage step shows the filming guide gate (watched to the end, then ticked), the running total past 2:00, the label from the CV, In review, and the editor picking it up.
-- [ ] Team review and Editing done are filmed on the redesigned Editor Portal (#476): the two-item sidebar, the Editor Task Modal, and the card in Done after the player approves.
-- [ ] The player approves the final video on camera; then the score reaches 100 and "You are live to clubs" shows.
-- [ ] The live portal shows Home, Market, Opportunities (the staff-created fitting opportunity under Fits me), Me (club card, Download CV, Share card) and Membership.
-- [ ] The opportunity request is filmed on both sides: the tick "I believe I meet the requirements" and Send request, Sent to club on `/opportunities`, and the Requested tab.
-- [ ] No club name and no salary appear anywhere: the opportunity is made by hand, off camera, with made-up details (no division, no salary). The Opportunity Bank is not filmed.
-- [ ] What's next shows the player's stage and the admin's journey at the end state.
-- [ ] Screen text shows as captured: no masks, blurs or redactions (issue #460). A staging capture shows the real staging values unmasked: the demo accounts' gmail addresses and the bank details. Secrets never show: the staff password is used off camera.
-- [ ] Every scroll is smooth (eased).
-- [ ] The info card sizes to its content and sits centred above the stepper.
-- [ ] Each step lasts at least its voiceover; no sentence is cut or sped up; captions are burned in at the bottom centre and match the words.
-- [ ] The render is 1920×1080 at 30 fps, with AAC sound at about −16 LUFS (`ffmpeg -i out/onboarding-full.mp4 -af ebur128 -f null -`). No music.
-- [ ] `pnpm run check` in this folder (HyperFrames check) reports 0 errors.
+- [ ] Every step above is on screen, in order, under its stepper label (Closer setup, Letter, Set password, Payment, Proof sent, CV, Payment 1, You're in, CV Generator, CV approved, Footage, Team review, Editing done, Player review, Shortlist, Payment 2, Shortlist form, Opportunity request, What's next).
+- [ ] Staging only (issue AC 1): the capture refused a URL that is not staging, a `/api/health` that is not staging, ready and on the version of `apps/portal` on `main`, and a GHL sync switch that is on, before any write. The lead's email was overwritten with a throwaway `@example.test` address before Save; nothing was written to GHL.
+- [ ] The lead search found a test lead (the capture refuses a first match whose address is not `@example.test` or `chpecson+…`), the form filled from it, no Nationality input, and the save made a split EUR plan with an invite link and a letter snapshot (AC 2).
+- [ ] Payment 1 settled through staging's own webhook: `plan_payments.source = 'airwallex'`, `airwallex_deposits.state = 'recorded'`, `funds_received_at` set with nobody ticking it; `/approvals/<id>` shows the Airwallex evidence line and the remaining €1,000.00 (AC 3).
+- [ ] The CV loop: the generator export, the player's bell notices, a note-only change request, the revised PDF, Approve, and the hosted CV page (AC 4).
+- [ ] The footage step, the editor, Final Check, the player's approval, "You are live to clubs" once, and the YouTube link saved (AC 5).
+- [ ] Opportunity requests were locked while Payment 2 was owed; Payment 2 settled, the plan is Paid in full (club outreach started), the player sent the Shortlist form and the Shortlist card says Shortlisted, the player requested the opportunity and the staff marked it Sent to club (AC 6).
+- [ ] Zero console errors, zero page errors and zero unexpected responses of 400 or more in the whole run; the teardown left no row and no R2 object of the run (AC 7).
+- [ ] `script.md` anchors all resolve, no footage slows below 0.25x, the render is 1920×1080 at 30 fps with AAC sound at about −16 LUFS, and `pnpm run check` in this folder reports 0 errors (AC 8).
+- [ ] The Airwallex Sandbox key file exists outside the repo with mode 600, the capture refuses to run without it and refuses any base URL but the demo API; no log, screenshot, video, commit or PR shows the key (AC 9).
+- [ ] Screen text shows as captured: no masks, blurs or redactions (owner decision, issues #460 and #682). Only test players appear: the test lead and the throwaway player account.
+- [ ] No club name and no salary appear anywhere (the opportunity is made by hand, off camera, with made-up details).
+- [ ] Every scroll is smooth; the info card sizes to its content and sits centred above the stepper; each step lasts at least its voiceover and no sentence is cut or sped up.
 
 ## Phase A: capture (staging)
 
-The capture drives the staging portal with one headless Chromium-family profile per role (`BROWSER`: Helium on macOS by default, `/usr/bin/google-chrome` on Linux; a throwaway `--user-data-dir` under `WORK_DIR`, CDP ports from 9251, never 9222). Staff sign in through the auth API, off camera. Use Node 22 (`mise exec node@22.13.0 -- …`).
+The capture drives the staging portal with one headless Chromium-family profile per role (`BROWSER`: Helium on macOS by default, `/usr/bin/google-chrome` on Linux; a throwaway `--user-data-dir` under `WORK_DIR`, CDP ports from 9251, never 9222). Staff sign in through the auth API, off camera. Use Node 22.
 
-No GHL (owner decision, 0.8.0): staging reads the production GHL location, so nothing may be written there. The capture stops unless Settings > GHL sync is off; staging's read-only GHL gives the hand-typed player a portal-only contact ID (`skipped-…`). Nothing runs on production.
+### What it refuses (before any write)
 
-1. Health: `curl https://portal-staging.futxperform1.workers.dev/api/health` must report `"environment":"staging"`, `"ready":true` and the version of `apps/portal` on `main` (0.155.0 or later, so the tick text of #489 is on staging). If staging is behind, stop. A staging deploy restarts the Workers: do not capture during one.
-2. Accounts on staging (create them with the `seed-admin@example.test` override; never the production logins in the root `.env`): a closer on the Main price list, an admin who is a funds reviewer (and may manage opportunities), and a staff editor in `highlight_editors` only, all with one password. The player is a test address you own (`chpecson+demo_player<n>@gmail.com`: staging's mail guard sends only to `chpecson+<label>@gmail.com`) with no account, registration or `player_contacts` row on staging; each full take needs a new address. New registrations must use the new flow (`payment_flow_v2` on), so Profile live and the live portal show.
-3. Secrets: a private env file outside the repo (`STAFF_ENV`) with `DEMO_STAFF_PASSWORD`. The capture reads it in its own process and never prints it. Never read or edit the repo's env files or `.env.keys`.
-4. Filming guide: as the admin, set Settings > Payment settings > "Filming guide video" to a short test MP4 (20 s or less) on a stable https link. Clear it after the capture.
-5. Mail builder: a temporary `apps/portal/scripts/.demo-mails.tmp.ts` that builds `letterMail` and `youreInMail` with the portal's own templates from the staging plan row (the capture passes it a JSON file). Create it for the run, delete it after, never commit it.
+- A `PORTAL_URL` that is not exactly `https://portal-staging.futxperform1.workers.dev` (`guards.mjs`).
+- A `/api/health` that does not say `environment: staging`, `ready: true` and the version of `apps/portal` in the checkout it runs from (main).
+- A GHL sync switch that is on (a `ghl_staging_writes` row in `portal_settings`, or Settings > GHL sync on). Staging reads the production GHL location, so nothing may be written there. The lead search is read-only.
+- A missing `payment_flow_v2` or `shortlist_v1` setting, a first lead match that is not a test lead (`isTestAddress`: `@example.test` or `chpecson+…@gmail.com`), or a chosen lead that already has a registration on staging.
+- For the Airwallex phases: no sandbox key file (`AIRWALLEX_SANDBOX_ENV_FILE`, mode 600, `AIRWALLEX_SANDBOX_CLIENT_ID` and `AIRWALLEX_SANDBOX_API_KEY`), or any base URL but `https://api-demo.airwallex.com` (`airwallex.mjs`). The key is read in the capture's own process and never printed.
+- The staging D1 is read with SELECT only (`isReadOnlySql`); the single write is the teardown's.
+
+### Setup
+
+1. Health: `curl https://portal-staging.futxperform1.workers.dev/api/health` must report staging, ready and the version of `apps/portal` on `main`. A staging deploy restarts the Workers: do not capture during one.
+2. Accounts on staging: a closer on the Main price list, an admin who is a funds reviewer (and may manage opportunities), and a staff editor in `highlight_editors` only, all with one password. Settings: `payment_flow_v2` on, `shortlist_v1` on, GHL sync off. The player is a throwaway `demo-player-<hex>@example.test` address (`PLAYER_EMAIL`); if staging's mail guard breaks the flow for it, use the owner's `chpecson+demo_player<n>@gmail.com` and say so in the PR. The lead's own address never receives mail. With GHL read-only the portal writes no contact: the registration's contact ID is a local `skip…` placeholder and the picked lead is kept on the plan (`payment_plans.lead_contact_id`).
+3. Secrets: `STAFF_ENV` is a private env file outside the repo with `DEMO_STAFF_PASSWORD`; the Airwallex key file is `AIRWALLEX_SANDBOX_ENV_FILE`. Never read or edit the repo's env files or `.env.keys`.
+4. The Airwallex Sandbox account's webhook must point at staging (`deposit.settled`). The deposits go into the EUR global account named in the key file (`AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID`, not a secret; a key scoped to Deposits read and Simulations write cannot list the accounts). Owner decision, 21 Dec 2026: that account's IBAN ends differently from the bank details staging's Payment wizard shows, and staging's bank settings stay as they are; staging matches each deposit by the plan's payment reference, not by account, so the capture records the two endings (`state.json`) and never compares them. What it does prove for each deposit: staging read it back (`airwallex_deposits.state = 'recorded'`) and recorded the payment with `source = 'airwallex'`. The simulation sends the plan's payment reference as `reference`, which is the deposit's reference that staging reads back (without it the sandbox writes "test" and staging ignores the deposit: "No FXP reference"); `statement_ref` must be unique per deposit, so it is not sent. The sandbox answers PENDING and settles the deposit a moment later; a resume never sends a deposit for a payment already recorded.
+5. Cloudflare access for the teardown and the D1 reads: `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the shell (or wrangler's own login).
 6. Run:
 
    ```sh
-   WORK_DIR=/tmp/demo STAFF_ENV=<private env file> BROWSER=/usr/bin/google-chrome \
-   CLOSER_EMAIL=… ADMIN_EMAIL=… EDITOR_EMAIL=… PLAYER_EMAIL=… \
-   mise exec node@22.13.0 -- node capture/capture.mjs
+   WORK_DIR=/tmp/demo STAFF_ENV=<private env file> AIRWALLEX_SANDBOX_ENV_FILE=<key file> BROWSER=<browser> \
+   CLOSER_EMAIL=… ADMIN_EMAIL=… EDITOR_EMAIL=… LEAD_QUERY="<name of a test lead in GHL that is not onboarded>" \
+   node capture/capture.mjs
    ```
 
-   - `REHEARSE=1` runs the closer form and stops before the save (`REHEARSE=save` also presses Save with every write aborted). `PLAYER_FIRST` and `PLAYER_LAST` change the typed name (default Mateo Varga, made up).
-   - Each phase is a checkpoint (`closer`, `letter`, `password`, `unpaid`, `payment`, `proof`, `ready`, `cv`, `footage`, `footage2`, `videos`, `funds`, `youre`, `review`, `editdone`, `playerreview`, `live`, `portal`, `request`, `next`). `RESUME=1 FROM=<phase>` records that phase again from its start. The invite link works once, so a resume after the password is set starts at `unpaid`; the proof is sent once, so a resume after it starts at `ready`; the footage is sent once, so a resume after it starts at `videos`. A resume of `payment` opens Home off camera first. `footage2` starts at the on-screen label: the guide counts as watched once per player, so a resume there refills the photos, clips and note off camera and keeps the recorded gate.
-   - The portal only moves forward, so the new phases skip an action that is already done on a resume: `editdone` films the board and Final Check again once the final video is sent, `playerreview` skips Approve video once the video is done, `request` skips the request and Send to club once they are done. "You are live to clubs" shows once per player: a resume of `live` after it was seen films the live Home only (and the script line for it must change).
-   - Opportunity (decision 5): before `portal`, the capture creates one opportunity as the admin through `POST /api/opportunities` (off camera, no screen): Germany, the plan's level tier, ST, trial, any passport, no division (so no club name) and no salary, then opens it. When `next` passes (or with `CLEANUP=1`, which runs no phase), it is closed and archived. The Opportunity Bank is not used.
-   - Payment: no Airwallex. On `/approvals/<id>` the admin presses Proof checked, records the payment (Bank transfer, 2500.00, today), and ticks Funds received (the confirm is accepted). The capture stops if `funds_received_at` is not set.
-   - Screen text: nothing is masked, blurred or redacted (issue #460, owner decision). A staging capture shows real staging values unmasked, including the demo accounts' gmail addresses and the bank details. Only the Next.js dev overlay is hidden. The letter PDF pages are drawn with `pdftoppm` (`poppler`) as printed. The address bar is not recorded; the build draws its own from the captured URL.
-   - `capture/samples.mjs` makes two photos, two 65-second clips (so the total passes 2:00) and the editor's 20-second final MP4 in `WORK_DIR` at run time. The CapCut item is a made-up `example.test` link. They are test data, never committed.
+   - `REHEARSE=1` runs the closer form (lead search, prefill) and stops before the save, with every write aborted.
+   - `UNTIL=<phase>` stops after that phase (a partial run: no `marks.json`; the teardown runs once the phases up to it are verified). `SKIP=<phase>,<phase>` leaves phases out of a partial run, to rehearse later phases while a step they depend on cannot run (it never writes `marks.json` either).
+   - Each phase is a checkpoint: `closer`, `letter`, `password`, `unpaid`, `payment`, `proof`, `ready`, `cv`, `cvreview`, `pay1`, `youre`, `generator`, `bell`, `footage`, `footage2`, `videos`, `review`, `assign`, `editdone`, `finalcheck`, `playerreview`, `live`, `shortlist`, `pay2`, `shortlistform`, `portal`, `request`, `next`. `RESUME=1 FROM=<phase>` records that phase again from its start. The portal only moves forward, so a resume skips an action that is already done (the invite link works once, a proof or a deposit is sent once, "You are live to clubs" shows once).
+   - `NO_TEARDOWN=1` keeps a good run's rows. A failed run keeps its rows for `RESUME=1`; `CLEANUP=1` runs no phase and tears down what `state.json` says the run made.
+   - `capture/samples.mjs` makes two photos, two 65-second clips and the editor's 20-second final MP4 in `WORK_DIR` at run time. The CV Generator PDFs are made in the browser and kept in `WORK_DIR/cv`. The CapCut item is a made-up `example.test` link.
+   - The mail builder `capture/mail-builder.ts` is copied to `apps/portal/scripts/.demo-mails.tmp.ts` for a moment (the portal's `@/` imports resolve only there) and deleted at once.
+   - The filming guide: the capture sets Settings > Payment settings > "Filming guide video" through the admin's own API and puts the old value back in the teardown.
+   - The CV Generator page (`futxperform.com/pages/admin-cv-generator-2026?cv=…`) is the production website's. The capture loads it to fill from the link and to export the PDF in the browser, and checks that the page sent no request body holding the player's name. The link itself carries the player's CV answers in the query string, so loading the page sends them to that website once, as the admin's own click on Open does.
 
-Afterwards: clear the filming guide setting, delete the guide file, the mail builder, the mail files and the samples, and check that the staff-created opportunity is closed and archived (`CLEANUP=1` retries it). Keep the staff accounts and the player on staging.
+### What it checks (AC 7)
+
+Every step calls `expect(label, ok)`: the screen, the same screen in a second, unrecorded tab after a full reload (`fresh`), and a SELECT of the column the PRD names (`plan_payments.source`, `funds_received_at`, `club_outreach_started_at` (fully paid; `paid_in_full_at` is only the player's "I paid in full" choice), `shortlist_forms.submitted_at`, `player_cvs.status`, `player_videos.status`, `opportunity_requests.status`). A false check stops the phase. After every phase the portal's console errors, page errors and responses of 400 or more are drained and classified; anything outside the allow-list below fails the phase.
+
+| Allowed response or error | Where | Why |
+|---|---|---|
+| `GET /api/auth/get-session` 401 (and the browser's echo of it) | signed-out pages | the set-password page asks for a session once and is told there is none |
+| `POST /api/web-vitals` 401 or 403 | signed-out pages | the beacon is refused while no session cookie fits it |
+| `GET … ERR_ABORTED` (a cancelled GET only) | any page | the browser cancels a GET the page no longer needs when it navigates away or closes a modal; a cancelled POST, PUT or PATCH is never allowed |
+| `POST` or `PUT /api/player/payment/proof`, `/api/player/invoice-details`, `/api/player/tasks`, `/api/player/cv/decision`, `/api/player/video/decision`, `/api/player/video/youtube`, `/api/player/shortlist`, `/api/player/settle-date`, `/api/player/opportunities/requests`, `/api/notifications/read`: `answered 2xx then net::ERR_ABORTED` | player pages | the page reloads or navigates as soon as the server has answered OK, before it reads the body, so the browser reports the finished write as cancelled; the run saw the 2xx first, and the step's database check proves the save. The same write with no answer, or with a 4xx or 5xx, fails the phase |
+| `POST`, `PUT` or `DELETE /api/videos/<id>/<action>` and `/api/videos/<id>/items/<item>`: `answered 2xx then net::ERR_ABORTED` | Videos, Editor's Task Board | the board reloads the card as soon as a save (assign, start, a deliverable, final check) answers OK; the same reasoning and the same limits as the row above |
+
+Requests to other hosts (the CV Generator page, the local mail view) are not the portal's and are not counted; their failures never fail a phase. The generator tab is watched for something else: every request of that tab is looked at for the player's name (as typed, or percent-encoded once or twice). Only the store's own storefront analytics on `futxperform.com` (`POST /.well-known/shopify/monorail/…`, `POST /api/event/collect`) may hold it, because they record the page address, which carries the answers, exactly as when an admin clicks Open; any other host or path fails the step.
+
+### Teardown (AC 7)
+
+At the end of a whole run (or with `CLEANUP=1`) `teardown.mjs` removes what the run made and nothing else. Its targets are the ids the run wrote to `state.json` (the registration, the plan, the throwaway player account, the Airwallex deposits, the opportunity), never a pattern. The SQL comes from the database's own schema (every id-like column and every foreign key), children first, the account last. The lead's contact ID is a target too, but the tables that already held a row for it before the run (found before the first write) are left alone. The R2 folders of the run's ids in `portal-files-staging` are emptied, the filming guide setting is put back, and the staff accounts stay. It then checks that no row names the run's ids and no R2 object is left.
 
 ## Phase B: compose, narrate, render
 
@@ -95,5 +114,5 @@ The render can mix the voice below −16 LUFS. Measure it (`ffmpeg -i out/onboar
 - **Disk:** check `df -h` first and delete `$TMPDIR/miniflare-*` folders older than an hour. `HF_SEGMENTED_CAPTURE=true` encodes in segments and needs far less disk than a plain render. Do not use `--start`/`--end` for this video. Delete the extract cache (`<tmpdir>/hyperframes-extract-cache-<uid>`) when you are done.
 - **Voice timing:** in `script.md`, ` // ` splits a step's line into parts. `[[Marker label]]` at the start of a part puts it at that marker of `capture/marks.json`; a part without one starts at the step's next role marker. After a new capture, check that the labels still exist (the build stops with the missing label).
 - **Speed:** clicks and hovers play at 1x (brisk markers only for a short window). Moves, typing and page loads are faster. A voice part can slow its footage down to 0.25x, never the voice; the build stops when even that is too short.
-- **Overlays:** the info card (centred at the top), the 16-step stepper under it, and the burned-in voiceover, one sentence at a time (bottom centre). The info card changes when another person acts inside a step (a `role` marker with its own caption).
+- **Overlays:** the info card (centred at the top), the 19-step stepper under it, and the burned-in voiceover, one sentence at a time (bottom centre). The info card changes when another person acts inside a step (a `role` marker with its own caption).
 - **Screen text:** the video shows every screen as captured. There are no masks, blurs or redactions: the bank details, the set-password link and the staging IDs are readable.
