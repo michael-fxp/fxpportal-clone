@@ -11,7 +11,8 @@ export const ADDRESS_LIMITS = { street: 300, city: 120, postcode: 30 } as const;
 export type BillingDetails = { street: string; city: string; postcode: string; country: string };
 export const EMPTY_BILLING: BillingDetails = { street: "", city: "", postcode: "", country: "" };
 
-const optionalText = (max: number) => z.string().trim().max(max, `Keep this under ${max} characters.`).default("");
+/** One line, as the invoice screen's inputs hold it (a newline or a run of spaces becomes one space), within `max`. */
+const optionalText = (max: number) => z.string().transform(value => value.replace(/\s+/g, " ").trim()).pipe(z.string().max(max, `Keep this under ${max} characters.`)).default("");
 const knownCountry = (value: string) => phoneCountries.some(country => country.iso.toUpperCase() === value);
 export const billingSchema = z.strictObject({
   street: optionalText(ADDRESS_LIMITS.street), city: optionalText(ADDRESS_LIMITS.city), postcode: optionalText(ADDRESS_LIMITS.postcode),

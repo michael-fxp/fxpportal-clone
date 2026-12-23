@@ -394,6 +394,8 @@ export type Setup = {
  * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored.
  */
 export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality"];
+/** Issue #686: the Billing details country list, with "Not given" first so a picked country can be cleared. */
+export const BILLING_COUNTRY_OPTIONS = [{ value: "", label: "Not given" }, ...COUNTRIES];
 /** Issue #686: the setup key of each Billing details field. */
 export const BILLING_KEYS = { street: "billingStreet", city: "billingCity", postcode: "billingPostcode", country: "billingCountry" } as const satisfies Record<keyof BillingDetails, keyof SetupAnswers>;
 /** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */

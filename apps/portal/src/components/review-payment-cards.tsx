@@ -7,7 +7,7 @@ import { longDate, longDay } from "@/lib/dates";
 import { ADDRESS_LIMITS, EMPTY_BILLING, billingLine } from "@/lib/billing";
 import type { BillingDetails } from "@/lib/billing";
 import { STAFF_NO_INVOICE_OFF, STAFF_NO_INVOICE_ON } from "@/lib/invoice";
-import { COUNTRIES, countryName } from "@/lib/payment-plan";
+import { BILLING_COUNTRY_OPTIONS, countryName } from "@/lib/payment-plan";
 import { rateLabel, when } from "@/lib/review-format";
 import type { PlanReview } from "@/server/payment-flow";
 import type { ReviewApi } from "./review-api";
@@ -58,9 +58,9 @@ export const BILLING_NONE = "None given. The payer types the address on the invo
 /**
  * Issue #656: the invoice details, the VAT state and each invoice. Issue #690: with the Acceptance Letter as first made and sent (issue #225), one card; "Open PDF" is its action.
  * Issue #686 (O4): until the payer sends the invoice details, the closer's Billing details show here, and the closer who onboarded the player (or an admin) changes them with
- * "Edit billing details" (`onSaveBilling` answers the error text, or null when saved).
+ * "Edit billing details" (`onSaveBilling` answers the error, or null when saved).
  */
-export function InvoicesLetterCard({ api, invoicing, onSaveBilling }: { api: ReviewApi; invoicing: boolean; onSaveBilling?: (billing: BillingDetails) => Promise<string | null> }) {
+export function InvoicesLetterCard({ api, invoicing, onSaveBilling }: { api: ReviewApi; invoicing: boolean; onSaveBilling?: (billing: BillingDetails) => Promise<BillingSaveError | null> }) {
   const { review, busy, act, notice } = api, { vat, invoiceDetails } = review, waiting = vat.state === "potential" && !vat.decision;
   const [editingBilling, setEditingBilling] = useState(false);
   const fields: RecordField[] = [
@@ -99,20 +99,26 @@ export function InvoicesLetterCard({ api, invoicing, onSaveBilling }: { api: Rev
   );
 }
 
-/** Issue #686 (O4): the Edit billing details window. A failure shows under its buttons; a save closes it (the card says "Saved"). */
-function BillingModal({ start, onSave, onClose }: { start: BillingDetails; onSave: (billing: BillingDetails) => Promise<string | null>; onClose: () => void }) {
-  const [values, setValues] = useState(start), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+/** Issue #686: a refused save: the message for the alert, and the message of each field the server named. */
+export type BillingSaveError = { error: string; fields?: Partial<Record<keyof BillingDetails, string>> };
+
+/** Issue #686 (O4): the Edit billing details window. A failure shows under its buttons, and on each field it names; a save closes it (the card says "Saved"). */
+function BillingModal({ start, onSave, onClose }: { start: BillingDetails; onSave: (billing: BillingDetails) => Promise<BillingSaveError | null>; onClose: () => void }) {
+  const [values, setValues] = useState(start), [failed, setFailed] = useState<BillingSaveError | null>(null), [busy, setBusy] = useState(false);
   const set = (key: keyof BillingDetails) => (value: string) => setValues(current => ({ ...current, [key]: value }));
+  const fieldError = (key: keyof BillingDetails) => failed?.fields?.[key];
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    setBusy(true); setError("");
-    const failed = await onSave(values);
+    setBusy(true); setFailed(null);
+    const refused = await onSave(values);
     setBusy(false);
-    if (failed) setError(failed); else onClose();
+    if (refused) setFailed(refused); else onClose();
   }
   const text = (key: "street" | "city" | "postcode", label: string) => (
-    <FormField label={label}><Input name={`billing-${key}`} value={values[key]} maxLength={ADDRESS_LIMITS[key]} autoComplete="off" onChange={event => set(key)(event.target.value)} /></FormField>
+    <FormField label={label} error={fieldError(key)}>
+      <Input name={`billing-${key}`} value={values[key]} maxLength={ADDRESS_LIMITS[key]} autoComplete="off" aria-invalid={fieldError(key) ? true : undefined} onChange={event => set(key)(event.target.value)} />
+    </FormField>
   );
   return (
     <Modal open onClose={() => { if (!busy) onClose(); }} title="Edit billing details" size="md" fullOnNarrow
@@ -123,12 +129,14 @@ function BillingModal({ start, onSave, onClose }: { start: BillingDetails; onSav
           {text("city", "City")}
           {text("postcode", "Postcode")}
         </div>
-        <FormField label="Country"><Dropdown name="billing-country" options={COUNTRIES} value={values.country} placeholder="Choose a country" onChange={set("country")} /></FormField>
+        <FormField label="Country" error={fieldError("country")}>
+          <Dropdown name="billing-country" options={BILLING_COUNTRY_OPTIONS} value={values.country} placeholder="Choose a country" aria-invalid={fieldError("country") ? true : undefined} onChange={set("country")} />
+        </FormField>
         <ModalFooter>
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save billing details"}</Button>
         </ModalFooter>
-        {error && <Alert tone="error" title="Not saved">{error}</Alert>}
+        {failed && <Alert tone="error" title="Not saved">{failed.error}</Alert>}
       </form>
     </Modal>
   );

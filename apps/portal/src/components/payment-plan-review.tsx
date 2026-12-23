@@ -34,6 +34,7 @@ import { revolutNote, when } from "@/lib/review-format";
 import { ProofFundsCard, QuoteText, QuoteWarning } from "./proof-funds-card";
 import { InvoicesLetterCard, PlanTermsCard, WelcomePackCard } from "./review-payment-cards";
 import type { BillingDetails } from "@/lib/billing";
+import type { BillingSaveError } from "./review-payment-cards";
 import type { ActAnswer, ActOptions, ReviewApi } from "./review-api";
 
 export { proofSenderLabel, rateLabel, rejectedNotice } from "@/lib/review-format";
@@ -123,14 +124,14 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     return null;
   }
   const api: ReviewApi = { review, busy, act, notice, say: setMessage, land: setLanding };
-  // Issue #686 (O4): the closer's Billing details, changed until the payer sends the invoice details. Answers the error text, or null once saved.
-  async function saveBilling(billing: BillingDetails): Promise<string | null> {
+  // Issue #686 (O4): the closer's Billing details, changed until the payer sends the invoice details. Answers the error, or null once saved.
+  async function saveBilling(billing: BillingDetails): Promise<BillingSaveError | null> {
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/billing`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(billing) });
-      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
+      const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string; fields?: BillingSaveError["fields"] };
       if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: "Billing details saved.", at: "invoice" }); return null; }
-      return data.error || "The billing details could not be saved. Try again.";
-    } catch { return "We could not reach the server. Try again."; }
+      return { error: data.error || "The billing details could not be saved. Try again.", fields: data.fields };
+    } catch { return { error: "We could not reach the server. Try again." }; }
   }
   // Issue #200: an admin clears "Needs Jaden's review" once the opening written for an "Other" struggle is checked.
   async function clearGoalsReview() {

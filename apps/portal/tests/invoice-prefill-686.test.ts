@@ -125,6 +125,8 @@ test("closer setup: Billing details are optional; given values are saved; a bad 
   const given = validateSetup(SETUP({ billingStreet: " 9 Call Road ", billingCountry: "gb" }), TODAY, NOW, PLAYER);
   assert.ok(given.ok, JSON.stringify(!given.ok && given.errors));
   assert.deepEqual(given.setup.billing, { street: "9 Call Road", city: "", postcode: "", country: "GB" });
+  const oneLine = validateSetup(SETUP({ billingStreet: "Unit 4\n  9 Call Road" }), TODAY, NOW, PLAYER);
+  assert.equal(oneLine.ok && oneLine.setup.billing?.street, "Unit 4 9 Call Road", "one line, as the invoice screen holds it");
   const bad = validateSetup(SETUP({ billingCountry: "Narnia", billingStreet: "x".repeat(301) }), TODAY, NOW, PLAYER);
   assert.ok(!bad.ok);
   assert.deepEqual([bad.errors.billingCountry, bad.errors.billingStreet], ["Choose a country from the list.", "Keep this under 300 characters."]);
@@ -137,6 +139,7 @@ test("closer form: Billing details are a collapsed section with the GHL address 
   assert.ok(closed.includes(BILLING_SUMMARY));
   assert.doesNotMatch(details, /open=""/, "collapsed: the call stays short");
   assert.match(closed, /The application has this address: 12 Rizal Street, 1200 Makati/);
+  assert.match(closed, /Not given/, "a picked country can be cleared");
   assert.doesNotMatch(closed, /name="billingStreet"[^>]*required/, "never required");
   const open = renderToStaticMarkup(createElement(PaymentSetupSection, { ...props, setup: SETUP({ billingCity: "Cebu" }) }));
   assert.match(open.slice(open.indexOf("<details", open.indexOf(BILLING_SUMMARY) - 400), open.indexOf(BILLING_SUMMARY)), /open=""/);
@@ -214,6 +217,10 @@ test("staff edit (O4): the closer who onboarded the player changes the Billing d
     assert.deepEqual(prefill?.sources, { country: "call", street: "call", city: "call", postcode: "call" });
     assert.equal(invoiceComplete(prefill!), true);
 
+    // A second save replaces the row (the closer corrects what the form saved).
+    assert.equal((await saveBilling(post(`/api/approvals/${SUB}/billing`, { street: "10 Call Road", country: "PH" }), flow, { ...CLOSER }, SUB)).status, 200);
+    assert.deepEqual(await database.prepare("SELECT street, city, postcode, country FROM plan_billing WHERE submission_id = ?").bind(SUB).first(), { street: "10 Call Road", city: "", postcode: "", country: "PH" });
+    assert.equal((await saveBilling(post(`/api/approvals/${SUB}/billing`, ["street"]), flow, { ...CLOSER }, SUB)).status, 400);
     // Another closer: 403. An admin: allowed. All empty removes the row.
     assert.equal((await saveBilling(post(`/api/approvals/${SUB}/billing`, { city: "X" }), flow, OTHER_CLOSER, SUB)).status, 403);
     assert.equal((await (await saveBilling(post(`/api/approvals/${SUB}/billing`, { city: "X" }), flow, OTHER_CLOSER, SUB)).json() as { error: string }).error, BILLING_NOT_OWNER);

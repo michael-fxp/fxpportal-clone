@@ -6,7 +6,7 @@ import { EditModal, NO_MODAL } from "./edit-modal";
 import type { ModalControl } from "./edit-modal";
 import { PriceDetails, minorOf } from "./payment-price-details";
 import type { PriceFieldAnswers } from "./payment-price-details";
-import { BILLING_KEYS, CLOSER_CARD_LINE, COUNTRIES, PAYMENT_OPTIONS, euro } from "@/lib/payment-plan";
+import { BILLING_COUNTRY_OPTIONS, BILLING_KEYS, CLOSER_CARD_LINE, PAYMENT_OPTIONS, euro } from "@/lib/payment-plan";
 import { ADDRESS_LIMITS } from "@/lib/billing";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { parseInstalments, programsIn, rowPriceLabel, rowsFor } from "@/lib/price-book";
@@ -162,7 +162,7 @@ function BillingDetailsFields({ setup, errors, onChange, hint }: { setup: SetupA
           {field("city", "City", "off")}
           {field("postcode", "Postcode", "off")}
           <FormField label="Country" error={errors.billingCountry || undefined}>
-            <Dropdown name="billingCountry" options={COUNTRIES} value={setup.billingCountry} placeholder="Choose a country" aria-invalid={errors.billingCountry ? true : undefined}
+            <Dropdown name="billingCountry" options={BILLING_COUNTRY_OPTIONS} value={setup.billingCountry} placeholder="Choose a country" aria-invalid={errors.billingCountry ? true : undefined}
               onChange={value => onChange({ billingCountry: value })} />
           </FormField>
         </div>

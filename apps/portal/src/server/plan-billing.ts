@@ -21,10 +21,8 @@ export const BILLING_NOT_OWNER = "Only the closer who onboarded this player, or 
 export const BILLING_CLOSED = "The payer already sent the invoice details, so the billing details can no longer change here. Reload the page.";
 export const BILLING_ON_HOLD = "This registration is on hold, so its billing details cannot change.";
 
-type Staff = ReviewViewer & { mustChangePassword?: boolean | null };
-
 /** POST /api/approvals/[id]/billing `{ street, city, postcode, country }` (each optional). Answers `{ ok, review }`. */
-export async function saveBilling(request: Request, deps: Pick<FlowDeps, "database" | "zone" | "now">, user: Staff | null, id: string): Promise<Response> {
+export async function saveBilling(request: Request, deps: Pick<FlowDeps, "database" | "zone" | "now">, user: ReviewViewer | null, id: string): Promise<Response> {
   try {
     try { requireSameOrigin(request); } catch { return json({ error: "Forbidden." }, 403); }
     if (!user || user.status !== "active" || user.mustChangePassword) return json({ error: "Sign in required." }, 401);
@@ -33,7 +31,9 @@ export async function saveBilling(request: Request, deps: Pick<FlowDeps, "databa
     const database = deps.database, plan = await loadPlan(database, id);
     if (!plan) return json({ error: "Registration not found." }, 404);
     if (!can(user, "registrations.all") && plan.submitted_by_user_id !== user.id) return json({ error: BILLING_NOT_OWNER }, 403);
-    const parsed = billingSchema.safeParse(await request.json().catch(() => undefined));
+    const body = await request.json().catch(() => undefined) as unknown;
+    if (typeof body !== "object" || body === null || Array.isArray(body)) return json({ error: "Check the form and try again." }, 400);
+    const parsed = billingSchema.safeParse(body);
     if (!parsed.success) {
       const fields: Record<string, string> = {};
       for (const issue of parsed.error.issues) { const key = issue.path.join(".") || "form"; if (!(key in fields)) fields[key] = issue.message; }
