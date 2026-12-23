@@ -5,9 +5,10 @@
  * (issue #660 slice 6: HIT where Cloudflare's cache in front of the Worker answered; none on a local build).
  *
  *   pnpm perf:auth --url http://localhost:8787 --budget     a local build (scripts/preview-no-key.sh); exits 1 when a value is over AUTH_BUDGET.local
- *   pnpm perf:auth --url https://portal-staging.futxperform1.workers.dev
+ *   pnpm perf:auth --url https://portal-staging.futxperform1.workers.dev --budget     exits 1 on bytes, requests, longest task, Server-Timing, CLS or edge; FCP, LCP
+ *                                                                                    and TTFB overruns are warnings (the network of the measuring machine)
  *   pnpm perf:auth --url <base> --runs 2 --routes /login,/terms --profiles mobile
- *   pnpm perf:auth --suggest-budget a.json,b.json            print budget lines (+10%, with a floor) from saved runs, measuring nothing
+ *   pnpm perf:auth --suggest-budget a.json,b.json            print budget lines (upper median of the files, +10%, with a floor), measuring nothing
  *
  * It never signs in and sends no web-vitals report (the beacon is dropped, as in scripts/perf-baseline.ts). Page loads (GET) only; `/pay/<token>` counts toward
  * that page's per-address limit like any visitor. Chromium resolves no host but the portal and Google Fonts (OFF_PORTAL), so `/privacy`'s redirect to the marketing site
@@ -19,7 +20,7 @@ import { resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { chromium } from "@playwright/test";
 import type { Browser, BrowserContext, Page, Request, Response } from "@playwright/test";
-import { AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetSource, markdownTable, overBudget, parseServerTiming, PROFILES, suggestBudget } from "./lib/perf-auth";
+import { advisoryOverruns, AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetSource, coloOf, coloSummary, markdownTable, overBudget, parseServerTiming, PROFILES, splitBudget, suggestBudget } from "./lib/perf-auth";
 import type { AuthRoute, AuthRow, AuthRun, Cache, ProfileName } from "./lib/perf-auth";
 import { clsFromShifts, serverTimes, targetOf } from "./lib/perf-baseline";
 
@@ -114,6 +115,7 @@ async function load(page: Page, baseUrl: string, path: string): Promise<AuthRun>
       js: sum("js"), css: sum("css"), requests, googleFonts, status: firstResponse.status(), finalUrl: offPortal ? new URL(firstResponse.headers().location ?? "", page.url()).href : page.url(),
       longTask: raw ? Math.round(raw.longTask) : null,
       edge: firstResponse.headers()["cf-cache-status"] ?? null,
+      colo: coloOf(firstResponse.headers()["cf-ray"]),
     };
   } finally { page.off("request", onRequest); page.off("response", onResponse); }
 }
@@ -163,13 +165,18 @@ async function main() {
   const file = resolve(OUT_DIR, `auth-${target}-${at.replace(/[:.]/g, "-")}.json`);
   writeFileSync(file, JSON.stringify({ target, baseUrl, at, runs, rows }, null, 2));
   console.log(markdownTable(rows, `### ${target} (${baseUrl}), ${at}, p75 of ${runs} runs, signed out`, baseUrl));
-  console.log(`\nRaw runs: ${file}`);
+  console.log(`\nColo of each load (cf-ray): ${coloSummary(rows)}`);
+  console.log(`Raw runs: ${file}`);
   if (!args.includes("--budget")) return;
   if (target === "production") { console.error("\nNo budget for production yet (#660 slice 9): --budget checks local and staging only."); process.exitCode = 1; return; }
   const budget = AUTH_BUDGET[target].filter(line => routes.includes(line.route) && profiles.includes(line.profile));
-  const problems = overBudget(rows, budget);
+  // Staging: FCP, LCP and TTFB are the measuring machine's network (NETWORK_METRICS), so their overruns are warnings; local has no network in between.
+  const { gate, advisory } = target === "staging" ? splitBudget(budget) : { gate: budget, advisory: [] };
+  const slow = advisoryOverruns(rows, advisory);
+  if (slow.length) { console.warn(`\nOver the ${target} time lines, a warning (the network sets them, see scripts/lib/perf-auth.ts):`); for (const line of slow) console.warn(`  ${line}`); }
+  const problems = overBudget(rows, gate);
   if (problems.length) { console.error(`\nOver the ${target} budget (scripts/lib/perf-auth.ts):`); for (const problem of problems) console.error(`  ${problem}`); process.exitCode = 1; }
-  else console.log(`\nWithin the ${target} budget: ${budget.length} lines checked.`);
+  else console.log(`\nWithin the ${target} budget: ${budget.length} lines checked${advisory.length ? " (FCP, LCP and TTFB as warnings)" : ""}.`);
 }
 
 main().catch(error => { console.error(error instanceof Error ? error.message : error); process.exit(1); });
