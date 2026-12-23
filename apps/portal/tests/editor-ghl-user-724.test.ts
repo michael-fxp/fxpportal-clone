@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { GhlUserSetting } from "../src/components/ghl-user-setting";
 import { createAccountAuth } from "../src/server/account-auth";
 import { listGhlUserChoices, withGhlUserNames } from "../src/server/editor-ghl-user";
 import { getLocationUsers, resetUsersCache } from "../src/server/ghl";
@@ -303,4 +307,18 @@ test("AC6: a run that was already under way when the GHL user was saved does not
     assert.equal(await run(world, "v1"), "done");
     assert.deepEqual(ghl.state.owners, [["contact-v1", "gx"]]);
   });
+});
+
+test("AC9 dropdown: the GHL user setting shows on a Highlight Editor's page and on nobody else's", () => {
+  // As tests/user-detail-ui.test.ts: the design-system sources compile with the classic runtime and look up a global React.
+  Object.assign(globalThis, { React });
+  const page = (role: string, hubs: string[], ghlUserId: string | null = null) => renderToStaticMarkup(createElement(GhlUserSetting, { user: { id: "u1", role, hubs, ghlUserId }, onSaved: () => undefined }) as never);
+  const editor = page("staff", ["highlight_editors"], "gx");
+  assert.match(editor, /GHL user/);
+  assert.match(editor, /<select[^>]*>.*No GHL user.*<option value="gx" selected="">/, "the saved value is selected before the list has loaded");
+  assert.match(editor, /Save GHL user.*Clear GHL user/);
+  assert.match(editor, /Loading GHL users/);
+  assert.equal(page("staff", ["recruitment"]), "");
+  assert.equal(page("admin", ["highlight_editors"]), "", "an admin has every workspace but is not a Highlight Editor");
+  assert.equal(page("closer", ["closers"]), "");
 });
