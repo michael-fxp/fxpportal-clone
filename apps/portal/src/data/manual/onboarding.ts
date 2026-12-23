@@ -72,6 +72,7 @@ export const onboardingManual: Manual = {
         "Passports: pick up to 5 countries. The counter shows how many you picked. An EU country has an EU tag. Click the cross on a chip to remove it.",
         "Payment setup: select the program, the price and the payment option. Click Edit custom amount to type a custom amount and the date of the deadline.",
         "Click Edit payer when a person other than the player pays. Untick Player is paying, or click Edit payer, then type the details of the payer.",
+        "Billing details (optional): click the line under the payer to open it. If the payer gives an address on the call, type the street, city, postcode and country. If you do not know them, leave them empty.",
         "Click Save registration. If a field in a window has an error, the portal opens that window. The cursor goes to the field.",
         "The header of each part shows the number of errors in the part. The value with the error is red in the summary.",
         "A field that is not in a window keeps its normal behavior. The cursor goes to the first field with an error.",
@@ -110,6 +111,24 @@ export const onboardingManual: Manual = {
         "Select one story, or No case study.",
         "Then tick I confirmed the route, target country and case study with the player. A green Confirmed tag shows next to the box.",
         "The payer and the parent get a copy of the letter after the player gets the letter.",
+      ],
+    },
+    {
+      // Issue #686: the closer's Billing details, the address the invoice details screen fills first, and the short summary.
+      title: "Billing details and the invoice details screen (new payment flow)",
+      lines: [
+        "After the payment, the payer must send the invoice details: full legal name, street, city, postcode, country and invoice email.",
+        "The portal fills the address first from your Billing details. A filled field shows the tag from your call.",
+        "If a field is empty, the portal uses the address of the player in GHL. A field from GHL shows the tag from application.",
+        "The portal uses the player address when the player pays. It also uses it when a parent pays and lives in the country of the player. If your billing country is not the country of the player, the portal does not use the player address.",
+        "If the parent country is not known, the portal uses the player address only for a player under 18.",
+        "When someone else pays, the portal uses only your Billing details.",
+        "If the application has an address, the Billing details show it as a hint. Do a check of it with the payer.",
+        "When all the details are filled, the payer sees a short summary. The payer ticks the box and sends it, or clicks Edit to change a field.",
+        "The payer must always tick the box. The portal never ticks it.",
+        "The portal does not write the address to GHL. The VAT uses the country that the payer sends.",
+        "To change the Billing details before the payer sends the invoice details, open the registration. On the Invoices & Letter card, click Edit billing details.",
+        "Only you (the closer who saved the registration) or an admin can change them. After the payer sends the invoice details, you cannot change them.",
       ],
     },
     {

@@ -92,11 +92,12 @@ export const PREFILL_SOURCES = {
   strongestQuality: { forms: ["cv"], sources: [application("Strongest Quality", "what_are_your_strongest_football_qualities")], transform: "cv-prefill.applicationNotes" },
   rolePlayed: { forms: ["cv"], sources: [application("Role Played", "what_role_do_you_normally_perform_for_your_team")], transform: "cv-prefill.applicationNotes" },
   applicationVideo: { forms: ["footage"], sources: [application("Application Video Link", "application_video_link")], transform: "video.footageLinkProblem" },
-  // Issue #455 PR 4: the invoice details screen. The address is the player's own (standard fields), so it fills only when the player pays; a parent payer gets the country only.
-  invoiceStreet: { forms: ["invoice"], sources: [standard("address1")], transform: "invoice.invoiceGhlFill (player payer only, one line, within 300)" },
-  invoiceCity: { forms: ["invoice"], sources: [standard("city")], transform: "invoice.invoiceGhlFill (player payer only, one line, within 120)" },
-  invoicePostcode: { forms: ["invoice"], sources: [standard("postalCode")], transform: "invoice.invoiceGhlFill (player payer only, one line, within 30)" },
-  parentCountry: { forms: ["invoice"], sources: [application("Parent Country of Residence", "parent_country_of_residence")], transform: "invoice.invoiceGhlFill (parent payer only, field-lists.countryCode)" },
+  // Issue #455 PR 4 and #686: the invoice details screen. The address is the player's own (standard fields): it fills after the closer's Billing details, when the player pays or a parent in
+  // the player's country pays (or, with no parent country known, the player is under 18). The closer form shows it as a hint in Billing details, never fills it.
+  invoiceStreet: { forms: ["invoice", "closer"], sources: [standard("address1")], transform: "invoice.invoiceFill (after the closer's entry, one line, within 300); registration.addressLine (closer, hint only)" },
+  invoiceCity: { forms: ["invoice", "closer"], sources: [standard("city")], transform: "invoice.invoiceFill (after the closer's entry, one line, within 120); registration.addressLine (closer, hint only)" },
+  invoicePostcode: { forms: ["invoice", "closer"], sources: [standard("postalCode")], transform: "invoice.invoiceFill (after the closer's entry, one line, within 30); registration.addressLine (closer, hint only)" },
+  parentCountry: { forms: ["invoice"], sources: [application("Parent Country of Residence", "parent_country_of_residence")], transform: "invoice.invoiceFill (parent payer only, after the closer's billing country, field-lists.countryCode)" },
   // Issue #455 PR 4: the YouTube link of an approved video (behind the Shortlist switch); never over a saved link.
   youtubeLink: { forms: ["footage"], sources: [application("Youtube Link", "youtube_link")], transform: "shortlist.youtubePrefill (normalizeYoutubeUrl)" },
 } as const satisfies Record<string, PrefillEntry>;
