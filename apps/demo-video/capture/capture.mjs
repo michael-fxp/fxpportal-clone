@@ -69,6 +69,8 @@ if (LAST < 0) throw new Error(`UNTIL must be one of ${PHASES.join(", ")}`);
 const SKIPPED = new Set((process.env.SKIP ?? "").split(",").filter(Boolean));
 for (const name of SKIPPED) if (!PHASES.includes(name)) throw new Error(`SKIP names an unknown phase: ${name}`);
 const PLAYER = { country: "Philippines", countryCode: "PH", whatsapp: "917 555 0142" };
+/** Issue #686: the payer's address the closer types in Billing details (made up, in the player's country). */
+const BILLING = { street: "12 Rizal Street", city: "Makati", postcode: "1226" };
 const state = RESUME ? JSON.parse(fs.readFileSync(STATE_FILE, "utf8")) : { id: "", reference: "", contactId: "", first: "", last: "", leadEmail: "", playerEmail: PLAYER_EMAIL, accountId: "", checkpoints: {}, verified: {}, blocked: {}, guards: {}, checks: [], protectedTables: [], depositIds: [] };
 const save = () => fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
 if (state.playerEmail !== PLAYER_EMAIL && RESUME) refuse(`this state belongs to ${state.playerEmail}: run with PLAYER_EMAIL set to it.`);
@@ -741,6 +743,20 @@ try {
     await choice(p, "euHome", "No", "VAT question");
     await ensureSelect(p, "currency", "EUR", "Currency");
     await hoverIf(p, p.getByText("Player is paying").first(), "Payer", 600);
+    // Issue #686: the optional, collapsed Billing details under the payer; the invoice details screen fills from it first.
+    tempo = 1;
+    const billing = p.locator("details.form-disclosure").filter({ has: p.locator("summary", { hasText: /^Billing details/ }) }).first();
+    if (!(await billing.evaluate(d => d.open))) await click(p, billing.locator("summary"), "Billing details");
+    else await hover(p, billing.locator("summary"), "Billing details", 900);
+    await hoverIf(p, billing.getByText(/^The payer sees this address/).first(), "Billing details help", 1200);
+    tempo = 0.5;
+    await type(p, billing.locator(`input[name=billingStreet]`), BILLING.street, "Billing street");
+    await type(p, billing.locator(`input[name=billingCity]`), BILLING.city, "Billing city");
+    await type(p, billing.locator(`input[name=billingPostcode]`), BILLING.postcode, "Billing postcode");
+    await choose(p, "billingCountry", PLAYER.country, "Billing country", true);
+    tempo = 1;
+    await hover(p, billing, "Billing details filled", 1200);
+    tempo = 0.5;
     await choice(p, "commitment", "Committed Two Window", "Commitment");
     await choice(p, "window1", "Summer 2027", "Window 1");
     await choice(p, "window1Level", "Semi pro", "Window 1 level");
@@ -815,6 +831,8 @@ try {
     expect("the second payment date is not chosen yet (the player picks it)", !plan.second_due_picked_at);
     expect("the registration holds the throwaway address, not the lead's", mail?.toLowerCase() === PLAYER_EMAIL.toLowerCase() && mail?.toLowerCase() !== state.leadEmail.toLowerCase());
     expect("the plan has an invite link and a letter snapshot", !!plan.inv && !!plan.snap);
+    const bill = sql(`SELECT street, city, postcode, country FROM plan_billing WHERE submission_id = '${state.id}'`)[0] ?? {};
+    expect("the closer's Billing details are saved on the plan (plan_billing)", bill.street === BILLING.street && bill.city === BILLING.city && bill.postcode === BILLING.postcode && bill.country === PLAYER.countryCode, Object.keys(bill).filter(k => bill[k]).join(" "));
     await fresh("closer", `/closers/${enc(state.id)}`, async q => { expect("after a reload the registration still shows Awaiting payment", await shows(q, /Awaiting payment/)); });
   });
 
@@ -929,16 +947,23 @@ try {
     step(5, "Player", "Proof sent: invoice details, then CV and footage open at once");
     await tick(p, p.locator("input[name=sentTick]"), "I sent and agree"); await pause(800);
     await click(p, p.getByRole("button", { name: /I have paid|Send proof/i }), "I have paid");
-    await wait("send proof", async () => { await p.locator("input[name=street]").waitFor({ timeout: 45000 }); await settle(p, 800); });
+    await wait("send proof", async () => { await p.locator("input[name=confirm]").waitFor({ timeout: 45000 }); await settle(p, 800); });
     await hover(p, p.getByRole("heading", { name: /invoice details|Confirmed Payment Invoice/i }).first(), "Invoice screen", 1700);
-    await type(p, p.locator("input[name=street]"), "12 Demo Street", "Street");
-    await type(p, p.locator("input[name=city]"), "Limassol", "City");
-    await type(p, p.locator("input[name=postcode]"), "4815", "Postcode");
-    if (!(await value(p, "country"))) await choose(p, "country", "Cyprus", "Invoice country", true);
+    // Issue #686: every field is known (the closer's Billing details fill the address, "from your call"), so the screen opens on a short summary with the confirm box unticked.
+    const grid = p.locator('dl[aria-label="Your invoice details"]').first(), box = p.locator(".ds-summary-grid").filter({ has: grid }).first();
+    expect("the invoice screen opens on the short summary, not the full form", await grid.isVisible() && !(await p.locator("input[name=street]").count()));
+    expect("the summary shows the closer's address, tagged from your call", await grid.getByText(BILLING.street).first().isVisible() && await grid.getByText("from your call").first().isVisible());
+    expect("the confirm box is not ticked for the payer", !(await p.locator("input[name=confirm]").isChecked()));
+    await hoverIf(p, p.getByText(/^We filled in your details/).first(), "We filled in your details", 1200);
+    await hover(p, box, "Invoice summary", 1800);
+    await hoverIf(p, grid.getByText("from your call").first(), "From your call", 1400);
+    await hoverIf(p, box.getByRole("button", { name: /Edit/ }).first(), "Invoice Edit link", 900);
     await tick(p, p.locator("input[name=confirm]"), "Confirm invoice details");
     if (await p.locator("input[name=terms]").count()) await tick(p, p.locator("input[name=terms]"), "Terms of Service");
     await click(p, p.getByRole("button", { name: /Save my invoice details|Generate my invoice/i }), "Save invoice details");
-    await wait("invoice saved", async () => { await p.locator("input[name=street]").waitFor({ state: "detached", timeout: 45000 }); await settle(p, 1000); });
+    await wait("invoice saved", async () => { await p.locator("input[name=confirm]").waitFor({ state: "detached", timeout: 45000 }); await settle(p, 1000); });
+    const inv = sql(`SELECT street, city, postcode, country FROM invoice_details WHERE submission_id = '${state.id}'`)[0] ?? {};
+    expect("the invoice details hold the closer's Billing details", inv.street === BILLING.street && inv.city === BILLING.city && inv.postcode === BILLING.postcode && inv.country === PLAYER.countryCode, Object.keys(inv).filter(k => inv[k]).join(" "));
     // AC 4: the proof is in, the second date the player picked is on the plan, and the plan waits for the funds.
     const sent = planRow(), first = payments()[0], proofRow = sql(`SELECT seq, uploaded_at FROM plan_payments WHERE submission_id = '${state.id}' ORDER BY seq`);
     expect("the plan is Proof uploaded", sent.status === "proof_uploaded", sent.status);
@@ -1009,7 +1034,6 @@ try {
     await click(p, p.getByRole("button", { name: /Send to team/i }), "Send to team");
     await wait("cv sent", async () => { await p.getByText(/has been generated/).first().waitFor({ timeout: 90000 }); await settle(p, 800); });
     await hover(p, p.getByText(/has been generated/).first(), "CV generated", 2000);
-    await hoverIf(p, p.getByRole("button", { name: /Preview my CV/ }), "Preview my CV", 900);
     expect("the CV is For Review in the database", cvStatus() === "for_review", cvStatus());
     await fresh("player", "/player/home?step=cv", async q => { expect("after a reload the CV is still generated and with the team", await shows(q, /has been generated/)); });
   });
@@ -1086,7 +1110,6 @@ try {
     if (!(await yi.count())) await wait("step", () => go(p, "/player/home?step=onboarding"));
     await hover(p, p.getByText(/You're in,/i).first(), "You're in screen", 2200);
     await hoverIf(p, p.getByRole("heading", { name: /next 2 business days/i }), "Next 2 business days", 1800);
-    await hoverIf(p, p.getByRole("button", { name: /Highlight video.*Current step/ }), "Highlight video current", 1500);
   });
 
   // 9. CV Generator (#675, #653 to #655): the admin's generator link holds the player's answers, the CV is made in the browser (the page is the production website's, loaded to fill from the link and to export the PDF), uploaded, and sent to the player.
