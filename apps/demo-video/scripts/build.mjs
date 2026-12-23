@@ -8,7 +8,7 @@
  * - Brand palette: dark #091418 canvas with warm gold #C9A050 accents.
  * - Speed map: clicks and hovers at 1x, moves faster, typing and waits faster; each voiceover span slows smoothly (to 0.25x min)
  *   so no spoken sentence is ever cut.
- * - Overlays: the info card (sized to its content, centred at the very top), the 18-step stepper directly under it, burned-in captions (bottom-centre,
+ * - Overlays: the info card (sized to its content, centred at the very top), the 19-step stepper directly under it, burned-in captions (bottom-centre,
  *   below the frames). Screen text shows as captured, with no masks.
  * - Brisk markers (the closer form and the CV form, `brisk: true` in marks.json) get a shorter 1x window, so those forms move quickly.
  *

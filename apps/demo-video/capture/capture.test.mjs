@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { airwallexSandbox, majorOf, parseEnv, readSandboxCredentials } from "./airwallex.mjs";
-import { AIRWALLEX_DEMO_BASE, STAGING_ORIGIN, airwallexRefusal, classify, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, stagingRefusal } from "./guards.mjs";
+import { AIRWALLEX_DEMO_BASE, STAGING_ORIGIN, airwallexRefusal, classify, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, isTestAddress, stagingRefusal } from "./guards.mjs";
 import { cleanupSql, preexistingQueries, r2Prefixes, targetsOf } from "./teardown.mjs";
 
 test("only the staging portal origin passes", () => {
@@ -35,6 +35,11 @@ test("GHL sync must be off", () => {
   assert.match(ghlRefusal({ settingRows: [], apiSync: undefined }), /could not be read/);
 });
 
+test("only test players pass: @example.test or the owner's chpecson+ address", () => {
+  for (const ok of ["demo-player-1a2b@example.test", "Demo-Player-202612060114@EXAMPLE.TEST", "chpecson+demo_player3@gmail.com", "chpecson+fxp-player@gmail.com"]) assert.equal(isTestAddress(ok), true, ok);
+  for (const no of ["player@gmail.com", "chpecson@gmail.com", "someone+chpecson@gmail.com", "x@example.test.evil.com", "x@sub.example.test", "", undefined, null]) assert.equal(isTestAddress(no), false, String(no));
+});
+
 test("the reader refuses anything that writes", () => {
   assert.equal(isReadOnlySql("SELECT 1"), true);
   assert.equal(isReadOnlySql("SELECT 'DELETE' AS x"), true);
@@ -54,7 +59,10 @@ test("the allow-list excuses only listed responses, and a console echo of one", 
   // A save the server answered before the page reloaded is excused for the few forms that reload or navigate on success, and only for them.
   assert.equal(classify({ network: ["POST /api/player/payment/proof answered 200 then net::ERR_ABORTED", "POST /api/player/invoice-details answered 201 then net::ERR_ABORTED", "POST /api/player/tasks answered 200 then net::ERR_ABORTED", "POST /api/player/cv/decision answered 200 then net::ERR_ABORTED", "POST /api/notifications/read answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
   assert.equal(classify({ network: ["POST /api/player/payment/proof failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
+  assert.equal(classify({ network: ["POST /api/player/opportunities/requests answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
   assert.equal(classify({ network: ["POST /api/opportunities/requests answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
+  assert.equal(classify({ network: ["POST /api/videos/5403a937-16fb/assign answered 200 then net::ERR_ABORTED", "PUT /api/videos/5403a937-16fb/items/ig_reel answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
+  assert.equal(classify({ network: ["PUT /api/videos/5403a937-16fb/items/ig_reel answered 500 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
 });
 
 const COLUMNS = [{ t: "onboarding_submissions", c: "id" }, { t: "payment_plans", c: "submission_id" }, { t: "payments", c: "submission_id" }, { t: "player_contacts", c: "contact_id" }, { t: "account", c: "id" },
@@ -113,7 +121,7 @@ test("Airwallex: login, then a settled EUR deposit with the plan's reference", a
     seen.push({ url, method: init.method, headers: init.headers, body: init.body });
     if (url.endsWith("/authentication/login")) return Response.json({ token: "t0" });
     if (url.endsWith("/simulation/deposit/create")) return Response.json({ id: "dep_1", status: "settled" });
-    return Response.json({ id: "dep_1", status: "SETTLED", currency: "EUR", amount: 1600, statement_reference: "FXP-ABC123" });
+    return Response.json({ id: "dep_1", status: "PENDING", currency: "EUR", amount: 1600, reference: "FXP-ABC123" });
   };
   const api = airwallexSandbox({ clientId: "c", apiKey: "k", fetchImpl });
   const made = await api.simulateDeposit({ globalAccountId: "ga_1", amountMinor: 160000, reference: "FXP-ABC123", payerName: "Demo Payer" });
@@ -121,7 +129,7 @@ test("Airwallex: login, then a settled EUR deposit with the plan's reference", a
   const call = seen.find(entry => entry.url.endsWith("/simulation/deposit/create"));
   assert.ok(call.url.startsWith(`${AIRWALLEX_DEMO_BASE}/`));
   assert.equal(call.headers.authorization, "Bearer t0");
-  assert.deepEqual(JSON.parse(call.body), { global_account_id: "ga_1", amount: 1600, payer_name: "Demo Payer", statement_reference: "FXP-ABC123", description: "FXP-ABC123", next_status: "SETTLED" });
+  assert.deepEqual(JSON.parse(call.body), { global_account_id: "ga_1", amount: 1600, payer_name: "Demo Payer", reference: "FXP-ABC123", status: "SETTLED" });
   assert.equal((await api.readDeposit("dep_1")).reference.includes("FXP-ABC123"), true);
 });
 
@@ -134,8 +142,8 @@ test("script.md: every [[anchor]] is a label the capture records, and every step
   const missing = anchors.filter(label => !source.includes(`"${label}"`) && !source.includes(`\`${label}\``) && !dynamic.some(rule => rule.test(label)));
   assert.deepEqual(missing, []);
   const rows = [...body.matchAll(/^\| (\d+) ([^|]+?) \|/gm)].map(match => [Number(match[1]), match[2]]);
-  const labels = Object.fromEntries([...source.matchAll(/(\d+): "([^"]+)"/g)].filter(match => Number(match[1]) <= 18).map(match => [Number(match[1]), match[2]]));
-  assert.equal(rows.length, 18);
+  const labels = Object.fromEntries([...source.matchAll(/(\d+): "([^"]+)"/g)].filter(match => Number(match[1]) <= 19).map(match => [Number(match[1]), match[2]]));
+  assert.equal(rows.length, 19);
   for (const [n, label] of rows) assert.equal(labels[n], label, `step ${n}`);
 });
 

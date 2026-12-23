@@ -2,11 +2,12 @@
  * The Airwallex Sandbox (demo API) client of the capture (issue #682, decisions 9, 10 and 14). It only ever talks to https://api-demo.airwallex.com and simulates a deposit into the
  * EUR global account, so the real `deposit.settled` webhook reaches staging.
  *
- * Endpoint (Airwallex API reference, checked 20 Dec 2026, https://www.airwallex.com/docs/api/simulation/deposits):
+ * Endpoint (Airwallex API reference, checked 23 Dec 2026, https://www.airwallex.com/docs/api/simulation/deposits):
  * - POST /api/v1/authentication/login with `x-client-id` and `x-api-key`: `{ token }`, a bearer token for 30 minutes.
  * - GET  /api/v1/global_accounts: the account's global accounts (`id`, `currency`, `status`, `account_number` or `iban`).
- * - POST /api/v1/simulation/deposit/create: `global_account_id`, `amount` (major units), `payer_name`, `statement_reference`, `description`, `next_status` (SETTLED by default).
- *   The reference the bank statement carries is `statement_reference`; it is also sent as `description`, which the portal reads as well (the portal joins both, and one FXP reference stays one).
+ * - POST /api/v1/simulation/deposit/create: `global_account_id`, `amount` (major units), `payer_name`, `reference`, `status` (the target status, SETTLED by default). It answers PENDING and
+ *   settles on its own a moment later, which sends `deposit.settled`. The deposit's `reference` (what GET /api/v1/deposits/{id} and the portal read) is the request's `reference`: without one
+ *   the sandbox writes "test" (seen on staging, 23 Dec 2026). `statement_ref` must be unique per deposit, so it is not sent (both payments carry the plan's one reference).
  * - GET  /api/v1/deposits/{id}: read back, to prove which reference the sandbox kept (status and reference only are logged).
  *
  * The credentials come from the file AIRWALLEX_SANDBOX_ENV_FILE names (`AIRWALLEX_SANDBOX_CLIENT_ID`, `AIRWALLEX_SANDBOX_API_KEY`). They are read inside this process, never printed,
@@ -71,9 +72,9 @@ export function airwallexSandbox({ clientId, apiKey, base = AIRWALLEX_DEMO_BASE,
         id: item.id, status: item.status, number: compact(item.iban ?? item.account_number ?? item.account?.iban ?? ""),
       }));
     },
-    /** Simulates a settled deposit: the money is "sent" to the EUR global account with the plan's payment reference. Answers { id, status }. */
+    /** Simulates a deposit that settles on its own: the money is "sent" to the EUR global account with the plan's payment reference. Answers { id, status }. */
     async simulateDeposit({ globalAccountId, amountMinor, reference, payerName }) {
-      const body = { global_account_id: globalAccountId, amount: majorOf(amountMinor), payer_name: payerName, statement_reference: reference, description: reference, next_status: "SETTLED" };
+      const body = { global_account_id: globalAccountId, amount: majorOf(amountMinor), payer_name: payerName, reference, status: "SETTLED" };
       const response = await call("/api/v1/simulation/deposit/create", { method: "POST", body: JSON.stringify(body) });
       if (!response.ok) throw fail("deposit simulation", response);
       const made = await response.json();
