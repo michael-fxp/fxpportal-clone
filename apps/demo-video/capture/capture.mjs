@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { airwallexSandbox, compact, parseEnv, readSandboxCredentials } from "./airwallex.mjs";
 import { GENERATOR_ORIGIN, STAGING_ORIGIN, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, isTestAddress, makeLog, stagingRefusal } from "./guards.mjs";
+import { pdfContentDigest } from "./pdf.mjs";
 import { makeSamples } from "./samples.mjs";
 import { PHOTO_KEY, SAFE_ID, STAGING_BUCKET, STAGING_DB, COLUMNS_SQL, preexistingQueries, r2Prefixes, targetsOf, teardown } from "./teardown.mjs";
 
@@ -130,8 +131,8 @@ if (RESUME && fs.existsSync(PARTIAL)) {
   if (cp) { for (const k of Object.keys(rec)) rec[k] = (prev[k] ?? []).slice(0, cp.lengths[k] ?? 0); segBaseMs = cp.segBaseMs; segCount = cp.segCount; if (rec.steps.at(-1)) rec.steps.at(-1).tEnd = null; }
   else { for (const k of Object.keys(rec)) rec[k] = prev[k] ?? []; segBaseMs = prev.durationMs ?? 0; segCount = rec.segments.length; }
 }
-// Footage is encoded into WORK_DIR/assets; only a whole run that passed copies it into assets/ (with marks.json), so a failed run or a rehearsal never touches the film.
-const SEG_ROOT = WORK, isSegment = f => /^seg-\d+\.mp4$/.test(f);
+// Footage is encoded into WORK_DIR/assets (a rehearsal: WORK_DIR/rehearse/assets, so it keeps a failed film run's footage for its resume); only a whole run that passed copies it into assets/ (with marks.json).
+const SEG_ROOT = process.env.REHEARSE ? path.join(WORK, "rehearse") : WORK, isSegment = f => /^seg-\d+\.mp4$/.test(f);
 fs.mkdirSync(path.join(SEG_ROOT, "assets"), { recursive: true });
 for (const f of fs.readdirSync(path.join(SEG_ROOT, "assets")).filter(isSegment)) if (Number(f.match(/\d+/)[0]) > segCount) fs.rmSync(path.join(SEG_ROOT, "assets", f));
 function publishFootage() {
@@ -1222,8 +1223,8 @@ try {
     await hoverIf(a, a.getByText(/make the About me shorter/).first(), "The player's note", 1600);
     const url = await generatorUrl(a), file = path.join(CV_DIR, "cv-2.pdf");
     await exportCv(a, url, file, reviseCv);
-    const digest = f => crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex");
-    expect("the revised PDF is not the first PDF", digest(file) !== digest(path.join(CV_DIR, "cv-1.pdf")));
+    const digest = f => pdfContentDigest(fs.readFileSync(f));
+    expect("the revised PDF's content is not the first PDF's", digest(file) !== digest(path.join(CV_DIR, "cv-1.pdf")));
     await focus(a, portal(new URL(a.url()).pathname, `CV Review · ${NAME()}`));
     await uploadCv(a, file, "Upload the revised PDF");
     expect("the player got the revised-CV notice", notices("cv_revised") === 1, `${notices("cv_revised")} notices`);

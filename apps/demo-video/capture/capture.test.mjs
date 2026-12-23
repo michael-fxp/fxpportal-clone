@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { airwallexSandbox, majorOf, parseEnv, readSandboxCredentials } from "./airwallex.mjs";
 import { AIRWALLEX_DEMO_BASE, STAGING_ORIGIN, airwallexRefusal, classify, generatorLeaks, ghlRefusal, healthRefusal, isReadOnlySql, isTestAddress, stagingRefusal } from "./guards.mjs";
+import { pdfContentDigest } from "./pdf.mjs";
 import { cleanupSql, preexistingQueries, r2Prefixes, targetsOf } from "./teardown.mjs";
 
 test("only the staging portal origin passes", () => {
@@ -171,4 +172,10 @@ test("script.md: a [[marker]] only opens a voice part (after the step's cell or 
   const inline = [...script.matchAll(/\[\[/g)].filter(m => !/(\| |\/\/ )$/.test(script.slice(Math.max(0, m.index - 3), m.index)));
   assert.ok(/\[\[/.test(script), "the table has markers");
   assert.deepEqual(inline.map(m => script.slice(m.index, m.index + 40)), []);
+});
+
+test("two exports of the same CV hash the same; a changed CV does not", () => {
+  const pdf = (body, date, id) => `%PDF-1.3\n${body}\n/CreationDate (D:${date}+08'00')\n/ID [ <${id}> <${id}> ]\n%%EOF`;
+  assert.equal(pdfContentDigest(pdf("About me: long", "20261223101500", "aa11")), pdfContentDigest(pdf("About me: long", "20261223113000", "bb22")));
+  assert.notEqual(pdfContentDigest(pdf("About me: long", "20261223101500", "aa11")), pdfContentDigest(pdf("About me: short", "20261223101500", "aa11")));
 });
