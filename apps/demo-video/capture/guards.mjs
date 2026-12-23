@@ -64,8 +64,9 @@ export const ALLOWED_RESPONSES = [
 /** Failed requests the browser reports without a status. */
 export const ALLOWED_FAILURES = [
   { text: /^GET \/api\/notifications(\?|\s).*(ERR_ABORTED|aborted)/i, reason: "the bell's poll is cancelled when a page navigates away" },
-  { text: /^(POST|PUT) \/api\/(player\/(payment\/proof|invoice-details|tasks|cv\/decision|video\/(decision|youtube)|shortlist|settle-date|opportunities\/requests)|notifications\/read) answered 2\d\d then net::ERR_ABORTED$/, reason: "the page reloads its data (`location.reload()` or a refresh after `response.ok`) as soon as the server has answered OK, before it reads the body, so the browser reports the finished POST as cancelled; the step's database check proves the save" },
+  { text: /^(POST|PUT) \/api\/(player\/[\w/-]+|notifications\/read) answered 2\d\d then net::ERR_ABORTED$/, reason: "a player write (`/api/player/…`) or the bell's read: the page reloads its data (`location.reload()` or a refresh after `response.ok`) as soon as the server has answered OK, before it reads the body, so the browser reports the finished POST as cancelled; the step's database check proves the save" },
   { text: /^(POST|PUT|DELETE) \/api\/videos\/[\w-]+\/(items\/[\w-]+|[\w-]+) answered 2\d\d then net::ERR_ABORTED$/, reason: "the video boards (Videos, the Editor's Task Board) reload the card as soon as a save (assign, start, a deliverable, final check) answers OK, before the body is read; the step's database check proves the save" },
+  { text: /^PATCH \/api\/opportunity-requests\/[\w-]+ answered 2\d\d then net::ERR_ABORTED$/, reason: "the staff's request status (Sent to club on /opportunities) refreshes the page as soon as the PATCH answers OK, before the body is read; the step's database check (`opportunity_requests.status`) proves the save" },
   { text: /^GET \S+ failed net::ERR_ABORTED$/, reason: "the browser cancels a GET the page no longer needs (a fetch aborted when a modal closes or the page navigates away); a cancelled POST, PUT or PATCH is never allowed" },
 ];
 /** Console errors that are the browser's own notice for an allowed response above. */

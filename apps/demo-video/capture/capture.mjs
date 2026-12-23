@@ -1447,8 +1447,9 @@ try {
     await click(p, tile, "Play the final video");
     marker("hover", "Final video plays"); beat(true); await pause(4500); beat(false);
     if (await p.getByRole("dialog").count()) { await p.keyboard.press("Escape"); await pause(600); }
-    await hover(p, p.getByRole("heading", { name: "Your review" }).first(), "Your review", 1400);
+    // A resume after the approval (the video is done and "You are live to clubs" was shown) has no review left to film.
     if (videoStatus() === "player_review") {
+      await hover(p, p.getByRole("heading", { name: "Your review" }).first(), "Your review", 1400);
       await click(p, p.getByRole("button", { name: "Approve video" }), "Approve video");
       marker("hover", "Video approved");
       state.youAreLive = await liveScreen(p) ? "shown" : "not shown after the approval"; save();

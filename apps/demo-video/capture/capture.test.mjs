@@ -57,8 +57,13 @@ test("the allow-list excuses only listed responses, and a console echo of one", 
   assert.deepEqual(bad.unexpected.pageErrors, ["[p] boom"]);
   assert.equal(classify({ network: ["POST /api/opportunities/requests failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
   // A save the server answered before the page reloaded is excused for the few forms that reload or navigate on success, and only for them.
-  assert.equal(classify({ network: ["POST /api/player/payment/proof answered 200 then net::ERR_ABORTED", "POST /api/player/invoice-details answered 201 then net::ERR_ABORTED", "POST /api/player/tasks answered 200 then net::ERR_ABORTED", "POST /api/player/cv/decision answered 200 then net::ERR_ABORTED", "POST /api/notifications/read answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
+  assert.equal(classify({ network: ["POST /api/player/payment/proof answered 200 then net::ERR_ABORTED", "POST /api/player/invoice-details answered 201 then net::ERR_ABORTED", "POST /api/player/tasks answered 200 then net::ERR_ABORTED", "POST /api/player/cv/decision answered 200 then net::ERR_ABORTED", "POST /api/player/cv/answers/submit answered 200 then net::ERR_ABORTED", "POST /api/player/video answered 200 then net::ERR_ABORTED", "POST /api/notifications/read answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
   assert.equal(classify({ network: ["POST /api/player/payment/proof failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
+  assert.equal(classify({ network: ["POST /api/player/cv/answers/submit answered 500 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
+  assert.equal(classify({ network: ["POST /api/player/video failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
+  assert.equal(classify({ network: ["PATCH /api/opportunity-requests/70cc64d7-2cd7 answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
+  assert.equal(classify({ network: ["PATCH /api/opportunity-requests/70cc64d7-2cd7 failed net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
+  assert.equal(classify({ network: ["PATCH /api/player/video answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
   assert.equal(classify({ network: ["POST /api/player/opportunities/requests answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
   assert.equal(classify({ network: ["POST /api/opportunities/requests answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, false);
   assert.equal(classify({ network: ["POST /api/videos/5403a937-16fb/assign answered 200 then net::ERR_ABORTED", "PUT /api/videos/5403a937-16fb/items/ig_reel answered 200 then net::ERR_ABORTED"], console: [], pageErrors: [] }).clean, true);
