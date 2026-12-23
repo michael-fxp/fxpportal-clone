@@ -43,7 +43,7 @@ test("only test players pass: @example.test or the owner's chpecson+ address", (
 test("the reader refuses anything that writes", () => {
   assert.equal(isReadOnlySql("SELECT 1"), true);
   assert.equal(isReadOnlySql("SELECT 'DELETE' AS x"), true);
-  for (const sql of ["DELETE FROM account", "SELECT 1; DELETE FROM account", "UPDATE x SET y = 1", "INSERT INTO t VALUES (1)", "WITH a AS (SELECT 1) DELETE FROM t"]) assert.equal(isReadOnlySql(sql), false, sql);
+  for (const sql of ["DELETE FROM account", "SELECT 1; DELETE FROM account", "UPDATE x SET y = 1", "INSERT INTO t VALUES (1)", "WITH a AS (SELECT 1) DELETE FROM t", "PRAGMA foreign_keys = OFF", "PRAGMA journal_mode"]) assert.equal(isReadOnlySql(sql), false, sql);
 });
 
 test("the allow-list excuses only listed responses, and a console echo of one", () => {
@@ -76,7 +76,7 @@ const FKS = [{ t: "payment_plans", c: "submission_id", r: "onboarding_submission
   { t: "credential", c: "userId", r: "account", rc: "id" }, { t: "payments", c: "payment_id", r: "payments", rc: "id" }];
 
 test("teardown SQL deletes children before parents, accounts last, and only by the run's ids", () => {
-  const targets = targetsOf({ submissions: ["sub-1"], contacts: ["contact-1abcdefgh"], accounts: ["acct-1"], extra: ["dep-1"] });
+  const targets = targetsOf({ submissions: ["sub-1-0000000000"], contacts: ["contact-1abcdefgh"], accounts: ["acct-1-000000000"], extra: ["dep-1-0000000000"] });
   const sql = cleanupSql(COLUMNS, FKS, targets, ["player_contacts"]);
   const lines = sql.trim().split(";\n").map(line => line.replace(/;$/, ""));
   const at = table => lines.findIndex(line => line.startsWith(`DELETE FROM "${table}" `));
@@ -84,14 +84,14 @@ test("teardown SQL deletes children before parents, accounts last, and only by t
   assert.ok(at("payment_plans") < at("onboarding_submissions"));
   assert.ok(at("credential") < at("account"));
   assert.equal(lines.at(-1).startsWith('DELETE FROM "account"'), true);
-  assert.ok(lines.every(line => line.includes("'sub-1'") || line.includes("'acct-1'") || line.includes("'contact-1abcdefgh'") || line.includes("IN (SELECT")), "every statement names a run id or a parent row");
+  assert.ok(lines.every(line => line.includes("'sub-1-0000000000'") || line.includes("'acct-1-000000000'") || line.includes("'contact-1abcdefgh'") || line.includes("IN (SELECT")), "every statement names a run id or a parent row");
   assert.equal(at("player_contacts"), -1, "a protected table is not deleted from");
   assert.ok(lines.find(line => line.startsWith('DELETE FROM "audit_events"')).includes("LIKE"), "audit rows are found by the ids in their metadata, not by actor");
   assert.ok(lines.find(line => line.startsWith('DELETE FROM "letter_files"')).includes("LIKE"), "key columns match by id text");
 });
 
 test("an id that is not id-shaped is never a target, and an empty run tears nothing down", () => {
-  assert.deepEqual(targetsOf({ submissions: ["ok-1", "x'; DROP TABLE account;--", "", 5] }).submissions, ["ok-1"]);
+  assert.deepEqual(targetsOf({ submissions: ["ok-1-00000000000", "x'; DROP TABLE account;--", "", 5, "short-1"] }).submissions, ["ok-1-00000000000"]);
   assert.throws(() => cleanupSql(COLUMNS, FKS, targetsOf({})), /no targets/);
 });
 
@@ -110,7 +110,10 @@ test("R2 folders belong to the run's ids only", () => {
 test("Airwallex: credentials are read from the file and never named in an error", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aw-"));
   const file = path.join(dir, "aw.env");
-  fs.writeFileSync(file, "AIRWALLEX_SANDBOX_CLIENT_ID=client\nexport AIRWALLEX_SANDBOX_API_KEY='secret-key'\n");
+  fs.writeFileSync(file, "AIRWALLEX_SANDBOX_CLIENT_ID=client\nexport AIRWALLEX_SANDBOX_API_KEY='secret-key'\n", { mode: 0o600 });
+  fs.chmodSync(file, 0o644);
+  assert.throws(() => readSandboxCredentials(file), /chmod 600/);
+  fs.chmodSync(file, 0o600);
   assert.deepEqual(readSandboxCredentials(file), { clientId: "client", apiKey: "secret-key" });
   fs.writeFileSync(file, "AIRWALLEX_SANDBOX_CLIENT_ID=client\n");
   assert.throws(() => readSandboxCredentials(file), error => /AIRWALLEX_SANDBOX_API_KEY/.test(error.message) && !/client/.test(error.message.replace(file, "")));

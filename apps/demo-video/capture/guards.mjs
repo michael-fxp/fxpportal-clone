@@ -48,10 +48,10 @@ export function ghlRefusal({ settingRows, apiSync }) {
 export const GENERATOR_ANALYTICS = /^\/(\.well-known\/shopify\/monorail\/|api\/event\/collect$)/;
 export const generatorLeaks = named => named.filter(x => !(x.host === new URL(GENERATOR_ORIGIN).host && x.method === "POST" && GENERATOR_ANALYTICS.test(x.path)));
 
-/** The only SQL the capture's reader may run: one SELECT (or WITH or PRAGMA), nothing that writes. */
+/** The only SQL the capture's reader may run: one SELECT (or WITH), nothing that writes. A PRAGMA can set a value, so it is refused; the schema is read through the `pragma_*()` functions inside a SELECT. */
 /** A test player's address: a throwaway @example.test one, or the owner's chpecson+<label>@gmail.com. The film never shows or touches any other. */
 export const isTestAddress = email => /^[^@\s]+@example\.test$/i.test(email ?? "") || /^chpecson\+[\w.-]+@gmail\.com$/i.test(email ?? "");
-export const isReadOnlySql = sql => /^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql) && !/;\s*\S/.test(sql) && !/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|ATTACH)\b/i.test(sql.replace(/'[^']*'/g, "''"));
+export const isReadOnlySql = sql => /^\s*(SELECT|WITH)\b/i.test(sql) && !/;\s*\S/.test(sql) && !/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER|CREATE|ATTACH)\b/i.test(sql.replace(/'[^']*'/g, "''"));
 
 /**
  * Responses (status >= 400) a run may see on the portal. Each entry says why. Anything else fails the step.

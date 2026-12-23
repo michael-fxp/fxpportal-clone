@@ -31,6 +31,7 @@ export function readSandboxCredentials(file = process.env.AIRWALLEX_SANDBOX_ENV_
   if (!file) throw new Error("AIRWALLEX_SANDBOX_ENV_FILE is required: the env file with the Airwallex Sandbox Client ID and API key (step 0 of issue #682).");
   const path = file.replace(/^~/, os.homedir());
   if (!fs.existsSync(path)) throw new Error(`${path} does not exist: run step 0 of issue #682 (create the Airwallex Sandbox API key) first.`);
+  if (fs.statSync(path).mode & 0o077) throw new Error(`${path} can be read by other users: chmod 600 it first.`);
   const env = parseEnv(fs.readFileSync(path, "utf8"));
   for (const key of SANDBOX_KEYS) if (!env[key]) throw new Error(`${path} has no ${key}.`);
   return { clientId: env.AIRWALLEX_SANDBOX_CLIENT_ID, apiKey: env.AIRWALLEX_SANDBOX_API_KEY, ...(env[GLOBAL_ACCOUNT_KEY] ? { globalAccountId: env[GLOBAL_ACCOUNT_KEY] } : {}) };

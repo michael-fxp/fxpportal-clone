@@ -4,15 +4,16 @@
  *
  * How it stays exact:
  * - the targets are ids the run itself wrote to its state file (submission, contact, plan, deposits, events, the throwaway player account, the opportunity), never a pattern over other data;
- * - the real GHL lead's contact ID is a target too, so the tables that already held a row for it before the run (`protectedTables`, found by `preexistingTables` before the first mutation)
- *   are left alone;
+ * - the lead's GHL contact ID is not a target: the tables that held a row for it before the run (`protectedTables`, found before the first mutation) are left alone, and after the
+ *   teardown the capture checks that no other table names it;
  * - the SQL is built from the database's own schema (every id-like column and every foreign key), children first, as .agent/skills/fxp-epic-657-verify/cleanup.mjs does.
  * Staging only: the database is portal-db-staging with `--env staging`, the bucket is portal-files-staging.
  */
 
 export const STAGING_DB = "portal-db-staging";
 export const STAGING_BUCKET = "portal-files-staging";
-export const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+/** An id the teardown may match: id characters only, and at least 16 of them, because key columns and `notifications.href` match it as a substring (UUIDs, GHL contact ids, `skipped-…`). */
+export const SAFE_ID = /^[A-Za-z0-9_-]{16,64}$/;
 const ID_COLUMN = /(id|_by)$/i, KEY_COLUMN = /key$/i; // case-blind, as the LIKE that picks them (`credential.userId`)
 const safe = name => /^[A-Za-z0-9_]+$/.test(name);
 const list = ids => ids.map(id => `'${String(id).replace(/'/g, "''")}'`).join(",");

@@ -77,7 +77,7 @@ The capture drives the staging portal with one headless Chromium-family profile 
    - `capture/samples.mjs` makes two photos, two 65-second clips and the editor's 20-second final MP4 in `WORK_DIR` at run time. The CV Generator PDFs are made in the browser and kept in `WORK_DIR/cv`. The CapCut item is a made-up `example.test` link.
    - The mail builder `capture/mail-builder.ts` is copied to `apps/portal/scripts/.demo-mails.tmp.ts` for a moment (the portal's `@/` imports resolve only there) and deleted at once.
    - The filming guide: the capture sets Settings > Payment settings > "Filming guide video" through the admin's own API and puts the old value back in the teardown.
-   - The CV Generator page (`futxperform.com/pages/admin-cv-generator-2026?cv=…`) is the production website's. The capture loads it to fill from the link and to export the PDF in the browser, and checks that the page sent no request body holding the player's name. The link itself carries the player's CV answers in the query string, so loading the page sends them to that website once, as the admin's own click on Open does.
+   - The CV Generator page (`futxperform.com/pages/admin-cv-generator-2026?cv=…`) is the production website's. The capture loads it to fill from the link and to export the PDF in the browser, and checks every request of that tab for the player's name (only the store's own analytics may hold it, see below). The link itself carries the player's CV answers in the query string, so loading the page sends them to that website once, as the admin's own click on Open does.
 
 ### What it checks (AC 7)
 
@@ -96,7 +96,7 @@ Requests to other hosts (the CV Generator page, the local mail view) are not the
 
 ### Teardown (AC 7)
 
-At the end of a whole run (or with `CLEANUP=1`) `teardown.mjs` removes what the run made and nothing else. Its targets are the ids the run wrote to `state.json` (the registration, the plan, the throwaway player account, the Airwallex deposits, the opportunity), never a pattern. The SQL comes from the database's own schema (every id-like column and every foreign key), children first, the account last. The lead's contact ID is a target too, but the tables that already held a row for it before the run (found before the first write) are left alone. The R2 folders of the run's ids in `portal-files-staging` are emptied, the filming guide setting is put back, and the staff accounts stay. It then checks that no row names the run's ids and no R2 object is left.
+At the end of a whole run (or with `CLEANUP=1`) `teardown.mjs` removes what the run made and nothing else. Its targets are the ids the run wrote to `state.json` (the registration, the plan, the throwaway player account, the Airwallex deposits, the opportunity), never a pattern. The SQL comes from the database's own schema (every id-like column and every foreign key), children first, the account last. The lead's GHL contact ID is not a target: the tables that already held a row for it before the run (found before the first write) are left alone, and after the teardown the capture checks that no other table names it. Rows keyed by something else (an email, a rate-limit bucket) are not looked at. The R2 folders of the run's ids in `portal-files-staging` are emptied, the filming guide setting is put back, and the staff accounts stay. It then checks that no row names the run's ids and no R2 object is left.
 
 ## Phase B: compose, narrate, render
 

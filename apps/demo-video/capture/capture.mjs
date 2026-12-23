@@ -1,5 +1,5 @@
 /**
- * Phase A: capture the whole player lifecycle on STAGING (issue #682, portal 0.212.0) and check it end to end: a real GHL lead found and prefilled by the closer, a split EUR plan, the
+ * Phase A: capture the whole player lifecycle on STAGING (issue #682, portal 0.224.0) and check it end to end: a test lead in GHL found and prefilled by the closer, a split EUR plan, the
  * Payment wizard and its proof, the portal CV form, two Airwallex Sandbox deposit simulations (Payment 1 and Payment 2) that reach staging as real `deposit.settled` webhooks, the live CV
  * Generator with a change request and the bell, the video edit, the shortlist and balance lock, and the opportunity request through Stage 2 (see ../README.md, Phase A).
  *
@@ -11,12 +11,12 @@
  * on, a missing shortlist_v1 or payment_flow_v2 setting, and (for the Airwallex phases) a missing sandbox key file. At the end it tears down everything the run made (teardown.mjs).
  *
  * Off camera: staff sign-in (auth API), the letter PDF download, the email frames (the portal's own templates, built by a temporary script), the Airwallex calls, the reload checks.
- * On screen: every page shows as the portal renders it, with no masks, blurs or redactions (owner decision, issues #460 and #682): the real lead's details show. Only the Next.js dev overlay is hidden.
+ * On screen: every page shows as the portal renders it, with no masks, blurs or redactions (owner decision, issues #460 and #682): the test lead's details show; only test players appear. Only the Next.js dev overlay is hidden.
  *
  * Phases (each a checkpoint): see PHASES below. RESUME=1 FROM=<phase> rolls the recording back to that phase's start and records it again (state.json and marks-partial.json in WORK_DIR).
  * CLEANUP=1 runs no phase and only tears down what state.json says the run made.
  *
- *   STAFF_ENV=~/.config/fxp/staging-demo.env AIRWALLEX_SANDBOX_ENV_FILE=… LEAD_QUERY="<name of a GHL lead>" CLOSER_EMAIL=… ADMIN_EMAIL=… EDITOR_EMAIL=… node capture/capture.mjs
+ *   STAFF_ENV=~/.config/fxp/staging-demo.env AIRWALLEX_SANDBOX_ENV_FILE=… LEAD_QUERY="<name of a test lead in GHL>" CLOSER_EMAIL=… ADMIN_EMAIL=… EDITOR_EMAIL=… node capture/capture.mjs
  */
 import { execFileSync, execSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -42,7 +42,7 @@ const refuse = why => { console.error(`REFUSED: ${why}`); process.exit(2); };
 
 // ---------- Guard 1 (AC 1): staging only, before anything is read, started or written ----------
 { const why = stagingRefusal(B); if (why) refuse(why); }
-// The player's address is a throwaway @example.test one (decision 3): the real lead's email never receives mail. If staging's mail guard breaks the flow for it, the run says so and the owner's
+// The player's address is a throwaway @example.test one (decision 3): the lead's own email never receives mail. If staging's mail guard breaks the flow for it, the run says so and the owner's
 // test address is used instead (PLAYER_EMAIL=chpecson+demo_player<n>@gmail.com, never the lead's).
 const resumedEmail = (process.env.RESUME || process.env.CLEANUP) && fs.existsSync(path.join(process.env.WORK_DIR ?? "/tmp/demo", "state.json")) ? JSON.parse(fs.readFileSync(path.join(process.env.WORK_DIR ?? "/tmp/demo", "state.json"), "utf8")).playerEmail : "";
 const PLAYER_EMAIL = process.env.PLAYER_EMAIL ?? (resumedEmail || `demo-player-${crypto.randomBytes(4).toString("hex")}@example.test`);
@@ -446,13 +446,13 @@ function settingsGuard() {
 }
 /** The lead the closer finds: searched read-only through the portal's own suggest route, as the closer. Never written to. */
 async function findLead() {
-  if (!LEAD_QUERY) throw new Error("LEAD_QUERY is required: the name (or part of it) of a real GHL lead to search on staging.");
+  if (!LEAD_QUERY) throw new Error("LEAD_QUERY is required: the name (or part of it) of a test lead in GHL (@example.test or chpecson+…) to search on staging.");
   const r = await ctx.closer.request.get(`${B}/api/onboarding/contacts/suggest?q=${encodeURIComponent(LEAD_QUERY)}`, { headers: GET_H });
   if (!r.ok()) throw new Error(`lead search answered ${r.status()}`);
   const body = await r.json(), list = body.contacts ?? body.matches ?? body.results ?? (Array.isArray(body) ? body : []);
   if (!list.length) throw new Error(`the GHL lead search found nobody for "${LEAD_QUERY}"`);
-  // Test players only: the film never shows or touches a real lead.
-  if (!isTestAddress(list[0].email)) throw new Error(`the first match for "${LEAD_QUERY}" is not a test lead (@example.test or chpecson+…): pick a LEAD_QUERY that finds one`);
+  // Test players only: the film shows the whole match list, so every match must be a test lead, not only the one picked.
+  if (!list.every(match => isTestAddress(match.email))) throw new Error(`a match for "${LEAD_QUERY}" is not a test lead (@example.test or chpecson+…): pick a LEAD_QUERY that finds test leads only`);
   return list[0];
 }
 /** The tables (named in `queries`, see teardown.mjs) that hold a row: 5 counts in one SELECT (D1 refuses more than 5 compound terms), not one wrangler call each. */
@@ -562,14 +562,17 @@ async function runTeardown() {
   const plans = state.id ? sql(`SELECT invite_id AS a, parent_invite_id AS b FROM payment_plans WHERE submission_id = '${state.id}'`).flatMap(r => [r.a, r.b]) : [];
   const targets = targetsOf({ submissions: [state.id], contacts: [state.contactId], accounts, extra: [...plans, ...state.depositIds, state.opportunityId].filter(Boolean) });
   const result = await teardown({ read: sql, write: d1Write, r2Clear }, targets, state.protectedTables);
-  // Nothing of the run is left: no row names its ids, the account is gone, the R2 folders are empty. The real lead's other rows (protected tables) are not looked at.
+  // Nothing of the run is left: no row names its ids, the account is gone, the R2 folders are empty. The lead's rows that existed before the run (protected tables) are not looked at.
   const columns = sql(COLUMNS_SQL), own = [targets.submissions, targets.accounts, targets.extra].flat(), left = [];
   left.push(...tablesHolding(preexistingQueries(columns, own)));
   left.push(...tablesHolding(preexistingQueries(columns, [...targets.contacts, state.leadId].filter(Boolean))).filter(table => !state.protectedTables.includes(table)).map(table => `${table} (lead)`));
   if (targets.accounts.length && sql(`SELECT count(*) AS n FROM account WHERE id IN (${targets.accounts.map(id => `'${id}'`).join(",")})`)[0].n > 0) left.push("account");
   const again = await r2Clear(r2Prefixes(targets));
   if (left.length || again) throw new Error(`the teardown left ${[...new Set(left)].join(", ") || "no rows"} and ${again} R2 object(s)`);
-  return { ...result, leftRows: 0, leftObjects: 0, filmingGuideRestored: !("guideBefore" in state) || setting("filming_guide_video_url") === (state.guideBefore ?? null) || setting("filming_guide_video_url") == null };
+  // The filming guide is what it was before the run: the same value, or empty when there was none.
+  const guideNow = setting("filming_guide_video_url") ?? "";
+  if ("guideBefore" in state && guideNow !== (state.guideBefore ?? "")) throw new Error("the teardown did not put the filming guide setting back");
+  return { ...result, leftRows: 0, leftObjects: 0, filmingGuideRestored: true };
 }
 
 // ---------- Phases ----------
@@ -590,7 +593,7 @@ async function run(name, fn) {
   if (PHASES.indexOf(name) < FROM || PHASES.indexOf(name) > LAST || SKIPPED.has(name) || CLEANUP) return;
   current = name;
   await flushSegment(); active = null; checkpoint(name);
-  try { await fn(); await sleep(4000); await flushSegment(); active = null; drainGuard(name); state.verified[name] = true; delete state.blocked[name]; save(); writeMarks(); }
+  try { await ghlGuard(); await fn(); await sleep(4000); await flushSegment(); active = null; drainGuard(name); state.verified[name] = true; delete state.blocked[name]; save(); writeMarks(); }
   catch (e) {
     const why = e.message.split("\n")[0].slice(0, 200);
     fails.push(`${name}: ${why}`); state.blocked[name] = why; save();
@@ -671,12 +674,12 @@ try {
   await ghlGuard();
   if (!CLEANUP) {
     settingsGuard();
-    if (!RESUME) { const lead = await findLead(); leadGuard(lead); state.leadId = lead.id; save(); }
+    if (!RESUME) { const lead = await findLead(); leadGuard(lead); state.leadId = lead.id; state.leadMatchEmail = lead.email; save(); }
     if (RESUME && FROM >= PHASES.indexOf("password")) await signIn(ctx.player, PLAYER_EMAIL, PLAYER_PASS).catch(() => {});
     console.error(`pre-flight ok: staging ${state.version}, GHL sync off, settings on, lead chosen, ${state.protectedTables.length} protected table(s)`);
   }
 
-  // 1. Closer setup: the closer finds the real lead in GHL (read-only), the form fills from it, the email is overwritten with a throwaway one, and the plan is a split EUR plan.
+  // 1. Closer setup: the closer finds the test lead in GHL (read-only), the form fills from it, the email is overwritten with a throwaway one, and the plan is a split EUR plan.
   await run("closer", async () => {
     const p = closer;
     await go(p, "/onboarding");
@@ -696,6 +699,10 @@ try {
     await wait("lead search", () => p.getByRole("option").first().waitFor({ timeout: 60000 }));
     const listed = await p.getByRole("option").count();
     expect("the GHL lead search lists a match", listed > 0, `${listed} listed`);
+    // Checked before the list is filmed: every option is a test lead, and the first is the lead the pre-flight chose.
+    const optionTexts = await p.getByRole("option").allInnerTexts();
+    expect("every match on screen is a test lead", optionTexts.every(text => (text.match(/[^\s@]+@[^\s@]+/g) ?? []).every(isTestAddress) && /@example\.test|chpecson\+/i.test(text)), `${optionTexts.length} options`);
+    expect("the first match is the lead the pre-flight chose", !state.leadMatchEmail || optionTexts[0].toLowerCase().includes(state.leadMatchEmail.toLowerCase()));
     await hover(p, p.getByRole("option").first(), "Lead found", 1700);
     await click(p, p.getByRole("option").first(), "Pick the lead");
     await wait("prefill", () => p.getByText(/^Filled from /).first().waitFor({ timeout: 90000 }));
@@ -707,6 +714,7 @@ try {
     await m.waitFor();
     state.first = (await m.locator("input[name=firstName]").inputValue()).trim(); state.last = (await m.locator("input[name=lastName]").inputValue()).trim();
     state.leadEmail = (await m.locator("input[name=playerEmail]").inputValue()).trim(); save();
+    expect("the prefilled lead is a test lead", isTestAddress(state.leadEmail));
     expect("the lead's name and email filled in the form", !!state.first && !!state.last && state.leadEmail.includes("@"), `${state.first ? "first " : ""}${state.last ? "last " : ""}${state.leadEmail ? "email" : ""}`);
     await hover(p, m.locator("input[name=firstName]"), "First name from the lead", 700);
     await hover(p, m.locator("input[name=lastName]"), "Last name from the lead", 600);
@@ -1101,7 +1109,7 @@ try {
   await run("youre", async () => {
     step(8, "Email", "You're in: the email, then the portal");
     if (!mails) { startMailServer(); buildMails(); }
-    expect("the You're in email names the plan's payment reference", mails.youre.html.includes(state.reference) || /FUTXPERFORM/.test(mails.youre.subject), mails.youre.subject);
+    expect("the You're in email names the plan's payment reference", mails.youre.html.includes(state.reference), mails.youre.subject);
     await showMail("youre", "FUTXPERFORM-Welcome-Pack.pdf", { url: "mail.example.test/inbox", title: "Inbox · You're in" });
     const p = player; await focus(p);
     role("Player", "You're in, with the next two business days");
@@ -1453,7 +1461,9 @@ try {
       await click(p, p.getByRole("button", { name: "Approve video" }), "Approve video");
       marker("hover", "Video approved");
       state.youAreLive = await liveScreen(p) ? "shown" : "not shown after the approval"; save();
+      expect("\"You are live to clubs\" shows right after the approval", state.youAreLive === "shown");
     }
+    expect("the video is Done after the player's approval", videoStatus() === "done", videoStatus());
   });
 
   // 13 (cont.). Without the screen after the approval (a resume), the first Home load may still open it; then the editor's card in Done.
@@ -1717,7 +1727,7 @@ try {
   writeMarks(true);
   // What the portal logged after the last drained phase (a failed phase never drained its own).
   { const rest = LOG.drain(used); state.guards.rest = { expected: rest.expected.length, unexpected: rest.clean ? 0 : [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors].length, taken: { network: rest.taken.network.length, console: rest.taken.console.length, pageErrors: rest.taken.pageErrors.length } };
-    for (const line of [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors]) console.error("UNEXPECTED:", line.slice(0, 300)); }
+    for (const line of [...rest.unexpected.network, ...rest.unexpected.console, ...rest.unexpected.pageErrors]) { console.error("UNEXPECTED:", line.slice(0, 300)); fails.push(`after the last phase: ${line.slice(0, 200)}`); } }
   const allDone = PHASES.slice(0, LAST + 1).filter(name => !SKIPPED.has(name)).every(name => state.verified[name]), wholeRun = LAST === PHASES.length - 1 && !SKIPPED.size;
   // The teardown (AC 7): after a whole run, or on request (CLEANUP=1). A failed run keeps its rows so that RESUME=1 FROM=<phase> can go on; CLEANUP=1 removes them. NO_TEARDOWN=1 keeps a good run's rows.
   if ((allDone && !process.env.NO_TEARDOWN && !fails.length) || CLEANUP) {
