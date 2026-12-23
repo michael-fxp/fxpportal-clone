@@ -52,12 +52,7 @@ export async function mediaZip(database: D1Database, files: MediaFiles | undefin
     });
   }
   if (links.length) entries.push(zipText(MEDIA_ZIP_LINKS, linksText(links)));
-  const length = zipLength(entries), stream = zipStream(entries);
-  const headers = { ...HEADERS, "content-type": "application/zip", "content-disposition": contentDisposition("attachment", mediaZipName(video.player_name)) };
-  // On Workers a stream of a stated length answers with that Content-Length (a progress bar for the browser); elsewhere (the local tests) it is a plain stream.
-  const Fixed = (globalThis as { FixedLengthStream?: new (length: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream;
-  if (!Fixed) return new Response(stream, { headers });
-  const fixed = new Fixed(length);
-  stream.pipeTo(fixed.writable).catch(() => undefined);
-  return new Response(fixed.readable, { headers });
+  // The length is known before the first byte; worker.ts (src/server/stated-length.ts) sends it past OpenNext, so the browser shows the total size (issue #716).
+  const headers = { ...HEADERS, "content-type": "application/zip", "content-length": String(zipLength(entries)), "content-disposition": contentDisposition("attachment", mediaZipName(video.player_name)) };
+  return new Response(zipStream(entries), { headers });
 }

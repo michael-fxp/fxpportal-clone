@@ -129,7 +129,9 @@ test("media.zip: every uploaded photo and clip under its own name (a repeat as (
       assert.equal(response.headers.get("x-content-type-options"), "nosniff");
       const name = mediaZipName(video.player_name);
       assert.equal(response.headers.get("content-disposition"), `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`);
-      const { entries, wideEnd } = readZip(await archive(response));
+      const bytes = await archive(response);
+      assert.equal(response.headers.get("content-length"), String(bytes.byteLength), "issue #716: the length is stated, so worker.ts can send it past OpenNext");
+      const { entries, wideEnd } = readZip(bytes);
       assert.equal(wideEnd, false);
       assert.deepEqual(entries.map(entry => entry.name), ["My Face.png", "my face (2).PNG", "Clip 1.mp4", "Training session 1.mp4", MEDIA_ZIP_LINKS], "photos, then clips, each under its name, then the links");
       assert.deepEqual(entries.slice(0, 4).map(entry => hex(entry.data)), [photos[0], photos[1], clips[0], clips[1]].map(hex), "the bytes of each file");
