@@ -114,7 +114,8 @@ export const AUTH_BUDGET: Record<BudgetTarget, readonly BudgetLine[]> = {
   // cold on a good run (DNS, TCP, TLS and the request, a round trip each) and up to 926 ms on a bad one; warm it is 81-109 ms, the same as the pages Cloudflare's cache
   // answers (85-115 ms). So the 80 ms warm TTFB #660 sets for a nearby colo cannot show from here, and a run on a bad network can still cross a time line (run it
   // again). The lines that catch a portal regression do not depend on the network: js, css, requests, longTask, Server-Timing `total`, CLS and `edge: "HIT"` on the warm
-  // lines (slice 6). Mobile warm TTFB is 201 ms on every page: the profile's 150 ms round trip plus the floor. CLS is set to 0.001 by hand on every line (`budgetFrom`
+  // lines (slice 6), so on staging `--budget` fails on those only and prints FCP, LCP and TTFB overruns as warnings (NETWORK_METRICS). Mobile warm TTFB is 201 ms on
+  // every page but `/change-password` (a 307 to /login, 364 ms) and `/pay` (217 ms): the profile's 150 ms round trip plus the floor. CLS is set to 0.001 by hand on every line (`budgetFrom`
   // would give 0.01): #660's "0.000" to 3 places. The 390px footer shift (0.048-0.059) is fixed in auth.css; until that reaches staging, mobile CLS lines can fail.
   staging: [
     { route: "/login", profile: "desktop", cache: "cold", fcp: 612, lcp: 665, cls: 0.001, ttfb: 352, js: 173716, css: 13491, requests: 15, longTask: 50 },
@@ -202,28 +203,43 @@ export const edgeNeeded = (runs: number) => Math.ceil(runs * 0.75);
 
 /**
  * Budget lines from one or more measured runs of the whole table: per metric the upper median of the files' p75 (the higher of 2, the middle of 3, the 3rd of 5),
- * through `budgetFrom`. One run on a bad network (a 926 ms TTFB for /privacy, which does no I/O, 23 Dec 2026) then sets no line.
+ * through `budgetFrom`. One run on a bad network (a 926 ms TTFB for /privacy, which does no I/O, 23 Dec 2026) then sets no line. A metric only half the files or
+ * fewer measured (Server-Timing `total`, which a cache HIT has none of) gets a line when at least half of them have it; a warm row keeps `edge: "HIT"` on the same
+ * upper-median rule (HIT held in at least half the files). A cold load is a HIT only when an earlier visitor filled the cache, so it gets no `edge`.
  */
 export function suggestBudget(measured: readonly (readonly AuthRow[])[]): BudgetLine[] {
-  const lines = new Map<string, BudgetLine>();
-  const values = new Map<string, Partial<Record<Metric, number[]>>>();
+  const seen = new Map<string, { line: BudgetLine; files: number; hits: number; values: Partial<Record<Metric, number[]>> }>();
   for (const rows of measured) for (const row of rows) {
     if (row.skipped !== undefined || !row.runs.length) continue;
+    const entry = seen.get(key(row)) ?? { line: { route: row.route, profile: row.profile, cache: row.cache }, files: 0, hits: 0, values: {} };
     const summary = summarize(row.runs);
-    const line = lines.get(key(row)) ?? { route: row.route, profile: row.profile, cache: row.cache };
-    const seen = values.get(key(row)) ?? {};
-    for (const metric of METRICS) if (summary[metric] !== null) (seen[metric] ??= []).push(summary[metric]!);
-    // HIT is kept on a warm row when every file held it (edgeHeld). A cold load is a HIT only when an earlier visitor filled the cache, so it gets no `edge`.
-    const edge = row.cache === "warm" && edgeHeld(row.runs, "HIT") && (!lines.has(key(row)) || line.edge === "HIT") ? "HIT" : undefined;
-    if (edge) line.edge = edge; else delete line.edge;
-    lines.set(key(row), line);
-    values.set(key(row), seen);
+    for (const metric of METRICS) if (summary[metric] !== null) (entry.values[metric] ??= []).push(summary[metric]!);
+    entry.files++;
+    if (row.cache === "warm" && edgeHeld(row.runs, "HIT")) entry.hits++;
+    seen.set(key(row), entry);
   }
-  for (const [at, line] of lines) for (const [metric, seen] of Object.entries(values.get(at)!) as [Metric, number[]][]) {
-    const sorted = [...seen].sort((a, b) => a - b);
-    line[metric] = budgetFrom(metric, sorted[Math.floor(sorted.length / 2)]);
-  }
-  return [...lines.values()];
+  return [...seen.values()].map(({ line, files, hits, values }) => {
+    const half = Math.ceil(files / 2);
+    for (const [metric, list] of Object.entries(values) as [Metric, number[]][]) {
+      if (list.length < half) continue;
+      const sorted = [...list].sort((a, b) => a - b);
+      line[metric] = budgetFrom(metric, sorted[Math.floor(sorted.length / 2)]);
+    }
+    if (hits >= half && hits > 0) line.edge = "HIT";
+    return line;
+  });
+}
+
+/**
+ * The metrics the measuring machine's network sets on staging (see AUTH_BUDGET.staging): from the Philippines a whole run can move them, so an overrun there is a
+ * warning. Every other metric (bytes, requests, longest task, Server-Timing, CLS, `edge`) is the gate.
+ */
+export const NETWORK_METRICS = ["fcp", "lcp", "ttfb"] as const satisfies readonly Metric[];
+/** `budget` in two: `gate`, each line without `metrics`, and `advisory`, each line with only `metrics` (no `edge`). */
+export function splitBudget(budget: readonly BudgetLine[], metrics: readonly Metric[] = NETWORK_METRICS): { gate: BudgetLine[]; advisory: BudgetLine[] } {
+  const gate = budget.map(line => Object.fromEntries(Object.entries(line).filter(([name]) => !(metrics as readonly string[]).includes(name))) as BudgetLine);
+  const advisory = budget.map(({ route, profile, cache, ...rest }) => ({ route, profile, cache, ...Object.fromEntries(metrics.filter(metric => rest[metric] !== undefined).map(metric => [metric, rest[metric]])) }));
+  return { gate, advisory };
 }
 
 /** A budget line as one line of TypeScript, for pasting into AUTH_BUDGET. */

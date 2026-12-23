@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetFrom, budgetSource, byteSum, coloOf, coloSummary, edgeSummary, markdownTable, overBudget, parseServerTiming, PROFILES, suggestBudget, summarize } from "../scripts/lib/perf-auth";
+import { AUTH_BUDGET, AUTH_PATHS, AUTH_ROUTES, budgetFrom, budgetSource, byteSum, coloOf, coloSummary, edgeSummary, markdownTable, overBudget, parseServerTiming, PROFILES, splitBudget, suggestBudget, summarize } from "../scripts/lib/perf-auth";
 import type { AuthRow, AuthRun, BudgetLine } from "../scripts/lib/perf-auth";
 
 // Issue #660, slice 1: the pure parts of `pnpm perf:auth`.
@@ -74,6 +74,19 @@ test("suggestBudget: the upper median of the files' p75, so one run on a bad net
   assert.equal(suggestBudget(files)[0].ttfb, budgetFrom("ttfb", 420), "the 3rd of 5");
   assert.equal(suggestBudget(files.slice(0, 3))[0].ttfb, budgetFrom("ttfb", 420), "the middle of 3");
   assert.equal(suggestBudget(files.slice(0, 2))[0].ttfb, budgetFrom("ttfb", 3000), "the higher of 2");
+  const total = (value: number | null) => [row([run({ total: value })])];
+  assert.equal(suggestBudget([total(30), total(null), total(null)])[0].total, undefined, "a metric 1 file of 3 measured gets no line");
+  assert.equal(suggestBudget([total(30), total(40), total(null)])[0].total, budgetFrom("total", 40), "2 of 3 do");
+});
+
+test("splitBudget: the gate keeps every metric but FCP, LCP and TTFB (and edge); the advisory lines keep only those 3", () => {
+  const { gate, advisory } = splitBudget([line({ cache: "warm", edge: "HIT" })]);
+  assert.deepEqual(gate, [{ route: "/login", profile: "desktop", cache: "warm", cls: 0.01, total: 50, js: 160_000, css: 45_000, requests: 22, edge: "HIT" }]);
+  assert.deepEqual(advisory, [{ route: "/login", profile: "desktop", cache: "warm", fcp: 500, lcp: 700, ttfb: 150 }]);
+  const slow = [row([run({ fcp: 900, ttfb: 400, edge: "HIT" })], { cache: "warm" })];
+  assert.deepEqual(overBudget(slow, gate), [], "a slow network does not fail the gate");
+  assert.deepEqual(overBudget(slow, advisory), ["/login desktop warm: FCP 900 ms > budget 500 ms", "/login desktop warm: TTFB 400 ms > budget 150 ms"]);
+  assert.deepEqual(overBudget([row([run({ js: 200_000, edge: "MISS" })], { cache: "warm" })], gate), ["/login desktop warm: JS gzip 195.3 KB > budget 156.3 KB", "/login desktop warm: cf-cache-status MISS, budget HIT on at least 1 of 1 runs"]);
 });
 
 /* Issue #660 (slice 6): the first hop's cf-cache-status, and staging's warm lines for the 3 pages Cloudflare's cache keeps. */
@@ -111,13 +124,15 @@ test("overBudget: a line with `edge` fails unless 3 in 4 runs had that cf-cache-
   assert.deepEqual(overBudget(runs(3, 1), hit), ["/login desktop warm: cf-cache-status MISS 1, HIT 2, budget HIT on at least 3 of 3 runs"], "up to 3 runs, every run");
 });
 
-test("suggestBudget keeps `edge: \"HIT\"` on a warm row only when 3 in 4 runs of every file were a HIT, and budgetSource prints it", () => {
+test("suggestBudget keeps `edge: \"HIT\"` on a warm row when at least half the files held it (3 in 4 runs), and budgetSource prints it", () => {
   const warm = (edges: string[]) => [row(edges.map(edge => run({ edge })), { cache: "warm" })];
   const hit = warm(["HIT", "HIT"]), miss = warm(["HIT", "MISS"]);
   assert.equal(suggestBudget([hit])[0].edge, "HIT");
   assert.match(budgetSource(suggestBudget([hit])[0]), /longTask: 50, edge: "HIT" \},$/);
-  assert.equal(suggestBudget([hit, miss])[0].edge, undefined);
-  assert.equal(suggestBudget([miss, hit])[0].edge, undefined);
+  assert.equal(suggestBudget([hit, miss])[0].edge, "HIT", "the higher of 2, as for the metrics");
+  assert.equal(suggestBudget([miss, hit, miss])[0].edge, undefined, "1 file of 3");
+  assert.equal(suggestBudget([miss, hit, hit])[0].edge, "HIT", "one file on a bad network does not drop it");
+  assert.equal(suggestBudget([miss])[0].edge, undefined);
   assert.equal(suggestBudget([[row([run()], { cache: "warm" })]])[0].edge, undefined);
   assert.equal(suggestBudget([warm(["MISS", "HIT", "HIT", "HIT", "HIT"])])[0].edge, "HIT");
   assert.equal(suggestBudget([[row([run({ edge: "HIT" }), run({ edge: "HIT" })])]])[0].edge, undefined, "a cold load is a HIT only after an earlier visitor");
