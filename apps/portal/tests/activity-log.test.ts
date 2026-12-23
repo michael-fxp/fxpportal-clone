@@ -23,8 +23,8 @@ test("time: DD/MM/YYYY HH:mm in the business time zone; an unreadable moment is 
 });
 
 test("types: new-flow event kinds land in a filter type by their words; actors read as a name, Player or System", () => {
-  assert.deepEqual(["funds_received", "proof_uploaded", "instalment_due_set", "vat_decided", "video_approved", "market_added", "club_feedback_added", "whatsapp_requested", "welcome_failed", "login_link_sent", "task_completed", "setup_saved"].map(planKindType),
-    ["payment", "payment", "payment", "payment", "video", "opportunities", "opportunities", "contact", "contact", "account", "status", "status"]);
+  assert.deepEqual(["funds_received", "proof_uploaded", "instalment_due_set", "vat_decided", "video_approved", "market_added", "club_feedback_added", "whatsapp_requested", "welcome_failed", "login_link_sent", "task_completed", "setup_saved", "billing_details_saved"].map(planKindType),
+    ["payment", "payment", "payment", "payment", "video", "opportunities", "opportunities", "contact", "contact", "account", "status", "status", "payment"]);
   assert.equal(actorLabel({ actorId: "a", actorName: "Kim Admin", actorRole: "admin" }), "Kim Admin");
   assert.equal(actorLabel({ actorId: "p", actorName: "Ana Silva", actorRole: "player" }), "Player", "never the player's name as the actor");
   // Issue #605: a guardian acting for their child is named, with the role: "<Parent Name> (Guardian)".

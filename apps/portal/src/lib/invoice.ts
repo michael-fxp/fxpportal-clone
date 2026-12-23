@@ -3,6 +3,8 @@ import { COUNTRIES, PAYMENT_ONLY } from "./payment-plan";
 import { emailOk } from "./onboarding";
 import { countryCode } from "./field-lists";
 import type { PrefillSlot } from "./prefill-sources";
+import { ADDRESS_LIMITS } from "./billing";
+import type { BillingDetails } from "./billing";
 
 /**
  * Invoice details, the VAT state and the invoice statuses of the new payment flow (issue #176). Pure: no database, no clock, no React. Shared by the screen, the API, the
@@ -83,44 +85,70 @@ export const invoiceDetailsSchema = z.strictObject({
 });
 export type InvoiceDetailsInput = z.input<typeof invoiceDetailsSchema>;
 export type InvoiceDetails = z.output<typeof invoiceDetailsSchema>;
+/** The address fields the portal can fill on the invoice screen, and where a filled value came from (issue #686). */
+export type InvoiceField = "street" | "city" | "postcode" | "country";
+/** `call`: the closer's Billing details (issue #686). `application`: the player's GHL contact (issue #455). */
+export type InvoiceSource = "call" | "application";
+/** The label each filled field shows until the payer edits it. */
+export const INVOICE_SOURCE_LABEL: Readonly<Record<InvoiceSource, string>> = { call: "from your call", application: "from application" };
 /**
  * What the screen shows first: the legal name and email from the registration and payer data (Q14), the offer's country. The tick is never prefilled.
- * Issue #455 PR 4: `street`, `city` and `postcode` from the player's GHL contact (player payer only), the country from Parent Country of Residence (parent payer only);
- * `filled` names the fields GHL filled (the "from application" label), `countryHint` is set when Parent Country of Residence was not a country on the list.
+ * Issue #455 PR 4 and #686: `street`, `city`, `postcode` and `country` filled by `invoiceFill`; `sources` names the source of each filled field (its label), `countryHint` is set when
+ * Parent Country of Residence was not a country on the list.
  */
-export type InvoicePrefill = { legalName: string; email: string; country: string; termsNeeded?: boolean; street?: string; city?: string; postcode?: string; filled?: InvoiceGhlField[]; countryHint?: boolean };
-export type InvoiceGhlField = "street" | "city" | "postcode" | "country";
+export type InvoicePrefill = {
+  legalName: string; email: string; country: string; termsNeeded?: boolean; street?: string; city?: string; postcode?: string;
+  sources?: Partial<Record<InvoiceField, InvoiceSource>>; countryHint?: boolean;
+};
+/** Issue #686: the line above the short summary, shown when every field is already filled. */
+export const INVOICE_SUMMARY_NOTE = "We filled in your details. Check them, then tick the box. Click Edit to change any of them.";
 /** The note under Country when Parent Country of Residence could not be read as a country. */
 export const INVOICE_COUNTRY_HINT = "Unrecognised: pick from the list";
 
 /** The GHL values the invoice screen can use, as read (trimmed text): the contact's standard address and Parent Country of Residence. */
 export type InvoiceGhlValues = { street: string; city: string; postcode: string; parentCountry: string };
-const INVOICE_GHL_LIMITS = { street: 300, city: 120, postcode: 30 } as const;
-const INVOICE_GHL_SLOTS = { street: "invoiceStreet", city: "invoiceCity", postcode: "invoicePostcode" } as const satisfies Record<keyof typeof INVOICE_GHL_LIMITS, PrefillSlot>;
+type InvoiceAddressField = keyof typeof ADDRESS_LIMITS;
+const INVOICE_ADDRESS_FIELDS = Object.keys(ADDRESS_LIMITS) as InvoiceAddressField[];
+const INVOICE_GHL_SLOTS = { street: "invoiceStreet", city: "invoiceCity", postcode: "invoicePostcode" } as const satisfies Record<InvoiceAddressField, PrefillSlot>;
 
 /**
- * Issue #455 PR 4, pure: the D1 prefill with the GHL values added, and the slots whose value broke the screen's rules (`prefill_invalid`, names only).
- * - The address is the player's own: it fills only when the player pays (`payerKind` "player"); a parent or another payer never gets the player's address.
- * - A parent payer gets the country from Parent Country of Residence (name or code to ISO) when it is a country on the list. The offer's country is the player's, so the parent's replaces it;
- *   an unreadable one keeps the offer's country and sets the hint.
- * - Only empty fields fill (D1 and saved values win); a value over the field's limit is left out (and logged), never cut.
+ * Issue #686 (with #455 PR 4), pure: the D1 prefill with the address and country filled in source order, and the GHL slots whose value broke the screen's rules (`prefill_invalid`, names only).
+ * - Country: the closer's billing country, else (parent payer) Parent Country of Residence when it is a country on the list, else the offer's country. An unreadable Parent Country of
+ *   Residence keeps the offer's country and sets the hint.
+ * - Street, city, postcode, each on its own: the closer's entry wins; else the player's GHL address when the payer lives there. The payer's country is the closer's billing country,
+ *   else (parent) Parent Country of Residence. Known: the player's address only when it is the offer's country, for a player or a parent payer. Not known: a player payer gets it; a
+ *   parent payer only when the player is under 18 (O1). Someone else, or an unreadable parent country, gets no GHL address.
+ * - `ghl` is null when GHL and its D1 copy could not be read: the closer's entry still fills. Only empty fields fill; a GHL value over the field's limit is left out (and logged), never cut.
  */
-export function invoiceGhlFill(prefill: InvoicePrefill, payerKind: string | null, ghl: InvoiceGhlValues): { prefill: InvoicePrefill; invalid: PrefillSlot[] } {
-  const next: InvoicePrefill = { ...prefill }, filled: InvoiceGhlField[] = [...(prefill.filled ?? [])], invalid: PrefillSlot[] = [];
-  if (payerKind === "player") {
-    for (const field of ["street", "city", "postcode"] as const) {
-      const value = ghl[field].replace(/\s+/g, " ").trim();
-      if (!value || next[field]) continue;
-      if (value.length > INVOICE_GHL_LIMITS[field]) { invalid.push(INVOICE_GHL_SLOTS[field]); continue; }
-      next[field] = value; filled.push(field);
-    }
-  } else if (payerKind === "parent" && ghl.parentCountry.trim()) {
+export function invoiceFill(prefill: InvoicePrefill, input: { payerKind: string | null; billing: BillingDetails | null; ghl: InvoiceGhlValues | null; playerMinor: boolean }): { prefill: InvoicePrefill; invalid: PrefillSlot[] } {
+  const { payerKind, billing, ghl } = input, playerCountry = prefill.country;
+  const next: InvoicePrefill = { ...prefill }, sources: Partial<Record<InvoiceField, InvoiceSource>> = { ...prefill.sources }, invalid: PrefillSlot[] = [];
+  // The payer's country as far as it is known: an ISO code, "" (not known), or null (Parent Country of Residence could not be read).
+  let payerCountry: string | null = "";
+  if (billing?.country) { next.country = billing.country; sources.country = "call"; payerCountry = billing.country; }
+  else if (payerKind === "parent" && ghl?.parentCountry.trim()) {
     const iso = countryCode(ghl.parentCountry).toUpperCase();
-    if (COUNTRIES.some(country => country.value === iso)) { next.country = iso; filled.push("country"); }
-    else { next.countryHint = true; invalid.push("parentCountry"); }
+    if (COUNTRIES.some(country => country.value === iso)) { next.country = iso; sources.country = "application"; payerCountry = iso; }
+    else { next.countryHint = true; invalid.push("parentCountry"); payerCountry = null; }
   }
-  return { prefill: filled.length ? { ...next, filled } : next, invalid };
+  // A known payer country other than the player's means another address, for a player payer too (the closer typed only a country abroad).
+  const livesAtPlayerAddress = (payerKind === "player" || payerKind === "parent") && payerCountry !== null
+    && (payerCountry ? payerCountry === playerCountry : payerKind === "player" || input.playerMinor);
+  for (const field of INVOICE_ADDRESS_FIELDS) {
+    if (next[field]) continue;
+    if (billing?.[field]) { next[field] = billing[field]; sources[field] = "call"; continue; }
+    const value = livesAtPlayerAddress && ghl ? ghl[field].replace(/\s+/g, " ").trim() : "";
+    if (!value) continue;
+    if (value.length > ADDRESS_LIMITS[field]) { invalid.push(INVOICE_GHL_SLOTS[field]); continue; }
+    next[field] = value; sources[field] = "application";
+  }
+  return { prefill: Object.keys(sources).length ? { ...next, sources } : next, invalid };
 }
+
+const knownDetailsSchema = invoiceDetailsSchema.omit({ confirm: true, terms: true });
+/** Issue #686: every field is filled and passes the screen's rules, so the payer sees the short summary (still with the confirm tick) instead of the full form. */
+export const invoiceComplete = (prefill: InvoicePrefill) => !prefill.countryHint
+  && knownDetailsSchema.safeParse({ legalName: prefill.legalName, street: prefill.street ?? "", city: prefill.city ?? "", postcode: prefill.postcode ?? "", country: prefill.country, email: prefill.email }).success;
 /** Issue #442: the extra tick when the payment arrived before any proof (an Airwallex deposit matched by its reference), so the Terms of Service were never accepted. */
 export const INVOICE_TERMS_TEXT = "I agree to the Terms of Service.";
 export const INVOICE_TERMS_REQUIRED = "Tick the box to agree to the Terms of Service.";

@@ -1,11 +1,13 @@
 "use client";
+import { useRef } from "react";
 import { ActionRow, Alert, Button, Checkbox, ChoiceGroup, DatePicker, Dropdown, FieldGrid, FormDisclosure, FormField, FormSection, Input, MoneyInput, PhoneField, SourceTag, SummaryGrid, ToneChip, localIsoDate } from "@fxp/design-system";
 import type { SummaryItem } from "@fxp/design-system";
 import { EditModal, NO_MODAL } from "./edit-modal";
 import type { ModalControl } from "./edit-modal";
 import { PriceDetails, minorOf } from "./payment-price-details";
 import type { PriceFieldAnswers } from "./payment-price-details";
-import { CLOSER_CARD_LINE, PAYMENT_OPTIONS, euro } from "@/lib/payment-plan";
+import { BILLING_COUNTRY_OPTIONS, BILLING_KEYS, CLOSER_CARD_LINE, PAYMENT_OPTIONS, euro } from "@/lib/payment-plan";
+import { ADDRESS_LIMITS } from "@/lib/billing";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { parseInstalments, programsIn, rowPriceLabel, rowsFor } from "@/lib/price-book";
 import type { PriceRow } from "@/lib/price-book";
@@ -25,12 +27,14 @@ export type { PriceFieldAnswers } from "./payment-price-details";
  * is the "Onboard by" date agreed on the call (the presets stay as quick picks), and the windows come from the Pathway section.
  * Issue #705: the program, the payment option, "Onboard by" and the EU question are segmented controls; the Custom amount and the onboard-by date sit in the Custom amount & deadline
  * modal, and the payer's details in the Edit payer modal (the page shows their summary). The server resolves the row against the signed-in closer's list and recalculates every amount and the deadline.
+ * Issue #686: the optional Billing details, collapsed under the payer (`BillingDetailsFields`).
  */
-export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [], payerSource, parentHints, modal = NO_MODAL }: {
+export function PaymentSetupSection({ setup, errors, onChange, minor: underEighteen = false, book = [], payerSource, parentHints, billingHint = "", modal = NO_MODAL }: {
   setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; minor?: boolean; book?: readonly PriceRow[];
   /** Issue #455 PR 2: the source label of a payer field filled from the lead's parent ("from application"), gone once the closer edits it. */ payerSource?: (key: "payerName" | "payerEmail" | "payerWhatsappNational") => string | undefined;
   /** Issue #455 PR 2: the lead's Parent Email or Parent Phone Number as GHL has it when it failed the rules: shown to the closer, never filled or saved. */ parentHints?: { email: readonly string[]; phone: readonly string[] };
   /** Issue #705: the Custom amount & deadline and Edit payer details modals (the form opens them, also for an error in one of their fields). */ modal?: ModalControl;
+  /** Issue #686: the lead's GHL address on one line, shown in Billing details as a hint (never filled). */ billingHint?: string;
 }) {
   const err = (name: keyof SetupAnswers) => errors[name] ?? "";
   const zone = setup.country ? countryZone(setup.country) : "";
@@ -102,6 +106,7 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
       {!playerPays && setup.payerKind === "parent" && parentHints?.phone.length && !setup.payerWhatsappNational ? (
         <Alert tone="warning" title="Unrecognised: check the parent's WhatsApp">The application said: {parentHints.phone.join(", ")}. It has no country code, so it was not filled.</Alert>
       ) : null}
+      <BillingDetailsFields setup={setup} errors={errors} onChange={onChange} hint={billingHint} />
       {/* Issue #371: the mockup's Revolut and split bank transfer switches wait on a decision (open question 1); until then the panel holds the closer line. */}
       <FormDisclosure summary="Alternative payment methods (if the player asks for another way to pay)"><p>{CLOSER_CARD_LINE}</p></FormDisclosure>
       <EditModal id="custom" control={modal} size="md" description="An optional amount that replaces the full price, and an onboard-by date of your own.">
@@ -128,6 +133,41 @@ export function PaymentSetupSection({ setup, errors, onChange, minor: underEight
         </div>
       </EditModal>
     </FormSection>
+  );
+}
+
+/** Issue #686: the Billing details section's summary line. */
+export const BILLING_SUMMARY = "Billing details (optional, if the payer gives an address on the call)";
+
+/**
+ * Issue #686: the payer's address, when the payer gives it on the call. Never required, collapsed so the call stays short; the invoice details screen fills from it first and the payer
+ * confirms it there. It opens by itself once it holds a value or an error (and stays open), so a save error in it is seen.
+ */
+function BillingDetailsFields({ setup, errors, onChange, hint }: { setup: SetupAnswers; errors: Record<string, string>; onChange: (patch: Partial<SetupAnswers>) => void; hint: string }) {
+  const keys = Object.values(BILLING_KEYS), opened = useRef(false);
+  opened.current ||= keys.some(key => setup[key] || errors[key]);
+  const field = (key: "street" | "city" | "postcode", label: string, autoComplete: string) => (
+    <FormField label={label} error={errors[BILLING_KEYS[key]] || undefined}>
+      <Input name={BILLING_KEYS[key]} value={setup[BILLING_KEYS[key]]} maxLength={ADDRESS_LIMITS[key]} autoComplete={autoComplete} aria-invalid={errors[BILLING_KEYS[key]] ? true : undefined}
+        onChange={event => onChange({ [BILLING_KEYS[key]]: event.target.value })} />
+    </FormField>
+  );
+  return (
+    <FormDisclosure summary={BILLING_SUMMARY} defaultOpen={opened.current}>
+      <div className="fxp-stack">
+        <p className="field-help">The payer sees this address on the invoice details screen after paying, and confirms or changes it there. Leave it empty if you do not know it.</p>
+        {hint && <p className="field-help">The application has this address: {hint}. Check it with the payer.</p>}
+        <div className="wizard-grid">
+          {field("street", "Street address", "off")}
+          {field("city", "City", "off")}
+          {field("postcode", "Postcode", "off")}
+          <FormField label="Country" error={errors.billingCountry || undefined}>
+            <Dropdown name="billingCountry" options={BILLING_COUNTRY_OPTIONS} value={setup.billingCountry} aria-invalid={errors.billingCountry ? true : undefined}
+              onChange={value => onChange({ billingCountry: value })} />
+          </FormField>
+        </div>
+      </div>
+    </FormDisclosure>
   );
 }
 

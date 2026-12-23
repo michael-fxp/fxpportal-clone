@@ -16,7 +16,7 @@ const FIELDS: Record<SectionKey, readonly string[]> = {
   payment: [
     "program", "currency", "totalPrice", "paymentPlan", "amountPaid", "paymentDate", "paymentNotes",
     "package", "priceRowId", "paymentOption", "btPrice", "customAmount", "instalments", "splitFirst", "splitSecond", "offerExpiresOn", "offerExpiresTime", "offerZone", "expiryPreset", "euHome",
-    "payerIsPlayer", "payerKind", "payerName", "payerEmail", "payerPhoneCountry", "payerWhatsappNational",
+    "payerIsPlayer", "payerKind", "payerName", "payerEmail", "payerPhoneCountry", "payerWhatsappNational", "billingStreet", "billingCity", "billingPostcode", "billingCountry",
   ],
   pathway: ["commitment", "provenSpender", "windows", "window1", "window1Level", "window1Why", "window2Months", "window2Level", "window2Why"],
   letter: [

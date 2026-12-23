@@ -96,6 +96,8 @@ test("lead prefill: names, email, WhatsApp, country, passports, up to 3 position
     parent: { payerName: "", payerEmail: "", payerPhoneCountry: "", payerWhatsappNational: "" },
     // Issue #334: the pre-call answers, empty on a location without those fields.
     strategyCallOn: "", countriesTried: "", callQuestion: "", storyPicked: "",
+    // Issue #686: no address on this contact, so no Billing details hint.
+    billingHint: "",
   });
   // A location without the pre-call fields: only what GHL holds, the rest stays for the closer.
   const bare = leadPrefill({ id: "lead-2", firstName: "Ana", email: "ana@example.test" }, []);

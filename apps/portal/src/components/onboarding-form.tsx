@@ -34,8 +34,8 @@ const QUICK_ADD = [100, 500, 1000] as const;
 const DEFAULT_CURRENCY = "USD";
 
 /** Issue #334 and #455: what a lead pick gives besides the fields: the call question and story, the hints for answers off the lists, and the parent payer (#455 PR 2). */
-type LeadExtras = { callQuestion: string; storyPicked: string; purposes: string[]; regions: string[]; parent?: ParentPrefill; parentHints: { email: string[]; phone: string[] } };
-const NO_EXTRAS: LeadExtras = { callQuestion: "", storyPicked: "", purposes: [], regions: [], parentHints: { email: [], phone: [] } };
+type LeadExtras = { callQuestion: string; storyPicked: string; purposes: string[]; regions: string[]; parent?: ParentPrefill; parentHints: { email: string[]; phone: string[] }; billingHint: string };
+const NO_EXTRAS: LeadExtras = { callQuestion: "", storyPicked: "", purposes: [], regions: [], parentHints: { email: [], phone: [] }, billingHint: "" };
 
 /**
  * The onboarding form (Onboard Player): contact details, the optional payment details and consent, validated on submit and sent as one multipart request (the answers, and `from` for a
@@ -213,7 +213,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     setSetup(current => withParentPayer(leadSetup(current, source, lead, { nowMs, today }), prefill?.parent, lead.edited));
     setFilled(new Set(keys));
     setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "", purposes: prefill?.unmapped?.purposes ?? [], regions: prefill?.unmapped?.regions ?? [],
-      parent: prefill?.parent, parentHints: { email: prefill?.unmapped?.parentEmail ?? [], phone: prefill?.unmapped?.parentPhone ?? [] } });
+      parent: prefill?.parent, parentHints: { email: prefill?.unmapped?.parentEmail ?? [], phone: prefill?.unmapped?.parentPhone ?? [] }, billingHint: prefill?.billingHint ?? "" });
     // The payer fields edited while the lead loaded stay the closer's.
     setPayerTyped(new Set(PARENT_PAYER_KEYS.filter(key => lead.edited.has(key))));
     lead.finish(turn);
@@ -369,7 +369,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
           </div>
         </FormSection>}
         {newFlow && <PaymentSetupSection modal={modal} setup={setup} errors={errors} onChange={changeSetup} book={book} minor={isMinor(setup.dateOfBirth, businessToday ?? localIsoDate())}
-          payerSource={key => (parentPayerTagged(setup, leadExtras.parent, payerTyped, key) ? "from application" : undefined)} parentHints={leadExtras.parentHints} />}
+          payerSource={key => (parentPayerTagged(setup, leadExtras.parent, payerTyped, key) ? "from application" : undefined)} parentHints={leadExtras.parentHints} billingHint={leadExtras.billingHint} />}
         {newFlow && <PathwaySetupSection modal={modal} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} fixedPrices={fixedPrices} />}
         {newFlow && <LetterSetupSection key={`letter-${resetKey}`} modal={modal} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
           callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} unrecognisedPurposes={leadExtras.purposes} unrecognisedRegions={leadExtras.regions} />}

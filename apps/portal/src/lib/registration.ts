@@ -148,6 +148,11 @@ export type LeadPrefill = {
    * `callQuestion` is shown to the closer only (never stored, never on the letter); `storyPicked` preselects the case study of that name. Optional, so an older response still reads.
    */
   strategyCallOn?: string; countriesTried?: string; callQuestion?: string; storyPicked?: string;
+  /**
+   * Issue #686: the player's GHL address on one line ("12 Rizal Street, 1200 Makati"), shown as a hint in the closer's Billing details. Never filled or saved from here: the invoice
+   * screen reads the address from GHL itself. Optional, so an older response still reads.
+   */
+  billingHint?: string;
 };
 /** Issue #334: the GHL fields read by ID before any name. Issue #455: they live in `prefill-sources.ts` with every other source; exported here as before. */
 export { PASSPORT_COUNTRIES_FIELD_ID, RESIDENCE_FIELD_ID };
@@ -261,7 +266,13 @@ export function leadPrefill(contact: GhlContact & { country?: string }, fields: 
     strategyCallOn: options.today ? callDayDate(customValue(contact, defs.callDay), options.today) : "",
     countriesTried: oneLine(customValue(contact, defs.countriesTried), PREFILL_TEXT_MAX),
     callQuestion: oneLine(customValue(contact, defs.callQuestion), CALL_QUESTION_MAX), storyPicked: oneLine(customValue(contact, defs.storyPicked), 200),
+    billingHint: addressLine(contact),
   };
+}
+/** Issue #686: the contact's standard address on one line, the given parts only. */
+function addressLine(contact: GhlContact): string {
+  const place = contact as GhlContact & { address1?: unknown; city?: unknown; postalCode?: unknown };
+  return [oneLine(place.address1, 300), [oneLine(place.postalCode, 30), oneLine(place.city, 120)].filter(Boolean).join(" ")].filter(Boolean).join(", ");
 }
 /** Issue #334 (3.4): the player's call question is shown in full up to this length; it is never stored. */
 export const CALL_QUESTION_MAX = 1000;
@@ -302,6 +313,7 @@ export const LEAD_RESET_PATCH = {
     route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "",
     currency: "", euHome: "", offerExpiresOn: "",
     payerIsPlayer: "yes", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "",
+    billingStreet: "", billingCity: "", billingPostcode: "", billingCountry: "",
   },
 } as const;
 

@@ -291,3 +291,6 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
   await page.tick("consent", true);
   return seen;
 }
+
+/** Issue #686: setup keys the form sends that the #705 capture predates. Billing details stay empty unless the closer opens that section, which no capture step does. */
+export const SETUP_ADDED_SINCE_CAPTURE = { billingStreet: "", billingCity: "", billingPostcode: "", billingCountry: "" } as const;

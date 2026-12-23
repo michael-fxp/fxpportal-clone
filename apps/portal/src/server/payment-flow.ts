@@ -75,6 +75,7 @@ import type { ProviderAnswer } from "./zoho-books";
 import type { AirwallexApi } from "./airwallex";
 import { invoiceVoidPending, invoiceViews, processInvoices } from "./invoices";
 import type { InvoiceDetailsView, InvoiceView, VatView } from "./invoices";
+import type { BillingDetails } from "@/lib/billing";
 import { vatState } from "@/lib/invoice";
 import { onboardStateForSubmission } from "./onboard-by";
 import { can } from "@/lib/permissions";
@@ -261,6 +262,9 @@ export async function planStatements(database: D1Database, input: { submissionId
     // Issue #186: a plain Split offer made from now on needs the player's pick of the second date (no 28-day default). Custom plans keep their schedule.
     database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_pick_required) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
       .bind(input.submissionId, setup.paymentOption === "split" && !setup.schedule ? 1 : 0, input.submissionId),
+    // Issue #686: the closer's optional Billing details, the invoice screen's first source for the payer's address.
+    ...(setup.billing ? [database.prepare("INSERT INTO plan_billing(submission_id, street, city, postcode, country, updated_at, updated_by) SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)")
+      .bind(input.submissionId, setup.billing.street, setup.billing.city, setup.billing.postcode, setup.billing.country, input.at, input.actorId, input.submissionId)] : []),
     // Issue #198: the goal, target regions and struggles (staff only; never read by a player page, API, email or letter).
     goalsStatement(database, input.submissionId, letter.goals, input.at, letter),
     // Issue #223: the Pathway section, with the version and the list prices the server worked out.
@@ -1688,6 +1692,8 @@ export type PlanReview = {
   cvStatus: CvStoredStatus | null; /** Issue #654: in For Revision, who asked for the change. */ cvRevisionBy?: CvActor; videoStatus: VideoStatus | null;
   /** Issue #176: the invoices of the confirmed receipts, the invoice details the player sent, the VAT state and decision, and the default currency for a new record. */
   invoices: InvoiceView[]; invoiceDetails: InvoiceDetailsView | null; vat: VatView; paymentCurrency: string;
+  /** Issue #686: the closer's Billing details (null when none were given), and whether this viewer may change them now (until the payer sends the invoice details). */
+  billing: BillingDetails | null; canEditBilling: boolean;
   /**
    * Plan 0109, Gap 4 (J6): the logins, never a link. `canSend` (admins, funds reviewers included) shows "Resend login link" while an account is `invited` and the registration is not on
    * hold, and "Invite parent" when the registration has a guardian email and no parent is linked. `flag`: why a parent setup was refused, for the admin.
@@ -1732,7 +1738,8 @@ const openCard = (database: D1Database, id: string) => database.prepare("SELECT 
  * The review for a funds reviewer, or a read-only one for other admins and the closer who sent it (owner set). Null when not a new-flow record (or not the closer's own).
  * Pages and routes build it with `staffReview`, which reads the viewer's flags and the business clock.
  */
-export async function planReview(database: D1Database, id: string, viewer: { id: string; reviewer: boolean; owner?: string; admin?: boolean; welcomePack?: boolean; /** Issue #344: the funds approver. */ approver: boolean }, clock: BusinessClock): Promise<PlanReview | null> {
+export async function planReview(database: D1Database, id: string, viewer: { id: string; reviewer: boolean; owner?: string; admin?: boolean; welcomePack?: boolean; /** Issue #344: the funds approver. */ approver: boolean;
+  /** Issue #686: may change the closer's Billing details (`plans.change`, active; the scope is `owner`). */ billing?: boolean }, clock: BusinessClock): Promise<PlanReview | null> {
   if (!ID.test(id)) return null;
   const plan = await loadPlan(database, id);
   if (!plan || (viewer.owner && plan.submitted_by_user_id !== viewer.owner)) return null;
@@ -1829,11 +1836,13 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at,
     letterPriceMissing: (() => { if (plan.activated_at) return null; const missing = letterPriceProblem(letterPlan(plan)); return missing ? letterPriceAlert(missing) : null; })(), welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
     ...assets, login, welcomePack, goals, pathway, canClearReview: (!!viewer.admin || viewer.reviewer) && !!goals?.needsReview, ...invoicing, paymentCurrency: paymentCurrencyOf(plan, plan.status === "card_link_sent" ? "card" : "bank_transfer", settings.banks),
+    billing: await database.prepare("SELECT street, city, postcode, country FROM plan_billing WHERE submission_id = ?").bind(id).first<BillingDetails>(),
+    canEditBilling: !!viewer.billing && plan.status !== "rejected" && !invoicing.invoiceDetails,
   };
 }
 
 /** Issue #671: who a staff page or route builds a review for: the signed-in user (role, hubs, status). */
-export type ReviewViewer = PermissionUser & { id: string; status: string };
+export type ReviewViewer = PermissionUser & { id: string; status: string; mustChangePassword?: boolean | null };
 /**
  * Issue #671: the one way a page or route builds the review it shows: the viewer's funds reviewer and funds approver flags (D1), their scope (a closer sees only their own player) and
  * the business clock (`deps.zone`, `deps.now`). A route that answers with another review would drop the approver's buttons or judge the offer in another time zone.
@@ -1841,7 +1850,8 @@ export type ReviewViewer = PermissionUser & { id: string; status: string };
 export async function staffReview(deps: Pick<FlowDeps, "database" | "zone" | "now">, viewer: ReviewViewer, id: string): Promise<PlanReview | null> {
   const reviewer = await canWithSettings(deps.database, viewer, "funds.review"), approver = reviewer && await canWithSettings(deps.database, viewer, "funds.approve");
   const all = can(viewer, "registrations.all"), active = viewer.status === "active";
-  return planReview(deps.database, id, { id: viewer.id, reviewer, approver, owner: all ? undefined : viewer.id, admin: all && active, welcomePack: can(viewer, "welcomePack.manage") && active },
+  return planReview(deps.database, id, { id: viewer.id, reviewer, approver, owner: all ? undefined : viewer.id, admin: all && active, welcomePack: can(viewer, "welcomePack.manage") && active,
+    billing: can(viewer, "plans.change") && active && !viewer.mustChangePassword },
     { zone: deps.zone, nowMs: (deps.now ?? Date.now)() });
 }
 
