@@ -484,22 +484,18 @@ async function ensureFilmingGuide() {
 }
 
 // ---------- Airwallex Sandbox (decisions 9, 10, 14): a simulated EUR deposit with the plan's reference; staging's own webhook does the rest ----------
-/** The EUR global account whose IBAN is the one staging's Payment wizard shows (AC 9): found, never typed. */
+/**
+ * The EUR global account the deposits are simulated into: the one named in the key file (`AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID`, step 0's report), else the only EUR account the key can list.
+ * Owner decision, 21 Dec 2026 (step 0's report): the sandbox's EUR account is not the account whose bank details staging's Payment wizard shows (the IBANs end differently), and the deposits go
+ * into it anyway; staging's bank settings stay as they are, and staging matches each deposit by the plan's payment reference, not by account. The two endings are recorded, never compared.
+ */
 async function globalAccount() {
   if (state.globalAccountId) return state.globalAccountId;
-  const want = compact(state.iban), accounts = await AW.eurGlobalAccounts().catch(() => null);
-  if (accounts) {
-    const match = accounts.find(a => a.number && (a.number === want || want.endsWith(a.number) || a.number.endsWith(want)));
-    if (!match) throw new Error(`no EUR global account of the Airwallex Sandbox matches the bank details staging shows (…${want.slice(-4)}). Stop: the sandbox account is not the one staging's webhook and bank details belong to.`);
-    state.globalAccountId = match.id;
-  } else {
-    // A key scoped to Deposits and Simulations cannot list the global accounts: the id comes from the key file, and the last four characters of its IBAN (EUR_IBAN_LAST4, from step 0's report) must be the ones the wizard shows.
-    if (!AW_ACCOUNT || !process.env.EUR_IBAN_LAST4) throw new Error("the key cannot list the global accounts: the key file needs AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID and the run needs EUR_IBAN_LAST4 (step 0's report) to prove that the account is the one staging's bank details show.");
-    if (!want.endsWith(compact(process.env.EUR_IBAN_LAST4))) throw new Error(`the sandbox's EUR account ends …${compact(process.env.EUR_IBAN_LAST4)}, staging's bank details end …${want.slice(-4)}. Stop: they are not the same account.`);
-    state.globalAccountId = AW_ACCOUNT;
-  }
-  save();
-  return state.globalAccountId;
+  const listed = AW_ACCOUNT ? [] : await AW.eurGlobalAccounts().catch(() => []);
+  const id = AW_ACCOUNT ?? (listed.length === 1 ? listed[0].id : null);
+  if (!id) throw new Error("no EUR global account: the key file needs AIRWALLEX_SANDBOX_EUR_GLOBAL_ACCOUNT_ID (step 0's report), because the key cannot list the global accounts or the account has more than one in EUR.");
+  state.globalAccountId = id; state.ibanEndings = { shownByStaging: compact(state.iban).slice(-4), sandboxAccount: listed[0]?.number?.slice(-4) ?? null }; save();
+  return id;
 }
 /** Simulates one deposit and waits for staging's `deposit.settled` processing to record it. Answers the recorded plan_payments row. */
 async function simulateAndSettle(seq, amountMinor) {
