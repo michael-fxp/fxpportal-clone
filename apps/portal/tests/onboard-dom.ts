@@ -155,7 +155,7 @@ export async function mount(props: Record<string, unknown> = {}) {
       await settle(80);
     },
     submit: async () => { await act(async () => { page.form().dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); }); await settle(40); },
-    unmount: async () => { await act(async () => root.unmount()); container.remove(); },
+    unmount: async () => { await act(async () => root.unmount()); container.remove(); window.localStorage.clear(); },
   };
   return page;
 }

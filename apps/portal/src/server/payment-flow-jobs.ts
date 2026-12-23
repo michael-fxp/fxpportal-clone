@@ -5,7 +5,8 @@ import { PROGRAM_PAUSE_DAYS } from "@/lib/opportunities";
 import { playerDate } from "@/lib/dates";
 import { raiseAdminFlag } from "./admin-flags";
 import { launchedAt, recipients, sendOnce } from "./mail-once";
-import type { FlagKind, ReminderKind } from "@/lib/payment-flow-mail";
+import type { FlagKind, PaymentScreenViewer, ReminderKind } from "@/lib/payment-flow-mail";
+import { isGuardianRole } from "@/lib/portal-context";
 import { SEND, fundsReviewers, ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
 import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
@@ -45,9 +46,11 @@ import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardR
  *   Issue #307: a try that only waited for an unreadable Welcome Pack is not counted, for up to 60 minutes after Funds received; then the emails go without it.
  * - Issue #185: a player's reopen request at least 25 minutes old reopens the offer (`reopenOnRequest`); with this job every 15 minutes the real wait is 25 to 40 minutes.
  */
-export type JobCounts = { reminders: number; closerFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondExpiryFlags: number; secondReminders: number; overdue: number; programPauses: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number; shortBalances: number };
+export type JobCounts = { reminders: number; closerFlags: number; paymentScreenFlags: number; checkFlags: number; fundsFlags: number; cardFlags: number; expiredInvoiceFlags: number; secondExpiryFlags: number; secondReminders: number; overdue: number; programPauses: number; contacts: number; activations: number; activationFailures: number; welcomes: number; welcomeFailures: number; whatsappRetries: number; invoices: number; reopens: number; reminderCopies: number; offerEnded: number; shortBalances: number };
 export const ACTIVATION_MAX_ATTEMPTS = 5;
 export const WELCOME_MAX_ATTEMPTS = 5;
+/** Issue #738: minimum wait after `payment_screen_shown` before alerting the submitting closer when no proof has been uploaded. */
+export const PAYMENT_SCREEN_ALERT_DELAY_MS = 15 * 60_000;
 /**
  * Review round 6, item 5: a try that failed while the player has no GHL contact (the WhatsApp request answered `no_contact`) is not counted toward the attempts: the contacts job
  * keeps retrying the link. After this long without a contact the plan is given up with `reason: "no_contact"` and its own reviewer notice.
@@ -103,6 +106,13 @@ const unpaidGuard = (id: string, expiresOn: string, deadlineAt: string | null): 
     AND p.funds_received_at IS NULL AND p.offer_expires_on = ? AND p.offer_deadline_at IS ? AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id AND pp.rejected_at IS NULL))`,
   binds: [id, expiresOn, deadlineAt],
 });
+/** Issue #738: the payment-screen closer alert sends only while `status = 'awaiting_payment'` (not card statuses), no prior proof row (including rejected), no funds, and no waiting Airwallex deposit. */
+const awaitingPaymentGuard = (id: string, expiresOn: string, deadlineAt: string | null): Guard => ({
+  sql: `EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ? AND s.flow_version = 2 AND s.status = 'awaiting_payment'
+    AND p.funds_received_at IS NULL AND p.offer_expires_on = ? AND p.offer_deadline_at IS ? AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id)
+    AND ${depositWaitingSql("s")})`,
+  binds: [id, expiresOn, deadlineAt],
+});
 /** Issue #152: the expiry key's deadline part, colon-free (the WhatsApp retry job splits keys on ":"): the effective deadline in epoch seconds. */
 const deadlineKey = (ms: number) => String(Math.floor(ms / 1000));
 /** Round 7, item 2: the second-payment reminders send only while the plan is in Funds received, the second payment is still short, and no second proof waits. Binds: the id. */
@@ -135,18 +145,23 @@ const reviewers = fundsReviewers;
  * In-app notice and email to the audience of a flag, and the `flag_raised` event. Issue #447: the second expiry goes to the plan's closer and the active funds reviewers (deduped);
  * its event names each recipient and role in a `summary` line, so the evidence log shows who was told.
  */
-async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: string, extra: { seq?: number; paymentId?: string } = {}, expiry?: { date: string; today: string; deadline?: string }) {
+async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: string, extra: { seq?: number; paymentId?: string; viewer?: PaymentScreenViewer } = {}, expiry?: { date: string; today: string; deadline?: string }) {
   const database = deps.database;
-  const closers = kind === "closer" || kind === "second_expiry"
+  const closerOnly = kind === "closer" || kind === "payment_screen_unpaid";
+  const closers = closerOnly || kind === "second_expiry"
     ? (await database.prepare("SELECT id, email FROM account WHERE id = ? AND status = 'active'").bind(plan.submitted_by_user_id ?? "").all<{ id: string; email: string }>()).results : [];
-  const funds = kind === "closer" ? [] : (await reviewers(database)).filter(row => !closers.some(closer => closer.id === row.id));
+  const funds = closerOnly ? [] : (await reviewers(database)).filter(row => !closers.some(closer => closer.id === row.id));
   const audience = [...closers.map(row => ({ ...row, as: "closer" as const })), ...funds.map(row => ({ ...row, as: "admin" as const }))];
   const name = nameOf(plan) || "A player";
-  await sendFlagNotice(deps, { kind, name, href: `/approvals/${plan.submission_id}`, submissionId: plan.submission_id, seq: extra.seq, expiry }, audience, at);
-  const label = kind === "closer" ? "closer" : kind === "second_expiry" ? "closer_and_funds_reviewers" : "funds_reviewers";
+  await sendFlagNotice(deps, { kind, name, href: `/approvals/${plan.submission_id}`, submissionId: plan.submission_id, seq: extra.seq, expiry, viewer: extra.viewer }, audience, at);
+  const label = closerOnly ? "closer" : kind === "second_expiry" ? "closer_and_funds_reviewers" : "funds_reviewers";
   const summary = kind === "second_expiry"
     ? `Offer ended a second time. ${audience.length ? `Notice and email to ${audience.map(row => `${row.email} (${row.as === "closer" ? "closer" : "funds approver"})`).join(", ")}.` : "No active closer or funds approver to tell."}`
-    : undefined;
+    : kind === "payment_screen_unpaid"
+      ? audience.length
+        ? extra.viewer === "guardian" ? "Closer alerted: parent/guardian opened the payment screen 15+ min ago with no proof uploaded." : "Closer alerted: player opened the payment screen 15+ min ago with no proof uploaded."
+        : "Payment screen opened 15+ min ago with no proof uploaded. No active submitting closer to alert."
+      : undefined;
   await record(deps, plan.submission_id, "flag_raised", { kind, audience: label, recipients: audience.length, ...(summary ? { summary } : {}), ...extra });
 }
 
@@ -320,7 +335,7 @@ async function welcomeFailed(deps: FlowDeps, submissionId: string, at: string, a
 /** Every job once. Each job is independent: one failing does not stop the others. */
 export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString(), today = todayIn(deps.zone, nowMs);
-  const counts: JobCounts = { reminders: 0, closerFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, programPauses: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0, shortBalances: 0 };
+  const counts: JobCounts = { reminders: 0, closerFlags: 0, paymentScreenFlags: 0, checkFlags: 0, fundsFlags: 0, cardFlags: 0, expiredInvoiceFlags: 0, secondExpiryFlags: 0, secondReminders: 0, overdue: 0, programPauses: 0, contacts: 0, activations: 0, activationFailures: 0, welcomes: 0, welcomeFailures: 0, whatsappRetries: 0, invoices: 0, reopens: 0, reminderCopies: 0, offerEnded: 0, shortBalances: 0 };
   // Round 8: loaded fresh for each row, after the row and its state were read (a plan cached by an earlier job could be older than the state its claim checks).
   const planOf = (id: string) => loadPlan(database, id);
   const job = async (name: string, work: () => Promise<void>) => { try { await work(); } catch { log(`payment_job_${name}_failed`); } };
@@ -377,6 +392,33 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       if (lastDay && !(await fired("reminder:expiry"))) counts.reminderCopies += await offerEndsSoonCopies(deps, plan, { event: `${row.id}:${epoch}`, amountMinor: amount, at, guard });
       if (lastDay && !(await fired("flag:closer")) && await once(deps, `flag:closer:${row.id}:${epoch}`, at, database.prepare("UPDATE payment_plans SET closer_flag_at = ? WHERE submission_id = ?").bind(at, row.id),
         () => raiseFlag(deps, plan, "closer", at, {}, { date: row.offer_expires_on, today, deadline: expiryText }), guard)) counts.closerFlags++;
+    }
+  });
+
+  // Issue #738: alert the active submitting closer once when a player or linked parent/guardian opened the payment screen at least 15 minutes ago (at or after the rollout cutoff)
+  // and still has not uploaded proof of payment, paid, switched to card, or let the offer expire.
+  await job("paymentScreen", async () => {
+    const paymentScreenSince = Date.parse(await launchedAt(database, "flag-payment-screen", at));
+    const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, s.player_account_id, p.parent_account_id, p.offer_expires_on, p.offer_deadline_at,
+        e.at AS shown_at, e.actor_user_id AS viewer_id, a.role AS viewer_role
+      FROM onboarding_submissions s
+      JOIN payment_plans p ON p.submission_id = s.id
+      JOIN plan_events e ON e.id = (SELECT pe.id FROM plan_events pe WHERE pe.submission_id = s.id AND pe.kind = 'payment_screen_shown' ORDER BY pe.at ASC, pe.rowid ASC LIMIT 1)
+      LEFT JOIN account a ON a.id = e.actor_user_id
+      WHERE s.flow_version = 2 AND s.status = 'awaiting_payment' AND p.funds_received_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM plan_payments pp WHERE pp.submission_id = s.id)
+        AND ${depositWaitingSql("s")}
+        AND NOT EXISTS (SELECT 1 FROM scheduled_sends ss WHERE ss.key = 'flag:payment_screen:' || s.id)`)
+      .all<{ id: string; state: string; player_account_id: string | null; parent_account_id: string | null; offer_expires_on: string; offer_deadline_at: string | null; shown_at: string; viewer_id: string | null; viewer_role: string | null }>();
+    for (const row of results) {
+      const shownMs = Date.parse(row.shown_at);
+      if (!Number.isFinite(shownMs) || shownMs < paymentScreenSince || nowMs - shownMs < PAYMENT_SCREEN_ALERT_DELAY_MS) continue;
+      if (deadlinePassed(row, deps.zone, nowMs)) continue;
+      const plan = await planOf(row.id);
+      if (!plan) continue;
+      const viewer: PaymentScreenViewer = isGuardianRole(row.viewer_role) || (!!row.viewer_id && !!row.player_account_id && row.viewer_id !== row.player_account_id && row.viewer_id === row.parent_account_id) ? "guardian" : "player";
+      const guard = both(awaitingPaymentGuard(row.id, row.offer_expires_on, row.offer_deadline_at), sameState(row.id, row.state));
+      if (await once(deps, `flag:payment_screen:${row.id}`, at, null, () => raiseFlag(deps, plan, "payment_screen_unpaid", at, { viewer }), guard)) counts.paymentScreenFlags++;
     }
   });
 
