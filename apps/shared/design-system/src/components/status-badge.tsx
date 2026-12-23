@@ -1,16 +1,13 @@
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 
-export type StatusTone = "neutral" | "success" | "warning" | "danger" | "info";
+export type StatusTone = "neutral" | "success" | "warning" | "danger" | "info" | "gold";
 
-/** Pill label for a review or approval state. The optional icon is decorative; the text carries the meaning. */
-export function StatusBadge({ tone = "neutral", icon, children }: { tone?: StatusTone; icon?: IconName; children: ReactNode }) {
-  return (
-    <span className={`fxp-status fxp-status--${tone}`}>
-      {icon && <Icon name={icon} size={14} />}
-      {children}
-    </span>
-  );
+/** Pill label for a review or approval state. The optional icon is decorative; the text carries the meaning. `href` makes the pill a link that opens in a new tab. */
+export function StatusBadge({ tone = "neutral", icon, href, children }: { tone?: StatusTone; icon?: IconName; href?: string; children: ReactNode }) {
+  const content = <>{icon && <Icon name={icon} size={14} />}{children}</>;
+  if (href) return <a className={`fxp-status fxp-status--${tone} fxp-status--link`} href={href} target="_blank" rel="noopener noreferrer">{content}<Icon name="external-link" size={14} /></a>;
+  return <span className={`fxp-status fxp-status--${tone}`}>{content}</span>;
 }
 
 /** Issue #300: a small pulsing dot, red for urgency (deadlines, countdowns, a released spot) and green for positive status (live, strong fit, paid in full). Decorative: always

@@ -15,11 +15,12 @@ export type ChipToggleOption<T extends string> = { value: T; label: string; /** 
  * reason is in the chip's text for screen readers. The caller owns the rule (it may not be a plain count, such as two chips that share one slot), so `max` can stay unset.
  * `places` is the same rule for the number: with it, a chosen chip shows `places[value]` instead of its index in `value`, so chips that share a slot show the same number and the
  * numbers count slots, not picks. A chosen chip with no entry keeps its index.
+ * `columns={4}` sets short codes in an even grid: 4 per row on a phone, 6 from 640px, so 12 positions fill every row.
  */
-export function ChipToggleGroup<T extends string>({ label, options, value, onChange, disabled = false, max, disabledValues, disabledReasons, ordered = false, places, invalid = false, layout = "row", className }: {
+export function ChipToggleGroup<T extends string>({ label, options, value, onChange, disabled = false, max, disabledValues, disabledReasons, ordered = false, places, invalid = false, layout = "row", columns, className }: {
   label: string; options: readonly ChipToggleOption<T>[]; value: readonly T[]; onChange: (value: T[]) => void; disabled?: boolean;
   max?: number; disabledValues?: readonly T[]; disabledReasons?: Readonly<Partial<Record<T, string>>>; ordered?: boolean; places?: Readonly<Partial<Record<T, number>>>;
-  /** The group has an error (shown by the caller): the first chip carries `aria-invalid`, so a failed save can move focus to the group. */ invalid?: boolean; layout?: "row" | "grid"; className?: string;
+  /** The group has an error (shown by the caller): the first chip carries `aria-invalid`, so a failed save can move focus to the group. */ invalid?: boolean; layout?: "row" | "grid"; columns?: 4; className?: string;
 }) {
   const on = new Set(value), off = new Set(disabledValues ?? []), full = max !== undefined && on.size >= max;
   const toggle = (item: T) => {
@@ -32,7 +33,7 @@ export function ChipToggleGroup<T extends string>({ label, options, value, onCha
     onChange(options.map(option => option.value).filter(option => next.has(option)));
   };
   return (
-    <div className={cx("ds-chip-toggles", layout === "grid" && "ds-chip-toggles--grid", ordered && "ds-chip-toggles--ordered", className)} role="group" aria-label={label}>
+    <div className={cx("ds-chip-toggles", layout === "grid" && "ds-chip-toggles--grid", columns === 4 && "ds-chip-toggles--cols-4", ordered && "ds-chip-toggles--ordered", className)} role="group" aria-label={label}>
       {options.map(option => {
         const pressed = on.has(option.value), place = ordered && pressed ? places?.[option.value] ?? value.indexOf(option.value) + 1 : 0;
         const reason = pressed ? undefined : disabledReasons?.[option.value];

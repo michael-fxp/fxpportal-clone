@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { Alert, Button, Checkbox, ChipToggleGroup, CountryPicker, DatePicker, FormField, FormSection, Icon, Input, StatusBadge, SummaryGrid } from "@fxp/design-system";
+import { useEffect, useRef, useState } from "react";
+import { Alert, AnswerHeader, Button, Checkbox, ChipToggleGroup, CountryPicker, DatePicker, FormDisclosure, FormField, FormSection, Icon, Input, SaveRow, StatusBadge, SummaryGrid } from "@fxp/design-system";
 import type { SummaryItem } from "@fxp/design-system";
 import { useRouter } from "@/lib/router";
 import { failureMessage } from "@/lib/http";
@@ -8,29 +8,29 @@ import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITIONS, POSITION_HEL
 import type { PositionCode } from "@/lib/field-lists";
 import { YOUTUBE_HINT } from "@/lib/shortlist";
 import { MAX_COUNTRY_PREFERENCES, SHORTLIST_SAVED, answerRows, dayText, formStatusLine, parseShortlistAnswers } from "@/lib/shortlist-form";
-import type { ShortlistAnswers, ShortlistErrors, ShortlistField, ShortlistView } from "@/lib/shortlist-form";
+import type { ShortlistAnswers, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView } from "@/lib/shortlist-form";
+import { ShortlistSubmitted } from "./shortlist-submitted";
 
 const POSITION_OPTIONS = POSITIONS.map(code => ({ value: code, label: code, title: POSITION_NAMES[code] }));
 const PROFILE_HREF = "/player/profile";
 
-/** The read-only profile part, with "Change in Profile" for the player. */
-function ProfileBlock({ view, audience }: { view: ShortlistView; audience: "player" | "admin" }) {
-  const { profile } = view;
-  const items: SummaryItem[] = [
-    { key: "firstName", label: "First name", value: profile.firstName }, { key: "lastName", label: "Last name", value: profile.lastName },
-    { key: "email", label: "Email", value: profile.email }, { key: "dateOfBirth", label: "Date of birth", value: profile.dateOfBirth ? dayText(profile.dateOfBirth) : "", figure: true },
-    { key: "whatsapp", label: "WhatsApp", value: profile.whatsapp, figure: true }, { key: "residence", label: "Country of residence", value: profile.residence },
+/** The read-only profile part: the contact facts, and the rest under "More profile fields". */
+function ProfileBlock({ profile, label }: { profile: ShortlistProfile; label: string }) {
+  const main: SummaryItem[] = [
+    { key: "name", label: "Name", value: `${profile.firstName} ${profile.lastName}`.trim() }, { key: "whatsapp", label: "WhatsApp", value: profile.whatsapp, figure: true },
+    { key: "email", label: "Email", value: profile.email, wide: true },
   ];
-  return <SummaryGrid items={items} columns={3} aria-label={audience === "player" ? "Your details" : "Player details"}
-    footer={audience === "player" ? <a className="player-link" href={PROFILE_HREF}>Change in Profile <Icon name="arrow-right" size={16} /></a> : <span className="field-help">From the player&apos;s profile.</span>} />;
+  const more: SummaryItem[] = [
+    { key: "dateOfBirth", label: "Date of birth", value: profile.dateOfBirth ? dayText(profile.dateOfBirth) : "", figure: true }, { key: "residence", label: "Country of residence", value: profile.residence },
+  ];
+  return <>
+    <SummaryGrid items={main} variant="flat" aria-label={label} />
+    <FormDisclosure summary="More profile fields (DOB, Residence)"><SummaryGrid items={more} variant="flat" aria-label={`${label}, more`} /></FormDisclosure>
+  </>;
 }
 
-/** The CV row: the approved CV's portal link, read only. */
-const CvRow = ({ url }: { url: string }) => (
-  <FormField label="CV link" help="Your approved CV. It updates when the team approves a new version.">
-    {url ? <a className="player-link" href={url} target="_blank" rel="noopener noreferrer">Open CV <Icon name="external-link" size={16} /></a> : <span className="muted">No approved CV yet.</span>}
-  </FormField>
-);
+/** The approved CV's portal link, or that there is none yet. The CV is not a field: it updates when the team approves a new version. */
+const CvStatus = ({ url }: { url: string }) => (url ? <StatusBadge tone="success" href={url}>CV: Approved</StatusBadge> : <StatusBadge>CV: Not approved yet</StatusBadge>);
 
 /**
  * Issue #702: the Shortlist form's fields, for the player (`/player/shortlist`) and for an admin (the Edit modal on Player Detail). `endpoint` is where Save sends the answers (PUT).
@@ -46,7 +46,7 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
     setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch) as ShortlistField[]) delete next[key]; return next; });
     setNotice(null);
   };
-  const err = (field: ShortlistField) => errors[field];
+  const err = (field: ShortlistField) => errors[field], details = audience === "player" ? "Your details" : "Player details";
   const choices = positionChoices(answers.positions);
   const count = (sections: readonly ShortlistField[]) => sections.filter(field => errors[field]).length;
 
@@ -70,11 +70,12 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
 
   return (
     <form className="shortlist-form fxp-stack" noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
-      <FormSection title={audience === "player" ? "Your details" : "Player details"} description={audience === "player" ? "From your profile. Clubs see these with your answers." : "From the player's profile. Read only here."} card>
-        <ProfileBlock view={view} audience={audience} />
+      <FormSection title={details} description={audience === "player" ? "From your profile. Clubs see these with your answers." : "From the player's profile. Read only here."} card compact
+        action={audience === "player" ? <a className="player-link" href={PROFILE_HREF}>Change in Profile <Icon name="arrow-right" size={16} /></a> : undefined}>
+        <ProfileBlock profile={view.profile} label={details} />
       </FormSection>
-      <FormSection title="Club and contract" card errorCount={count(["currentClub", "contractExpiry"])}>
-        <Checkbox label="I'm a free agent" description="I have no club now." checked={answers.freeAgent} onChange={event => set({ freeAgent: event.target.checked })} />
+      <FormSection title="Club and contract" card compact errorCount={count(["currentClub", "contractExpiry"])}>
+        <Checkbox tile label="I'm a free agent" description="I have no club now" checked={answers.freeAgent} onChange={event => set({ freeAgent: event.target.checked })} />
         {!answers.freeAgent && (
           <div className="wizard-grid">
             <FormField label="Current club" required error={err("currentClub")}>
@@ -86,10 +87,10 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
           </div>
         )}
       </FormSection>
-      <FormSection title="Passports and visas" card errorCount={count(["passports", "visasHeld", "visaExpiry"])}>
+      <FormSection title="Passports and visas" card compact errorCount={count(["passports", "visasHeld", "visaExpiry"])}>
         <CountryPicker id="shortlist-passports" name="passports" label="Passports held" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={answers.passports} error={err("passports")}
           help="Pick each country you hold a passport for." labelAside={`${answers.passports.length} / ${MAX_PASSPORTS} max`} onChange={value => set({ passports: value })} />
-        <Checkbox label="I don't hold a visa" checked={answers.noVisa} onChange={event => set({ noVisa: event.target.checked })} />
+        <Checkbox tile label="I don't hold a visa" checked={answers.noVisa} onChange={event => set({ noVisa: event.target.checked })} />
         {!answers.noVisa && (
           <div className="wizard-grid">
             <FormField label="Visas held" required error={err("visasHeld")} help="The type and the country, for example: US F-1 student visa.">
@@ -101,13 +102,13 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
           </div>
         )}
       </FormSection>
-      <FormSection title="Positions and availability" card errorCount={count(["positions", "availableDate", "countryPreferences"])}>
+      <FormSection title="Positions and availability" card compact errorCount={count(["positions", "availableDate", "countryPreferences"])}>
         <div className="wizard-field">
           <div className="wizard-field__head">
             <span className="fxp-selection__label">Positions</span>
             <span className="wizard-field__aside">{choices.slots} / {MAX_POSITIONS} slots</span>
           </div>
-          <ChipToggleGroup<PositionCode> label="Positions" ordered places={choices.places} invalid={!!err("positions")} options={POSITION_OPTIONS} value={answers.positions} disabledReasons={choices.reasons}
+          <ChipToggleGroup<PositionCode> label="Positions" ordered columns={4} places={choices.places} invalid={!!err("positions")} options={POSITION_OPTIONS} value={answers.positions} disabledReasons={choices.reasons}
             onChange={value => set({ positions: value })} />
           <p className="field-help">{POSITION_HELP}</p>
           {err("positions") && <p className="field-error" role="alert">{err("positions")}</p>}
@@ -122,31 +123,30 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
             onChange={value => set({ countryPreferences: value })} />
         </div>
       </FormSection>
-      <FormSection title="Links" card errorCount={count(["videoHighlight", "fullMatch", "transfermarkt"])}>
+      <FormSection title="Links" card compact action={<CvStatus url={view.profile.cvUrl} />} errorCount={count(["videoHighlight", "fullMatch", "transfermarkt"])}>
         <div className="wizard-grid">
-          <CvRow url={view.profile.cvUrl} />
-          <FormField label="Video highlight" required error={err("videoHighlight")} help={view.linksVideoStep ? `${YOUTUBE_HINT}. Saving also updates the link on the video step.` : `${YOUTUBE_HINT}.`}>
+          <FormField label="Video highlight" required wide error={err("videoHighlight")} help={view.linksVideoStep ? `${YOUTUBE_HINT}. Saving also updates the link on the video step.` : `${YOUTUBE_HINT}.`}>
             <Input name="videoHighlight" type="url" inputMode="url" value={answers.videoHighlight} maxLength={500} placeholder="https://www.youtube.com/watch?v=…" onChange={event => set({ videoHighlight: event.target.value })} />
           </FormField>
           <FormField label="Full match link" markOptional error={err("fullMatch")} help="A link to one full match. Dropbox link is ideal.">
             <Input name="fullMatch" type="url" inputMode="url" value={answers.fullMatch} maxLength={500} placeholder="https://" onChange={event => set({ fullMatch: event.target.value })} />
           </FormField>
-          <FormField label="Transfermarkt link" markOptional error={err("transfermarkt")} help="Your Transfermarkt profile, if you have one.">
+          <FormField label="Transfermarkt link" markOptional error={err("transfermarkt")}>
             <Input name="transfermarkt" type="url" inputMode="url" value={answers.transfermarkt} maxLength={500} placeholder="https://www.transfermarkt.com/…" onChange={event => set({ transfermarkt: event.target.value })} />
           </FormField>
         </div>
       </FormSection>
-      <div className="fxp-row">
+      <SaveRow>
         <Button type="submit" loading={busy} disabled={busy}>{submitLabel}</Button>
         {onCancel && <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>}
-      </div>
+      </SaveRow>
       {notice && <Alert tone={notice.tone} title={notice.tone === "error" ? "Not saved" : undefined}>{notice.text}</Alert>}
     </form>
   );
 }
 const fixText = (count: number) => (count === 1 ? "Fix the field marked above." : `Fix the ${count} fields marked above.`);
 
-/** The saved answers, read only (the player's View and the staff card). */
+/** The saved answers, read only (the staff card). */
 export function ShortlistAnswersSummary({ answers, label = "Shortlist answers" }: { answers: ShortlistAnswers; label?: string }) {
   const items: SummaryItem[] = answerRows(answers).map(row => ({
     key: row.field, label: row.label, figure: /Date|date/.test(row.label),
@@ -157,28 +157,34 @@ export function ShortlistAnswersSummary({ answers, label = "Shortlist answers" }
 
 /**
  * The player's page body: the form until the first submit (a grandfathered player starts from their earlier answers), then the saved answers with Edit. Saving refreshes the page.
+ * Edit, Back and Cancel move focus to the title, which also scrolls the new view to its top. A save does not: its notice is under the button the player pressed.
  */
 export function ShortlistFormPage({ view }: { view: ShortlistView }) {
   const router = useRouter();
   const [answers, setAnswers] = useState(view.answers), [submittedAt, setSubmittedAt] = useState(view.submittedAt), submitted = !!submittedAt;
   const [editing, setEditing] = useState(!submitted), [saved, setSaved] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null), toTitle = useRef(false);
+  useEffect(() => { if (toTitle.current) { toTitle.current = false; title.current?.focus(); } }, [editing]);
+  const show = (edit: boolean) => { toTitle.current = true; setSaved(false); setEditing(edit); };
+  const status = submitted ? formStatusLine({ submittedAt, grandfatheredAt: view.grandfatheredAt }) : undefined;
+  if (!editing) {
+    return (
+      <div className="shortlist-page fxp-stack">
+        <AnswerHeader title="Shortlist form" titleRef={title} status={status} intro="Clubs read these answers when the team puts you forward. You can change them at any time."
+          action={<Button type="button" variant="secondary" icon="edit" onClick={() => show(true)}>Edit</Button>} />
+        <ShortlistSubmitted answers={answers} />
+        <SaveRow><Button type="button" variant="secondary" icon="edit" onClick={() => show(true)}>Edit answers</Button></SaveRow>
+        {saved && <Alert tone="success">{SHORTLIST_SAVED}</Alert>}
+      </div>
+    );
+  }
   return (
     <div className="shortlist-page fxp-stack">
-      <header className="fxp-stack">
-        <h1 className="section-title">Shortlist form</h1>
-        <p className="muted">Clubs read these answers when the team puts you forward. You can change them at any time.</p>
-        {submitted && <p><StatusBadge tone="success" icon="check-circle">{formStatusLine({ submittedAt, grandfatheredAt: view.grandfatheredAt })}</StatusBadge></p>}
-        {!submitted && view.grandfatheredAt && <Alert tone="info" title="We copied your earlier answers">You are already on the Shortlist. Check the answers and submit them when you can.</Alert>}
-      </header>
-      {editing
-        ? <ShortlistForm view={{ ...view, answers }} endpoint="/api/player/shortlist" audience="player" submitLabel={submitted ? "Save changes" : "Submit"}
-          onCancel={submitted ? () => setEditing(false) : undefined}
-          onSaved={(next, result) => { setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(true); setEditing(false); router.refresh(); }} />
-        : <>
-          <ShortlistAnswersSummary answers={answers} label="Your Shortlist answers" />
-          <div className="fxp-row"><Button type="button" variant="secondary" icon="edit" onClick={() => { setSaved(false); setEditing(true); }}>Edit answers</Button></div>
-          {saved && <Alert tone="success">{SHORTLIST_SAVED}</Alert>}
-        </>}
+      <AnswerHeader title={submitted ? "Edit shortlist form" : "Shortlist form"} titleRef={title} status={status} intro="Clubs read these answers when the team puts you forward."
+        back={submitted ? <Button type="button" variant="clear" icon="arrow-left" onClick={() => show(false)}>Back</Button> : undefined} />
+      {!submitted && view.grandfatheredAt && <Alert tone="info" title="We copied your earlier answers">You are already on the Shortlist. Check the answers and submit them when you can.</Alert>}
+      <ShortlistForm view={{ ...view, answers }} endpoint="/api/player/shortlist" audience="player" submitLabel={submitted ? "Save changes" : "Submit"} onCancel={submitted ? () => show(false) : undefined}
+        onSaved={(next, result) => { setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(true); setEditing(false); router.refresh(); }} />
     </div>
   );
 }

@@ -7,10 +7,11 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import {
   FREE_AGENT_CLUB, SHORTLIST_CARD, SHORTLIST_ERRORS, changedFields, fullMatchUrl, formCounts, formStatusLine, parseShortlistAnswers, shortlistDraft, shortlistPrefill, transfermarktUrl,
 } from "../src/lib/shortlist-form";
-import type { ShortlistAnswers, ShortlistSources } from "../src/lib/shortlist-form";
+import type { ShortlistAnswers, ShortlistSources, ShortlistView } from "../src/lib/shortlist-form";
 import { shortlistCleanupSql } from "../src/lib/shortlist-cleanup";
 import { ShortlistFormCard } from "../src/components/shortlist-form-card";
 import { ShortlistAdminCard, notShortlistedWhy } from "../src/components/shortlist-admin-card";
+import { ShortlistForm, ShortlistFormPage } from "../src/components/shortlist-form";
 import { copiedProfile } from "../src/server/ghl-copy";
 import { countedDatabase } from "../src/server/d1-query-count";
 import { paidHome } from "../src/server/paid-home";
@@ -123,6 +124,45 @@ test("prefill: onboarding first, then the contact; Free Agent pre-ticked for a b
   const fallback = shortlistPrefill({ ...sources, club: "none", tmUrl: "https://example.com/me", onboarding: { positions: [], passports: [], targetCountry: null } });
   assert.deepEqual([fallback.freeAgent, fallback.currentClub, fallback.contractExpiry, fallback.positions, fallback.passports, fallback.transfermarkt], [true, "", "", ["ST"], ["BR"], ""]);
   assert.equal(shortlistPrefill({ ...sources, club: "" }).freeAgent, true, "a blank club");
+});
+
+/* ---------- The player's page: the saved answers and the form ---------- */
+
+const answersOf = (patch: Record<string, unknown> = {}) => { const parsed = parseShortlistAnswers({ ...VALID, ...patch }); assert.ok(parsed.ok); return parsed.answers; };
+const viewOf = (patch: Partial<ShortlistView> = {}): ShortlistView => ({
+  profile: { firstName: "Made", lastName: "Up", email: "made-up@example.test", dateOfBirth: "2004-03-14", whatsapp: "+12025550100", residence: "Italy", cvUrl: "" },
+  answers: answersOf(), saved: true, submittedAt: "2026-12-22T10:00:00Z", grandfatheredAt: null, updatedAt: null, linksVideoStep: true, ...patch,
+});
+const plain = (html: string) => html.replace(/<[^>]+>/g, "|").replace(/\|+/g, "|").replaceAll("&amp;", "&").replaceAll("&#x27;", "'");
+
+test("submitted view: three cards, the date, the primary position first, the visa with its end date, and only the links that were given", () => {
+  const html = render(createElement(ShortlistFormPage, { view: viewOf() })), shown = plain(html);
+  for (const part of ["|Submitted on 22 Dec 2026|", "|Edit|", "|Edit answers|", "|Club & availability|Active|", "|Current club|FC Madeup|", "|Contract expiry|30 Jun 2027|", "|Available date|15 Jan 2027|", "|Preferences|Spain, Portugal|",
+    "|1|ST · Primary|2|RW|", "|Passports held|Italy, United States|", "|Visas held|US F-1 student visa, expires 1 May 2027|", "|Video highlight|youtube.com/watch?v=dQw4w9WgXcQ|", "|Full match link|", "|Transfermarkt link|"]) assert.ok(shown.includes(part), part);
+  assert.equal(html.match(/<h1/g)?.length, 1);
+  assert.ok(!html.includes("<form"), "read only until Edit");
+  const free = plain(render(createElement(ShortlistFormPage, { view: viewOf({ answers: answersOf({ freeAgent: true, noVisa: true, fullMatch: "", transfermarkt: "", positions: ["LW", "RW", "ST"] }) }) })));
+  for (const part of ["|Club & availability|Free agent|", "|Contract expiry|\u2014|", "|Visas held|None|", "|1|LW · Primary|1|RW|2|ST|"]) assert.ok(free.includes(part), part);
+  assert.ok(!free.includes("Full match link") && !free.includes("Transfermarkt link"));
+});
+
+test("first submit: the form with Submit, no Back or Cancel; a grandfathered player gets the notice", () => {
+  const first = plain(render(createElement(ShortlistFormPage, { view: viewOf({ submittedAt: null }) })));
+  assert.ok(first.includes("|Shortlist form|") && first.includes("|Submit|"));
+  for (const part of ["|Back|", "|Cancel|", "Submitted on", "We copied your earlier answers"]) assert.ok(!first.includes(part), part);
+  assert.ok(plain(render(createElement(ShortlistFormPage, { view: viewOf({ submittedAt: null, grandfatheredAt: "2026-12-20T10:00:00Z" }) }))).includes("|We copied your earlier answers|"));
+});
+
+test("the form: the profile summary with the rest in a disclosure, the counters, the CV pill, and the staff version with no profile link", () => {
+  const form = (patch: Partial<ShortlistView>, audience: "player" | "admin" = "player") => render(createElement(ShortlistForm, { view: viewOf(patch), endpoint: "/x", audience, submitLabel: "Save changes", onCancel: () => undefined }));
+  const html = form({}), shown = plain(html);
+  for (const part of ["|Name|Made Up|WhatsApp|+12025550100|Email|made-up@example.test|", "|More profile fields (DOB, Residence)|", "|Date of birth|14 Mar 2004|Country of residence|Italy|", "2 / 5 max", "2 / 3 slots", "2 / 10 max", "|CV: Not approved yet|", "|Save changes|", "|Cancel|"]) assert.ok(shown.replace(/<!-- -->/g, "").includes(part), part);
+  assert.match(html, /<details class="form-disclosure"><summary/);
+  assert.ok(html.includes('href="/player/profile"'));
+  assert.match(form({ profile: { ...viewOf().profile, cvUrl: "/api/player/cv/file" } }), /<a [^>]*href="\/api\/player\/cv\/file" target="_blank" rel="noopener noreferrer">CV: Approved/);
+  const staff = form({}, "admin");
+  assert.ok(plain(staff).includes("|Player details|") && !staff.includes('href="/player/profile"'));
+  assert.ok(!plain(form({ answers: answersOf({ freeAgent: true, noVisa: true }) })).includes("Contract expiry date"), "a free agent has no club fields");
 });
 
 /* ---------- A paid, live new-flow player with a GHL copy ---------- */

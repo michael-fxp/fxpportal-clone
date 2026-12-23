@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { cx } from "./utils";
 
 /** One label and value of a `SummaryGrid`. `error` turns the value red and shows the message under it (issue #705: a field that sits in an Edit modal and failed the save checks). */
-export type SummaryItem = { key: string; /** Text, or text with a tag after it (`SourceTag`). */ label: ReactNode; value?: ReactNode; error?: string; /** Set the value in the monospace face with tabular figures (a date, a phone number). */ figure?: boolean };
+export type SummaryItem = { key: string; /** Text, or text with a tag after it (`SourceTag`). */ label: ReactNode; value?: ReactNode; error?: string; /** Set the value in the monospace face with tabular figures (a date, a phone number). */ figure?: boolean; /** The item takes the whole row (a long value such as an email address). */ wide?: boolean };
 
 /** What an empty value shows: a dash, as `FactGrid` and the data tables do. */
 const EMPTY = "\u2014";
@@ -12,17 +12,19 @@ const EMPTY = "\u2014";
  * page shows what is saved, the modal changes it. A value that is empty shows a dash. An item with an `error` shows its value in the error colour and the message under it
  * (`role="alert"`), so a problem in a field that is not on the page is still seen. `footer` is a row at the bottom of the same panel (a button such as "Add player details",
  * or a tick and a chip). A `<dl>`, so server components can render it too (no state).
+ * `variant` drops the panel for a grid that already sits in a card, always in 2 columns: `flat` for small profile facts, `facts` for the card's main facts (larger values, a rule
+ * between the rows).
  */
-export function SummaryGrid({ items, columns = 3, footer, className, "aria-label": label }: {
-  items: readonly SummaryItem[]; columns?: 2 | 3 | 4; footer?: ReactNode; className?: string; "aria-label"?: string;
+export function SummaryGrid({ items, columns = 3, variant = "panel", footer, className, "aria-label": label }: {
+  items: readonly SummaryItem[]; /** The most columns of the panel; `flat` and `facts` keep 2. */ columns?: 2 | 3 | 4; variant?: "panel" | "flat" | "facts"; footer?: ReactNode; className?: string; "aria-label"?: string;
 }) {
   return (
-    <div className={cx("ds-summary-grid", className)}>
+    <div className={cx("ds-summary-grid", variant !== "panel" && `ds-summary-grid--${variant}`, className)}>
       <dl className={cx("ds-summary-grid__list", `ds-summary-grid__list--${columns}`)} aria-label={label}>
         {items.map(item => {
           const empty = item.value === undefined || item.value === null || item.value === "" || item.value === false;
           return (
-            <div className={cx("ds-summary-grid__item", item.error && "is-error")} key={item.key}>
+            <div className={cx("ds-summary-grid__item", item.wide && "ds-summary-grid__item--wide", item.error && "is-error")} key={item.key}>
               <dt>{item.label}</dt>
               <dd className={cx(item.figure && "fxp-figure", item.error && "ds-summary-grid__value--error")}>{empty ? <span className="ds-summary-grid__empty">{EMPTY}</span> : item.value}</dd>
               {item.error && <p className="ds-summary-grid__error" role="alert">{item.error}</p>}
