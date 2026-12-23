@@ -49,13 +49,20 @@ try {
       const testedBase = git("merge-base", "origin/main", tested), fromMain = new Set(namesOf(testedBase, base));
       carried = { samePatch: patchOf(testedBase, tested) === patchOf(base, head), overlap: files.filter(file => fromMain.has(file)) };
     }
-    const result = evaluate({ head, criteria, criteriaHash: hash, files, comments, developerModel, isAncestor, carried, mainMerged: ok("merge-base", "--is-ancestor", "origin/main", head) });
+    const versionAt = ref => JSON.parse(git("show", `${ref}:apps/portal/package.json`)).version;
+    const landing = {
+      versions: { main: versionAt("origin/main"), head: versionAt(head) },
+      changes: git("diff", "--name-status", "--no-renames", base, head).split("\n").filter(Boolean).map(line => { const [status, file] = line.split("\t"); return { status, file }; }),
+      mainFiles: git("ls-tree", "-r", "--name-only", "origin/main", "--", "apps").split("\n"),
+    };
+    const result = evaluate({ head, landing, criteria, criteriaHash: hash, files, comments, developerModel, isAncestor, carried, mainMerged: ok("merge-base", "--is-ancestor", "origin/main", head) });
     if (pr.mergeable === "CONFLICTING") { result.ok = false; result.blockers.push("GitHub reports a merge conflict."); }
     console.log(`${result.ok ? "GATE OPEN" : "GATE CLOSED"}  PR #${number}  ${head}`);
     if (result.risks.length) console.log(`Risk: ${result.risks.join(", ")}`);
     result.blockers.forEach(text => console.log(`BLOCK  ${text}`));
     result.notes.forEach(text => console.log(`NOTE   ${text}`));
     result.external.forEach(text => console.log(`UNCHECKED (put in the final report)  ${text}`));
+    console.log(`DEPLOY ${result.deploys ? "yes: deploy staging after the merge" : "no: nothing deployed changes"}`);
     if (result.ok) console.log(`Merge: gh pr merge ${number} --squash --match-head-commit ${head}`);
     process.exitCode = result.ok ? 0 : 1;
   } else throw new Error("use: hash | check");

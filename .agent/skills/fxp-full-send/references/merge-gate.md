@@ -52,7 +52,7 @@ Run `/fxp-qa` when the PR is next to land: `main` is merged, the version is set,
 
 **Model order:** `gemini-4-neon` → the same model once more → a model from another family than the developer's → Claude. Move on only when the model fails as a tool (not available, quota, crash, no report). A FAIL is a result: fix the code. The report names the model and any switch.
 
-**A FAIL:** send the developer the root cause and the fix, then start again from "merge `main`". After 3 fix rounds, park the PR: leave it open with a note that says what fails and what was tried, park what depends on it, and go on. A broken environment (server, browser, model) is not a fix round.
+**A FAIL:** send the developer the root cause and the fix, then start again from "merge `main`". After 3 fix rounds, park the PR (SKILL.md, Limits). A broken environment (server, browser, model) is not a fix round.
 
 ## 5. Gate
 
@@ -60,7 +60,7 @@ Run `/fxp-qa` when the PR is next to land: `main` is merged, the version is set,
 node $G/merge-gate.mjs check --pr <n> --criteria <comment URL> --criteria-hash <hash> --developer-model <model>
 ```
 
-- Exit 0: run the `Merge:` line it prints (squash, only that SHA).
+- Exit 0: run the `Merge:` line it prints (squash, only that SHA). `DEPLOY yes` means a staging deploy follows ([landing.md](landing.md), step 3).
 - Exit 1: fix every `BLOCK` line. Never edit a report, a criterion or the gate to open it.
 - Exit 2: it could not decide. Treat it as closed.
 - `UNCHECKED` lines go in the final report to the owner.

@@ -22,6 +22,29 @@ export function risksOf(files) {
   return RISKS.filter(([, pattern]) => deployed.some(file => pattern.test(file))).map(([name]) => name);
 }
 
+/** Q23, Q24: what the staging release deploys. `shared` is built into the portal. */
+const WORKER = /^apps\/(portal|portal-search-engine|portal-chat|welcome-pdf|cv-info-redact|ghl-contact-sync|shared)\//;
+export const deploysOf = files => files.some(file => WORKER.test(file) && !NOT_DEPLOYED.test(file));
+const higher = (a, b) => { const [x, y] = [a, b].map(version => String(version).split(".").map(Number)); const at = [0, 1, 2].find(i => x[i] !== y[i]); return at !== undefined && x[at] > y[at]; };
+const MIGRATION = /^(.*\/migrations)\/(\d+)[^/]*\.sql$/;
+/** Q23: the version and the migration numbers are final. landing: { versions: { main, head }, changes: [{ status, file }] against main, mainFiles: every path on main } */
+export function landingProblems({ versions, changes, mainFiles }) {
+  const problems = [], used = new Map();
+  if (deploysOf(changes.map(change => change.file)) && !higher(versions.head, versions.main)) problems.push(`This PR changes deployed code, but the version in apps/portal/package.json is ${versions.head} and main has ${versions.main}. Raise it, then run the check and QA again.`);
+  for (const file of mainFiles) { const match = MIGRATION.exec(file); if (match) used.set(match[1], Math.max(used.get(match[1]) ?? 0, Number(match[2]))); }
+  const taken = new Set();
+  for (const { status, file } of changes) {
+    const match = MIGRATION.exec(file);
+    if (!match) continue;
+    if (status !== "A") { problems.push(`${file} is already on main and may have run on staging. Do not change, rename or delete it; add a new migration.`); continue; }
+    const key = `${match[1]}/${Number(match[2])}`, highest = used.get(match[1]) ?? 0;
+    if (Number(match[2]) <= highest) problems.push(`${file} must have a number above ${highest}, the highest on main.`);
+    if (taken.has(key)) problems.push(`${file} has the same number as another new migration.`);
+    taken.add(key);
+  }
+  return problems;
+}
+
 /** The model's maker. Two models of one maker count as one family. */
 export function familyOf(model) {
   const name = String(model ?? "").toLowerCase();
@@ -80,7 +103,7 @@ const resultOf = row => row.result.replace(/[*`_]/g, "").trim().toUpperCase();
  * facts: {
  *   head, criteria (comment body), criteriaHash (recorded before the build), files (changed paths),
  *   comments: [{ body, createdAt }] in order, developerModel,
- *   mainMerged: head contains origin/main,
+ *   mainMerged: head contains origin/main, landing: see landingProblems,
  *   isAncestor: (sha) => sha is an ancestor of head (or head itself),
  *   carried: null when the tested SHA is the head, else { samePatch, overlap: string[] } for the commits that came after it
  * }
@@ -92,6 +115,8 @@ export function evaluate(facts) {
   criteria.problems.forEach(block);
   if (criteria.hash && criteria.hash !== facts.criteriaHash) block(`The criteria changed since the build started (recorded ${facts.criteriaHash || "nothing"}, now ${criteria.hash}). Only the Technical Writer corrects them, with the old text and the reason; then record the new hash.`);
   if (!facts.mainMerged) block("The branch does not contain the current origin/main. Merge it, run the check and push.");
+
+  landingProblems(facts.landing).forEach(block);
 
   const reports = facts.comments.filter(comment => hasHeading(comment.body, REPORT_HEADING));
   const report = reports.at(-1);
@@ -156,5 +181,5 @@ export function evaluate(facts) {
       }
     }
   }
-  return { ok: blockers.length === 0, blockers, notes, external, risks, criteriaHash: criteria.hash };
+  return { ok: blockers.length === 0, blockers, notes, external, risks, deploys: deploysOf(facts.files), criteriaHash: criteria.hash };
 }

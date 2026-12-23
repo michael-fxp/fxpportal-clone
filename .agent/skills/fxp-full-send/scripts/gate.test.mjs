@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { evaluate, familyOf, readCriteria, risksOf, tableOf } from "./gate.mjs";
+import { deploysOf, evaluate, familyOf, landingProblems, readCriteria, risksOf, tableOf } from "./gate.mjs";
 
 const HEAD = "a".repeat(40), TESTED = "b".repeat(40), OTHER = "c".repeat(40);
 const criteria = `### Acceptance criteria
@@ -13,8 +13,9 @@ const report = ({ sha = HEAD, ac1 = "PASS | `saves the form` (portal tests)", ac
   `### fxp-qa report\nTested SHA: \`${sha}\`\nQA model: ${model}\n${extra}\n\n| ID | Result | Evidence |\n|---|---|---|\n| AC1 | ${ac1} |\n| AC2 | ${ac2} |`;
 const review = ({ sha = HEAD, model = "gpt-6.2-sol", rest = "Blockers: none" } = {}) => `### Risk review\nReviewed SHA: ${sha}\nReviewer model: ${model}\n\n${rest}`;
 const comments = (...bodies) => bodies.map((body, at) => ({ body, createdAt: `2026-12-24T00:0${at}:00Z` }));
+const landing = (over = {}) => ({ versions: { main: "0.226.0", head: "0.227.0" }, changes: [{ status: "M", file: "apps/portal/src/components/button.tsx" }], mainFiles: ["apps/portal/migrations/0128_a.sql", "apps/portal/migrations/0129_b.sql", "apps/portal-search-engine/migrations/0002_c.sql"], ...over });
 const gate = (over = {}) => evaluate({ head: HEAD, criteria, criteriaHash: hash, files: ["apps/portal/src/components/button.tsx"], comments: comments(report()), developerModel: "claude-opus-5-6",
-  isAncestor: sha => sha !== OTHER, carried: null, mainMerged: true, ...over });
+  isAncestor: sha => sha !== OTHER, carried: null, mainMerged: true, landing: landing(), ...over });
 const blocked = (over, pattern) => { const result = gate(over); assert.equal(result.ok, false); assert.match(result.blockers.join("\n"), pattern); return result; };
 
 test("opens when every criterion has proof, and lists the external gap for the final report", () => {
@@ -91,4 +92,22 @@ test("a review blocker stays closed until it is fixed on this branch or refuted 
 test("reads tables with escaped pipes, and model families", () => {
   assert.deepEqual(tableOf("| ID | Result | Evidence |\n| --- | :-: | --- |\n| AC1 | PASS | `a \\| b` |", ["id", "result", "evidence"]), [{ id: "AC1", result: "PASS", evidence: "`a | b`" }]);
   assert.deepEqual(["claude-opus-5-6", "gemini-4-neon", "gpt-6.2-sol", "x"].map(familyOf), ["anthropic", "google", "openai", null]);
+});
+test("a deployed change needs a version above main's; docs, tests and the demo apps do not", () => {
+  blocked({ landing: landing({ versions: { main: "0.226.0", head: "0.226.0" } }) }, /version in apps\/portal\/package.json is 0.226.0 and main has 0.226.0/);
+  assert.equal(landingProblems(landing({ versions: { main: "0.226.9", head: "0.226.10" } })).length, 0);
+  assert.equal(landingProblems(landing({ versions: { main: "1.0.0", head: "0.300.0" } })).length, 1);
+  for (const file of ["AGENTS.md", ".agent/skills/verify/SKILL.md", "apps/portal/tests/a.test.ts", "apps/demo-video/scripts/a.mjs"]) {
+    assert.equal(deploysOf([file]), false, file);
+    assert.deepEqual(landingProblems(landing({ versions: { main: "0.226.0", head: "0.226.0" }, changes: [{ status: "M", file }] })), [], file);
+  }
+  for (const file of ["apps/welcome-pdf/src/index.ts", "apps/shared/design-system/src/a.css", "apps/portal/package.json"]) assert.equal(deploysOf([file]), true, file);
+});
+test("a new migration goes above the highest on main in its own folder, and one on main never changes", () => {
+  const problems = (...changes) => landingProblems(landing({ changes: changes.map(([status, file]) => ({ status, file })) })).join("\n");
+  assert.equal(problems(["A", "apps/portal/migrations/0130_new.sql"], ["A", "apps/portal-search-engine/migrations/0003_new.sql"]), "");
+  assert.match(problems(["A", "apps/portal/migrations/0129_new.sql"]), /number above 129/);
+  assert.match(problems(["A", "apps/portal/migrations/0130_x.sql"], ["A", "apps/portal/migrations/0130_y.sql"]), /same number as another new migration/);
+  assert.match(problems(["D", "apps/portal/migrations/0129_b.sql"], ["A", "apps/portal/migrations/0130_b.sql"]), /0129_b.sql is already on main/);
+  assert.match(problems(["M", "apps/portal/migrations/0128_a.sql"]), /0128_a.sql is already on main/);
 });
