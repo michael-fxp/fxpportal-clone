@@ -1613,8 +1613,6 @@ try {
     await focus(p);
     step(18, "Player", "The live portal: Home, Market, Opportunities and Me; then the opportunity request through Stage 2");
     await hoverIf(p, p.getByText("Your status").first(), "Live status", 1800);
-    await hoverIf(p, p.getByText("One thing today").first(), "One thing today", 1700);
-    await hoverIf(p, p.getByText(/Days (to|until) the/).first(), "Window countdown", 1700);
     await hoverIf(p, p.getByText("New opportunities that fit you").first(), "New opportunities", 1700);
     await click(p, tab(p, "Market"), "Market");
     await wait("market", async () => { await p.waitForURL(/\/player\/market/, { timeout: 30000 }).catch(() => {}); await settle(p, 800); });
