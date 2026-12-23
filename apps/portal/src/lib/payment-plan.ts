@@ -14,6 +14,8 @@ import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, i
 import { passportsText, strictPassports, strictPositions } from "./field-lists";
 import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASON_VALUES } from "./card-decline";
 import { defaultEurAccount } from "./sepa";
+import { billingGiven, billingSchema } from "./billing";
+import type { BillingDetails } from "./billing";
 import type { EurAccount } from "./sepa";
 
 /**
@@ -347,11 +349,14 @@ export type SetupAnswers = LetterAnswers & PathwayAnswers & {
   offerExpiresOn: string; expiryPreset: string; country: string; currency: string; euHome: string; leadContactId: string;
   dateOfBirth: string; passports: string; positions: string;
   payerIsPlayer: string; payerKind: string; payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string;
+  /** Issue #686: the optional Billing details (the payer's address), each "" when not given. */
+  billingStreet: string; billingCity: string; billingPostcode: string; billingCountry: string;
 };
 export const emptySetup = (): SetupAnswers => ({
   package: "", windows: "", paymentOption: "full", btPrice: "", priceRowId: "", customAmount: "", instalments: "", splitFirst: "", splitSecond: "", offerExpiresOn: "", expiryPreset: "", country: "", currency: "", euHome: "",
   leadContactId: "", dateOfBirth: "", passports: "", positions: "",
-  payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", ...emptyLetterAnswers(), ...emptyPathwayAnswers(),
+  payerIsPlayer: "", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "", billingStreet: "", billingCity: "", billingPostcode: "", billingCountry: "",
+  ...emptyLetterAnswers(), ...emptyPathwayAnswers(),
 });
 /** The player's contact details from the answers: the payer when "Player is paying" is ticked. */
 export type SetupPlayer = { firstName: string; lastName: string; email: string; phoneCountry: string; whatsappNational: string };
@@ -369,6 +374,8 @@ export type Setup = {
    */
   priceRow: { id: string; listName: string } | null; override: boolean; schedule: { amountMinor: number; dueOn: string }[] | null;
   offerExpiresOn: string; country: string; settlementCurrency: BankCurrency; payer: { name: string; email: string; whatsapp: string };
+  /** Issue #686: the closer's Billing details (saved in `plan_billing`), or null when the closer gave none. */
+  billing: BillingDetails | null;
   /** Issue #173: who pays, the GHL contact picked in the lead search (null when none was picked), the expiry preset, the VAT answer and the player's profile. */
   payerKind: "player" | "parent" | "other"; leadContactId: string | null; expiryPreset: string; euHome: "yes" | "no" | "not_sure";
   profile: { dateOfBirth: string; passports: string; positions: string[] };
@@ -387,6 +394,8 @@ export type Setup = {
  * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored.
  */
 export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality"];
+/** Issue #686: the setup key of each Billing details field. */
+export const BILLING_KEYS = { street: "billingStreet", city: "billingCity", postcode: "billingPostcode", country: "billingCountry" } as const satisfies Record<keyof BillingDetails, keyof SetupAnswers>;
 /** Validates the setup. `today` is the business date: the expiry cannot be in the past; `nowMs` checks the offer deadline is in the future. Errors are keyed by field. */
 /**
  * Issue #174: `book` is the Price Book rows the signed-in account may offer (server/price-book.ts). With a book the price comes only from the chosen active row (the package
@@ -448,6 +457,9 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   if (phoneProblem) errors.payerWhatsappNational = phoneProblem;
   const letter = validateLetterSetup({ ...s, expiresOn: errors.offerExpiresOn ? "" : s.offerExpiresOn }, today, nowMs, lines);
   Object.assign(errors, letter.errors);
+  // Issue #686: the Billing details are never required; a value that is given must pass the invoice screen's rules.
+  const billing = billingSchema.safeParse({ street: s.billingStreet, city: s.billingCity, postcode: s.billingPostcode, country: s.billingCountry });
+  if (!billing.success) for (const issue of billing.error.issues) errors[BILLING_KEYS[issue.path[0] as keyof BillingDetails]] ??= issue.message;
   const { split, custom, schedule, totalMinor, fullMinor } = money;
   if (Object.keys(errors).length) return { ok: false, errors };
   const country = phoneCountries.find(item => item.iso === s.payerPhoneCountry)!;
@@ -460,6 +472,7 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
       payerKind: playerPays ? "player" : s.payerKind === "parent" ? "parent" : "other", leadContactId: s.leadContactId || null, expiryPreset: s.expiryPreset || "custom",
       euHome: s.euHome as Setup["euHome"], profile: { dateOfBirth: s.dateOfBirth, passports: passports.ok ? passportsText(passports.codes) : "", positions },
       payer: { name: s.payerName, email: s.payerEmail.toLowerCase(), whatsapp: country.code + s.payerWhatsappNational.replace(/[\s().-]/g, "") }, letter: letter.setup!,
+      billing: billing.success && billingGiven(billing.data) ? billing.data : null,
       planPathway: { ...path.pathway!, oneWindowMinor: prices.oneMinor, twoWindowMinor: prices.twoMinor },
     },
   };

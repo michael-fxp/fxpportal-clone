@@ -67,7 +67,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   const account = await database.prepare("SELECT id, name, email, whatsapp, createdAt FROM account WHERE id = ? AND role = 'player'").bind(accountId).first<Record<string, unknown>>();
   if (!account) return null;
   const { submissionIds, contactIds, videoIds } = await ownership(database, accountId);
-  const [submissions, plans, payments, invoices, billing, planEvents, goals, cvAnswers, cvs, cvVersions, cvEvents, videos, videoEvents, videoFiles, clips, opportunityRequests, presentations, declines, guarantee, consents, deletions, letters, guardian] = await Promise.all([
+  const [submissions, plans, payments, invoices, billing, callBilling, planEvents, goals, cvAnswers, cvs, cvVersions, cvEvents, videos, videoEvents, videoFiles, clips, opportunityRequests, presentations, declines, guarantee, consents, deletions, letters, guardian] = await Promise.all([
     rowsIn<{ id: string; submitted_at: string; status: string; player_email: string; guardian_email: string | null; answers_json: string; files_json: string }>(database,
       "SELECT id, submitted_at, status, player_email, guardian_email, answers_json, files_json FROM onboarding_submissions WHERE id IN (?ids) ORDER BY submitted_at", submissionIds),
     rowsIn<Record<string, unknown>>(database, `SELECT submission_id, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, split_first_minor, split_second_minor,
@@ -78,6 +78,8 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     rowsIn<{ payment_id: string; invoice_number: string | null; issued_at: string | null; amount_minor: number; currency: string; status: string }>(database,
       "SELECT payment_id, invoice_number, issued_at, amount_minor, currency, status FROM plan_invoices WHERE submission_id IN (?ids) ORDER BY seq", submissionIds),
     rowsIn<Record<string, unknown>>(database, "SELECT legal_name, street, city, postcode, country, email, submitted_at FROM invoice_details WHERE account_id = ? AND submission_id IN (?ids)", submissionIds, accountId),
+    // Issue #686: the Billing details the closer typed on the call (the address the invoice screen filled first).
+    rowsIn<Record<string, unknown>>(database, "SELECT street, city, postcode, country, updated_at FROM plan_billing WHERE submission_id IN (?ids)", submissionIds),
     rowsIn<Record<string, unknown>>(database, "SELECT kind, at FROM plan_events WHERE submission_id IN (?ids) ORDER BY at", submissionIds),
     rowsIn<Record<string, unknown>>(database, "SELECT move_key, move_other, purposes_json, purpose_other, regions_json, struggles_json, struggle_other, updated_at FROM player_goals WHERE submission_id IN (?ids)", submissionIds),
     rowsIn<{ answers: string; submitted_answers: string | null; submitted_at: string | null; updated_at: string }>(database, "SELECT answers, submitted_answers, submitted_at, updated_at FROM player_cv_answers WHERE contact_id IN (?ids)", contactIds),
@@ -120,7 +122,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     profile: account,
     guardian,
     registrations: submissions.map(row => ({ id: row.id, submittedAt: row.submitted_at, status: row.status, playerEmail: row.player_email, guardianEmail: row.guardian_email, answers: playerAnswers(row.answers_json) })),
-    plans, payments, invoices: invoices.map(row => ({ invoiceNumber: row.invoice_number, issuedAt: row.issued_at, amountMinor: row.amount_minor, currency: row.currency, status: row.status })), invoiceDetails: billing,
+    plans, payments, invoices: invoices.map(row => ({ invoiceNumber: row.invoice_number, issuedAt: row.issued_at, amountMinor: row.amount_minor, currency: row.currency, status: row.status })), invoiceDetails: billing, billingFromCall: callBilling,
     goals: goals.map(row => ({ ...row, purposes_json: parsed(row.purposes_json as string), regions_json: parsed(row.regions_json as string), struggles_json: parsed(row.struggles_json as string) })),
     cvAnswers: cvAnswers.map(row => ({ answers: parsed(row.answers), submittedAnswers: parsed(row.submitted_answers), submittedAt: row.submitted_at, updatedAt: row.updated_at })),
     cv: cvs.map(row => ({ status: row.status, source: row.source, approvedAt: row.approved_at })),
@@ -254,6 +256,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     ...inSubs("UPDATE player_goals SET move_other = NULL, purpose_other = NULL, struggle_other = NULL, letter_opening = NULL, other_problem_line = NULL, other_fix_line = NULL WHERE submission_id IN (?ids)"),
     ...inSubs("UPDATE contact_log SET body = '(removed)' WHERE kind = 'staff_note' AND submission_id IN (?ids)"),
     ...inSubs("DELETE FROM letter_files WHERE submission_id IN (?ids)"),
+    ...inSubs("DELETE FROM plan_billing WHERE submission_id IN (?ids)"),
     // Issue #337, PR D: the plan versions point to letter PDFs under letters/<submission>/, deleted above with the rest of the prefix.
     ...inSubs("DELETE FROM plan_versions WHERE submission_id IN (?ids)"),
     ...inContacts(`UPDATE player_contacts SET first_name = '', last_name = '', email = '', contact_json = '{}', updated_at = '${at}' WHERE contact_id IN (?ids)`),

@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { INVOICE_COUNTRY_HINT, invoiceGhlFill } from "../src/lib/invoice";
+import { INVOICE_COUNTRY_HINT, invoiceFill } from "../src/lib/invoice";
 import type { InvoicePrefill } from "../src/lib/invoice";
 import { GUARDIAN_PHONE_HINT, guardianPhonePrefill } from "../src/lib/guardian";
 import { YOUTUBE_PREFILL_HINT, youtubePrefill } from "../src/lib/shortlist";
@@ -29,6 +29,8 @@ const FIELDS: GhlField[] = (JSON.parse(readFileSync(new URL("./fixtures/ghl-fiel
 const contactWith = (values: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ id: "contact-455", customFields: Object.entries(values).map(([id, value]) => ({ id, value })), ...extra });
 const BASE: InvoicePrefill = { legalName: "Pat Player", email: "pat@example.test", country: "PH" };
 const ADDRESS = { street: "12  Rizal Street", city: "Makati", postcode: "1200", parentCountry: "Spain" };
+/** Issue #686: the #455 GHL rules, with no closer Billing details and an adult player (the parent rule then needs a matching country). */
+const invoiceGhlFill = (prefill: InvoicePrefill, payerKind: string | null, ghl: typeof ADDRESS) => invoiceFill(prefill, { payerKind, billing: null, ghl, playerMinor: false });
 const quietly = async <T>(work: () => Promise<T> | T) => { const warn = console.warn, error = console.error, lines: string[] = []; console.warn = (line: string) => { lines.push(line); }; console.error = (line: string) => { lines.push(line); };
   try { return { value: await work(), lines }; } finally { console.warn = warn; console.error = error; } };
 
@@ -43,14 +45,14 @@ test("the new slots are in the sources table and the field list has every GHL na
 
 test("invoice, player payer: street, city and postcode fill from the standard address; the country, name and email stay as D1 has them", () => {
   const { prefill, invalid } = invoiceGhlFill(BASE, "player", ADDRESS);
-  assert.deepEqual(prefill, { ...BASE, street: "12 Rizal Street", city: "Makati", postcode: "1200", filled: ["street", "city", "postcode"] });
+  assert.deepEqual(prefill, { ...BASE, street: "12 Rizal Street", city: "Makati", postcode: "1200", sources: { street: "application", city: "application", postcode: "application" } });
   assert.deepEqual(invalid, []);
 });
 
-test("invoice, parent payer: the address stays empty, only the country fills from Parent Country of Residence (name to ISO)", () => {
+test("invoice, parent payer in another country: the address stays empty, only the country fills from Parent Country of Residence (name to ISO)", () => {
   const { prefill, invalid } = invoiceGhlFill(BASE, "parent", ADDRESS);
-  assert.deepEqual(prefill, { ...BASE, country: "ES", filled: ["country"] });
-  assert.equal(prefill.street, undefined, "never the player's address for a parent");
+  assert.deepEqual(prefill, { ...BASE, country: "ES", sources: { country: "application" } });
+  assert.equal(prefill.street, undefined, "never the player's address for a parent in another country (#686)");
   assert.deepEqual(invalid, []);
   assert.deepEqual(invoiceGhlFill(BASE, "parent", { ...ADDRESS, parentCountry: "es" }).prefill.country, "ES", "a code reads too");
   assert.deepEqual(invoiceGhlFill(BASE, "parent", { ...ADDRESS, parentCountry: "" }).prefill, BASE, "blank: the offer's country stays, no hint");
@@ -76,9 +78,14 @@ test("invoice: values already there are never overwritten", () => {
 
 test("invoice screen: GHL fields show the source label, the country hint shows under Country", () => {
   const filled = invoiceGhlFill(BASE, "player", ADDRESS).prefill;
+  // Issue #686: every field is known, so the screen opens on the summary; each GHL value keeps its label there.
   const html = renderToStaticMarkup(createElement(InvoiceDetailsScreen, { prefill: filled, invoicing: false }));
-  assert.match(html, /value="12 Rizal Street"/);
+  assert.match(html, /12 Rizal Street/);
   assert.equal(html.match(/from application/g)?.length, 3);
+  const gap = invoiceGhlFill(BASE, "player", { ...ADDRESS, postcode: "" }).prefill;
+  const form = renderToStaticMarkup(createElement(InvoiceDetailsScreen, { prefill: gap, invoicing: false }));
+  assert.match(form, /value="12 Rizal Street"/, "with a gap, the full form");
+  assert.equal(form.match(/from application/g)?.length, 2);
   const hinted = renderToStaticMarkup(createElement(InvoiceDetailsScreen, { prefill: invoiceGhlFill(BASE, "parent", { ...ADDRESS, parentCountry: "Atlantis" }).prefill, invoicing: false }));
   assert.match(hinted, new RegExp(INVOICE_COUNTRY_HINT));
   assert.doesNotMatch(hinted, /from application/);
@@ -148,7 +155,7 @@ test("invoice prefill, parent payer: the country from the D1 copy when GHL fails
     await storeCopy(database);
     resetFieldCache();
     const { value } = await quietly(() => invoicePrefill(database, ME, ghlConfig(async () => { throw new Error("GHL down"); })));
-    assert.deepEqual([value?.country, value?.street, value?.filled], ["FR", undefined, ["country"]]);
+    assert.deepEqual([value?.country, value?.street, value?.sources], ["FR", undefined, { country: "application" }]);
 
     await database.prepare("UPDATE player_contacts SET contact_json = ? WHERE contact_id = ?").bind(JSON.stringify({ ...COPY, custom: { "contact.parent_country_of_residence": "Secret Nowhere" } }), CONTACT).run();
     resetFieldCache();
