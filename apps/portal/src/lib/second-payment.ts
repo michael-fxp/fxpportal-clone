@@ -24,6 +24,8 @@ export type SecondFacts = {
   /** A funds reviewer set the date. */
   dateSet: boolean;
   remindersOff: boolean;
+  /** Issue #762: the player chose to pay early ("Pay the rest now" on Home). It shows the card; reminders and tasks do not read it. */
+  payEarly: boolean;
   /** An agreed hold or a paused player. */
   held: boolean;
   /**
@@ -61,7 +63,7 @@ export function secondPaymentNow(facts: SecondFacts): SecondNow {
   const agreed = !due.followsVideo || !!due.splitDueDate;
   // A plan that follows the video has its video once that approval is recorded: an older video of the same player is not it.
   const videoDone = !!approved || (!due.followsVideo && facts.videoDone);
-  const card = !plain || paid || videoDone || facts.dateSet || facts.partPaid || proof !== "none" || (!!dueOn && today >= addDays(dueOn, -ASK_DAYS_BEFORE));
+  const card = !plain || paid || videoDone || facts.dateSet || facts.payEarly || facts.partPaid || proof !== "none" || (!!dueOn && today >= addDays(dueOn, -ASK_DAYS_BEFORE));
   if (paid) return { dueOn, card, reminder: null, task: null, stopped: true };
 
   const programPaused = !!dueOn && today >= addDays(dueOn, PROGRAM_PAUSE_DAYS);

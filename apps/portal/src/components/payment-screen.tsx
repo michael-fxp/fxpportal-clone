@@ -23,7 +23,8 @@ export const VERIFYING_LINE = "Our team verifies your payment within 1 working d
 export const balanceDueTitle = (amount: string) => `Balance due ${amount}`;
 /** Issue #363 (R2 §5.2): a split player who paid the first part can pay the rest of the plan now, with the same reference and bank details. No new letter. */
 export const PAY_BALANCE_TITLE = "Pay your balance now";
-export const payBalanceLine = (amount: string) => `${amount} pays the rest of your plan. You can send it now, before the due date, with the same reference and bank details below. Then upload the proof here.`;
+/** Issue #762: with no due date yet (an early payment before the video), the line does not name one. */
+export const payBalanceLine = (amount: string, dueOn: string | null) => `${amount} pays the rest of your plan. You can send it now${dueOn ? ", before the due date" : ""}, with the same reference and bank details below. Then upload the proof here.`;
 
 /** Exactly the brief's text (16.3) while the reopen request waits for the scheduled job. */
 export const REOPEN_PENDING_TEXT = "Request received. Our team is checking whether a place can still be held for you in this window. We'll let you know shortly.";
@@ -151,7 +152,7 @@ function PaymentScreenBody({ screen, playerName, embedded, messaging }: { screen
             {screen.second.stillDue && <Alert tone="warning" title={balanceDueTitle(screen.second.stillDue)}>We received part of your second payment. {screen.second.stillDue} is still due. Upload the proof of the rest below.</Alert>}
             {screen.second.rejection && <Alert tone="error" title="We could not confirm your second payment">{screen.second.rejection}</Alert>}
             {screen.second.uploaded && <Alert tone="info" title={`${screen.second.title} sent, we're verifying`}>The team is checking your payment with the bank. Your portal stays open.</Alert>}
-            {screen.second.balance && !screen.second.stillDue && <Alert tone="info" title={PAY_BALANCE_TITLE}>{payBalanceLine(screen.second.balance)}</Alert>}
+            {screen.second.balance && !screen.second.stillDue && <Alert tone="info" title={PAY_BALANCE_TITLE}>{payBalanceLine(screen.second.balance, screen.second.dueOn)}</Alert>}
             <BankDetailsList id="pay-second" accounts={secondAccounts} reference={screen.reference} referenceHelp="Quote the same reference as your first payment." />
             {/* Issue #300: Continue is this screen's one primary action, so the second payment's upload is outlined (same action and words). */}
             {screen.second.canUpload && <><Divider /><ProofForm accounts={secondAccounts} reference={screen.reference} termsPath={screen.termsPath} secondary /></>}

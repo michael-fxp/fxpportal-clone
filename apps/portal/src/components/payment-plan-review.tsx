@@ -383,6 +383,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             <Button type="button" variant="secondary" size="small" disabled={busy} onClick={() => void act({ action: "second_reminders", on: review.second!.remindersOff }, review.second!.remindersOff ? "Reminders are on again." : "Reminders and the overdue email are off for this player.", "reminders")}>{review.second.remindersOff ? "Turn reminders on" : "Turn reminders off"}</Button>
           </ActionStack>
         </>}
+        {review.second.paidEarlyChosenAt && !review.second.recorded && <Alert tone="info" title="Paying early">The player chose to pay the {review.second.title.toLowerCase()} early on {when(review.second.paidEarlyChosenAt)}.</Alert>}
         {review.second.stillDue && <Alert tone="warning" title="Short transfer">{review.second.stillDue} of the second payment is still due. Reminders and flags go on until it is recorded in full.</Alert>}
         {review.second.overdueAt && <Alert tone={review.second.overdueClearedAt ? "info" : "warning"} title={review.second.overdueClearedAt ? "Overdue flag cleared" : "Payment overdue"}>
           Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}

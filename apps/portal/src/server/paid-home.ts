@@ -24,6 +24,8 @@ import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readMigratedLiveAt, readPlayerStage, stageSince } from "./player-stage";
+import { payRestBlock, readPayRest } from "./pay-early";
+import type { PayRest } from "./pay-early";
 import { accountTier } from "./player-tier";
 import { MIGRATED_LOCKS, UNLOCK_REASONS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
@@ -48,6 +50,8 @@ export type PaidHome = {
    * has a portal video), in all three states: not stored yet, submitted, or grandfathered. Missing: no card.
    */
   shortlist?: { form: ShortlistFormState };
+  /** Issue #762: "Pay the rest now" on a split or Custom plan with money left (`readPayRest`); missing: no card. */
+  payRest?: PayRest;
   oneThing: OneThing | null;
   window: { days: number; label: string } | null;
   opportunities: number | null;
@@ -79,6 +83,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
   const tier = await accountTier(database, account.id, plan?.playing_level);
 
+  const payRest = readPayRest(database, account.id, { zone: deps.zone, nowMs });
   const [status, window, opportunities, result, feedback, lock, checkin, shortlist] = await Promise.all([
     guard("paid_home_status_failed", async () => {
       const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, stageSince(live));
@@ -125,6 +130,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
       ...(readOnly ? {} : { href: item.href, action: item.reason === "balance_outstanding" ? BALANCE_UNLOCK_ACTION : MIGRATED_LOCKS[item.reason as MigratedLockReason].action }) })),
     ...(readOnly && unlock.length ? { unlockNote: readOnly.message } : {}),
     ...(shortlist ? { shortlist } : {}),
+    ...payRestBlock(await payRest, first?.reason),
     window, opportunities, result,
   };
 }
