@@ -114,8 +114,8 @@ test("next action: first match of pending approval, awaiting payment, missing CV
   assert.equal(cvAction("approved", { cvUrl: "", videoUrl: assets.videoUrl }).kind, "none", "an approved CV is not missing");
   assert.equal(nextActionFor({ submission: { id: "s1", status: "pending_review" }, payment: "Paid in full", player: assets, cv: { status: "own_check", contactId: "c1" } }).kind, "approval", "approval tasks still come first");
   // Issue #727: an anonymised player's CV was removed, so nobody is asked to review it, answer it or add it again.
-  for (const status of ["own_check", "own_failed", "form_sent", "for_review", "ready_for_player", "revision_requested", "approved"] as const) for (const revisionBy of ["player", "admin"] as const)
-    assert.equal(nextActionFor({ submission: null, payment: "No payment record", player: { cvUrl: "", videoUrl: assets.videoUrl }, cv: { status, contactId: "c 1", revisionBy, removed: true } }).kind, "none", `${status}, ${revisionBy}`);
+  for (const cv of [null, ...(["own_check", "own_failed", "form_sent", "for_review", "ready_for_player", "revision_requested", "approved"] as const).map(status => ({ status, contactId: "c 1" }))])
+    assert.equal(nextActionFor({ submission: null, payment: "No payment record", player: { cvUrl: "", videoUrl: assets.videoUrl }, cv, cvRemoved: true }).kind, "none", cv?.status ?? "no CV record");
   const none = nextActionFor({ submission: null, payment: "No payment record", player: assets });
   assert.deepEqual([none.kind, none.title, none.action], ["none", "No pending action", undefined]);
 });

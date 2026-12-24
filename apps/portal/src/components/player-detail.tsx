@@ -313,7 +313,7 @@ function assetRows(detail: Detail, withCv: boolean): [string, ReactNode][] {
   const shown = (value: string) => (value ? <LinkText text={value} /> : missing);
   const cvText = text(typed?.cv, player.cvUrl), video = text(typed?.video, player.videoUrl), tm = text(typed?.tm, player.tmUrl);
   const videoRow = !findLinks(video).length && detail.doneVideoUrl ? linkOrMissing(detail.doneVideoUrl, "Open video") : shown(video);
-  const value: Record<string, ReactNode> = { "CV": cv?.removed ? <span className="player-info__empty">CV removed</span> : cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText), "Highlight video": videoRow, "Transfermarkt": shown(tm) };
+  const value: Record<string, ReactNode> = { "CV": detail.cvRemoved ? <span className="player-info__empty">CV removed</span> : cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText), "Highlight video": videoRow, "Transfermarkt": shown(tm) };
   return sectionOf("assets").rows.filter(row => withCv || row.label !== "CV").map(row => [row.label, value[row.label]]);
 }
 
@@ -326,7 +326,7 @@ function Assets({ detail, zone }: { detail: Detail; zone?: string }) {
         {/* Issue #228: when the player watched the filming guide (staff only; the player's own view never carries it). */}
         {detail.filmingGuide && <div><dt>{GUIDE_STAFF_LABEL}</dt><dd>{filmingGuideText(detail.filmingGuide, zone)}</dd></div>}
       </dl>
-      <CvAdminSummary cv={detail.cv} contactId={detail.player.id} />
+      <CvAdminSummary cv={detail.cv} contactId={detail.player.id} removed={detail.cvRemoved} />
     </div>
   );
 }

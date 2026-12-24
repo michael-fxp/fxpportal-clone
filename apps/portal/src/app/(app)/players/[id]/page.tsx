@@ -78,7 +78,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   // Issue #297: the Shortlist card (behind shortlist_v1) for anyone who may open the page; admins also check an unknown payment and record the sheet row. A failed read hides it.
   const shortlist = stage ? await adminShortlist({ database: await db(), zone }, contactId, detail.player.videoUrl ?? "").catch(() => { console.error(JSON.stringify({ event: "player_shortlist_read_failed" })); return null; }) : null;
   // Issue #702: the Shortlist form's answers (portal first, GHL's as the fallback), its log and the admin's Edit, on the same card. A failed read leaves the status line only.
-  const shortlistForm = shortlist ? await adminShortlistForm(await db(), contactId, shortlist.accountId, detail.player).catch(() => { console.error(JSON.stringify({ event: "player_shortlist_form_read_failed" })); return null; }) : null;
+  const shortlistForm = shortlist ? await adminShortlistForm(await db(), contactId, shortlist.accountId, detail.player, detail.cvRemoved).catch(() => { console.error(JSON.stringify({ event: "player_shortlist_form_read_failed" })); return null; }) : null;
   const playerId = full ? await playerIdFor(await db(), contactId) : undefined;
   // Issue #265: the Check-ins card (`checkins.manage`): cycles, answers and holds. A failed read hides it.
   const checkins = stage && can(user, "checkins.manage") ? await adminCheckins({ database: await db(), zone }, contactId).catch(() => { console.error(JSON.stringify({ event: "player_checkins_read_failed" })); return null; }) : null;

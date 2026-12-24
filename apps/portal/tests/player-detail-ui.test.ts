@@ -280,12 +280,12 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
 
 test("issue #727: an anonymised player's CV reads as removed on the admin's Assets tab, with no CV link, whatever its status was; other approved CVs keep Approved and Open CV", () => {
   const cv = { source: "own", note: null, hasFile: false, contactId: "c1", reviewUrl: null } as const;
-  for (const status of ["approved", "for_review", "own_check", "form_sent"] as const) {
-    const removed = html({ ...full, cv: { ...cv, status, removed: true } }, "assets");
-    assert.equal(row(removed, "CV"), '<span class="player-info__empty">CV removed</span>', status);
-    assert.match(removed, /<h3 id="cv-admin-title">CV workflow<\/h3><span[^>]*>(?:<[^>]*>)*Removed</, status);
-    assert.match(removed, /The CV was removed when this player was anonymised\./, status);
-    assert.doesNotMatch(removed, /Open CV|Open in CV Review|Attach approved CV|cv-review|CV progress|>Approved</, status);
+  for (const status of ["approved", "for_review", "own_check", "form_sent", null] as const) {
+    const removed = html({ ...full, cv: status && { ...cv, status }, cvRemoved: true }, "assets"), named = status ?? "no CV record";
+    assert.equal(row(removed, "CV"), '<span class="player-info__empty">CV removed</span>', named);
+    assert.match(removed, /<h3 id="cv-admin-title">CV workflow<\/h3><span[^>]*>(?:<[^>]*>)*Removed</, named);
+    assert.match(removed, /The CV was removed when this player was anonymised\./, named);
+    assert.doesNotMatch(removed, /Open CV|Open in CV Review|Attach approved CV|cv-review|CV progress|>Approved</, named);
   }
   const live = html({ ...full, cv: { ...cv, status: "approved" } }, "assets");
   assert.match(row(live, "CV"), /Open CV/); assert.match(live, />Approved</); assert.match(live, /Open in CV Review/); assert.doesNotMatch(live, /CV removed|>Removed</);

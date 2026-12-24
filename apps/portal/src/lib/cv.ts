@@ -186,8 +186,7 @@ export async function checkCvFile(file: { name: string; type: string; size: numb
  * portal form), and `pdfRef` (player view, `ready_for_player` with a PDF) names the PDF shown, for the decision and the file link.
  */
 export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string | null; hasFile: boolean; contactId?: string; reviewUrl?: string | null; portalFlow?: boolean; pdfRef?: string; /** Times approved (issue #87), for the public link. */ version?: number; /** Staff view: the player is held before Funds received (review round 5, item 2), so CV Review is not linked. */ held?: boolean; /** Issue #163: an own CV the player may delete, by its file's ID. */ fileId?: string;
-  /** Issue #654: in For Revision, who asked for the change (derived from the move's table row, so a guardian acting for the player is still "player"). */ revisionBy?: CvActor;
-  /** Issue #727: the player was anonymised, so the CV file is gone. `status` still holds the last step it reached. */ removed?: true };
+  /** Issue #654: in For Revision, who asked for the change (derived from the move's table row, so a guardian acting for the player is still "player"). */ revisionBy?: CvActor };
 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string; portalFlow?: boolean;

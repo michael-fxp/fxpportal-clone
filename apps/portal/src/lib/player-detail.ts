@@ -194,18 +194,17 @@ export type NextAction = { kind: "approval" | "payment" | "assets" | "none"; tit
 const cvMissing = (cv: Pick<PlayerCv, "status"> | null | undefined, player: Pick<Player, "cvUrl">) => (cv ? false : !player.cvUrl);
 
 /** One task for the admin, first match: a registration waiting for approval, a payment still owed, a CV in the workflow (plan 0075), a missing CV or video; else nothing. */
-export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId" | "held" | "portalFlow" | "revisionBy" | "removed"> | null }): NextAction {
-  const { submission, payment, player, cv } = state;
-  // Issue #727: a removed CV (anonymised player) waits on nobody. It is not missing either, so the player is not asked to add one.
-  const openCv = cv?.removed ? null : cv;
+export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId" | "held" | "portalFlow" | "revisionBy"> | null; cvRemoved?: boolean }): NextAction {
+  // Issue #727: a removed CV waits on nobody, and nobody is asked to add it again.
+  const { submission, payment, player, cvRemoved } = state, cv = cvRemoved ? null : state.cv;
   if (submission?.status === "pending_review") return { kind: "approval", title: "Registration awaiting approval", description: "Review the registration and the payment receipt.", action: { label: "Review in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (submission?.status === "awaiting_payment") return { kind: "payment", title: "Awaiting payment", description: "No payment receipt yet. The payment link is sent from the registration's review page.", action: { label: "Open in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: payment === "Deposit paid" ? "Balance outstanding" : "Awaiting payment", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } };
   // Issue #654: a change the team asked for waits on the player's reply in Messages. A reply moves nothing, so the CV stays in the CV Review queue until an admin uploads the update.
-  if (openCv && !openCv.held && cvAwaitsPlayer(openCv.status, openCv.revisionBy)) return { kind: "assets", title: "Waiting for the player's reply about the CV", description: "The team asked for a change. When the player replies in Messages, update the CV from CV Review; it stays in the queue until then.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(openCv.contactId ?? "")}` } };
-  if (openCv && !openCv.held && cvNeedsAdmin(openCv.status, openCv.portalFlow)) return { kind: "assets", title: "CV to review", description: "This player's CV is waiting on an admin.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(openCv.contactId ?? "")}` } };
-  if (openCv && (openCv.status === "ready_for_player" || openCv.status === "own_failed")) return { kind: "assets", title: "Waiting on the player", description: "The player answers next, from their Player Portal." };
-  const noCv = cvMissing(cv, player), missing = [noCv && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
+  if (cv && !cv.held && cvAwaitsPlayer(cv.status, cv.revisionBy)) return { kind: "assets", title: "Waiting for the player's reply about the CV", description: "The team asked for a change. When the player replies in Messages, update the CV from CV Review; it stays in the queue until then.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
+  if (cv && !cv.held && cvNeedsAdmin(cv.status, cv.portalFlow)) return { kind: "assets", title: "CV to review", description: "This player's CV is waiting on an admin.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
+  if (cv && (cv.status === "ready_for_player" || cv.status === "own_failed")) return { kind: "assets", title: "Waiting on the player", description: "The player answers next, from their Player Portal." };
+  const noCv = !cvRemoved && cvMissing(cv, player), missing = [noCv && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
   if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: noCv ? "The player adds their CV from their Player Portal." : "It shows here once it is on the player's GHL record.", action: { label: "View assets", tab: "assets" } };
   return { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." };
 }
@@ -239,6 +238,8 @@ export type PlayerDetail = {
   doneVideoUrl?: string;
   /** The CV workflow's record in D1 (plan 0075); null when the player has made no choice yet. */
   cv: PlayerCv | null;
+  /** Issue #727, staff only: the player was anonymised, so the portal holds no CV of theirs. `cv.status` still names the last step it reached. Never in the player's own view. */
+  cvRemoved?: true;
   activity: ActivityEvent[];
   nextAction: NextAction;
   /** When the profile was copied from GHL into D1 (plan 0084), for the admin's "Copied from GHL" line; null or absent when it was read from GHL live. Never in the player's own view. */

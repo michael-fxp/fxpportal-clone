@@ -6,7 +6,6 @@ import type { CvNote, CvUnmapped } from "@/lib/cv-prefill";
 import type { CvAnswers } from "@/lib/cv-answers";
 import { cvFlow, cvFormStatuses, cvRule } from "@/lib/cv";
 import type { CvStatus, CvStoredStatus } from "@/lib/cv";
-import { ANONYMISED_NAME } from "@/lib/privacy";
 import { footageType, headMatches } from "@/lib/video-files";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { CvError, readCv } from "./cv";
@@ -91,8 +90,6 @@ export async function saveOwnAnswers(config: GhlConfig, database: D1Database, fi
   const at = new Date().toISOString(), json = JSON.stringify(answers);
   // Issue #182: a not_started or own_failed player starts directly on the FXP CV form; first save opens the CV row as form_sent/generated.
   const existingCv = await readCv(database, own.contactId);
-  // Issue #727: Anonymise keeps the GHL contact, so a player who registers again can get it, with the anonymised CV record. An open form is theirs from their first save.
-  if (existingCv?.player_name === ANONYMISED_NAME && isOpen(existingCv.status)) await database.prepare("UPDATE player_cvs SET player_name = ?, player_account_id = ? WHERE contact_id = ? AND player_name = ?").bind(own.player.name, account.id, own.contactId, ANONYMISED_NAME).run();
   if (!existingCv && revision === 0) {
     const batch = await database.batch([
       database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,created_at) SELECT ?,?,'not_started','form_sent',NULL,? WHERE NOT EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?)").bind(own.contactId, actorIdOf(account), at, own.contactId),

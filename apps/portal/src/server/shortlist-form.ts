@@ -289,12 +289,12 @@ export async function adminShortlistFormRoute(request: Request, deps: Deps, user
 export type ShortlistFormEvent = { at: string; kind: string; actorName: string; fields: string[] };
 /**
  * The Player Detail Shortlist card's form part: the state, the portal answers (null: none stored), GHL's Shortlist answers for the fallback (from the D1 copy), the view the admin's
- * Edit opens (saved answers or the prefill) and the newest events. D1 only.
+ * Edit opens (saved answers or the prefill) and the newest events. D1 only. `cvRemoved` (issue #727): an anonymised player's CV is not linked.
  */
 export type AdminShortlistForm = { state: ShortlistFormState; updatedAt: string | null; answers: ShortlistAnswers | null; ghl: IntakeSection[]; edit: ShortlistView; events: ShortlistFormEvent[] };
-export async function adminShortlistForm(database: D1Database, contactId: string, accountId: string, fallback?: ProfileFallback & { cvUrl?: string }): Promise<AdminShortlistForm> {
+export async function adminShortlistForm(database: D1Database, contactId: string, accountId: string, fallback?: ProfileFallback & { cvUrl?: string }, cvRemoved = false): Promise<AdminShortlistForm> {
   const [profile, cv, video] = await Promise.all([copiedProfile(database, contactId).catch(() => undefined), readCv(database, contactId).catch(() => null), shownVideo(database, contactId)]);
-  const edit = await shortlistView(database, contactId, accountId, video, profile, cv?.status === "approved" ? cvReviewFile(contactId) : profile?.player.cvUrl ?? fallback?.cvUrl ?? "", fallback);
+  const edit = await shortlistView(database, contactId, accountId, video, profile, cvRemoved ? "" : cv?.status === "approved" ? cvReviewFile(contactId) : profile?.player.cvUrl ?? fallback?.cvUrl ?? "", fallback);
   const { results } = await database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name FROM shortlist_form_events e LEFT JOIN account a ON a.id = e.actor_user_id
     WHERE e.contact_id = ? ORDER BY e.at DESC, e.rowid DESC LIMIT 10`).bind(contactId).all<{ at: string; kind: string; detail_json: string; name: string | null }>();
   const fieldsOf = (json: string) => { try { const value = JSON.parse(json) as { fields?: unknown }; return Array.isArray(value.fields) ? value.fields.filter((item): item is string => typeof item === "string") : []; } catch { return []; } };
