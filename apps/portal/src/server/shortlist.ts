@@ -17,7 +17,7 @@ import type { PlayerNumber } from "./player-numbers";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
 import { withinRateLimit } from "./onboarding";
-import { cvSummary } from "./cv";
+import { ownCvSummary } from "./cv";
 import { migratedBalance } from "./migrated-access";
 import { balanceDueMessage, ghlBalanceState } from "@/lib/ghl-balance";
 import { videoSummary } from "./videos";
@@ -353,7 +353,7 @@ export type AdminShortlist = {
 async function oldFlowLive(database: D1Database, accountId: string, contactId: string, videoUrl: string): Promise<boolean> {
   const [submission, cv, video, tasks] = await Promise.all([
     database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId, contactId).first<{ status: RegistrationStatus }>(),
-    cvSummary(database, contactId), videoSummary(database, contactId), playerTasks(database, accountId),
+    ownCvSummary(database, contactId), videoSummary(database, contactId), playerTasks(database, accountId),
   ]);
   return playerIsLive(database, accountId, playerWizardSteps({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore, tasks }, cv, player: { videoUrl } }));
 }

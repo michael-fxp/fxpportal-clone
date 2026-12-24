@@ -7,9 +7,10 @@ import type { CvFacts, CvImportField } from "@/lib/cv-import";
 import { contactIntakeCv, ghlCurrentClub, isExplicitFreeAgent } from "@/lib/cv-prefill";
 import { MAX_RECEIPT_BYTES, cleanFileName, sniffReceipt } from "@/lib/receipt";
 import { inlineDisposition } from "@/lib/player-approvals";
-import { CvError, readCv } from "./cv";
-import { isOpen, ownContactOf, readAnswersRow } from "./cv-answers";
+import { CvError, readOpenCv } from "./cv";
+import { isOpen, ownContactOf, ownCvAndAnswers } from "./cv-answers";
 import { cvNotFound } from "./cv-files";
+import { dropLateUpload, hasFormerOwner } from "./cv-removed";
 import { GHL_API_HOST, GHL_API_VERSION } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { intakeKeyOf } from "./cv-prefill";
@@ -38,9 +39,9 @@ const REFUSED: Record<Exclude<PdfText, { ok: true }>["reason"], string> = {
  * POST /api/player/cv/upload: checks the PDF, reads its text layer and answers the facts found. A PDF with no usable text (a scan) is refused with 422 and is not kept (decision 3).
  * A readable PDF is kept for staff. The answers are not saved here: the browser fills the form's gaps and the player saves (decision 7). Only while the CV form is open.
  */
-export async function importOwnCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put"> | undefined, account: OwnAccount, file: File, read: ReadText = readPdfText): Promise<CvImportResult> {
+export async function importOwnCv(config: GhlConfig, database: D1Database, files: (Pick<R2Bucket, "put"> & Partial<Pick<R2Bucket, "delete">>) | undefined, account: OwnAccount, file: File, read: ReadText = readPdfText): Promise<CvImportResult> {
   const own = await ownContactOf(config, database, account);
-  if (!isOpen((await readCv(database, own.contactId))?.status)) throw new CvError("Your CV form is not open right now.", 409);
+  if (!isOpen((await readOpenCv(database, own.contactId))?.status)) throw new CvError("Your CV form is not open right now.", 409);
   const checked = await checkCvFile(file);
   if (!checked.ok) throw new CvError(checked.message, checked.status);
   if (!files) { console.error(JSON.stringify({ event: "cv_storage_unconfigured" })); throw new CvError("CVs cannot be uploaded right now. Try again later.", 503); }
@@ -54,6 +55,7 @@ export async function importOwnCv(config: GhlConfig, database: D1Database, files
   const facts = readCvFacts(text.rows);
   const now = Date.now(), key = newCvUploadKey(own.contactId, now), actor = actorIdOf(account);
   await files.put(key, bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(file.name), accountId: account.id, actorId: actor } });
+  if (await dropLateUpload(database, files, account.id, key)) throw new CvError("Your CV form is not open right now.", 409);
   try {
     await database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(crypto.randomUUID(), actor, CV_PREFILL_UPLOADED, account.id, JSON.stringify({ contactId: own.contactId, key }), new Date(now).toISOString()).run();
@@ -90,13 +92,14 @@ const skip = (reason: string): CvImportResult => { console.log(JSON.stringify({ 
  * PDF. A file that cannot be used (not a PDF, a scan, password protected, a failed fetch) gives no facts and no error. An explicit "Free agent" on GHL keeps the club blank.
  * Decision 10: the first good fetch keeps one copy in `cv-upload/<contact>/` (`source: "intake"`, its key), for admins; a failed copy is logged and does not stop the import.
  */
-export async function importIntakeCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put" | "list"> | undefined, account: OwnAccount, options: { fetchImpl?: typeof fetch; read?: ReadText } = {}): Promise<CvImportResult> {
+export async function importIntakeCv(config: GhlConfig, database: D1Database, files: (Pick<R2Bucket, "put" | "list"> & Partial<Pick<R2Bucket, "delete">>) | undefined, account: OwnAccount, options: { fetchImpl?: typeof fetch; read?: ReadText } = {}): Promise<CvImportResult> {
   const own = await ownContactOf(config, database, account);
-  const [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
+  const { cv, row } = await ownCvAndAnswers(database, own.contactId);
   if (!isOpen(cv?.status)) throw new CvError("Your CV form is not open right now.", 409);
   if (row && row.revision > 0) return NOTHING;
   const file = contactIntakeCv(own.contact, own.fields);
-  if (!file) return NOTHING;
+  // Issue #727: the PDF of a former owner of the contact (anonymised) is not this player's.
+  if (!file || await hasFormerOwner(database, own.contactId)) return NOTHING;
   const host = intakeHostOf(file.url);
   if (!host) return skip("host");
   let bytes: Uint8Array<ArrayBuffer> | undefined;
@@ -112,7 +115,7 @@ export async function importIntakeCv(config: GhlConfig, database: D1Database, fi
   } catch { return skip("fetch"); }
   if (!bytes) return skip("too_large");
   if (sniffReceipt(bytes.subarray(0, 16)) !== "pdf") return skip("not_pdf");
-  if (files) await keepIntakeCopy(files, own.contactId, account.id, actorIdOf(account), file.fileName, await intakeKeyOf(own.contactId, file.url), bytes);
+  if (files) await keepIntakeCopy(database, files, own.contactId, account.id, actorIdOf(account), file.fileName, await intakeKeyOf(own.contactId, file.url), bytes);
   let text: PdfText;
   try { text = await (options.read ?? readPdfText)(bytes); } catch { text = { ok: false, reason: "invalid_pdf" }; }
   if (!text.ok) return skip(text.reason);
@@ -122,11 +125,13 @@ export async function importIntakeCv(config: GhlConfig, database: D1Database, fi
 }
 
 /** Keeps one copy of an intake PDF per file: skipped when an upload with the same key is already there. A failed list or put is logged only. */
-async function keepIntakeCopy(files: Pick<R2Bucket, "put" | "list">, contactId: string, accountId: string, actorId: string, fileName: string, intakeKey: string, bytes: Uint8Array) {
+async function keepIntakeCopy(database: D1Database, files: Pick<R2Bucket, "put" | "list"> & Partial<Pick<R2Bucket, "delete">>, contactId: string, accountId: string, actorId: string, fileName: string, intakeKey: string, bytes: Uint8Array) {
   try {
     const listed = await files.list({ prefix: cvUploadPrefix(contactId), include: ["customMetadata"] } as R2ListOptions);
     if (listed.objects.some(object => object.customMetadata?.intakeKey === intakeKey)) return;
-    await files.put(newCvUploadKey(contactId), bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(fileName), accountId, actorId, source: "intake", intakeKey } });
+    const key = newCvUploadKey(contactId);
+    await files.put(key, bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(fileName), accountId, actorId, source: "intake", intakeKey } });
+    await dropLateUpload(database, files, accountId, key);
   } catch { console.error(JSON.stringify({ event: "cv_intake_archive_failed" })); }
 }
 

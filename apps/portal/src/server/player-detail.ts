@@ -12,7 +12,8 @@ import type { GhlPlayerDetail } from "@/lib/players";
 import { editForm, editSpecs } from "@/lib/player-edit";
 import type { EditForm } from "@/lib/player-edit";
 import type { GuardianDetails } from "@/lib/guardian";
-import { cvSummary } from "./cv";
+import { cvSummary, ownCvSummary } from "./cv";
+import { hasFormerOwner, withoutCvLinks } from "./cv-removed";
 import { isHeld } from "./held-players";
 import type { GhlConfig } from "./ghl";
 import { playerProfileCopyFirst } from "./ghl-copy";
@@ -65,13 +66,15 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const portalOnly = isPortalOnly(contactId), withActivity = options.activity ?? true;
   const profile = portalOnly ? await portalProfile(database, contactId) : await playerProfileCopyFirst(config, database, contactId, options.defer ?? afterResponse);
   if (!profile) return undefined;
-  const { player, copiedAt, contact, fields } = profile;
+  const { player, copiedAt, fields } = profile;
   const email = player.email.toLowerCase();
   const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
       WHERE s.ghl_contact_id = ? OR (s.ghl_contact_id IS NULL AND ? <> '' AND lower(s.player_email) = ?) ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(contactId, email, email).all<SubmissionRow>();
-  const [{ detail, activityInput, partners }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
+  const [{ detail, activityInput, partners, hideCvLinks }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
+  // Issue #727: the page's Edit form and GHL Details come from the contact, so they leave the same links out as `compose` does.
+  const contact = hideCvLinks ? withoutCvLinks(profile.contact, fields) : profile.contact;
   // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id
     ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
@@ -130,6 +133,8 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
       WHERE s.player_account_id = ? AND s.ghl_contact_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(account.id, own.contactId).all<SubmissionRow>();
   const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
+  // Issue #727: a removed CV on this contact was a former player's; this player adds their own.
+  if (detail.cv?.removed) detail.cv = null;
   const video = await videoSummary(database, own.contactId);
   const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!video });
   // Issue #143: the wizard's step states, from the D1 status columns only. The newest payment link's state, and its provider Pay now link while it can still be used (the /pay token itself is stored hashed, so it cannot be linked here).
@@ -163,7 +168,7 @@ export async function getOwnPlayerJourney(config: GhlConfig, database: D1Databas
   if (own.status !== "ready") { const input = playerWizardInput(undefined); return { steps: wizardSteps(input), input, cvSections: null }; }
   const [submission, cv, video, tasks] = await Promise.all([
     database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id, own.contactId).first<{ status: RegistrationStatus }>(),
-    cvSummary(database, own.contactId),
+    ownCvSummary(database, own.contactId),
     videoSummary(database, own.contactId),
     playerTasks(database, account.id),
   ]);
@@ -177,7 +182,7 @@ export async function getOwnPlayerJourney(config: GhlConfig, database: D1Databas
 }
 
 /** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). */
-async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput; partners: PartnerRef[] }> {
+async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput; partners: PartnerRef[]; hideCvLinks: boolean }> {
   const ids = submissions.map(row => row.id), marks = ids.map(() => "?").join(",");
   const many = async <T,>(sql: string) => (ids.length ? (await database.prepare(sql).bind(...ids).all<T>()).results : []);
   const [decisions, links, payments, pauses, cv, list, uploads, withdrawals, partners] = await Promise.all([
@@ -201,7 +206,9 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
     // Issue #140: the partners come from D1 (player_partners), not from GHL's Partner Access.
     playerPartners(database, contactId),
   ]);
-  const player = { ...profile, list, partners: partners.map(partner => partner.name) };
+  // Issue #727: Anonymise does not change GHL, so its CV links can still open the former player's CV: not shown for a removed CV, nor for the next player's until theirs is approved.
+  const hideCvLinks = !!cv && (!!cv.removed || (cv.status !== "approved" && await hasFormerOwner(database, contactId)));
+  const player = { ...profile, list, partners: partners.map(partner => partner.name), ...(hideCvLinks ? { cvUrl: "", ...(profile.assetText ? { assetText: { ...profile.assetText, cv: "" } } : {}) } : {}) };
   const current = submissions[0];
   const summary = current ? await newFlowSummary(database, current.id) ?? summarize(await loadLedger(database, current.id)) : null;
   const label = paymentStatusLabel(summary);
@@ -227,5 +234,5 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
     activity: activityFrom(activityInput),
     nextAction: nextActionFor({ submission, payment: label, player, cv }),
   };
-  return { detail, activityInput, partners };
+  return { detail, activityInput, partners, hideCvLinks };
 }

@@ -4,6 +4,7 @@ import type { SelfService } from "@/lib/live-self-service";
 import type { VideoStatus } from "@/lib/video";
 import { CvError, ownContact } from "./cv";
 import { cvAdminNotices } from "./cv-notices";
+import { isRemovedCv, removedCvSql } from "./cv-removed";
 import { filmingGuideGate } from "./filming-guide";
 import type { GhlConfig } from "./ghl";
 import type { OwnAccount, OwnContact } from "./own-contact";
@@ -56,8 +57,8 @@ export async function requestCvUpdate(config: GhlConfig, database: D1Database, a
   if (!input.success) throw new CvError(input.error.issues[0]?.message ?? "Say what should change on your CV.", 400);
   const own = await ownContact(config, database, account);
   if (!(await ownLive(config, database, account, own))) throw new CvError(SELF_SERVICE_NOT_LIVE, 403);
-  const cv = await database.prepare("SELECT status, player_name FROM player_cvs WHERE contact_id = ?").bind(own.contactId).first<{ status: string; player_name: string }>();
-  if (cv?.status !== "approved") throw new CvError(CV_UPDATE_NO_CV, 409);
+  const cv = await database.prepare("SELECT status, player_name, file_key FROM player_cvs WHERE contact_id = ?").bind(own.contactId).first<{ status: string; player_name: string; file_key: string | null }>();
+  if (cv?.status !== "approved" || isRemovedCv(cv)) throw new CvError(CV_UPDATE_NO_CV, 409);
   const id = crypto.randomUUID();
   const notices = await cvAdminNotices(database, { kind: "cv_update_request", eventKey: `update|${id}`, contactId: own.contactId, player: cv.player_name || own.player.name, at: now,
     when: { sql: "EXISTS (SELECT 1 FROM player_cv_update_requests WHERE id = ?)", values: [id] } });
@@ -65,7 +66,7 @@ export async function requestCvUpdate(config: GhlConfig, database: D1Database, a
   try {
     const [insert] = await database.batch([
       database.prepare(`INSERT INTO player_cv_update_requests (id, contact_id, account_id, note, status, created_at) SELECT ?, ?, ?, ?, 'open', ?
-        WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = 'approved') AND NOT EXISTS (SELECT 1 FROM player_cv_update_requests WHERE contact_id = ? AND status = 'open')`)
+        WHERE EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ? AND c.status = 'approved' AND NOT ${removedCvSql("c")}) AND NOT EXISTS (SELECT 1 FROM player_cv_update_requests WHERE contact_id = ? AND status = 'open')`)
         .bind(id, own.contactId, actorIdOf(account), input.data.note, now, own.contactId, own.contactId),
       ...notices,
     ]);

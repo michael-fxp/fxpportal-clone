@@ -2,6 +2,7 @@ import { buildCvPrefill, contactIntakeCv } from "@/lib/cv-prefill";
 import type { CvPrefill, CvPrefillRecord, IntakeCvFile } from "@/lib/cv-prefill";
 import type { OnboardingAnswers } from "@/lib/onboarding";
 import { invalidSlots, missingSources, prefillLogLines } from "@/lib/prefill-sources";
+import { hasFormerOwner, withoutFormerAnswers } from "./cv-removed";
 import type { OwnAccount, OwnContact } from "./own-contact";
 import { planProfile } from "./unpaid-home";
 
@@ -48,12 +49,16 @@ export async function intakeKeyOf(contactId: string, url: string): Promise<strin
 type ReadyContact = Extract<OwnContact, { status: "ready" }>;
 export type CvPrefillResult = CvPrefill & { intakeCv: (IntakeCvFile & { key: string }) | null };
 
-/** The prefilled answers, the GHL values that did not map, and the pre-call CV PDF on the contact (with its key), for this player. */
+/**
+ * The prefilled answers, the GHL values that did not map, and the pre-call CV PDF on the contact (with its key), for this player.
+ * Issue #727: on a contact whose former owner was anonymised, GHL can still hold that person's details, so only this player's own registration fills the form.
+ */
 export async function cvPrefillFor(database: D1Database, own: ReadyContact, account: OwnAccount): Promise<CvPrefillResult> {
-  const record = await onboardingRecordOf(database, account);
-  const prefill = buildCvPrefill({ record, contact: own.contact, fields: own.fields });
+  const [record, former] = await Promise.all([onboardingRecordOf(database, account), hasFormerOwner(database, own.contactId)]);
+  const contact = former ? withoutFormerAnswers(own.contact) : own.contact;
+  const prefill = buildCvPrefill({ record, contact, fields: own.fields });
   // Issue #455: event names and slot names only, never a value.
   for (const line of prefillLogLines("cv", missingSources(own.fields, "cv"), invalidSlots(prefill.unmapped))) console.log(line);
-  const file = contactIntakeCv(own.contact, own.fields);
+  const file = contactIntakeCv(contact, own.fields);
   return { ...prefill, intakeCv: file ? { ...file, key: await intakeKeyOf(own.contactId, file.url) } : null };
 }

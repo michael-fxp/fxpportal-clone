@@ -2,7 +2,7 @@ import { can } from "@/lib/permissions";
 import type { PermissionUser } from "@/lib/permissions";
 import { readinessScore } from "@/lib/readiness";
 import type { Readiness } from "@/lib/readiness";
-import { cvSummary } from "./cv";
+import { ownCvSummary } from "./cv";
 import type { GhlConfig } from "./ghl";
 import { storedProfile } from "./ghl-copy";
 import { isPortalOnly, ownContactId, portalProfile } from "./own-contact";
@@ -48,7 +48,7 @@ export async function accountReadiness(database: D1Database, accountId: string, 
   if (!tasks) return null;
   const contactId = known.contactId ?? await ownContactId(database, accountId);
   const [cv, video, ghlVideo] = contactId
-    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false)])
+    ? await Promise.all([ownCvSummary(database, contactId), videoSummary(database, contactId), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false)])
     : [null, null, false];
   return readinessScore({ onboarding: null, cv: cv?.status ?? null, ...(cv?.revisionBy ? { cvRevisionBy: cv.revisionBy } : {}), video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ghlVideo, tasks });
 }

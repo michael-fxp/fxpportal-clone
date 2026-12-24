@@ -2,6 +2,7 @@ import { ANONYMISED_NAME, EXPORT_FORMAT, EXPORT_RATE_LIMIT, PRIVACY_COPY, PRIVAC
 import type { DeletionStatus } from "@/lib/privacy";
 import { isPublicPhotoKey } from "@/lib/cv-answers";
 import { clearPasswordStatements } from "./credentials";
+import { anonymisedOwnerSql } from "./cv-removed";
 import { readGuardian } from "./guardian";
 import { anonymiseSubmissionStatement, deleteFilesUnder } from "./on-hold-purge";
 import type { ReceiptFiles } from "./on-hold-purge";
@@ -39,14 +40,15 @@ export type PlayerExport = { format: string; exportedAt: string; privacyVersion:
  * this account's registrations is its own only when this account has its login link, or no account has the login link and either the contact's stored email is this
  * account's (the email check of `resolveOwnContact`), or no copy of it is stored and no other player registered on it (another account, or a registration with no account
  * yet under another player email). A stored copy with a blank email (a phone-only contact; a match writes no email) is not provably the account's. Not `accountForContact`'s newest-registration fallback: the newest registration on a contact can be the guardian match itself.
+ * Issue #727: an account that was already anonymised as the contact's owner no longer counts (its login link and registrations stay), so the player who registered again on the contact owns it.
  * `keptContactIds`: the other contacts on its registrations, which the anonymise leaves as is and names to the admin.
  */
 const OWN_CONTACTS_SQL = `SELECT c.value AS contact_id FROM json_each(?1) c JOIN account me ON me.id = ?2 LEFT JOIN player_contacts p ON p.contact_id = c.value
   WHERE EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value AND l.account_id = ?2)
-    OR (NOT EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value) AND (
+    OR (NOT EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value AND NOT ${anonymisedOwnerSql("l.account_id", "c.value")}) AND (
       (trim(coalesce(p.email, '')) <> '' AND lower(trim(p.email)) = lower(trim(me.email)))
       OR (p.contact_id IS NULL AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.value
-        AND (s.player_account_id <> ?2 OR (s.player_account_id IS NULL AND lower(trim(s.player_email)) <> lower(trim(me.email))))))))`;
+        AND ((s.player_account_id <> ?2 AND NOT ${anonymisedOwnerSql("s.player_account_id", "c.value")}) OR (s.player_account_id IS NULL AND lower(trim(s.player_email)) <> lower(trim(me.email))))))))`;
 async function ownership(database: D1Database, accountId: string) {
   const { results: submissions } = await database.prepare("SELECT id, ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?").bind(accountId).all<{ id: string; ghl_contact_id: string | null }>();
   const linked = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();
@@ -224,6 +226,8 @@ export const personalPrefixes = (submissionIds: readonly string[], contactIds: r
   ...contactIds.flatMap(id => [`cv/${id}/`, `cv-upload/${id}/`, `cv-redacted/${id}/`, `cvs/${id}/`, `videos/${id}/`]),
 ];
 
+const PUBLIC_PHOTOS_SQL = "SELECT public_photo_key FROM player_cv_answers WHERE contact_id IN (?ids) AND public_photo_key IS NOT NULL";
+
 /**
  * "Anonymise player" (admin only, by hand from an open request). The same soft delete as the On hold purge (#85), for every registration of the player, plus the rest of
  * their personal data: R2 files first (a failed delete changes no row, like the purge), then one batch that blanks names, emails, phone numbers, answers and free text,
@@ -241,14 +245,15 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
   try {
     for (const prefix of personalPrefixes(submissionIds, contactIds)) await deleteFilesUnder(deps.files, prefix);
     // Issue #695: the public copy of the CV form photo lives under `cv-photos/<uuid>`, not in a folder of the player's own, so its key is read from the answers row.
-    const publicKeys = (await rowsIn<{ public_photo_key: string }>(database, "SELECT public_photo_key FROM player_cv_answers WHERE contact_id IN (?ids) AND public_photo_key IS NOT NULL", contactIds)).map(row => row.public_photo_key).filter(isPublicPhotoKey);
+    const publicKeys = (await rowsIn<{ public_photo_key: string }>(database, PUBLIC_PHOTOS_SQL, contactIds)).map(row => row.public_photo_key).filter(isPublicPhotoKey);
     if (publicKeys.length) await deps.files.delete(publicKeys);
   } catch { log("privacy_anonymise_files_failed"); throw new PrivacyError("Some files could not be deleted, so nothing was changed. Try again.", 500); }
 
   const at = new Date((deps.now ?? Date.now)()).toISOString(), subs = marks(submissionIds), contacts = marks(contactIds), videos = marks(videoIds);
   const inSubs = (sql: string) => submissionIds.length ? [database.prepare(sql.replace("(?ids)", `(${subs})`)).bind(...submissionIds)] : [];
   const inContacts = (sql: string) => contactIds.length ? [database.prepare(sql.replace("(?ids)", `(${contacts})`)).bind(...contactIds)] : [];
-  await database.batch([
+  const results = await database.batch([
+    ...inContacts(PUBLIC_PHOTOS_SQL),
     database.prepare("UPDATE deletion_requests SET status = 'anonymised', handled_at = ?, handled_by = ? WHERE id = ? AND status = 'open'").bind(at, admin.id, requestId),
     ...submissionIds.map(id => anonymiseSubmissionStatement(database, id, at)),
     ...inSubs(`UPDATE payment_plans SET payer_name = '', payer_email = '', payer_whatsapp = '', profile_json = NULL, letter_snapshot_json = NULL, letter_goal = NULL, pathway_text = NULL,
@@ -286,6 +291,12 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     ...inSubs(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT lower(hex(randomblob(16))), id, '${at}', 'privacy_anonymised', '${admin.id.replaceAll("'", "''")}', '{}' FROM onboarding_submissions WHERE id IN (?ids)`),
     database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'player.anonymised', ?, '{}')").bind(crypto.randomUUID(), admin.id, accountId),
   ]);
+  // Issue #727: an upload that was authorised before the batch may have stored its file after the delete above; from the batch on, every CV upload is refused. Best effort: the rows are gone by now.
+  try {
+    for (const prefix of personalPrefixes(submissionIds, contactIds)) await deleteFilesUnder(deps.files, prefix);
+    const late = contactIds.length ? (results[0].results as { public_photo_key: string }[]).map(row => row.public_photo_key).filter(isPublicPhotoKey) : [];
+    if (late.length) await deps.files.delete(late);
+  } catch { log("privacy_anonymise_late_files_failed"); }
   return { anonymisedAt: at, keptContacts: keptContactIds };
 }
 
