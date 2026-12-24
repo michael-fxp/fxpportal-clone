@@ -112,7 +112,7 @@ test("AC4, AC5, AC6: every 3 days, paused by a waiting proof and by the switch, 
     await s.database.prepare("INSERT INTO plan_payments (id, submission_id, seq, uploaded_at, created_at) VALUES ('p2', ?, 2, ?, ?)").bind(SUB, "2026-11-25T08:00:00Z", "2026-11-25T08:00:00Z").run();
     assert.deepEqual(await s.daily("2026-11-25", "2026-11-28"), [], "a proof is waiting");
     assert.equal((await s.act({ action: "reject_proof", paymentId: "p2", reason: "The image cannot be read." })).status, 200);
-    assert.deepEqual(await s.daily("2026-11-28", "2026-11-30"), ["2026-11-28"]);
+    assert.deepEqual(await s.daily("2026-11-28", "2026-11-30"), ["2026-11-30"], "the rejection email on the 28th, the deferred 8.2 on the 29th, then the reminder");
     assert.match(s.reminders().at(-1)!.subject, /was due 25\/11\/2026$/);
     assert.equal((await s.screen()).second?.rejection, "The image cannot be read.");
 
@@ -232,6 +232,77 @@ function atClaim(database: D1Database, runs: number, before?: () => Promise<unkn
     return typeof value === "function" ? value.bind(target) : value;
   } });
 }
+
+test("one message a day: a job that next runs after the due date sends email 8.2 alone; the 3-day reminder waits for the next day", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    assert.deepEqual(await s.daily("2026-11-19", "2026-11-24"), ["2026-11-21", "2026-11-24"]);
+    s.setDay("2026-11-28");
+    const got = await s.payerGot(async () => { await s.jobs(); await s.jobs(); });
+    assert.equal(got.length, 1, got.join(" | "));
+    assert.match(got[0], OVERDUE_SUBJECT);
+    assert.deepEqual(await s.daily("2026-11-29", "2026-11-29"), ["2026-11-29"]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("one message a day: the day a proof is rejected the payer gets that email only; 8.2 goes the next day and the reminder after it", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    assert.deepEqual(await s.daily("2026-11-19", "2026-11-24"), ["2026-11-21", "2026-11-24"]);
+    await s.uploadProof("p2", "2026-11-25T08:00:00Z");
+    assert.deepEqual(await s.daily("2026-11-25", "2026-11-26"), []);
+    const day = async (date: string, work: () => Promise<unknown> = async () => undefined) => { s.setDay(date); return s.payerGot(async () => { await work(); await s.jobs(); await s.jobs(); }); };
+    const rejected = await day("2026-11-27", () => s.act({ action: "reject_proof", paymentId: "p2", reason: "The image cannot be read." }));
+    assert.equal(rejected.length, 1, rejected.join(" | "));
+    assert.match(rejected[0], REJECTED_SUBJECT);
+    const overdue = await day("2026-11-28");
+    assert.equal(overdue.length, 1, overdue.join(" | "));
+    assert.match(overdue[0], OVERDUE_SUBJECT);
+    const reminder = await day("2026-11-29");
+    assert.equal(reminder.length, 1, reminder.join(" | "));
+    assert.match(reminder[0], REMINDER_SUBJECT);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("one message a day: after a short payment's small-balance email no reminder goes that day", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    assert.deepEqual(await s.daily("2026-11-19", "2026-11-20"), []);
+    s.setDay("2026-11-21");
+    const got = await s.payerGot(async () => {
+      assert.equal((await s.act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: "1000.00", receivedOn: "2026-11-21" })).status, 200);
+      await s.jobs();
+    });
+    assert.equal(got.length, 1, got.join(" | "));
+    assert.match(got[0], /small balance is due/);
+    assert.deepEqual(await s.daily("2026-11-22", "2026-11-22"), ["2026-11-22"]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("two runs on either side of midnight, both reading the history before either claims, send one reminder", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    const database = atClaim(s.database, 2);
+    const runAt = (iso: string) => runPaymentJobs({ ...s.flow, database, now: () => Date.parse(iso) });
+    const got = await s.payerGot(() => quietly(() => Promise.all([runAt("2026-11-21T23:59:00Z"), runAt("2026-11-22T00:00:00Z")])));
+    assert.equal(got.length, 1, got.join(" | "));
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a hold agreed between the job's read and its claim stops the reminder", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    const hold = () => s.database.prepare("INSERT INTO checkin_holds(id, account_id, starts_on, ends_on, reason, created_by, created_at) VALUES ('h', ?, '2026-11-20', '2026-11-30', 'Injury', 'ad', '2026-11-21T09:59:59Z') ON CONFLICT DO NOTHING").bind(ACCOUNT).run();
+    s.setDay("2026-11-21");
+    const got = await s.payerGot(() => quietly(() => runPaymentJobs({ ...s.flow, database: atClaim(s.database, 1, hold) })));
+    assert.deepEqual(got, []);
+  } finally { await s.proxy.dispose(); }
+});
 
 test("a plain Split runs on the player's clock: approved late on 1 December in Los Angeles with a Manila business, everything counts Los Angeles days", async () => {
   const s = await world({ newPlan: true, video: "player_review", zone: "Asia/Manila", offerZone: "America/Los_Angeles" });

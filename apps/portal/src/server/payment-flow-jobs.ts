@@ -1,6 +1,6 @@
 import { addDays, euro, longDate, packageLabel, secondDueOn, todayIn } from "@/lib/payment-plan";
 import type { SecondNow } from "@/lib/second-payment";
-import { secondNow } from "./second-payment";
+import { overdueMailGuard, secondNow } from "./second-payment";
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, secondPaymentOverdueMail } from "@/lib/payment-flow-mail";
 import { PROGRAM_PAUSE_DAYS } from "@/lib/opportunities";
@@ -276,8 +276,9 @@ async function secondOverdueNotices(deps: FlowDeps, plan: PlanRow, input: { seq:
 }
 /** Email 8.2 alone. Safe to call on every run: the claim inserts its key only while `secondGuard` holds, in the same statement, so a skipped email is claimed by a later run once no proof waits. */
 async function secondOverdueEmail(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number; at: string }) {
-  const id = plan.submission_id, name = nameOf(plan);
-  await sendOnce(deps.database, { email: "8.2", event: `${id}:${input.seq}:${input.due}`, at: input.at, guard: secondGuard(id),
+  const id = plan.submission_id, name = nameOf(plan), asRead = await overdueMailGuard(deps.database, plan, Date.parse(input.at));
+  if (!asRead) return;
+  await sendOnce(deps.database, { email: "8.2", event: `${id}:${input.seq}:${input.due}`, at: input.at, guard: both(secondGuard(id), asRead),
     targets: recipients([{ audience: "player", to: plan.player_email }, { audience: "payer", to: plan.payer_email }]),
     deliver: target => sendLogged(deps, id, target.audience === "player" ? "player" : "payer", secondPaymentOverdueMail({ to: target.to, playerName: name, payer: target.audience !== "player", amount: euro(input.amountMinor),
       dueOn: input.due, reference: plan.reference, baseUrl: deps.baseUrl }), "second_payment_overdue") });
@@ -505,27 +506,17 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       const second = await secondPayment(database, plan);
       if (!second) continue;
       // Issue #758: a plain Split's days are the player's.
-      const today = todayIn(secondZone(plan, deps.zone), nowMs);
-      const now = await secondNow(database, plan, second, { zone: deps.zone, nowMs }), due = now.dueOn;
-      if (!due) { await secondTasks(deps, plan, second.seq, now.task, at); continue; }
-      // A proof waiting to be recorded stops the reminders; a short recording does not (review item 2): the reminders ask for the amount still due.
+      const today = todayIn(secondZone(plan, deps.zone), nowMs), due = secondDueOn(dueInput(plan));
       // Issue #174: the later instalment now payable (2 for a plain split); a Custom plan's next one opens when this one is recorded in full.
       const seq = plan.next_seq ?? 2;
       const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ?").bind(row.id, seq)
         .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
       const stamp = (column: string) => database.prepare(`UPDATE payment_plans SET ${column} = ? WHERE submission_id = ? AND ${column} IS NULL`).bind(at, row.id);
       const amount = (plan.next_due_minor ?? plan.split_second_minor!) - recordedMinor(parts, seq);
-      // A plan that already had the old 7-day, 2-day or due-day reminder gets no second copy (no duplicate in flight). The 1-day and 3-day reminders have no column (payment_plans is
-      // at D1's 100-column limit): their keys alone make them once per due date, and once per day.
-      const kind = now.reminder;
-      if (kind && !(kind === "second_7d" && row.second_reminder_7d_at) && !(kind === "second_1d" && (row.second_reminder_2d_at || row.second_reminder_due_at))) {
-        const key = `reminder:${kind}:${row.id}:${due}${kind === "second_3d" ? `:${today}` : ""}`;
-        if (await once(deps, key, at, kind === "second_7d" ? stamp("second_reminder_7d_at") : null, () => remind(deps, plan, kind, amount, due, key, at, due), both(secondGuard(row.id), sameState(row.id, row.state)))) counts.secondReminders++;
-      }
       // Issue #599 (R3.1 spec 4.8 and 8.2): the day after the due date, once: `overdue_flag_at` (stored for the player list and the review; cleared when the payment is recorded in full), the
       // team's `second_payment_overdue` flag and email 8.2 to the player and the payer. This replaces the old flag at 4 days. Review round 2, item 3: the stamp is the claim and
       // re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
-      if (!row.overdue_flag_at && today >= addDays(due, 1)) {
+      if (due && !row.overdue_flag_at && today >= addDays(due, 1)) {
         const flagged = await database.prepare(`UPDATE payment_plans SET overdue_flag_at = ?, overdue_cleared_at = NULL WHERE submission_id = ? AND overdue_flag_at IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL
           AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND status = 'funds_received' AND flow_version = 2)
           AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = payment_plans.submission_id AND pp.seq = payment_plans.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("payment_plans")}
@@ -535,15 +526,26 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
           await record(deps, row.id, "overdue_set", { dueOn: due });
           await secondOverdueNotices(deps, plan, { seq, due, amountMinor: amount, at });
         })) counts.overdue++;
-      } else if (row.overdue_flag_at && today >= addDays(due, 1) && await holds(database, owingGuard(row.id))) {
+      } else if (due && row.overdue_flag_at && today >= addDays(due, 1) && await holds(database, owingGuard(row.id))) {
         // A plan the old job flagged at 4 days before this release has its stamp already, so the claim above never runs for it: the team's flag is raised here (once; no email, the player was told by the old one).
         await raiseSecondOverdueFlag(deps, plan, { seq, due, amountMinor: amount });
         // A plan this job flagged (its `flag:overdue` key exists) whose 8.2 email was skipped while a proof waited: send it now if no proof waits (once per recipient; repeated runs claim nothing).
         if (await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(`flag:overdue:${row.id}:${seq}:${due}`).first()) await secondOverdueEmail(deps, plan, { seq, due, amountMinor: amount, at });
       }
+      // After the late-payment notices, so that an 8.2 sent just now is today's message for the rule.
+      const now = await secondNow(database, plan, second, { zone: deps.zone, nowMs });
+      // A proof waiting to be recorded stops the reminders; a short recording does not (review item 2): the reminders ask for the amount still due.
+      // A plan that already had the old 7-day, 2-day or due-day reminder gets no second copy (no duplicate in flight). The 1-day and 3-day reminders have no column (payment_plans is
+      // at D1's 100-column limit): their keys alone make them once per due date, and once per day.
+      const kind = now.reminder;
+      if (due && kind && !(kind === "second_7d" && row.second_reminder_7d_at) && !(kind === "second_1d" && (row.second_reminder_2d_at || row.second_reminder_due_at))) {
+        const key = `reminder:${kind}:${row.id}:${due}${kind === "second_3d" ? `:${today}` : ""}`;
+        const guard = both(both(secondGuard(row.id), sameState(row.id, row.state)), now.asRead);
+        if (await once(deps, key, at, kind === "second_7d" ? stamp("second_reminder_7d_at") : null, () => remind(deps, plan, kind, amount, due, key, at, due), guard)) counts.secondReminders++;
+      }
       // Issue #599 (spec 4.8): 28 days late the program pauses fully (`requestLock` computes it from the due date, so it lifts the moment the balance is recorded) and the team gets
       // the flag "Payment 28 days overdue: send written end notice". Once per instalment and due date (the flag's once key); nothing ends automatically.
-      if (today >= addDays(due, PROGRAM_PAUSE_DAYS) && await holds(database, owingGuard(row.id))) {
+      if (due && today >= addDays(due, PROGRAM_PAUSE_DAYS) && await holds(database, owingGuard(row.id))) {
         const raised = await raiseAdminFlag(deps, { kind: "payment_28_days_overdue", submissionId: row.id, onceKey: `payment_28_days_overdue:${row.id}:${seq}:${due}`,
           details: { due_minor: amount, was_due: playerDate(due) } }).catch(() => { log("program_pause_flag_failed"); return null; });
         if (raised?.raised) {
