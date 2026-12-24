@@ -2,7 +2,7 @@ import { Alert, BankDetailsList, Card, DeadlineCountdown, Divider, FlipTime, Pay
 import { bankRows } from "@/lib/payment-plan";
 import { EUR_ACCOUNT_LABEL } from "@/lib/sepa";
 import type { PaymentScreen as Screen } from "@/server/payment-flow";
-import { DueDateRequest, ProofForm, ReopenRequestButton, SignOutLink } from "./payment-forms";
+import { DueDateRequest, ProofForm, ReopenRequestButton, ScrollIfTargeted, SignOutLink } from "./payment-forms";
 import { playerDate } from "@/lib/dates";
 import { PaymentWizard } from "./payment-wizard";
 import { PlanChangeRequestButton } from "./plan-change-request";
@@ -141,7 +141,8 @@ function PaymentScreenBody({ screen, playerName, embedded, messaging }: { screen
       {/* Issue #186: the plan is fully paid. Issue #364: what comes next (the CV and the video), not the old club outreach title. */}
       {paid && screen.clubOutreachStartedAt && <Alert tone="success">{NEXT_CV_AND_VIDEO}</Alert>}
       {paid && screen.second && (
-        <Card className="pay-card">
+        <Card className="pay-card" id="second-payment">
+          <ScrollIfTargeted id="second-payment" />
           <h2 className="section-title">{screen.second.title}</h2>
           {screen.second.recorded ? <Alert tone="success" title={`${screen.second.title} received`}>Thank you. Your payment is complete.</Alert> : <>
             <p>{screen.second.dueText}</p>

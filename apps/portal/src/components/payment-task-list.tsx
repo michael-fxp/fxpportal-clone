@@ -19,10 +19,10 @@ function LocalDateTime({ iso }: { iso: string }) {
 export const REVOLUT_CONVERT_HELP = "The euros Revolut gave after you converted it. The payment counts this amount and the tolerance check runs on it. No second payment is recorded.";
 
 const KIND_ICON: Record<PaymentTaskView["kind"], IconName> = {
-  short_payment: "warning-circle", over_payment: "arrows-left-right", convert: "currency-eur", unmatched: "flag", expired_offer: "clock", card_link: "link", not_due: "calendar", check_deposit: "warning-circle", plan_change_request: "edit",
+  short_payment: "warning-circle", over_payment: "arrows-left-right", convert: "currency-eur", unmatched: "flag", expired_offer: "clock", card_link: "link", not_due: "calendar", check_deposit: "warning-circle", plan_change_request: "edit", second_date: "calendar", call_payer: "bell",
 };
 const KIND_TONE: Record<PaymentTaskView["kind"], StatusTone> = {
-  short_payment: "warning", over_payment: "info", convert: "info", unmatched: "warning", expired_offer: "warning", card_link: "warning", not_due: "info", check_deposit: "warning", plan_change_request: "info",
+  short_payment: "warning", over_payment: "info", convert: "info", unmatched: "warning", expired_offer: "warning", card_link: "warning", not_due: "info", check_deposit: "warning", plan_change_request: "info", second_date: "warning", call_payer: "warning",
 };
 /** Issue #344, PR B: the tasks of an Airwallex deposit; all but `unmatched` record the payment with the EUR amount. */
 const DEPOSIT_KINDS: readonly PaymentTaskView["kind"][] = ["unmatched", "convert", "expired_offer", "card_link", "not_due", "check_deposit"];
@@ -73,6 +73,7 @@ function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: P
   const instalment = !task.seq || task.seq === 1 ? "First payment" : `Instalment ${task.seq}`, deposit = DEPOSIT_KINDS.includes(task.kind);
   // Issue #359: the player's plan change request is about the plan, not a payment: no instalment, the player's words, and Mark as handled.
   const planRequest = task.kind === "plan_change_request";
+  const followUp = task.kind === "second_date" || task.kind === "call_payer";
   // Issue #448 (R2 §5.1): an Airwallex convert task (it has a deposit), open or done, links to the Airwallex balance of its currency. A Revolut convert task (no deposit) has none.
   const balance = task.kind === "convert" && task.depositId !== null ? airwallexBalanceUrl(airwallex, task.currency) : null;
   return (
@@ -134,11 +135,11 @@ function TaskCard({ task, approver, onAnswer, showPlayer, airwallex }: { task: P
           <ActionStack notice={shownFor("convert")}><Button type="submit" variant="secondary" disabled={busy || !eur.trim()}>{task.kind === "convert" ? "Record EUR amount" : "Record payment"}</Button></ActionStack>
         </form>
       )}
-      {open && (deposit || planRequest) && (
+      {open && (deposit || planRequest || followUp) && (
         <div className="fxp-stack">
           {planRequest && showPlayer && task.submissionId && <p><a className="link" href={`/approvals/${encodeURIComponent(task.submissionId)}`}>Open the registration to change the plan</a></p>}
-          <FormField label="Note (needed to mark as handled)" help={planRequest ? "For example: spoke with the player, the plan stays as it is. Kept on the task." : "For example: refunded by hand, or recorded on another player. Kept on the task."}><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
-          <ActionStack notice={shownFor("resolve")}><Button variant="clear" icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "resolve", reason }, planRequest ? { title: "Mark this request as handled?", body: "The plan does not change.", confirmLabel: "Mark as handled" } : { title: "Mark this deposit as handled?", body: "No payment is recorded.", confirmLabel: "Mark as handled" })}>Mark as handled</Button></ActionStack>
+          <FormField label="Note (needed to mark as handled)" help={planRequest ? "For example: spoke with the player, the plan stays as it is. Kept on the task." : followUp ? "For example: called the payer, they will transfer on Friday. Kept on the task." : "For example: refunded by hand, or recorded on another player. Kept on the task."}><TextareaField bare rows={2} maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></FormField>
+          <ActionStack notice={shownFor("resolve")}><Button variant="clear" icon="check-circle" disabled={busy || !reason.trim()} onClick={() => void act({ action: "resolve", reason }, planRequest ? { title: "Mark this request as handled?", body: "The plan does not change.", confirmLabel: "Mark as handled" } : followUp ? { title: "Mark this task as handled?", body: "It is not opened again for this payment.", confirmLabel: "Mark as handled" } : { title: "Mark this deposit as handled?", body: "No payment is recorded.", confirmLabel: "Mark as handled" })}>Mark as handled</Button></ActionStack>
         </div>
       )}
       {!open && shown}

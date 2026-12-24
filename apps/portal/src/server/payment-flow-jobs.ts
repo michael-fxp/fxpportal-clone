@@ -1,4 +1,6 @@
 import { addDays, euro, longDate, packageLabel, secondDueOn, todayIn } from "@/lib/payment-plan";
+import { overdueMailGuard, secondNow, unsentKey } from "./second-payment";
+import type { SecondState } from "./second-payment";
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, secondPaymentOverdueMail } from "@/lib/payment-flow-mail";
 import { PROGRAM_PAUSE_DAYS } from "@/lib/opportunities";
@@ -9,7 +11,7 @@ import type { FlagKind, PaymentScreenViewer, ReminderKind } from "@/lib/payment-
 import { isGuardianRole } from "@/lib/portal-context";
 import { SEND, fundsReviewers, ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
-import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, sendLogged, welcomeDelivery } from "./payment-flow";
+import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, secondPayment, sendLogged, welcomeDelivery, secondZone } from "./payment-flow";
 import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
 import { sendFlagNotice } from "./flag-notice";
 import { processInvoices } from "./invoices";
@@ -85,7 +87,8 @@ const stateSql = (idSql: string) => `(SELECT json_array(fs.version, fs.status, f
   fp.split_due_date, fp.split_custom, fp.next_seq, fp.next_due_minor, fp.split_approved_at, fp.split_declined_at, fp.offer_expires_on, fp.activated_at, fp.invite_sent_at, fp.funds_received_at, fp.first_funds_on,
   fp.paid_in_full_card, fp.paid_in_full_at, fp.payer_name, fp.payer_email, fp.payer_whatsapp,
   (SELECT json_group_array(json_array(fx.id, fx.seq, fx.uploaded_at, fx.checked_at, fx.rejected_at, fx.voided_at, fx.recorded_at, fx.amount_minor)) FROM (SELECT * FROM plan_payments WHERE submission_id = fs.id ORDER BY id) fx),
-  (SELECT json_group_array(json_array(fc.id, fc.action, fc.first_action_at, fc.invoice_url, fc.invoice_cancelled_at, fc.closed_at)) FROM (SELECT * FROM card_requests WHERE submission_id = fs.id ORDER BY id) fc))
+  (SELECT json_group_array(json_array(fc.id, fc.action, fc.first_action_at, fc.invoice_url, fc.invoice_cancelled_at, fc.closed_at)) FROM (SELECT * FROM card_requests WHERE submission_id = fs.id ORDER BY id) fc),
+  (SELECT json_array(fe.video_approved_at, fe.second_date_set_at, fe.second_reminders_off_at) FROM payment_plan_extras fe WHERE fe.submission_id = fs.id))
   FROM onboarding_submissions fs JOIN payment_plans fp ON fp.submission_id = fs.id WHERE fs.id = ${idSql})`;
 /** The claim holds only while the plan's state is still the one the job read. Binds: the id, the state read. */
 const sameState = (id: string, state: string): Guard => ({ sql: `${stateSql("?")} = ?`, binds: [id, state] });
@@ -167,8 +170,8 @@ async function raiseFlag(deps: FlowDeps, plan: PlanRow, kind: FlagKind, at: stri
 
 const REMINDER_TEMPLATE: Record<ReminderKind, WhatsappTemplate> = {
   "1d": "reminder_1d", "3d": "reminder_3d", expiry: "reminder_expiry", second_7d: "second_reminder_7d", second_2d: "second_reminder_2d", second_due: "second_reminder_due",
-  // Issue #361: the 1-day copy uses the 2-day reminder's GHL template (it names the absolute due date), so no new GHL field or workflow is needed.
-  second_1d: "second_reminder_2d",
+  // Issue #361: the 1-day copy uses the 2-day reminder's GHL template (it names the absolute due date), so no new GHL field or workflow is needed. Issue #758: so does the 3-day one.
+  second_1d: "second_reminder_2d", second_3d: "second_reminder_2d",
 };
 /**
  * Issue #155 part B: what a reminder email said, recorded (internal `reminder_fingerprint` event, never in the review payload, the evidence export or the activity log) right
@@ -201,7 +204,7 @@ const holds = async (database: D1Database, guard: Guard) => !!(await database.pr
 /**
  * Issue #155 part B, the reminder rows of the pre-send check table, run with a fresh read and clock before the field write and again right before the tag add. Skips (closed for
  * good, `whatsapp_skipped`): `unverified` (no fingerprint), `paid` (funds in, a proof waiting, or the status moved on), `expired`, `terms_changed` (deadline or due date, amount
- * or mode, a card switch included), `payer_changed`.
+ * or mode, a card switch included), `stopped` (a second-payment copy the rule would not send now), `payer_changed`.
  */
 async function reminderCheck(deps: FlowDeps, submissionId: string, kind: ReminderKind, waKey: string): Promise<WhatsappCheck> {
   const database = deps.database, fingerprint = await fingerprintOf(database, submissionId, waKey);
@@ -212,6 +215,9 @@ async function reminderCheck(deps: FlowDeps, submissionId: string, kind: Reminde
     if (modeOf(plan) !== fingerprint.mode) return { skip: "terms_changed" };
     if (!(await holds(database, secondGuard(submissionId)))) return { skip: "paid" };
     if (secondDueOn(dueInput(plan)) !== fingerprint.deadline || await secondOwed(database, plan) !== fingerprint.amountMinor) return { skip: "terms_changed" };
+    // Issue #758: whatever stops the email since it went (reminders turned off, a hold or a pause, the program paused) stops its copy: the same rule, from the same facts.
+    const second = await secondPayment(database, plan);
+    if (!second || (await secondNow(database, plan, second, { zone: deps.zone, nowMs: (deps.now ?? Date.now)() })).stopped) return { skip: "stopped" };
   } else {
     if (!(await holds(database, unpaidGuard(submissionId, plan.offer_expires_on, plan.offer_deadline_at)))) return { skip: "paid" };
     const nowMs = (deps.now ?? Date.now)();
@@ -242,7 +248,10 @@ const closesRow = (result: WhatsappResult) => result === "requested" || result =
  */
 async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string, deadline: string) {
   const database = deps.database, separate = payerIsSeparate(plan), deadlineText = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
-  const sent = await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline: deadlineText, reference: plan.reference, program: packageLabel(plan.package) }), `reminder_${kind}`);
+  const sent = await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(kind.startsWith("second_") ? secondZone(plan, deps.zone) : deps.zone, (deps.now ?? Date.now)()), deadline: deadlineText, reference: plan.reference, program: packageLabel(plan.package) }), `reminder_${kind}`);
+  const second = kind.startsWith("second_");
+  // Issue #758: a claimed second-payment reminder counts as sent unless it is recorded here as not sent.
+  if (!sent && second) await claim(database, unsentKey(key), at);
   if (sent) {
     const waKey = waKeyOf(kind, key, deadline);
     const fingerprint: Fingerprint = { waKey, payer: await payerHash(plan.payer_whatsapp), amountMinor, mode: modeOf(plan), deadline, date };
@@ -250,7 +259,8 @@ async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountM
     await database.prepare("INSERT INTO scheduled_sends(key, sent_at) VALUES (?, ?) ON CONFLICT(key) DO NOTHING").bind(waKey, at).run();
     if (closesRow(await remindWhatsapp(deps, plan, kind, waKey))) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, waKey).run();
   }
-  await record(deps, plan.submission_id, "reminder_sent", { kind, recipient: "payer", date });
+  // A second-payment reminder that did not go is no reminder (issue #758); `email_failed` or `email_skipped` is its record.
+  if (sent || !second) await record(deps, plan.submission_id, "reminder_sent", { kind, recipient: "payer", date });
 }
 /**
  * Issue #599 (R3.1 spec 4.8), the day after a payment's due date: the team's `second_payment_overdue` flag, once per instalment and due date (the flag's once key; raising it again does
@@ -272,12 +282,44 @@ async function secondOverdueNotices(deps: FlowDeps, plan: PlanRow, input: { seq:
 }
 /** Email 8.2 alone. Safe to call on every run: the claim inserts its key only while `secondGuard` holds, in the same statement, so a skipped email is claimed by a later run once no proof waits. */
 async function secondOverdueEmail(deps: FlowDeps, plan: PlanRow, input: { seq: number; due: string; amountMinor: number; at: string }) {
-  const id = plan.submission_id, name = nameOf(plan);
-  await sendOnce(deps.database, { email: "8.2", event: `${id}:${input.seq}:${input.due}`, at: input.at, guard: secondGuard(id),
+  const id = plan.submission_id, name = nameOf(plan), asRead = await overdueMailGuard(deps.database, plan, Date.parse(input.at));
+  if (!asRead) return;
+  await sendOnce(deps.database, { email: "8.2", event: `${id}:${input.seq}:${input.due}`, at: input.at, guard: both(secondGuard(id), asRead),
     targets: recipients([{ audience: "player", to: plan.player_email }, { audience: "payer", to: plan.payer_email }]),
     deliver: target => sendLogged(deps, id, target.audience === "player" ? "player" : "payer", secondPaymentOverdueMail({ to: target.to, playerName: name, payer: target.audience !== "player", amount: euro(input.amountMinor),
       dueOn: input.due, reference: plan.reference, baseUrl: deps.baseUrl }), "second_payment_overdue") });
 }
+/**
+ * Issue #758: the staff task the rule asks for, once per plan and instalment however often the job runs (a task staff closed is not made again). The call to the payer
+ * extends an open 28-day overdue flag instead of adding a task next to it; the "agree a date" task closes once there is a video or a date. `asRead` holds while the plan is
+ * still as the job read it: a task is made only then, so a run that overlaps a new date does not bring back the old date's task.
+ */
+async function secondTasks(deps: FlowDeps, plan: PlanRow, seq: number, now: SecondState, at: string, asRead: Guard) {
+  const database = deps.database, id = plan.submission_id, task = now.task;
+  const close = (kind: string, outcome: string) => database.prepare("UPDATE payment_tasks SET status = 'done', outcome = ?, done_at = ? WHERE kind = ? AND submission_id = ? AND status = 'open'").bind(outcome, at, kind, id).run();
+  /** At most one open task of a kind, and none when one was already made at or after `since`. */
+  const open = async (kind: "second_date" | "call_payer", status: "open" | "done", since = "") => {
+    const added = await database.prepare(`INSERT INTO payment_tasks(id, kind, submission_id, seq, due_minor, status, outcome, created_at, done_at) SELECT ?,?,?,?,?,?,?,?,?
+      WHERE NOT EXISTS (SELECT 1 FROM payment_tasks WHERE kind = ? AND submission_id = ? AND seq = ? AND (status = 'open' OR created_at >= ?)) AND ${asRead.sql}`)
+      .bind(crypto.randomUUID(), kind, id, seq, plan.next_due_minor ?? plan.split_second_minor, status, status === "done" ? "flagged" : null, at, status === "done" ? at : null, kind, id, seq, since, ...asRead.binds).run();
+    if (added.meta.changes === 1) await record(deps, id, "payment_task_opened", { task: kind, seq });
+  };
+  // The date task stays until there is a date (or the balance is paid: the sweep in the job). One for the plan, and one more at the approval: a video with no date is a new reason.
+  if (now.dueOn) await close("second_date", "date_set");
+  if (task === "second_date") await open("second_date", "open", plan.video_approved_at ?? "");
+  // A call is for one due date. One opened before this date's reminders began (or with none yet) is from a date that has moved: it closes, and never joins this date's flag.
+  await database.prepare("UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_at = ?1 WHERE kind = 'call_payer' AND submission_id = ?2 AND status = 'open' AND (?3 IS NULL OR created_at < ?3)")
+    .bind(at, id, now.seriesFrom).run();
+  const since = now.seriesFrom ?? "";
+  const flag = await database.prepare("SELECT id FROM admin_flags WHERE kind = 'payment_28_days_overdue' AND submission_id = ? AND resolved_at IS NULL").bind(id).first<{ id: string }>();
+  const waiting = await database.prepare("SELECT 1 FROM payment_tasks WHERE kind = 'call_payer' AND submission_id = ? AND status = 'open'").bind(id).first();
+  if (flag && (task === "call_payer" || waiting)) {
+    await database.prepare("UPDATE admin_flags SET details_json = json_set(details_json, '$.next_step', 'Call the payer') WHERE id = ?").bind(flag.id).run();
+    await open("call_payer", "done", since);
+    await close("call_payer", "flagged");
+  } else if (task === "call_payer") await open("call_payer", "open", since);
+}
+
 /** Round 8, item 4: a reminder's WhatsApp copy is retried for this long after the reminder; then it is given up (`whatsapp_given_up` event). */
 export const WHATSAPP_RETRY_MS = 24 * 3_600_000;
 
@@ -463,7 +505,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     }
   });
 
-  // The second split payment: reminders 7 days and 1 day before the due date (issue #361: no 2-day and no due-day email), the late-payment notices the day after it and 28 days after it (issue #599).
+  // The second split payment: the reminder `secondPaymentNow` asks for (issue #361: 7 days and 1 day before the due date; issue #758: every 3 days once the video is approved) and its
+  // staff tasks, then the late-payment notices the day after the due date and 28 days after it (issue #599).
   await job("second", async () => {
     const { results } = await database.prepare(`SELECT s.id, ${stateSql("s.id")} AS state, p.second_reminder_7d_at, p.second_reminder_2d_at, p.second_reminder_due_at, p.overdue_flag_at FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
       WHERE s.flow_version = 2 AND s.status = 'funds_received' AND p.payment_option = 'split' AND p.paid_in_full_card = 0 AND p.paid_in_full_at IS NULL AND p.split_second_minor > 0
@@ -473,27 +516,20 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     for (const row of results) {
       const plan = await planOf(row.id);
       if (!plan || !hasSecondPayment(plan)) continue;
-      const due = secondDueOn(dueInput(plan));
-      if (!due) continue;
-      // A proof waiting to be recorded stops the reminders; a short recording does not (review item 2): the reminders ask for the amount still due.
+      const second = await secondPayment(database, plan);
+      if (!second) continue;
+      // Issue #758: a plain Split's days are the player's.
+      const today = todayIn(secondZone(plan, deps.zone), nowMs), due = secondDueOn(dueInput(plan));
       // Issue #174: the later instalment now payable (2 for a plain split); a Custom plan's next one opens when this one is recorded in full.
       const seq = plan.next_seq ?? 2;
       const { results: parts } = await database.prepare("SELECT seq, amount_minor, rejected_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = ?").bind(row.id, seq)
         .all<{ seq: number; amount_minor: number | null; rejected_at: string | null; recorded_at: string | null }>();
-      const proofSent = parts.some(part => !part.rejected_at && !part.recorded_at);
       const stamp = (column: string) => database.prepare(`UPDATE payment_plans SET ${column} = ? WHERE submission_id = ? AND ${column} IS NULL`).bind(at, row.id);
       const amount = (plan.next_due_minor ?? plan.split_second_minor!) - recordedMinor(parts, seq);
-      // One window each, so a late run sends only the reminder that is current; a proof already sent stops them. Issue #361: 7 days before (until the day before) and 1 day
-      // before (the day before only); nothing on or after the due date. A plan that already had the old 2-day or due-day reminder gets no 1-day one (no duplicate in flight).
-      // The 1-day reminder has no column (payment_plans is at D1's 100-column limit): its key (`reminder:second_1d:<id>:<due date>`) alone makes it once per due date.
-      if (!proofSent) {
-        const kind: ReminderKind | null = today >= addDays(due, -7) && today < addDays(due, -1) ? "second_7d" : today === addDays(due, -1) && !row.second_reminder_2d_at && !row.second_reminder_due_at ? "second_1d" : null;
-        if (kind && !(kind === "second_7d" && row.second_reminder_7d_at) && await once(deps, `reminder:${kind}:${row.id}:${due}`, at, kind === "second_7d" ? stamp("second_reminder_7d_at") : null, () => remind(deps, plan, kind, amount, due, `reminder:${kind}:${row.id}:${due}`, at, due), both(secondGuard(row.id), sameState(row.id, row.state)))) counts.secondReminders++;
-      }
       // Issue #599 (R3.1 spec 4.8 and 8.2): the day after the due date, once: `overdue_flag_at` (stored for the player list and the review; cleared when the payment is recorded in full), the
       // team's `second_payment_overdue` flag and email 8.2 to the player and the payer. This replaces the old flag at 4 days. Review round 2, item 3: the stamp is the claim and
       // re-checks the balance in the same statement, so a payment recorded after this job read the row is never flagged.
-      if (!row.overdue_flag_at && today >= addDays(due, 1)) {
+      if (due && !row.overdue_flag_at && today >= addDays(due, 1)) {
         const flagged = await database.prepare(`UPDATE payment_plans SET overdue_flag_at = ?, overdue_cleared_at = NULL WHERE submission_id = ? AND overdue_flag_at IS NULL AND paid_in_full_card = 0 AND paid_in_full_at IS NULL
           AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = payment_plans.submission_id AND status = 'funds_received' AND flow_version = 2)
           AND (SELECT COALESCE(SUM(pp.amount_minor), 0) FROM plan_payments pp WHERE pp.submission_id = payment_plans.submission_id AND pp.seq = payment_plans.next_seq AND pp.rejected_at IS NULL AND pp.recorded_at IS NOT NULL) < ${nextDueSql("payment_plans")}
@@ -503,15 +539,26 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
           await record(deps, row.id, "overdue_set", { dueOn: due });
           await secondOverdueNotices(deps, plan, { seq, due, amountMinor: amount, at });
         })) counts.overdue++;
-      } else if (row.overdue_flag_at && today >= addDays(due, 1) && await holds(database, owingGuard(row.id))) {
+      } else if (due && row.overdue_flag_at && today >= addDays(due, 1) && await holds(database, owingGuard(row.id))) {
         // A plan the old job flagged at 4 days before this release has its stamp already, so the claim above never runs for it: the team's flag is raised here (once; no email, the player was told by the old one).
         await raiseSecondOverdueFlag(deps, plan, { seq, due, amountMinor: amount });
         // A plan this job flagged (its `flag:overdue` key exists) whose 8.2 email was skipped while a proof waited: send it now if no proof waits (once per recipient; repeated runs claim nothing).
         if (await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = ?").bind(`flag:overdue:${row.id}:${seq}:${due}`).first()) await secondOverdueEmail(deps, plan, { seq, due, amountMinor: amount, at });
       }
+      // After the late-payment notices, so that an 8.2 sent just now is today's message for the rule.
+      const now = await secondNow(database, plan, second, { zone: deps.zone, nowMs });
+      // A proof waiting to be recorded stops the reminders; a short recording does not (review item 2): the reminders ask for the amount still due.
+      // A plan that already had the old 7-day, 2-day or due-day reminder gets no second copy (no duplicate in flight). The 1-day and 3-day reminders have no column (payment_plans is
+      // at D1's 100-column limit): their keys alone make them once per due date, and once per day.
+      const kind = now.reminder;
+      if (due && kind && !(kind === "second_7d" && row.second_reminder_7d_at) && !(kind === "second_1d" && (row.second_reminder_2d_at || row.second_reminder_due_at))) {
+        const key = `reminder:${kind}:${row.id}:${due}${kind === "second_3d" ? `:${today}` : ""}`;
+        const guard = both(both(secondGuard(row.id), sameState(row.id, row.state)), now.asRead);
+        if (await once(deps, key, at, kind === "second_7d" ? stamp("second_reminder_7d_at") : null, () => remind(deps, plan, kind, amount, due, key, at, due), guard)) counts.secondReminders++;
+      }
       // Issue #599 (spec 4.8): 28 days late the program pauses fully (`requestLock` computes it from the due date, so it lifts the moment the balance is recorded) and the team gets
       // the flag "Payment 28 days overdue: send written end notice". Once per instalment and due date (the flag's once key); nothing ends automatically.
-      if (today >= addDays(due, PROGRAM_PAUSE_DAYS) && await holds(database, owingGuard(row.id))) {
+      if (due && today >= addDays(due, PROGRAM_PAUSE_DAYS) && await holds(database, owingGuard(row.id))) {
         const raised = await raiseAdminFlag(deps, { kind: "payment_28_days_overdue", submissionId: row.id, onceKey: `payment_28_days_overdue:${row.id}:${seq}:${due}`,
           details: { due_minor: amount, was_due: playerDate(due) } }).catch(() => { log("program_pause_flag_failed"); return null; });
         if (raised?.raised) {
@@ -520,7 +567,13 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
           counts.programPauses++;
         }
       }
+      // Last, so a 28-day overdue flag raised just above takes the call to the payer with it.
+      await secondTasks(deps, plan, seq, now, at, sameState(row.id, row.state));
     }
+    // Issue #758: a balance paid by any route leaves nothing to follow up.
+    await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'balance_paid', done_at = ? WHERE status = 'open' AND kind IN ('second_date', 'call_payer')
+      AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = payment_tasks.submission_id AND s.status = 'funds_received')
+      AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE ${OWING_SQL.replace("s.id = ?", "s.id = payment_tasks.submission_id")})`).bind(at).run();
   });
 
   // Live GHL contacts that failed at setup. Issue #355: not the ones whose retries stopped or that GHL refused (4xx) less than an hour ago (`linkContact` checks it again), so those never

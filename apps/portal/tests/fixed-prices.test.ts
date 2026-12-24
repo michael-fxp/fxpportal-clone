@@ -175,7 +175,7 @@ test("a new letter uses the fixed price: the lock, the letter, the payment scree
     assert.equal(lock.modes?.USD, "live"); assert.equal(lock.perEur.USD, live().perEur.USD);
     // The letter went out with the fixed amounts and no live-rate line.
     assert.equal(w.rendered.length, 1);
-    assert.equal(w.rendered[0].payment?.planLine, "Split, GBP 600.00 by 30/11/2026 then GBP 690.00 due on a date you choose in your portal, within 6 weeks.");
+    assert.equal(w.rendered[0].payment?.planLine, "Split, GBP 600.00 by 30/11/2026 then GBP 690.00 due 7 days after you approve your highlight video.");
     assert.equal(w.rendered[0].payment?.youPay, "");
     const user = await w.player("fixed@example.test"), screen = await paymentScreen(w.flow, user);
     // The player can switch currency: GBP is fixed, USD stays on the live rate, EUR is the price.
