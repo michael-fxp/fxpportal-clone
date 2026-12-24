@@ -53,13 +53,13 @@ function server(details: string | null) {
   return { detail, steps: wizardSteps({ onboarding: "funds_received", cv: null, video: null, tasks }) };
 }
 
-let reloads = 0;
+let reloads = 0, held = false;
 const router = { refresh: () => { reloads++; }, push: () => undefined, replace: () => undefined, prefetch: () => undefined } as never;
-/** Next's part here: `useSearchParams` follows pushState, replaceState and Back. */
+/** Next's part here: `useSearchParams` follows pushState, replaceState and Back, but not while `held`: Next keeps them back until a running reload has answered. */
 function Address({ children }: { children: React.ReactNode }) {
   const [search, setSearch] = useState(window.location.search);
   useEffect(() => {
-    const history = window.history, push = history.pushState.bind(history), replace = history.replaceState.bind(history), read = () => setSearch(window.location.search);
+    const history = window.history, push = history.pushState.bind(history), replace = history.replaceState.bind(history), read = () => { if (!held) setSearch(window.location.search); };
     history.pushState = (...args: Parameters<typeof push>) => { push(...args); read(); };
     history.replaceState = (...args: Parameters<typeof replace>) => { replace(...args); read(); };
     window.addEventListener("popstate", read);
@@ -69,7 +69,7 @@ function Address({ children }: { children: React.ReactNode }) {
 }
 
 async function mount() {
-  calls.length = 0; reloads = 0;
+  calls.length = 0; reloads = 0; held = false;
   window.history.replaceState(null, "", "/player/home?step=details");
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -124,6 +124,20 @@ test("an early request that failed is asked again when the CV step opens", async
   assert.equal(sent(ANSWERS).length, 2);
   await sent(ANSWERS)[1].answer(answers());
   assert.match(page.text(), CHOOSE);
+  await page.unmount();
+});
+
+test("Continue and Back draw the step while a reload still holds Next's address back", async () => {
+  const page = await mount();
+  await page.press(CONFIRM);
+  held = true;
+  await page.press("Continue");
+  assert.equal(page.heading(), "Build your CV");
+  assert.equal(window.location.search, "?step=cv");
+  await page.back();
+  assert.equal(page.heading(), "Check your details");
+  await page.press("Continue");
+  assert.equal(page.heading(), "Build your CV");
   await page.unmount();
 });
 

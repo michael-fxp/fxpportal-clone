@@ -1,5 +1,5 @@
 "use client";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
@@ -234,14 +234,28 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   );
 }
 
+/**
+ * The address the wizard draws (issue #757). Next holds a history change back from `useSearchParams` until a running reload (`router.refresh`) has answered, so Continue
+ * and Back also read the browser's address here: the step shows at once. `read` is for after our own pushState.
+ */
+function useStepAddress() {
+  const committed = useSearchParams().toString();
+  const [drawn, setDrawn] = useState({ committed, search: committed });
+  // Next's own change wins as soon as it arrives.
+  if (drawn.committed !== committed) setDrawn({ committed, search: committed });
+  const read = useCallback(() => setDrawn(current => ({ ...current, search: window.location.search })), []);
+  useEffect(() => { window.addEventListener("popstate", read); return () => window.removeEventListener("popstate", read); }, [read]);
+  return { search: drawn.committed === committed ? drawn.search : committed, read };
+}
+
 /** The page's client part: keeps the step in `?step=` (the browser's back button returns to the previous step) and reloads the server's data after a CV or video action. */
 export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; payment?: ReactNode }) {
-  const params = useSearchParams(), router = useRouter();
-  const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps);
+  const address = useStepAddress(), params = new URLSearchParams(address.search), router = useRouter();
+  const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps), inAddress = params.get("step");
   // No valid ?step= (none, an old ?tab= or an unknown value): write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
   useEffect(() => {
-    if (params.get("step") !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
-  }, [params, selected]);
+    if (inAddress !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
+  }, [inAddress, selected]);
   // After a step change (Continue, the sidebar's step list, Back or Forward), focus goes to the new step's heading; not on first load or a refresh.
   // Opened from a step in the sidebar on another page: focus the heading once on mount. The flag is removed inside the frame, so React's second dev run schedules it again.
   const shown = useRef<WizardStepId | null>(null);
@@ -274,7 +288,9 @@ export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Det
     router.refresh();
   }, [sidebarSteps, steps, failure, router]);
   function select(id: WizardStepId) {
-    if (id !== selected) window.history.pushState(null, "", stepSearch(window.location.search, id));
+    if (id === selected) return;
+    window.history.pushState(null, "", stepSearch(window.location.search, id));
+    address.read();
   }
   const tasks = detail?.journey?.tasks, confirm = useConfirmDetails(tasks?.details ?? null, selected);
   // Only what the view draws takes the confirm before the server does; the address and the sidebar stay on the server's steps.
