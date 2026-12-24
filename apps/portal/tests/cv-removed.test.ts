@@ -42,9 +42,9 @@ const account = async (database: D1Database, id: string, role = "player", email 
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required,must_change_password) VALUES (?,?,?,?,'active',1,?,0,0)").bind(id, id, email, role, await hashPassword(PASSWORD)).run();
 };
 const link = (database: D1Database, id: string) => database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES (?, ?, 'test')").bind(id, CONTACT).run();
-const register = (database: D1Database, accountId: string | null, at: string) =>
-  database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES (?,?,?,?,?,?,'{}','[]','approved',?)")
-    .bind(`s-${accountId ?? "none"}-${at}`, at, at, at, EMAIL, CONTACT, accountId).run();
+const register = (database: D1Database, accountId: string | null, at: string, flow = 1) =>
+  database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id,flow_version) VALUES (?,?,?,?,?,?,'{}','[]',?,?,?)")
+    .bind(`s-${accountId ?? "none"}-${at}`, at, at, at, EMAIL, CONTACT, flow === 2 ? "funds_received" : "approved", accountId, flow).run();
 async function seedCv({ database, files }: Portal, status: string, name = "Sam Player", file: string | null = FILE) {
   if (file) await files.put(file, "%PDF-1.7 sample");
   await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,'old',?,'own',?,?,?,?,?)").bind(CONTACT, name, status, file, file && "cv.pdf", BEFORE, BEFORE).run();
@@ -53,20 +53,29 @@ async function anonymise({ database, files }: Portal, id = "old") {
   await database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES (?, ?, 'open', ?)").bind(`req-${id}`, id, BEFORE).run();
   return anonymisePlayer({ database, files, now: () => Date.parse(ANONYMISED) }, `req-${id}`, { id: "admin-a" });
 }
+/** An anonymise done before issue #722: its event does not say which contacts were left alone. */
+const before722 = (database: D1Database) => database.prepare("UPDATE deletion_request_events SET detail_json = json_remove(detail_json, '$.keptContacts') WHERE kind = 'anonymised'").run();
 const read = async (database: D1Database) => (await getPlayerDetail(CONFIG, database, CONTACT))!;
 /** What `main` sends of the CV: the record's status with no removed mark, and GHL's links in the page's data and the Edit form. */
 const asBefore = (detail: Awaited<ReturnType<typeof read>>, message?: string) =>
   assert.deepEqual([detail.cvRemoved, detail.player.cvUrl, detail.player.assetText?.cv, detail.edit?.fields.find(field => field.key === "cf.cvf")?.value], [undefined, LINK, LINK, LINK], message);
 const noLinks = (sent: unknown, message: string) => assert.doesNotMatch(JSON.stringify(sent), /sam-player-cv|sam-precall/, message);
 
-for (const linked of ["a registration", "only a login link"] as const) for (const status of ["approved", "for_review", null] as const) test(`anonymised, known by ${linked}, ${status ?? "a CV in GHL only"}: the CV is removed, and no CV link is in the detail, its JSON or the Edit form`, async () => {
+const KNOWN_BY = {
+  "a registration": ({ database }: Portal) => register(database, "old", BEFORE), "a new-flow registration": ({ database }: Portal) => register(database, "old", BEFORE, 2), "only a login link": ({ database }: Portal) => link(database, "old"),
+};
+const SHAPES = (["approved", "for_review", null] as const).flatMap(status => (Object.keys(KNOWN_BY) as (keyof typeof KNOWN_BY)[]).flatMap(linked => [false, true].map(old => ({ status, linked, old }))))
+  // Before #722, with nothing but an old-flow registration, nothing proves the contact was the player's own: see the test below.
+  .filter(shape => !(shape.old && shape.linked === "a registration" && !shape.status));
+for (const { linked, status, old } of SHAPES) test(`anonymised ${old ? "before" : "since"} #722, known by ${linked}, ${status ?? "a CV in GHL only"}: the CV is removed, and no CV link is in the detail, its JSON or the Edit form`, async () => {
   await withPortal(async portal => {
     const { database } = portal;
     await account(database, "old");
-    if (linked === "a registration") await register(database, "old", BEFORE); else await link(database, "old");
+    await KNOWN_BY[linked](portal);
     if (status) await seedCv(portal, status);
     asBefore(await read(database), "before the anonymise");
     await anonymise(portal);
+    if (old) await before722(database);
     const detail = await read(database);
     assert.equal(detail.cvRemoved, true);
     assert.equal(detail.nextAction.title, "Highlight video missing", "nobody is asked for the CV");
@@ -113,5 +122,25 @@ test("not anonymised: a player named Deleted player with a draft, an open deleti
     await register(database, "old", BEFORE); await seedCv(portal, "approved");
     assert.deepEqual((await anonymise(portal)).keptContacts, [CONTACT]);
     asBefore(await read(database), "kept contact");
+  });
+});
+
+test("anonymised before #722 on a contact nothing proves was the player's own (a sibling's, matched by guardian details): the page is as before #727", async () => {
+  const other = async ({ database }: Portal) => { await account(database, "sibling", "player", "sibling@example.test"); await link(database, "sibling"); };
+  const shapes: Record<string, (portal: Portal) => Promise<unknown>> = {
+    "a live player's login owns it, and their only CV is in GHL": other,
+    "a live player's login owns it, and the newer registration is new-flow": async portal => { await other(portal); await portal.database.prepare("UPDATE onboarding_submissions SET flow_version = 2, status = 'funds_received'").run(); },
+    "an imported player with no login": async () => undefined,
+    // The import takes the account of the contact's newest registration, which can be the guardian match itself.
+    "an imported player with no login, whose CV staff attached": async portal => {
+      await seedCv(portal, "approved");
+      await portal.database.prepare("INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,created_at) VALUES (?,'admin-a','not_started','approved',?)").bind(CONTACT, BEFORE).run();
+    },
+  };
+  for (const [name, owner] of Object.entries(shapes)) await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await register(database, "old", BEFORE); await owner(portal);
+    await anonymise(portal); await before722(database);
+    asBefore(await read(database), name);
   });
 });
