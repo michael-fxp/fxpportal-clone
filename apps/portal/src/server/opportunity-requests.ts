@@ -39,6 +39,7 @@ import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import { migratedLocks } from "./migrated-access";
 import { accountTier } from "./player-tier";
+import { LEVEL_BLOCK_MESSAGE, levelBlock } from "@/lib/levels";
 import type { SettleCard } from "./shortlist";
 
 /**
@@ -238,6 +239,8 @@ export async function requestOpportunity(deps: { database: D1Database; zone?: st
   const id = typeof input.opportunityId === "string" && ID.test(input.opportunityId) ? input.opportunityId : null;
   const row = id ? (await openOpportunityRows(database)).find(item => item.id === id) : undefined;
   if (!row) return { ok: false, status: 404, error: REQUEST_MESSAGES.missing };
+  const block = levelBlock(context.player.tier, row.levelTier);
+  if (block) return { ok: false, status: 409, error: LEVEL_BLOCK_MESSAGE[block] };
   if (!fitsOpportunity(row, context.player)) return { ok: false, status: 409, error: REQUEST_MESSAGES.notFit };
   if (await database.prepare("SELECT 1 FROM opportunity_requests WHERE opportunity_id = ? AND account_id = ?").bind(row.id, accountId).first()) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };
   const requestId = crypto.randomUUID(), at = new Date((deps.now ?? Date.now)()).toISOString(), submission = await newestSubmission(database, accountId);

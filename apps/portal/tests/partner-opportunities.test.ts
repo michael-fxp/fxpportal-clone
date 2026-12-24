@@ -64,7 +64,7 @@ test("the form's country list: the partner's countries when set, otherwise any c
   assert.equal(bad({ positions: ["Winger"] }), "Choose the position.");
   assert.equal(bad({ passport: "uk" }), "Choose the passport requirement.");
   assert.equal(bad({ kind: "loan" }), "Choose trial or direct signing.");
-  assert.equal(bad({ levelTier: "Pro" }), "Choose the level tier.");
+  assert.equal(bad({ levelTier: "Pro" }), "Choose the minimum level.");
   assert.equal(bad({ offer: "x".repeat(201) }), "Keep the offer to 200 characters.");
   assert.equal(bad({ notes: "x".repeat(1001) }), "Keep the notes to 1000 characters.");
   assert.ok(bad({ contactId: CONTACT }), "unknown fields are refused");

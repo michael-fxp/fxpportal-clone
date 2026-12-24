@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { can } from "@/lib/permissions";
 import type { PermissionUser } from "@/lib/permissions";
 import { STAGE_TOTAL, migratedLiveLine, stageName } from "@/lib/player-stage";
+import { shortlistNoticeHref } from "@/lib/shortlist-form";
 import type { AdminStage } from "@/server/player-stage";
 import type { AdminMarket } from "@/server/market";
 import type { AdminPlayerRequests } from "@/server/opportunity-requests";
@@ -56,11 +57,13 @@ export function playerAdminSlots(input: {
   const readiness = full ? input.readiness ?? null : null;
   // Issue #487: a migrated existing player's flag and date, on the status card and its summary (staff pages only).
   const migrated = stage?.migratedLiveAt ? migratedLiveLine(stage.migratedLiveAt, input.zone ?? "Asia/Manila") : null;
+  // Issue #764: where an admin sets the level after a match refused for it: the Shortlist card's dropdown (#763), else Edit player.
+  const levelHref = !full ? undefined : shortlist && input.level ? shortlistNoticeHref(contactId) : `/players/${encodeURIComponent(contactId)}?edit=1`;
   const slots: PlayerSlots = {
     ...(stage && can(user, "players.stage") ? { stage: <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} migrated={migrated} /> } : {}),
     ...(market ? { market: <MarketAdminCard contactId={contactId} market={market} /> } : {}),
     // Issue #593: the card also shows the guarantee, Match to player, the declines and the presentation log. The decision on a decline is for `flags.manage` (admins).
-    ...(requests ? { requests: <OpportunityRequestsAdminCard contactId={contactId} data={requests} canDecide={can(user, "flags.manage")} zone={input.zone} /> } : {}),
+    ...(requests ? { requests: <OpportunityRequestsAdminCard contactId={contactId} data={requests} canDecide={can(user, "flags.manage")} zone={input.zone} levelHref={levelHref} /> } : {}),
     ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} form={input.shortlistForm} level={full ? input.level : undefined} /> } : {}),
     ...(checkins ? { checkins: <CheckinsAdminCard data={checkins} today={input.today} part="checkins" />, holds: <CheckinsAdminCard data={checkins} today={input.today} part="holds" /> } : {}),
     ...(windows.length > 0 ? { windows: <WindowsAdminCard contactId={contactId} blocks={[...windows]} /> } : {}),
