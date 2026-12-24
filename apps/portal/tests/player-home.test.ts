@@ -17,6 +17,7 @@ import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from 
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { openPortalDb } from "./portal-db";
 import { seedTestPriceList } from "./onboarding-fixtures";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
 Object.assign(globalThis, { React });
 
@@ -133,7 +134,9 @@ test("the live Home's data: greeting and first name, status with the split line,
     assert.equal(home.unpaidLine, "Clubs see your profile once your plan is fully paid.");
     assert.deepEqual(home.oneThing, { title: "CV information", action: { label: "Continue", href: "/player/home?step=cv" } });
     assert.equal(home.result, null, "no permitted result: the block hides");
-    const html = renderToStaticMarkup(createElement(PaidHomeView, { home }));
+    // Issue #762: money is left on the split plan, so the pay card (which uses the router) is on this Home.
+    assert.equal(home.payRest?.button, "Pay the rest now");
+    const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(PaidHomeView, { home })));
     assert.match(html, /<p class="ds-home-greeting__line">Good morning<\/p><h1 class="ds-home-greeting__name ds-display">PAY<\/h1>/);
     assert.match(html, /ds-status-card__title ds-display">Profile live<\/h2><p class="ds-status-card__meta">Stage 1 of 5 · updated today<\/p>/);
     assert.match(html, /ds-action-card__title ds-display">CV information<\/h2><div class="ds-action-card__action"><a class="ds-action-card__button" href="\/player\/home\?step=cv">Continue<\/a>/);

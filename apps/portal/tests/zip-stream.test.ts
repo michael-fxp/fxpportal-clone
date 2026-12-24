@@ -109,6 +109,10 @@ test("an entry that grew or shrank since the ZIP was planned breaks the stream i
   const lie = (claimed: number, actual: string): ZipEntry => ({ name: "x", size: claimed, open: async () => new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(bytesOf(actual)); controller.close(); } }) });
   await assert.rejects(collect(zipStream([lie(3, "abcdef")])), /longer than when the ZIP was planned/);
   await assert.rejects(collect(zipStream([lie(9, "abc")])), /shorter than when the ZIP was planned/);
+  let broken = 0;
+  await assert.rejects(collect(zipStream([lie(9, "abc")], { onBroken: () => broken++ })));
+  await collect(zipStream([lie(3, "abc")], { onBroken: () => broken++ }));
+  assert.equal(broken, 1, "a broken archive is reported once, a whole one never (issue #759)");
 });
 
 test("cancelling the download cancels the file being read", async () => {

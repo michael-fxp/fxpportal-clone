@@ -7,9 +7,10 @@ import { ModalSection } from "./modal";
 /**
  * Issue #700 (Editor Task Modal): a modal section whose thumbnails sit in one scrolling row, with Previous and Next buttons beside the heading (and `actions` to their left, such as
  * Download all). The buttons scroll by most of the visible row and turn off at each end; the thumbnails are buttons themselves, so the keyboard reaches every one and the row follows focus.
+ * `notice` is what an action has to say; it goes under the heading row, above the thumbnails.
  * Tiles are `MediaThumbnail`s; they take a fixed width here and every one is 16:9.
  */
-export function MediaCarousel({ title, label, actions, children, className }: { title: string; label?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function MediaCarousel({ title, label, actions, notice, children, className }: { title: string; label?: string; actions?: ReactNode; notice?: ReactNode; children: ReactNode; className?: string }) {
   const track = useRef<HTMLDivElement>(null), [edges, setEdges] = useState({ start: true, end: true });
   const measure = useCallback(() => {
     const element = track.current;
@@ -37,6 +38,7 @@ export function MediaCarousel({ title, label, actions, children, className }: { 
   );
   return (
     <ModalSection variant="plain" title={title} aside={arrows} className={className}>
+      {notice}
       <div ref={track} className="ds-carousel" role="group" aria-roledescription="carousel" aria-label={label ?? title}>{children}</div>
     </ModalSection>
   );

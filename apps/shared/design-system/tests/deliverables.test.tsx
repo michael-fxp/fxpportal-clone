@@ -58,6 +58,8 @@ test("MediaCarousel: the title and the aside (extra actions, then Previous and N
   const html = render(createElement(MediaCarousel, { title: "Media (5 images · 3 videos)", label: "Photos and clips", actions: createElement("a", { href: "/x.zip" }, "Download all") }, createElement("div", null, "tile")));
   assert.ok(html.indexOf("Download all") < html.indexOf('aria-label="Previous media"') && html.indexOf('aria-label="Previous media"') < html.indexOf('aria-label="Next media"'), "Download all sits left of the arrows");
   assert.match(html, /<div class="ds-carousel" role="group" aria-roledescription="carousel" aria-label="Photos and clips"><div>tile<\/div><\/div>/);
+  const noticed = render(createElement(MediaCarousel, { title: "Media", notice: createElement("p", null, "It failed") }, createElement("div", null, "tile")));
+  assert.ok(noticed.indexOf('aria-label="Next media"') < noticed.indexOf("It failed") && noticed.indexOf("It failed") < noticed.indexOf("ds-carousel"), "an action's notice goes under the heading row (issue #759)");
   assert.equal([...html.matchAll(/aria-label="(?:Previous|Next) media"[^>]*disabled=""|disabled=""[^>]*aria-label="(?:Previous|Next) media"/g)].length, 2);
 });
 

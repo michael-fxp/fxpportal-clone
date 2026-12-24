@@ -1,5 +1,6 @@
 import { CONTACT_TEAM_HREF } from "./shortlist";
 import { LAUNCH_SUPPORT } from "./launch";
+import { LEVEL_BLOCK_MESSAGE } from "./levels";
 
 /**
  * Issue #502 PR A (epic #500): what a migrated player (imported from GHL, no new-flow registration) needs before Apply, pure and client-safe. The player pages, Home's
@@ -31,7 +32,7 @@ export const MIGRATED_LOCKS: Record<MigratedLockReason, { title: string; message
     staff: "Requests locked: membership completed", staffBody: "The player is Completed, so their portal is read-only. Renew them to open requests again.",
   },
   level_missing: {
-    title: "Playing level", message: "Apply opens once the team records your playing level.", href: CONTACT_TEAM_HREF, action: "Message the team",
+    title: "Playing level", message: LEVEL_BLOCK_MESSAGE.level_missing, href: CONTACT_TEAM_HREF, action: "Message the team",
     staff: "Requests locked: no playing level", staffBody: "The player has no playing level, so no opportunity fits. Set it with Set level on Players, or Application Playing Level in Edit player.",
   },
   cv_missing: {

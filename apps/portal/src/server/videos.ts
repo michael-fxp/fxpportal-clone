@@ -4,7 +4,7 @@ import { filmingGuideByContact } from "./filming-guide";
 import { cvVersionSql } from "./cv";
 import { editKey, editTooLarge, footageIdOf, maxEditBytes } from "@/lib/video-files";
 import type { EditKind } from "@/lib/video-files";
-import { DELIVERABLE_ITEMS, deliverableFileName, deliverableLabel, deliverablesOf, missingMessage } from "@/lib/video-deliverables";
+import { DELIVERABLE_ITEMS, PLAYER_DELIVERABLE_ITEMS, deliverableFileName, deliverableLabel, deliverablesOf, isPlayerItem, missingMessage } from "@/lib/video-deliverables";
 import type { DeliverableItem } from "@/lib/video-deliverables";
 import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, ITEM_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
@@ -489,14 +489,15 @@ export function playerRevisions(moves: readonly MoveRow[], clips: readonly { id:
 export async function readPlayerVideo(database: D1Database, contactId: string, playerId: string): Promise<PlayerVideo | null> {
   const row = await ownRow(database, contactId);
   if (!row) return null;
-  const { results } = await database.prepare(`SELECT id, ${FILE_COLUMNS}, file_name FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final','capcut','ig_reel','ig_thumbnail','yt_cover') ORDER BY created_at, rowid`).bind(row.id).all<Omit<FileRow, "video_id"> & { id: string }>();
+  const kinds = ["photo", "clip", ...PLAYER_DELIVERABLE_ITEMS];
+  const { results } = await database.prepare(`SELECT id, ${FILE_COLUMNS}, file_name FROM player_video_files WHERE video_id = ? AND kind IN (${kinds.map(() => "?").join(",")}) ORDER BY created_at, rowid`).bind(row.id, ...kinds).all<Omit<FileRow, "video_id"> & { id: string }>();
   const { results: moves } = await database.prepare("SELECT e.id, e.actor_id, a.role AS actor_role, e.from_status, e.to_status, e.note, e.created_at FROM player_video_events e LEFT JOIN account a ON a.id = e.actor_id WHERE e.video_id = ? AND e.from_status IS NOT e.to_status ORDER BY e.created_at, e.rowid").bind(row.id).all<MoveRow>();
   const urls = (kind: FileRow["kind"]) => results.filter(file => file.kind === kind).map(file => file.url);
   return {
     status: row.status, onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, false), clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
     revisionsLeft: Math.max(0, MAX_REVISIONS - row.revision_count), photos: urls("photo"), clips: results.filter(file => file.kind === "clip").map(clipOf), finalUrl: finalLinkVisible(row.status) ? urls("final").at(-1) ?? "" : "",
-    // Issue #699: from Player Review on the player sees all 5 items; before that none of them has passed the admin's check.
-    ...(finalLinkVisible(row.status) ? { deliverables: deliverablesOf(results.map(file => ({ ...file, created_at: "" })), null).map(({ item, url, fileName }) => ({ item, url, fileName })) } : {}),
+    // Issues #699 and #760: from Player Review on the player sees every item but CapCut; before that none of them has passed the admin's check.
+    ...(finalLinkVisible(row.status) ? { deliverables: deliverablesOf(results.map(file => ({ ...file, created_at: "" })), null).flatMap(({ item, url, fileName }) => (isPlayerItem(item) ? [{ item, url, fileName }] : [])) } : {}),
     revisions: playerRevisions(moves, results, playerId, row.status),
     // Issue #163: the video's ID reaches the player only while they may withdraw it (before an editor has it); otherwise it stays on the server.
     ...(videoWithdrawable({ status: row.status, assignedEditorId: row.assigned_editor_id }) ? { id: row.id, canWithdraw: true } : {}),
@@ -592,6 +593,21 @@ export async function decideVideoLabel(database: D1Database, id: string, actor: 
   if ((result.meta.changes ?? 0) !== 1) throw new VideoError(LABEL_DECIDED, 409);
 }
 
+/**
+ * Issue #758: the approval, kept on the player's plan (the second payment date and its 3-day reminders follow it). Only this writes it, so a video approved before that release
+ * never has it: on an older registration it counts only for the player's first finished video, never for new footage. The first approval stays. Only the plans of the account that
+ * approved: two players can share a GHL contact. Runs in the approval's batch, only while the video is still in the status the player approved.
+ */
+const approvalOnPlanStatement = (database: D1Database, contactId: string, accountId: string, video: { id: string; status: string }, now: string) =>
+  database.prepare(`INSERT INTO payment_plan_extras(submission_id, video_approved_at)
+    SELECT s.id, ?1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
+    WHERE s.ghl_contact_id = ?2 AND s.player_account_id = ?5 AND s.flow_version = 2
+      AND EXISTS (SELECT 1 FROM player_videos v WHERE v.id = ?3 AND v.status = ?4)
+      AND (EXISTS (SELECT 1 FROM payment_plan_extras x WHERE x.submission_id = s.id AND x.second_due_after_video = 1)
+        OR (EXISTS (SELECT 1 FROM player_videos v WHERE v.id = ?3 AND v.is_update = 0)
+          AND NOT EXISTS (SELECT 1 FROM player_videos o WHERE o.ghl_contact_id = ?2 AND o.id <> ?3 AND o.status = 'done')))
+    ON CONFLICT(submission_id) DO UPDATE SET video_approved_at = COALESCE(payment_plan_extras.video_approved_at, excluded.video_approved_at)`).bind(now, contactId, video.id, video.status, accountId);
+
 /** Steps 6 to 9 and 6 to 7 (issue #363: 6 to 9 opens the upgrade offer). The limit of 3 is in `nextStatus`; the UPDATE repeats the status and the count it read, so a double click cannot pass it. The note goes to the editor through the event log. */
 /** Clips added with a revision request (plan 0096) are inserted in the same batch, only while the video is in `player_review`, before the guarded UPDATE, so a stale request stores nothing. */
 export type StoredDecision = { decision: "approve" } | { decision: "revise"; note: string; clips?: (VideoClip & { fileKey: string | null; fileName?: string | null })[] };
@@ -611,9 +627,11 @@ export async function decidePlayerVideo(database: D1Database, contactId: string,
     eventIf(database, row.id, row.status, actor, move.status, input.decision === "revise" ? input.note : null, now, undefined, null, eventId),
     // The clip IDs carry the event's ID, so the activity history counts exactly the clips this request added (`added_clips` in `listVideoActivity`).
     ...clips.map((clip, index) => fileIf(database, row.id, row.status, "clip", clip.url, now, { ...clip, fileKey: "fileKey" in clip ? (clip.fileKey as string | null) : null, fileName: "fileName" in clip ? (clip.fileName as string | null) : null }, undefined, `${eventId}:clip-${index}`)),
-    input.decision === "approve"
-      ? database.prepare("UPDATE player_videos SET status = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, now, row.id, row.status)
-      : database.prepare("UPDATE player_videos SET status = ?, revision_count = ?, updated_at = ? WHERE id = ? AND status = ? AND revision_count = ?").bind(move.status, move.revisionCount, now, row.id, row.status, row.revision_count),
+    ...(input.decision === "approve" ? [
+      // Before the update: `finish` judges the batch by its last statement.
+      approvalOnPlanStatement(database, contactId, actor.id, { id: row.id, status: row.status }, now),
+      database.prepare("UPDATE player_videos SET status = ?, approved_at = ?, updated_at = ? WHERE id = ? AND status = ?").bind(move.status, now, now, row.id, row.status),
+    ] : [database.prepare("UPDATE player_videos SET status = ?, revision_count = ?, updated_at = ? WHERE id = ? AND status = ? AND revision_count = ?").bind(move.status, move.revisionCount, now, row.id, row.status, row.revision_count)]),
   ]);
   await notifyVideoMove(database, row.id, move.status, actor, now, clips.length);
   // Issue #363 (R2 §5.2, decision Q3): the final video is delivered (approved, `done`), so a One Window plan gets its 3-day Two Window upgrade offer (email 23), once.

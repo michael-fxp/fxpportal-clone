@@ -390,7 +390,7 @@ export type Setup = {
 
 /**
  * Keys a browser may send that the server ignores (it recalculates them). Issue #186: `splitDueDate` (the closer's old "Second due date" field) is ignored, not rejected: the
- * player picks the second payment date in the portal. Issue #198: `goal` and `letterGoal` (the old goal dropdown and "In their words", from a form opened before the release) are
+ * player picks the second payment date in the portal (issue #758: a new registration has none to pick). Issue #198: `goal` and `letterGoal` (the old goal dropdown and "In their words", from a form opened before the release) are
  * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored.
  */
 export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality"];
@@ -582,20 +582,47 @@ export function validatePlanChange(input: unknown, today: string, book: readonly
 /**
  * The second due date as the letter and the screen say it (item 14): the 28-day text for the default date until the first funds are recorded, then the date; an approved date at once.
  * Issue #186: a plan that needs the player's pick (`pickRequired`) has no 28-day default: before the pick it says the player chooses the date in the portal.
+ * Issue #758: a plan whose date follows the video (`followsVideo`) says so until the player approves it.
  */
 /** Issue #359: `money` writes the amount in the agreed currency (the letter email); euros without it. */
-export function secondDueText(plan: { splitSecondMinor: number; splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }, dateText: (iso: string) => string = longDate, money: (minor: number) => string = euro, pickWhen = PICK_WHEN): string {
-  const amount = money(plan.splitSecondMinor);
-  if (plan.splitDueDate) return `${amount} by ${dateText(plan.splitDueDate)}`;
+export function secondDueText(plan: SecondDueInput & { splitSecondMinor: number }, dateText: (iso: string) => string = longDate, money: (minor: number) => string = euro, pickWhen = PICK_WHEN): string {
+  const amount = money(plan.splitSecondMinor), due = secondDueOn(plan);
+  if (plan.splitDueDate || (plan.followsVideo && due)) return `${amount} by ${dateText(due!)}`;
+  if (plan.followsVideo) return `${amount} ${VIDEO_WHEN}`;
   if (plan.pickRequired) return `${amount} ${pickWhen}`;
   if (plan.firstFundsOn) return `${amount} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
   return `${amount} due 28 days after we receive your first payment`;
 }
 /** Issue #186: the second payment line of a plan whose date the player picks (letter and screens, before the pick). */
 export const PICK_WHEN = "due on a date you choose in your portal, within 6 weeks";
-/** The second due date as a date, once known. Issue #186: a plan that needs the player's pick has no fallback (null until a date is stored). */
-export const secondDueOn = (plan: { splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean }) =>
-  plan.splitDueDate ?? (plan.firstFundsOn && !plan.pickRequired ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);
+/** Issue #758: a plain Split registered from that release is due this many days after the player approves the video. */
+export const VIDEO_DUE_DAYS = 7;
+export const VIDEO_WHEN = `due ${VIDEO_DUE_DAYS} days after you approve your highlight video`;
+export type SecondDueInput = {
+  splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean;
+  /** Issue #758: the date follows the video approval (no default from the first funds). */ followsVideo?: boolean;
+  /** The day the player approved the video (only approvals made from that release are known). */ videoApprovedOn?: string | null;
+};
+/**
+ * The second due date as a date, once known. A stored date (the player's pick, a funds reviewer's date, an approved change) always wins. Issue #758: else, on a plan that
+ * follows the video, 7 days after the approval (never counted from before the first funds). Issue #186: a plan that needs the player's pick has no fallback.
+ */
+export function secondDueOn(plan: SecondDueInput): string | null {
+  if (plan.splitDueDate) return plan.splitDueDate;
+  if (plan.followsVideo) {
+    const approved = plan.videoApprovedOn;
+    return approved ? addDays(plan.firstFundsOn && plan.firstFundsOn > approved ? plan.firstFundsOn : approved, VIDEO_DUE_DAYS) : null;
+  }
+  return plan.firstFundsOn && !plan.pickRequired ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null;
+}
+/**
+ * Issue #758: the two inputs of `secondDueOn` that come from the video, off a stored plan. The approval's day is the player's own (the offer zone, else the country's).
+ * Issue #777: an older plan whose payer was to pick a date follows the video too, from its approval on; a date it has still wins.
+ */
+export const videoDue = (plan: { second_due_after_video?: number; second_due_pick_required?: number; schedule_json?: string | null; video_approved_at?: string | null; offer_zone?: string | null; country?: string }) => ({
+  followsVideo: !plan.schedule_json && (plan.second_due_after_video === 1 || (plan.second_due_pick_required === 1 && !!plan.video_approved_at)),
+  videoApprovedOn: plan.video_approved_at ? todayIn(plan.offer_zone || countryZone(plan.country ?? ""), Date.parse(plan.video_approved_at)) : null,
+});
 
 /* ---------- Issue #186: the player's second payment date ---------- */
 
@@ -620,7 +647,7 @@ export const secondPaymentOverdue = (plan: { second: { dueOn: string | null; rec
 
 export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null;
   /** Issue #174: an approved Custom schedule, else null or absent. */ schedule?: readonly { amountMinor: number; dueOn: string }[] | null;
-  /** Issue #186: the player picks the second date in the portal (no 28-day default). */ pickRequired?: boolean };
+  /** Issue #186: the player picks the second date in the portal (no 28-day default). */ pickRequired?: boolean; followsVideo?: boolean; videoApprovedOn?: string | null };
 /** Issue #588 (R3 4.1): what the player pays in total: the Custom schedule's instalments, a split's two payments, else the price. Every "Investment" and "Total" reads this, never the full price of a split. */
 export const planTotalMinor = (plan: Pick<LetterPlan, "paymentOption" | "btPriceMinor" | "splitFirstMinor" | "splitSecondMinor" | "schedule">): number =>
   planPaymentsMinor(plan).reduce((sum, minor) => sum + minor, 0);
@@ -657,7 +684,7 @@ export const scheduleText = (schedule: readonly { amountMinor: number; dueOn: st
 export function priceLine(plan: LetterPlan): string {
   if (plan.schedule?.length) return `Payment plan by bank transfer: ${scheduleText(plan.schedule)}.`;
   if (plan.paymentOption === "split" && plan.splitFirstMinor && plan.splitSecondMinor)
-    return `Split payment by bank transfer: ${euro(plan.splitFirstMinor)} now, ${secondDueText({ splitSecondMinor: plan.splitSecondMinor, splitDueDate: plan.splitDueDate, firstFundsOn: plan.firstFundsOn, pickRequired: plan.pickRequired })}.`;
+    return `Split payment by bank transfer: ${euro(plan.splitFirstMinor)} now, ${secondDueText({ ...plan, splitSecondMinor: plan.splitSecondMinor })}.`;
   return `Your price: ${euro(plan.btPriceMinor)} by bank transfer.`;
 }
 
@@ -768,6 +795,9 @@ export const planActionSchema = z.discriminatedUnion("action", [
   // Issue #186: a funds reviewer answers the player's "Need a different date?" request.
   z.strictObject({ action: z.literal("approve_due_date"), requestId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
   z.strictObject({ action: z.literal("decline_due_date"), requestId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/), reason: z.string().trim().min(1, "Give a reason the player can act on.").max(1000) }),
+  // Issue #758: a funds reviewer sets the date agreed with the payer for a split's second payment, and turns its reminders off or on for this player.
+  z.strictObject({ action: z.literal("set_second_date"), date: z.string().trim().refine(dateOk, "Choose the new date."), reason: z.string().trim().min(1, "Give the reason.").max(1000, "Keep this under 1,000 characters.") }),
+  z.strictObject({ action: z.literal("second_reminders"), on: z.boolean() }),
   // Issue #176: a funds reviewer retries an invoice the job gave up on.
   z.strictObject({ action: z.literal("retry_invoice"), paymentId: z.string().regex(/^[A-Za-z0-9-]{1,64}$/) }),
 ]);

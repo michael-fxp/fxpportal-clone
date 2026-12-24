@@ -1,16 +1,18 @@
 import { actorIdOf } from "@/lib/portal-context";
-import { BALANCE_LOCK_TITLE, CONTACT_TEAM_HREF, SETTING_NOT_FOUND, SETTLE_MAX_DAYS, SETTLE_NOT_ASKED, SETTLE_RANGE_ERROR, SETTLE_STALE_ERROR, SHORTLIST_SETTING, YOUTUBE_ERROR, YOUTUBE_NOT_DONE,
-  balanceLockMessage, balanceLocks, isShortlisted, normalizeYoutubeUrl, paidForShortlist } from "@/lib/shortlist";
-import type { PaymentState, SettleCard, YoutubeNext } from "@/lib/shortlist";
+import { BALANCE_LOCK_TITLE, CONTACT_TEAM_HREF, SETTING_NOT_FOUND, SETTLE_MAX_DAYS, SETTLE_NOT_ASKED, SETTLE_RANGE_ERROR, SETTLE_STALE_ERROR, SHORTLIST_SETTING,
+  balanceLockMessage, balanceLocks, isShortlisted, owingText, paidForShortlist, settleRemainingQuestion } from "@/lib/shortlist";
+import type { FormByPayment, PaymentState, SettleCard } from "@/lib/shortlist";
 import { formCounts } from "@/lib/shortlist-form";
-import type { ShortlistFormState } from "@/lib/shortlist-form";
+import type { ShortlistBalance, ShortlistFormState } from "@/lib/shortlist-form";
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { addDays, businessToday, paymentStatus, scheduleOf, summarize } from "@/lib/payments";
+import { videoDue } from "@/lib/payment-plan";
 import { playerWizardSteps } from "@/lib/player-wizard";
 import { formatPlayerId } from "@/lib/player-id";
 import { loadInstallments, loadLedger } from "./payments-ledger";
 import { playerPlan, scheduleOf as planSchedule, secondPayment } from "./payment-flow";
+import { depositWaitingSql } from "./payment-flow-jobs";
 import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
 import { readPlayerNumber, setSheetRow } from "./player-numbers";
 import type { PlayerNumber } from "./player-numbers";
@@ -127,7 +129,8 @@ export async function balanceView(deps: Deps, accountId: string): Promise<Balanc
   return {
     info, locks: balanceLocks({ newFlow: info.newFlow, paymentState: info.state }), agreedOn, settleOn: agreedOn ? null : settleOn,
     // Issue #501: a balance read from GHL has no settle-date question (the due date is GHL's; the lock's action opens Messages).
-    canSet: info.state === "partial" && !agreedOn && !!info.submissionId && info.source !== "ghl", today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
+    // Issue #758: a date that follows the video is not the player's to pick.
+    canSet: info.state === "partial" && !agreedOn && !!info.submissionId && info.source !== "ghl" && !(info.plan && videoDue(info.plan).followsVideo), today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
   };
 }
 
@@ -170,7 +173,7 @@ export async function settleCard(deps: Deps, accountId: string): Promise<SettleC
   return { submissionId: view.info.submissionId, agreedOn: view.agreedOn, settleOn: view.settleOn, canSet: view.canSet, min: view.min, max: view.max };
 }
 
-/* ---------- The step after the YouTube link (issue #701) ---------- */
+/* ---------- What is owed ---------- */
 
 /**
  * What the player still owes, in minor units of `info.currency`, or null when it is not known. New flow: the instalment now payable less what is recorded toward it, plus every later instalment of a Custom schedule.
@@ -209,18 +212,35 @@ export async function readFormState(database: D1Database, accountId: string): Pr
   return row ? { submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at } : null;
 }
 
+/** The settle-date card's data from a balance view whose question or agreed date applies. */
+const settleOf = (view: BalanceView, submissionId: string): SettleCard => ({ submissionId, agreedOn: view.agreedOn, settleOn: view.settleOn, canSet: view.canSet, min: view.min, max: view.max });
+
 /**
- * Where the player goes once the YouTube link is saved, or undefined (the step ends there). Paid in full, or an unknown payment an admin checked: the Shortlist form (issue #702,
- * with its state).
+ * Where the player stands by payment, or undefined (nothing to show). Paid in full, or an unknown payment an admin checked: the Shortlist form (issue #702, with its state).
  * A balance with the settle-date question open or an agreed date: the settle-date card, with the amount left. Unpaid or no price on record: nothing, so nobody is told a
- * shortlist is near who is not paid. Computed on every read; nothing is stored.
+ * shortlist is near who is not paid. Computed on every read; nothing is stored. Issue #769: only a player with no portal video waits for this to open the form.
  */
-export async function youtubeNext(deps: Deps, accountId: string): Promise<YoutubeNext | undefined> {
+export async function formByPayment(deps: Deps, accountId: string): Promise<FormByPayment | undefined> {
   const database = deps.database, view = await balanceView(deps, accountId), { info } = view;
   if (info.state === "clear" || (info.state === "unknown" && await checkedFor(database, accountId, info))) return { kind: "shortlist", form: await readFormState(database, accountId) };
   if (info.state !== "partial" || !info.submissionId || (!view.canSet && !view.agreedOn)) return undefined;
-  return { kind: "settle", owingMinor: await owingMinor(database, info).catch(() => null), currency: info.currency,
-    card: { submissionId: info.submissionId, agreedOn: view.agreedOn, settleOn: view.settleOn, canSet: view.canSet, min: view.min, max: view.max } };
+  return { kind: "settle", owingMinor: await owingMinor(database, info).catch(() => null), currency: info.currency, card: settleOf(view, info.submissionId) };
+}
+
+/**
+ * Issue #769 (Q16): what a submitted player still owes, or null with nothing owing (or no price on record). A plain Split's second payment is paid on the payment step, with no
+ * settle date question. Every other balance asks the settle date or shows the agreed one, as before. A waiting proof is being checked, with no new ask.
+ */
+export async function shortlistBalance(deps: Deps, accountId: string): Promise<ShortlistBalance | null> {
+  const database = deps.database, view = await balanceView(deps, accountId), { info } = view;
+  if (info.state !== "partial" && info.state !== "unpaid") return null;
+  const minor = await owingMinor(database, info).catch(() => null), owing = owingText(minor, info.currency);
+  const second = info.newFlow && info.plan ? await secondPayment(database, info.plan) : null;
+  // A proof, or a bank deposit that has arrived and is not handled yet (as #762's pay card reads it).
+  const checking = !!second?.uploadedAt || (!!second && !await database.prepare(`SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND ${depositWaitingSql("s")}`).bind(info.plan!.submission_id).first());
+  if (info.plan && second && !second.recordedAt && !planSchedule(info.plan)) return { kind: "second", owing, dueOn: second.dueOn, checking };
+  const settle = view.canSet && info.submissionId ? { card: settleOf(view, info.submissionId), question: settleRemainingQuestion(minor, info.currency) } : null;
+  return { kind: "other", owing, agreedOn: view.agreedOn, checking, settle };
 }
 
 /* ---------- Settle date ---------- */
@@ -269,7 +289,7 @@ export async function settleDateRoute(request: Request, deps: Deps, user: Viewer
 /** The open video first, else the newest finished one (`readPlayerVideo`'s order). */
 const SHOWN_VIDEO_ORDER = "v.status = 'done', v.created_at DESC, v.rowid DESC";
 /**
- * The video the player sees (the open one, else the finished one, as `readPlayerVideo` and the YouTube step read it) with its #701 YouTube link ("" with none), or null with
+ * The video the player sees (the open one, else the finished one, as `readPlayerVideo` reads it) with its #701 YouTube link ("" with none), or null with
  * no portal video.
  */
 export const shownVideo = (database: D1Database, contactId: string) =>
@@ -289,33 +309,19 @@ export async function readYoutube(database: D1Database, videoId: string): Promis
   return (await database.prepare("SELECT url FROM player_video_youtube WHERE video_id = ?").bind(videoId).first<{ url: string }>())?.url ?? "";
 }
 /**
- * The #701 YouTube link of the video the player sees, or "" while that video is not done or has no link (the YouTube step, the Shortlist form, Player Detail). Issue #702: never
- * an older video's link, so an approved replacement video with no link of its own does not pass the step.
+ * The #701 YouTube link of the video the player sees, or "" while that video is not done or has no link: never an older video's link, so a new video is never taken to have one.
+ * Staff read `youtubeLinksFor` instead (issue #769): the newest link there is.
  */
 export async function contactYoutube(database: D1Database, contactId: string): Promise<string> {
   const video = await shownVideo(database, contactId);
   return video?.status === "done" ? video.url : "";
 }
-/** YouTube links for a page of contacts (issue #153's Players table): the newest finished video's link, by contact ID. */
+/** YouTube links for a page of contacts (issue #153's Players table, and Player Detail): the newest link of a finished video, by contact ID. A replacement with no link keeps the old one. */
 export async function youtubeLinksFor(database: D1Database, contactIds: readonly string[]): Promise<Record<string, string>> {
   if (!contactIds.length) return {};
   const { results } = await database.prepare(`SELECT v.ghl_contact_id AS contact_id, y.url FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id
     WHERE v.status = 'done' AND v.ghl_contact_id IN (SELECT value FROM json_each(?)) ORDER BY v.created_at, v.rowid`).bind(JSON.stringify(contactIds)).all<{ contact_id: string; url: string }>();
   return Object.fromEntries(results.map(row => [row.contact_id, row.url]));
-}
-
-export class ShortlistError extends Error { constructor(message: string, readonly status: number) { super(message); } }
-/**
- * The player's link `{ url }`, only while the video the player sees (the open one, else the finished one, as `readPlayerVideo`) is done. Optional: readiness ignores it.
- * 400 for any link `normalizeYoutubeUrl` refuses; the stored form is `https://www.youtube.com/watch?v=ID`. One upsert and a plan event on the newest registration.
- */
-export async function saveYoutube(database: D1Database, contactId: string, actor: { id: string; by?: string }, body: unknown, now = new Date().toISOString()): Promise<string> {
-  const url = normalizeYoutubeUrl((body as { url?: unknown } | null | undefined)?.url);
-  if (!url) throw new ShortlistError(YOUTUBE_ERROR, 400);
-  const writes = await youtubeStatements(database, contactId, actor, url, now);
-  if (!writes) throw new ShortlistError(YOUTUBE_NOT_DONE, 409);
-  await database.batch(writes.statements);
-  return url;
 }
 
 /**
@@ -383,14 +389,14 @@ export async function adminShortlist(deps: Deps, contactId: string, videoUrl = "
   if (!(await shortlistEnabled(deps.database))) return null;
   const database = deps.database, accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
-  const [{ view, live, checked }, number, youtubeUrl, { form, required }] = await Promise.all([
-    shortlistBasis(deps, contactId, accountId, videoUrl), readPlayerNumber(database, contactId), contactYoutube(database, contactId), readStaffFormState(database, contactId, accountId),
+  const [{ view, live, checked }, number, links, { form, required }] = await Promise.all([
+    shortlistBasis(deps, contactId, accountId, videoUrl), readPlayerNumber(database, contactId), youtubeLinksFor(database, [contactId]), readStaffFormState(database, contactId, accountId),
   ]);
   return {
     accountId, live, paymentState: view.info.state, newFlow: view.info.newFlow, locked: view.locks, checked, submissionId: view.info.submissionId, form,
     // Before the grandfathering's done marker the form is not required yet (`readStaffFormState`).
     shortlisted: isShortlisted({ live, paymentState: view.info.state, checkedUnknown: checked, formDone: formCounts(form) || !required }),
-    agreedOn: view.agreedOn, settleOn: view.settleOn, playerId: formatPlayerId(number?.playerNumber), number, youtubeUrl,
+    agreedOn: view.agreedOn, settleOn: view.settleOn, playerId: formatPlayerId(number?.playerNumber), number, youtubeUrl: links[contactId] ?? "",
   };
 }
 

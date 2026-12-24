@@ -87,7 +87,9 @@ for (const { linked, status, old } of SHAPES) test(`anonymised ${old ? "before" 
     const answer = await detailRoute(new Request(`${LOCAL}/api/players/${CONTACT}`, { headers: { cookie: login.headers.get("set-cookie")!.split(";")[0] } }), { params: Promise.resolve({ id: CONTACT }) });
     assert.equal(answer.status, 200);
     noLinks(await answer.json(), "the JSON endpoint");
-    assert.equal((await adminShortlistForm(database, CONTACT, "old", detail.player, detail.cvRemoved)).edit.profile.cvUrl, "", "the Shortlist form on the same page");
+    const shortlist = await adminShortlistForm(database, CONTACT, "old", detail.player, detail.cvRemoved);
+    assert.equal(shortlist.edit.profile.cvUrl, "", "the Shortlist form on the same page");
+    noLinks(shortlist, "all the Shortlist card gets");
   });
 });
 

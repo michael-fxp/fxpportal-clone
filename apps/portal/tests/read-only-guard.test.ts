@@ -15,7 +15,7 @@ import { POST as videoCvPhoto } from "../src/app/api/player/video/cv-photo/route
 import { POST as videoDecision } from "../src/app/api/player/video/decision/route";
 import { POST as videoFilmingGuide } from "../src/app/api/player/video/filming-guide/route";
 import { POST as videoNewFootage } from "../src/app/api/player/video/new-footage/route";
-import { PUT as videoYoutube } from "../src/app/api/player/video/youtube/route";
+import { PUT as shortlistDraft } from "../src/app/api/player/shortlist/draft/route";
 import { POST as extraClips } from "../src/app/api/player/market/extra-clips/route";
 import { PUT as guardianPut } from "../src/app/api/player/guardian/route";
 import { POST as opportunityResponse } from "../src/app/api/player/opportunities/requests/[id]/response/route";
@@ -58,7 +58,7 @@ const COVERED: Record<string, [string, string, Route][]> = {
   footage: [
     ["/api/player/video", "POST", videoPost], ["/api/player/video", "DELETE", videoDelete], ["/api/player/video/upload", "POST", videoUpload],
     ["/api/player/video/cv-photo", "POST", videoCvPhoto], ["/api/player/video/decision", "POST", videoDecision], ["/api/player/video/filming-guide", "POST", videoFilmingGuide],
-    ["/api/player/video/new-footage", "POST", videoNewFootage], ["/api/player/video/youtube", "PUT", videoYoutube], ["/api/player/market/extra-clips", "POST", extraClips],
+    ["/api/player/video/new-footage", "POST", videoNewFootage], ["/api/player/shortlist/draft", "PUT", shortlistDraft], ["/api/player/market/extra-clips", "POST", extraClips],
   ],
   profile: [["/api/player/guardian", "PUT", guardianPut]],
   opportunities: [["/api/player/opportunities/requests/req-1/response", "POST", request => opportunityResponse(request, params)]],

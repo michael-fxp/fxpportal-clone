@@ -1,8 +1,8 @@
 import { searchText } from "./search-term";
 import { POSITIONS, REGISTRATION_STATUSES } from "./players";
 import type { AdvancedFilters, Player, PlayerTab } from "./players";
-import { LEVEL_TIERS, levelRank } from "./levels";
-import type { LevelTier } from "./levels";
+import { LEVEL_TIERS, NO_LEVEL, levelRank } from "./levels";
+import type { LevelFilter } from "./levels";
 import { columnsValue, parseColumns } from "./player-columns";
 import type { IssuesFilter } from "./player-issues";
 import type { PlayerColumnKey } from "./player-columns";
@@ -55,8 +55,8 @@ export type PlayerQuery = {
   secondary: boolean;
   /** Issue #622: whole centimetres and kilograms, null for no limit. Min is never above max (`parseRange`). */
   heightMin: number | null; heightMax: number | null; weightMin: number | null; weightMax: number | null;
-  /** One level tier, or "" for any level. */
-  level: LevelTier | "";
+  /** One level tier, "none" for no level (issue #764), or "" for any level. */
+  level: LevelFilter;
   countries: string[]; partners: string[]; preferred: string[];
   tm: "" | "1" | "0"; club: "" | "signed" | "free_agent";
   sort: SortKey; dir: SortDir; page: number; pageSize: number;
@@ -150,7 +150,7 @@ export function parsePlayerQuery(input: Source): PlayerQuery {
     tab, q: searchText(get("q")), region, age,
     pos: usePos ? pos : legacyPositions, secondary: usePos ? get("secondary") === "1" : legacyPositions.length > 0,
     heightMin: height.min, heightMax: height.max, weightMin: weight.min, weightMax: weight.max,
-    level: LEVEL_TIERS.find(tier => tier.toLowerCase() === (get("level") ?? "").trim().toLowerCase()) ?? "",
+    level: ([...LEVEL_TIERS, NO_LEVEL] as const).find(tier => tier.toLowerCase() === (get("level") ?? "").trim().toLowerCase()) ?? "",
     countries: textList(all("countries")), partners: textList(all("partners")), preferred: textList(all("preferred")),
     tm: get("tm") === "1" || get("tm") === "0" ? get("tm") as "1" | "0" : "",
     club: get("club") === "signed" || get("club") === "free_agent" ? get("club") as "signed" | "free_agent" : "",

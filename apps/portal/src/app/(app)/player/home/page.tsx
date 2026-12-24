@@ -13,6 +13,9 @@ import { claimYoureIn, paymentScreen } from "@/server/payment-flow";
 import { flowDeps } from "@/server/payment-flow-runtime";
 import { PaidHomeView } from "@/components/paid-home";
 import { paidHome } from "@/server/paid-home";
+import { onePayButton, readPayRest } from "@/server/pay-early";
+import { ownShortlistCard } from "@/server/shortlist-form";
+import { ShortlistHomeCards } from "@/components/shortlist-form-card";
 import { playerIsLive, readLiveState } from "@/server/player-stage";
 import { db } from "@/server/db";
 import { safePlayerWindowAlert } from "@/server/player-windows";
@@ -22,7 +25,9 @@ import { canUseNotifications } from "@/server/notifications";
 import { ReadOnlyNotice } from "@/components/read-only-notice";
 import { readOnlyAccount } from "@/server/migrated-access";
 import { readOnlyLine } from "@/lib/migrated-access";
-import { pageHeld } from "@/server/app-gate";
+import { pageHeld, playerLiveNow } from "@/server/app-gate";
+import { actorIdOf } from "@/lib/portal-context";
+import { readWelcomeVideo } from "@/server/welcome-video";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
@@ -68,9 +73,20 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const paid = liveNow && player ? await paidHome(flow ?? await flowDeps(), player, await ownPlayerProfile(), steps).catch(() => { console.error(JSON.stringify({ event: "paid_home_failed" })); return null; }) : null;
   // Screen 08: the live shell has no top bar, so the live Home leads with its own header row (logo, greeting, the bell).
   const bell = player && canUseNotifications(player) ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined;
-  const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} /> : showsReadiness(query, readiness)
-    ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} />
-    : <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
+  // Issue #761: the welcome video on whichever Home this is, closed or not for the person signed in (a guardian has their own).
+  const welcomeVideo = player ? await readWelcomeVideo(await db(), actorIdOf(player)) : null;
+  // The step list is Home on plain Home, and on every step for an old-flow player who is not live yet: the step list writes `?step=` into the address as it loads.
+  const stepListHome = !!player && !readiness && (!query.step || !await playerLiveNow(player.id));
+  // Issue #769: the Shortlist card is on every Home, so an approved video leads back to the form before the profile is live too.
+  const shortlist = !paid && player && (showsReadiness(query, readiness) || stepListHome)
+    ? await ownShortlistCard(flow ?? await flowDeps(), player.id).catch(() => { console.error(JSON.stringify({ event: "home_shortlist_failed" })); return null; }) : null;
+  // Issue #762: the getting-ready Home offers to pay the rest of a split plan; the live Home reads it with its other blocks (`paidHome`).
+  const rest = !paid && showsReadiness(query, readiness) ? await readPayRest(flow!.database, player!.id, { zone: flow!.zone, nowMs: Date.now() }) : null;
+  const { payRest, shortlist: shown } = onePayButton(rest, shortlist);
+  const shortlistCards = shown ? <ShortlistHomeCards data={shown} /> : null;
+  const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
+    ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} shortlist={shortlistCards} payRest={payRest} />
+    : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={steps} welcomeVideo={stepListHome ? welcomeVideo : null} shortlist={shortlistCards} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
   const windows = player ? await safePlayerWindowAlert(await db(), player.id, Date.now()) : null;
   const home = windows ? <DoubleWindowAlert alert={windows}>{body}</DoubleWindowAlert> : body;
   return live ? <>{home}<YouAreLiveView plan={plan} /></> : home;

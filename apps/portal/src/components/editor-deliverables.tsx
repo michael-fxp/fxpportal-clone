@@ -179,7 +179,7 @@ export function DeliverablesSection({ video, mode, controls, intro }: { video: P
 }
 
 /** One row per delivered item, each with Open or Download (a stored file saves under its name, `<Player>_<Item>_Rev<n>.<ext>`). `label` names the list for assistive tech. */
-export function DeliveredRows({ items, label, statusLabel }: { items: readonly PlayerDeliverable[]; label: string; /** Replaces "Uploaded" on every row (the YouTube step's files are "Ready": the player has not uploaded anything yet). */ statusLabel?: string }) {
+export function DeliveredRows({ items, label, statusLabel }: { items: readonly PlayerDeliverable[]; label: string; /** Replaces "Uploaded" on every row (the files for YouTube are "Ready": the player has not uploaded anything yet). */ statusLabel?: string }) {
   return (
     <ul className="ds-deliverables" aria-label={label}>
       {items.map(deliverable => {
@@ -190,7 +190,7 @@ export function DeliveredRows({ items, label, statusLabel }: { items: readonly P
   );
 }
 
-/** The player's card, from Player Review on (issue #699): every file the editor delivered, each with Open or Download. */
+/** The player's card, from Player Review on (issue #699): every file the editor delivered for the player (no CapCut, issue #760), each with Open or Download. */
 export function DeliveredFiles({ items }: { items: readonly PlayerDeliverable[] }) {
   if (!items.length) return null;
   return (

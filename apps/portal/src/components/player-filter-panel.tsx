@@ -5,8 +5,8 @@ import { Button, Card, Checkbox, ChipToggleGroup, Dropdown, Field, Icon, SearchF
 import { BODY_MEASURES } from "@/lib/body-measures";
 import type { BodyMeasure } from "@/lib/body-measures";
 import { POSITIONS } from "@/lib/players";
-import { LEVEL_TIERS } from "@/lib/levels";
-import type { LevelTier } from "@/lib/levels";
+import { LEVEL_TIERS, NO_LEVEL } from "@/lib/levels";
+import type { LevelFilter } from "@/lib/levels";
 import { activeFilterCount, AGE_BANDS, ageRange, moreFilterCount, POSITION_NAMES } from "@/lib/player-query";
 import type { PlayerQuery, Region } from "@/lib/player-query";
 import type { IssuesFilter } from "@/lib/player-issues";
@@ -14,7 +14,7 @@ import type { PlayerManager } from "@/lib/players";
 import { SEARCH_CAP } from "@/lib/search-term";
 
 type Facets = { countries: string[]; partners: string[]; preferred: string[] };
-const LEVELS = [{ value: "", label: "Any level" }, ...LEVEL_TIERS.map(tier => ({ value: tier, label: tier }))];
+const LEVELS = [{ value: "", label: "Any level" }, ...LEVEL_TIERS.map(tier => ({ value: tier, label: tier })), { value: NO_LEVEL, label: "No level" }];
 const REGIONS = [{ value: "all", label: "All" }, { value: "EU", label: "EU" }, { value: "Non-EU", label: "Non-EU" }] as const;
 
 /** A whole number from 1 to 999 typed in a range box, else null (blank or not a number: no limit). */
@@ -84,7 +84,7 @@ export function PlayerFilterPanel({ id: panelId, folded = false, managers = null
           <SegmentedControl label="Passport region" clearable={false} options={REGIONS} value={query.region || "all"} onChange={value => onChange({ region: (value === "all" ? "" : value) as Region })} />
         </div>
         <div className="players-filters__field"><span className="players-filters__label" id={`${id}-level`}>Level</span>
-          <Dropdown aria-labelledby={`${id}-level`} size="sm" options={LEVELS} value={query.level} onChange={value => onChange({ level: value as LevelTier | "" })} />
+          <Dropdown aria-labelledby={`${id}-level`} size="sm" options={LEVELS} value={query.level} onChange={value => onChange({ level: value as LevelFilter })} />
         </div>
         <div className="players-filters__field"><span className="players-filters__label" id={`${id}-age`}>Age</span>
           <Dropdown aria-labelledby={`${id}-age`} size="sm" options={ages} value={query.age} onChange={value => onChange({ age: value })} />

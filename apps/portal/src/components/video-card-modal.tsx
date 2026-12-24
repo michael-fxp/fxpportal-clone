@@ -2,10 +2,14 @@
 import { GUIDE_STAFF_LABEL, filmingGuideText } from "@/lib/filming-guide";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityFeed, Alert, Button, ButtonIcon, DetailGrid, Dropdown, FormField, Icon, MediaCarousel, MediaStrip, MediaThumbnail, Modal, ModalActions, ModalFooter, ModalSection, PropertyList, PropertyRow, StatusBadge, TaskStatusCard, TextareaField, buttonClass } from "@fxp/design-system";
+import { ActivityFeed, Alert, Button, DetailGrid, Dropdown, FormField, Icon, MediaCarousel, MediaStrip, MediaThumbnail, Modal, ModalActions, ModalFooter, ModalSection, PropertyList, PropertyRow, StatusBadge, TaskStatusCard, TextareaField } from "@fxp/design-system";
 import type { DetailGridItem, StatusTone } from "@fxp/design-system";
 import { EDITOR_BOARD_LABEL } from "@/lib/nav";
 import { failureMessage } from "@/lib/http";
+import { downloadMedia, missingFilesText } from "@/lib/media-download";
+import type { DownloadResult } from "@/lib/media-download";
+import { SECOND_PAY_HREF } from "@/lib/payment-target";
+import { SHORTLIST_FORM_HREF } from "@/lib/shortlist-form";
 import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 import { manilaTime } from "@/lib/player-sync";
 import { LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
@@ -28,6 +32,9 @@ export function useVideoAction(path: string, onDone: () => void, onRefused?: () 
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
       if (!response.ok) { setProblem(await failureMessage(response, "The video could not be updated. Try again.")); await onRefused?.(); return; }
+      // Issue #769: an approval with `shortlist_v1` on answers `form`. Issue #758: with it off, one with a second payment to make answers `payment`.
+      const next = (await response.json().catch(() => null)) as { form?: boolean; payment?: boolean } | null;
+      if (next?.form || next?.payment) { window.location.assign(next.form ? SHORTLIST_FORM_HREF : SECOND_PAY_HREF); return; }
       onDone();
     } catch { setProblem("The video could not be updated. Try again."); }
     finally { setBusy(false); }
@@ -178,17 +185,35 @@ const DELIVERABLE_STATUSES: readonly EditorVideo["status"][] = ["editing", "revi
 export const NO_MEDIA = "No photos or clips yet.";
 export const NOTHING_TO_DO = "Nothing to do at this step.";
 
-/** Issue #697: one ZIP of every photo and clip the player uploaded (`GET /api/videos/<id>/media.zip`), saved under the name the server gives it. A link in the media list goes into the ZIP's links.txt. */
-export function DownloadAll({ videoId }: { videoId: string }) {
-  return <a className={buttonClass({ variant: "secondary", size: "small" })} href={`/api/videos/${encodeURIComponent(videoId)}/media.zip`} download><ButtonIcon name="download" size="small" />Download all</a>;
+/**
+ * Issues #697 and #759: one ZIP of every photo and clip the player uploaded, saved by the browser under the name the server gives it (`lib/media-download.ts`). A link in the media list goes into
+ * the ZIP's links.txt. The button sits in the heading row and its notice under that row, so they come as two parts.
+ */
+export function useDownloadAll(videoId: string): { button: ReactNode; notice: ReactNode } {
+  const [download, setDownload] = useState<{ state: "idle" } | { state: "preparing" } | DownloadResult>({ state: "idle" });
+  const preparing = download.state === "preparing";
+  async function start() {
+    setDownload({ state: "preparing" });
+    setDownload(await downloadMedia(videoId));
+  }
+  return {
+    button: <Button type="button" variant="secondary" size="small" icon="download" disabled={preparing} aria-busy={preparing || undefined} onClick={() => void start()}>{preparing ? "Preparing…" : download.state === "failed" ? "Try again" : "Download all"}</Button>,
+    notice: <DownloadNotice download={download} />,
+  };
+}
+
+export function DownloadNotice({ download }: { download: { state: "idle" | "preparing" } | DownloadResult }) {
+  if (download.state === "failed") return <Alert tone="error" title={download.message}>{download.signIn && <OpenLink href="/login" label="Sign in" />}</Alert>;
+  if (download.state === "started" && download.missing.length > 0) return <Alert tone="warning" title={missingFilesText(download.missing)} />;
+  return null;
 }
 
 /** The admin's Media section: the photos, then the clips, as a strip of tiles, with Download all in the heading row. The editor's is `EditorMedia`. */
 export function VideoMedia({ video }: { video: EditorVideo }) {
-  const media = video.photos.length + video.clips.length > 0;
+  const media = video.photos.length + video.clips.length > 0, download = useDownloadAll(video.id);
   return (
-    <ModalSection variant="plain" title="Media" aside={media ? <DownloadAll videoId={video.id} /> : undefined}>
-      {media ? <FootageStrip photos={video.photos} clips={video.clips} /> : <p className="muted">{NO_MEDIA}</p>}
+    <ModalSection variant="plain" title="Media" aside={media ? download.button : undefined}>
+      {media ? <>{download.notice}<FootageStrip photos={video.photos} clips={video.clips} /></> : <p className="muted">{NO_MEDIA}</p>}
     </ModalSection>
   );
 }
@@ -258,9 +283,10 @@ export type EditorTask = ReturnType<typeof useEditorTask>;
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 /** The Editor Task Modal's Media section (issue #700): "Media (5 images · 3 videos)", the thumbnails in one scrolling row with their file names, Download all and the arrows in the heading row. */
 export function EditorMedia({ video }: { video: EditorVideo }) {
+  const download = useDownloadAll(video.id);
   if (!video.photos.length && !video.clips.length) return <ModalSection variant="plain" title="Media"><p className="muted">{NO_MEDIA}</p></ModalSection>;
   return (
-    <MediaCarousel title={`Media (${plural(video.photos.length, "image")} · ${plural(video.clips.length, "video")})`} label="Photos and clips" actions={<DownloadAll videoId={video.id} />}>
+    <MediaCarousel title={`Media (${plural(video.photos.length, "image")} · ${plural(video.clips.length, "video")})`} label="Photos and clips" actions={download.button} notice={download.notice}>
       {video.photos.map((url, index) => <MediaThumbnail key={url + index} kind={footageKind(url, true)} url={url} label={`Photo ${index + 1}`} title={video.photoNames[index] || `Photo ${index + 1}`} />)}
       {video.clips.map((clip, index) => <ClipItem key={clip.url + index} clip={clip} number={index + 1} playable fileName={video.clipNames[index] || `Clip ${index + 1}`} />)}
     </MediaCarousel>
