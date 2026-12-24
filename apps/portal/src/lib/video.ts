@@ -12,7 +12,7 @@ import { normalizePositions } from "./field-lists";
 import type { Player } from "./players";
 import { YOUTUBE_CLIP_ERROR, isYoutubeClipLink } from "./filming-guide";
 import type { FilmingGuideGate, FilmingGuideStatus } from "./filming-guide";
-import type { YoutubeNext } from "./shortlist";
+import type { ShortlistCardData } from "./shortlist-form";
 
 /**
  * The Video Highlights rules (plan 0076), pure so every move can be tested. `nextStatus` holds every move and the limit of 3, including the player's moves.
@@ -172,11 +172,8 @@ export type PlayerVideoCardData =
   /** Issue #228: `guide` while the filming guide setting has a value: the guide video and when this player finished it (null: clips and Send stay locked). Absent: the gate is off. */
   | { state: "form"; cvUrl: string; label?: string; applicationVideo?: string; guide?: FilmingGuideGate }
   | { state: "complete"; cvUrl: string; videoUrl: string }
-  /**
-   * Issue #297: `youtube` once the video is done and `shortlist_v1` is on: the player's YouTube link ("" until they add it).
-   * Issue #455 PR 4: with no saved link, `prefill` is the application's Youtube Link (normalised) and `invalid` marks one that is not a YouTube video link.
-   */
-  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; youtube?: { url: string; prefill?: string; invalid?: true; /** Issue #701: once the link is saved, where the player goes next (see `YoutubeNext`). */ next?: YoutubeNext }; label?: string };
+  /** Issue #769: `shortlist` is the Shortlist form's card under the approved video, while the form is open to the player. */
+  | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; shortlist?: ShortlistCardData; label?: string };
 
 /**
  * The player's own board on their Home (plan 0091), read only: the player's steps in flow order, titled from `PLAYER_VIDEO_LABEL` so the board and the badge never disagree.

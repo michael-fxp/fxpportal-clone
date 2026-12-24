@@ -16,9 +16,8 @@ import { ONBOARDING_ACTION } from "@/lib/onboard-by";
 import { CONTACT_TEAM_LABEL } from "@/lib/shortlist";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { settleCard } from "./shortlist";
-import { shortlistFormAccess } from "./shortlist-form";
-import { ownContactId } from "./own-contact";
-import type { ShortlistFormState } from "@/lib/shortlist-form";
+import { ownShortlistCard } from "./shortlist-form";
+import type { ShortlistCardData } from "@/lib/shortlist-form";
 import type { SettleCard } from "./shortlist";
 import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
@@ -44,10 +43,10 @@ export type PaidHome = {
   /** Issue #502: the "To unlock Apply" card's rows, only what is missing (approved CV, linked video), each with its link; [] or missing: no card. */ unlock?: UnlockItem[];
   /** Issue #502 QA fix: why the unlock rows have no links (the read-only membership line); missing otherwise. */ unlockNote?: string;
   /**
-   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlistFormAccess`: `shortlist_v1` on, paid, and the #701 YouTube link saved when the player
-   * has a portal video), in all three states: not stored yet, submitted, or grandfathered. Missing: no card.
+   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlistFormAccess`: `shortlist_v1` on and, issue #769, the portal video approved; with no
+   * portal video, paid in full). Missing: no card. `noPay`: the one thing today already has the button for the payment its balance card names.
    */
-  shortlist?: { form: ShortlistFormState };
+  shortlist?: ShortlistCardData & { noPay?: true };
   oneThing: OneThing | null;
   window: { days: number; label: string } | null;
   opportunities: number | null;
@@ -97,7 +96,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     guard("paid_home_feedback_failed", () => feedbackForOneThing(database, account.id)),
     guard("paid_home_lock_failed", () => requestLock({ database, zone: deps.zone, now: () => nowMs }, account.id)),
     guard("paid_home_checkin_failed", () => checkinOneThing(database, account.id)),
-    guard("paid_home_shortlist_failed", () => shortlistCardFor({ database, zone: deps.zone, now: () => nowMs }, account.id)),
+    guard("paid_home_shortlist_failed", () => ownShortlistCard({ database, zone: deps.zone, now: () => nowMs }, account.id)),
   ]);
   // Issue #502 decision 2: a migrated player never sees the onboarding steps, so their CV and video steps are not "one thing today" (the unlock card lists them).
   const migrated = !!(await guard("paid_home_migrated_failed", () => readMigratedLiveAt(database, account.id)));
@@ -108,6 +107,10 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const reasons = lock?.locked ? lock.reasons : [], unlock = reasons.filter(item => onCard(item.reason));
   // Issue #598: a plan not fully paid locks requests (Opportunities says why) but never replaces the step the player is on: the CV and video are covered by the first payment.
   const first = reasons.find(item => !unlock.includes(item) && item.reason !== "plan_not_paid"), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
+  // Issue #769: one ask per payment. A balance the lock or the settle-date card already shows gets no second card, and an overdue instalment keeps its one button.
+  const balanceShown = !!settle || reasons.some(item => item.reason === "balance_outstanding");
+  const payShown = first?.reason === "payment_overdue" || first?.reason === "program_paused";
+  const card = shortlist && (shortlist.balance?.kind === "other" && balanceShown ? { ...shortlist, balance: undefined } : payShown ? { ...shortlist, noPay: true as const } : shortlist);
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }
   return {
@@ -124,15 +127,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     unlock: unlock.map(item => ({ title: item.title, description: item.message, icon: UNLOCK_ICON[item.reason as keyof typeof UNLOCK_ICON],
       ...(readOnly ? {} : { href: item.href, action: item.reason === "balance_outstanding" ? BALANCE_UNLOCK_ACTION : MIGRATED_LOCKS[item.reason as MigratedLockReason].action }) })),
     ...(readOnly && unlock.length ? { unlockNote: readOnly.message } : {}),
-    ...(shortlist ? { shortlist } : {}),
+    ...(card ? { shortlist: card } : {}),
     window, opportunities, result,
   };
-}
-
-/** Issue #702: Home's Shortlist card with the form's state, or null while the form is not open to the player (`shortlistFormAccess`, the page's and the API's check). */
-async function shortlistCardFor(deps: { database: D1Database; zone: string; now: () => number }, accountId: string): Promise<{ form: ShortlistFormState } | null> {
-  const contactId = await ownContactId(deps.database, accountId);
-  if (!contactId) return null;
-  const access = await shortlistFormAccess(deps, accountId, contactId);
-  return access.open ? { form: access.form } : null;
 }

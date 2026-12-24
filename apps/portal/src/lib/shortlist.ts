@@ -63,29 +63,10 @@ export const settleDayText = (on: string) => { const day = onboardByText(on); re
 export const settleDateLine = (on: string) => `You plan to settle by ${settleDayText(on)}`;
 
 /* ---------- YouTube link ---------- */
-export const YOUTUBE_ERROR = "Use the link of your highlights video on YouTube";
 export const YOUTUBE_HINT = "Upload the video to your own YouTube account first";
-export const YOUTUBE_NOT_DONE = "Add the YouTube link once your video is approved.";
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
-/** The note under the YouTube link when the application's Youtube Link is not a link to a YouTube video. */
-export const YOUTUBE_PREFILL_HINT = "The YouTube link from your application is not a link to a YouTube video. Paste the link of your highlights video.";
 /**
- * Issue #455 PR 4, pure: the field's value with the application's Youtube Link. A saved link always wins (nothing changes); else a link that passes `normalizeYoutubeUrl` fills
- * the box in its stored form (`prefill`, saved only when the player presses Save), and any other non-blank value sets `invalid` (the box stays empty).
- */
-export function youtubePrefill(saved: string, raw: string): { url: string; prefill?: string; invalid?: true } {
-  if (saved || !raw.trim()) return { url: saved };
-  const normalized = normalizeYoutubeUrl(raw.trim());
-  return normalized ? { url: saved, prefill: normalized } : { url: saved, invalid: true };
-}
-
-/* ---------- The step after the approved video (issue #701) ---------- */
-export const YOUTUBE_STEP_TITLE = "Upload your video to YouTube";
-export const YOUTUBE_CONFIRM_LABEL = "I've uploaded it";
-export const YOUTUBE_UPLOADED_LABEL = "Uploaded";
-export const YOUTUBE_EDIT_LABEL = "Edit link";
-/**
- * The how-to between the download and the link, in order. A video approved before the five items (#699) has no YouTube Cover, so its thumbnail line does not name one.
+ * The how-to by the link field (issue #769, the steps of #701), in order. A video approved before the five items (#699) has no YouTube Cover, so its thumbnail line does not name one.
  */
 export const youtubeHowTo = (hasCover: boolean) => [
   { id: "channel", title: "Upload the video to your YouTube channel" },
@@ -93,16 +74,13 @@ export const youtubeHowTo = (hasCover: boolean) => [
   { id: "visibility", title: "Set the visibility to Public or Unlisted" },
 ] as const;
 
-/** What the link box holds: nothing, a link `normalizeYoutubeUrl` accepts, or text that is not the link of a YouTube video. The button is on only for `valid`; `invalid` also shows the message. */
-export const youtubeFieldState = (value: string): "blank" | "valid" | "invalid" => (!value.trim() ? "blank" : normalizeYoutubeUrl(value) ? "valid" : "invalid");
-
-/** What the settle-date card shows (Home's live screen, the Opportunities lock and the step after the YouTube link): the question, or the agreed date. */
+/** What the settle-date card shows (Home's live screen, the Opportunities lock and the Shortlist pages): the question, or the agreed date. */
 export type SettleCard = { submissionId: string; agreedOn: string | null; settleOn: string | null; canSet: boolean; min: string; max: string };
 /**
- * Where the player goes after the YouTube link is saved: a balance owing (the settle date, with the amount left when known), or paid in full (issue #702: the Shortlist form, with its
- * state: not stored yet, submitted or grandfathered). No third case: nothing shows.
+ * Where a player stands by payment alone: a balance owing (the settle date, with the amount left when known), or paid in full (issue #702: the Shortlist form, with its state: not
+ * stored yet, submitted or grandfathered). No third case: nothing shows. Issue #769: it decides the form only for a player with no portal video.
  */
-export type YoutubeNext = { kind: "settle"; card: SettleCard; owingMinor: number | null; /** The ledger's currency (an old-flow plan may be in USD, GBP...); EUR for a new-flow plan or a GHL balance; "" when not known. */ currency: string }
+export type FormByPayment = { kind: "settle"; card: SettleCard; owingMinor: number | null; /** The ledger's currency (an old-flow plan may be in USD, GBP...); EUR for a new-flow plan or a GHL balance; "" when not known. */ currency: string }
   | { kind: "shortlist"; form?: ShortlistFormState };
 /** The amount left in its own currency ("€800", "$800"), or null when the amount or its currency is not known. */
 export const owingText = (owingMinor: number | null, currency: string) => (owingMinor && owingMinor > 0 && currency ? (currency === "EUR" ? euroText(owingMinor) : formatMinor(owingMinor, currency)) : null);

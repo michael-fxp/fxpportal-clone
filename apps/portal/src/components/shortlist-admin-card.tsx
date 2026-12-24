@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, Divider, Dropdown, FormField, Icon, Input, Modal, StatusBadge } from "@fxp/design-system";
 import { PAYMENT_STATE_LABEL, agreedDueLine, paidForShortlist, settleDateLine } from "@/lib/shortlist";
-import { SHORTLIST_LABEL, dayText, formStatusLine } from "@/lib/shortlist-form";
+import { SHORTLIST_LABEL, dayText, draftMissingLine, draftStatusLine, formStatusLine } from "@/lib/shortlist-form";
 import type { ShortlistField } from "@/lib/shortlist-form";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING, sheetRowText } from "@/lib/player-id";
 import { failureMessage } from "@/lib/http";
@@ -58,7 +58,7 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
         <div><dt>Payment</dt><dd>{PAYMENT_STATE_LABEL[data.paymentState]}{data.paymentState === "unknown" && data.checked ? " · checked" : ""}{data.newFlow ? "" : " (old flow)"}</dd></div>
         {(data.agreedOn || data.settleOn) && <div><dt>Balance date</dt><dd>{data.agreedOn ? agreedDueLine(data.agreedOn) : settleDateLine(data.settleOn!).replace(/^You plan/, "Player plans")}</dd></div>}
         <div><dt>{PLAYER_ID_LABEL}</dt><dd>{data.playerId ?? PLAYER_ID_PENDING}{data.number ? ` · ${sheetRowText(data.number.sheetRow)}` : ""}</dd></div>
-        <div><dt>Shortlist form</dt><dd>{formStatusLine(data.form)}</dd></div>
+        <div><dt>Shortlist form</dt><dd>{form?.draft ? <>{draftStatusLine(data.form)}<br /><span className="muted">{draftMissingLine(form.draft.missing)}</span></> : formStatusLine(data.form)}</dd></div>
         <div><dt>YouTube</dt><dd>{data.youtubeUrl
           ? <a className="player-link" href={data.youtubeUrl} target="_blank" rel="noopener noreferrer">Open on YouTube <Icon name="youtube-logo" size={16} /></a>
           : "Not added"}</dd></div>

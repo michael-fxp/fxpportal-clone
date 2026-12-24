@@ -18,8 +18,10 @@ export async function POST(request: Request) {
     // Clips added with a revision (plan 0096) must be the player's own uploads, as on submit.
     const stored = input.decision === "revise" && input.clips?.length ? { ...input, clips: (await resolveFootage(await cvFiles(), own.contactId, { photos: [], clips: input.clips }, database)).clips } : input;
     await decidePlayerVideo(database, own.contactId, actor, stored, undefined, input.decision === "approve" ? await videoMailDeps(request).catch(() => undefined) : undefined);
-    // Issue #758: with no YouTube step (`shortlist_v1` off), an approval with a second payment to make opens the payment step at once.
-    const payment = input.decision === "approve" && !(await shortlistEnabled(database)) && await secondPaymentWaiting(database, actor.id).catch(() => false);
+    if (input.decision !== "approve") return videoAnswer({ ok: true });
+    // Issue #769: with `shortlist_v1` on, an approval opens the Shortlist form, whatever is owed. Issue #758: with it off, an approval with a second payment to make opens the payment step.
+    if (await shortlistEnabled(database)) return videoAnswer({ ok: true, form: true });
+    const payment = await secondPaymentWaiting(database, actor.id).catch(() => false);
     return videoAnswer({ ok: true, ...(payment ? { payment: true } : {}) });
   });
 }

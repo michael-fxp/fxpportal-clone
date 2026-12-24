@@ -9,6 +9,7 @@ import { failureMessage } from "@/lib/http";
 import { downloadMedia, missingFilesText } from "@/lib/media-download";
 import type { DownloadResult } from "@/lib/media-download";
 import { SECOND_PAY_HREF } from "@/lib/payment-target";
+import { SHORTLIST_FORM_HREF } from "@/lib/shortlist-form";
 import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 import { manilaTime } from "@/lib/player-sync";
 import { LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
@@ -31,8 +32,9 @@ export function useVideoAction(path: string, onDone: () => void, onRefused?: () 
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
       if (!response.ok) { setProblem(await failureMessage(response, "The video could not be updated. Try again.")); await onRefused?.(); return; }
-      // Issue #758: an approval with no step between it and the second payment answers `payment`.
-      if (((await response.json().catch(() => null)) as { payment?: boolean } | null)?.payment) { window.location.assign(SECOND_PAY_HREF); return; }
+      // Issue #769: an approval with `shortlist_v1` on answers `form`. Issue #758: with it off, one with a second payment to make answers `payment`.
+      const next = (await response.json().catch(() => null)) as { form?: boolean; payment?: boolean } | null;
+      if (next?.form || next?.payment) { window.location.assign(next.form ? SHORTLIST_FORM_HREF : SECOND_PAY_HREF); return; }
       onDone();
     } catch { setProblem("The video could not be updated. Try again."); }
     finally { setBusy(false); }
