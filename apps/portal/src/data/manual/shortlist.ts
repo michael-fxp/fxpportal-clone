@@ -73,6 +73,7 @@ export const shortlistManual: Manual = {
         "The portal saves the level to GHL first, then in the portal, as Set level on Players does. If GHL refuses the change, nothing is saved.",
         "Not set means no admin or GHL level is stored. If the closer's plan has a level, the card shows it as a hint. It is not saved until you choose a level.",
         "Opportunity matching uses your level. Clubs and partners still see the level on the closer's plan.",
+        "Each opportunity has a minimum level. A player can request it, and you can match them to it, when the level of the player is that level or higher. College or academy counts as Low semi pro. With no level, both are refused.",
       ],
     },
     {
