@@ -41,7 +41,8 @@ try {
     const comments = JSON.parse(run("gh", ["api", "--paginate", "--slurp", `repos/{owner}/{repo}/issues/${number}/comments?per_page=100`])).flat()
       .map(comment => ({ body: comment.body, createdAt: comment.created_at })).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const known = sha => { try { run("git", ["cat-file", "-e", `${sha}^{commit}`]); return true; } catch { return false; } };
-    const isAncestor = sha => known(sha) && ok("merge-base", "--is-ancestor", sha, head);
+    const isAncestor = (sha, of = head) => known(sha) && known(of) && ok("merge-base", "--is-ancestor", sha, of);
+    const prFilesAt = sha => isAncestor(sha) && !isAncestor(sha, "origin/main") ? namesOf(git("merge-base", "origin/main", sha), sha) : null;
     const base = git("merge-base", "origin/main", head), files = namesOf(base, head);
     const tested = fieldOf(comments.filter(comment => hasHeading(comment.body, REPORT_HEADING)).at(-1)?.body, "Tested SHA")?.toLowerCase();
     let carried = null;
@@ -55,7 +56,7 @@ try {
       changes: git("diff", "--name-status", "--no-renames", base, head).split("\n").filter(Boolean).map(line => { const [status, file] = line.split("\t"); return { status, file }; }),
       mainFiles: git("ls-tree", "-r", "--name-only", "origin/main", "--", "apps").split("\n"),
     };
-    const result = evaluate({ head, landing, criteria, criteriaHash: hash, files, comments, developerModel, isAncestor, carried, mainMerged: ok("merge-base", "--is-ancestor", "origin/main", head) });
+    const result = evaluate({ head, landing, criteria, criteriaHash: hash, files, comments, developerModel, isAncestor, prFilesAt, carried, mainMerged: ok("merge-base", "--is-ancestor", "origin/main", head) });
     if (pr.mergeable === "CONFLICTING") { result.ok = false; result.blockers.push("GitHub reports a merge conflict."); }
     console.log(`${result.ok ? "GATE OPEN" : "GATE CLOSED"}  PR #${number}  ${head}`);
     if (result.risks.length) console.log(`Risk: ${result.risks.join(", ")}`);

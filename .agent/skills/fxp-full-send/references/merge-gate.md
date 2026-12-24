@@ -44,7 +44,9 @@ or, in place of `Blockers: none`:
 | path/file.ts:42 | <steps, input and the wrong result> |  |
 ```
 
-A finding without a file, a line and a failing scenario is not a blocker. Fill `Resolution` in the same comment: ``fixed in <40-character SHA>`` or ``refuted by `<test name>` ``. There is no second review.
+A finding without a file, a line and a failing scenario is not a blocker. Fill `Resolution` in the same comment: ``fixed in <40-character SHA>`` (a later commit of this PR) or ``refuted by `<test name>` ``. There is one pass: a fix does not need a new review.
+
+`Reviewed SHA` must be one of the PR's own commits, and that commit must already have every kind of risk the PR has at the end. When a later commit adds a new kind (for example, the first migration), the gate asks for a new review. Ask for one yourself when a later commit adds a lot of new risky code.
 
 ## 4. QA (independent, on the final SHA)
 

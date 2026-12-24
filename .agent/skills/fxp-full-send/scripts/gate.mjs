@@ -7,6 +7,8 @@ import { createHash } from "node:crypto";
 export const CRITERIA_HEADING = "### Acceptance criteria", REPORT_HEADING = "### fxp-qa report", REVIEW_HEADING = "### Risk review";
 /** Q4: the QA models in order. Another entry runs only when the one before it failed as a tool. */
 export const FIRST_QA_MODEL = "gemini-4-neon";
+/** The `QA model:` line starts with that model, with or without a provider prefix. A mention later in the line is not the model. */
+const FIRST_QA_LINE = new RegExp(`^(?:\\S*/)?${FIRST_QA_MODEL}(?![\\w-])`, "i");
 
 /** Q22: deployed code that touches sign-in, access, money, migrations or personal data. Tests, docs, skills and the demo apps are not. */
 const DEPLOYED = /^(apps|packages)\//, NOT_DEPLOYED = /^apps\/demo-|(^|\/)(tests?|e2e|docs|fixtures|__snapshots__)\/|\.(test|spec)\.[cm]?[jt]sx?$|\.md$/;
@@ -104,7 +106,8 @@ const resultOf = row => row.result.replace(/[*`_]/g, "").trim().toUpperCase();
  *   head, criteria (comment body), criteriaHash (recorded before the build), files (changed paths),
  *   comments: [{ body, createdAt }] in order, developerModel,
  *   mainMerged: head contains origin/main, landing: see landingProblems,
- *   isAncestor: (sha) => sha is an ancestor of head (or head itself),
+ *   isAncestor: (sha, of = head) => sha is an ancestor of that commit (or the commit itself),
+ *   prFilesAt: (sha) => the paths the PR had changed at its own commit `sha`, or null when the commit is not on the branch or is already on origin/main,
  *   carried: null when the tested SHA is the head, else { samePatch, overlap: string[] } for the commits that came after it
  * }
  */
@@ -151,7 +154,7 @@ export function evaluate(facts) {
 
     const model = fieldOf(report.body, "QA model");
     if (!model) block(`The QA report has no "QA model:" line.`);
-    else if (!model.toLowerCase().includes(FIRST_QA_MODEL) && !fieldOf(report.body, "Model switch")) block(`QA ran on ${model}, not ${FIRST_QA_MODEL}. Add "Model switch: <model> failed as a tool: <error>".`);
+    else if (!FIRST_QA_LINE.test(model) && !fieldOf(report.body, "Model switch")) block(`QA ran on ${model}, not ${FIRST_QA_MODEL}. Add "Model switch: <model> failed as a tool: <error>".`);
     // Q4: a FAIL never changes the model. The same commit judged FAIL by one model and later passed by another is shopping for a verdict.
     for (const earlier of reports.slice(0, -1)) {
       const before = fieldOf(earlier.body, "QA model");
@@ -170,14 +173,20 @@ export function evaluate(facts) {
       if (!mine) block(`Unknown developer model "${facts.developerModel ?? ""}".`);
       if (!theirs) block(`The risk review names no known "Reviewer model:".`);
       else if (theirs === mine) block(`The risk reviewer (${reviewer}) is of the developer's own model family.`);
-      if (!SHA.test(reviewed) || !facts.isAncestor(reviewed)) block(`The risk review has no "Reviewed SHA:" from this branch.`);
+      const seen = SHA.test(reviewed) ? facts.prFilesAt(reviewed) : null;
+      if (!seen) block(`The risk review has no "Reviewed SHA:" that is one of this PR's own commits.`);
+      else {
+        const unseen = risks.filter(risk => !risksOf(seen).includes(risk));
+        if (unseen.length) block(`The reviewed commit ${reviewed.slice(0, 8)} had no ${unseen.join(", ")} change. Get a risk review of the head.`);
+      }
       if (report && review.createdAt > report.createdAt) block("The risk review came after QA. Run fxp-qa again on the reviewed code.");
       const found = tableOf(review.body, ["file", "failing scenario", "resolution"]);
-      if (!found && !/^none\b/i.test(fieldOf(review.body, "Blockers") ?? "")) block(`The risk review says neither "Blockers: none" nor lists them in "| File | Failing scenario | Resolution |".`);
+      if (!found?.length && !/^none\.?$/i.test(fieldOf(review.body, "Blockers") ?? "")) block(`The risk review says neither "Blockers: none" nor lists them in "| File | Failing scenario | Resolution |".`);
       for (const row of found ?? []) {
         if (!/:\d+/.test(row.file) || !row["failing scenario"]) { notes.push(`Risk review: "${row.file}" has no line or no failing scenario, so it does not block.`); continue; }
         const fixed = /^fixed in `?([0-9a-f]{40})`?/i.exec(row.resolution)?.[1]?.toLowerCase();
-        if (fixed ? !facts.isAncestor(fixed) : !/^refuted by `[^`]{3,}`/i.test(row.resolution)) block(`Risk review blocker ${row.file} is open. Resolution must be "fixed in <40-character SHA>" on this branch, or "refuted by \`<test>\`".`);
+        const fixedAfterReview = () => fixed !== reviewed && facts.isAncestor(reviewed, fixed) && facts.isAncestor(fixed);
+        if (fixed ? !fixedAfterReview() : !/^refuted by `[^`]{3,}`/i.test(row.resolution)) block(`Risk review blocker ${row.file} is open. Resolution must be "fixed in <40-character SHA>", a commit of this branch after the reviewed one, or "refuted by \`<test>\`".`);
       }
     }
   }
