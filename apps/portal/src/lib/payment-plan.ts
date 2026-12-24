@@ -589,8 +589,6 @@ export function secondDueText(plan: SecondDueInput & { splitSecondMinor: number 
   const amount = money(plan.splitSecondMinor), due = secondDueOn(plan);
   if (plan.splitDueDate || (plan.followsVideo && due)) return `${amount} by ${dateText(due!)}`;
   if (plan.followsVideo) return `${amount} ${VIDEO_WHEN}`;
-  // Issue #758: the video is approved and no date was picked: the picker is gone by then, so staff agree the date.
-  if (plan.pickRequired && plan.videoApprovedOn) return `${amount} on a date our team agrees with you`;
   if (plan.pickRequired) return `${amount} ${pickWhen}`;
   if (plan.firstFundsOn) return `${amount} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
   return `${amount} due 28 days after we receive your first payment`;
@@ -617,9 +615,12 @@ export function secondDueOn(plan: SecondDueInput): string | null {
   }
   return plan.firstFundsOn && !plan.pickRequired ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null;
 }
-/** Issue #758: the two inputs of `secondDueOn` that come from the video, off a stored plan. The approval's day is the player's own (the offer zone, else the country's). */
-export const videoDue = (plan: { second_due_after_video?: number; schedule_json?: string | null; video_approved_at?: string | null; offer_zone?: string | null; country?: string }) => ({
-  followsVideo: plan.second_due_after_video === 1 && !plan.schedule_json,
+/**
+ * Issue #758: the two inputs of `secondDueOn` that come from the video, off a stored plan. The approval's day is the player's own (the offer zone, else the country's).
+ * Issue #777: an older plan whose payer was to pick a date follows the video too, from its approval on; a date it has still wins.
+ */
+export const videoDue = (plan: { second_due_after_video?: number; second_due_pick_required?: number; schedule_json?: string | null; video_approved_at?: string | null; offer_zone?: string | null; country?: string }) => ({
+  followsVideo: !plan.schedule_json && (plan.second_due_after_video === 1 || (plan.second_due_pick_required === 1 && !!plan.video_approved_at)),
   videoApprovedOn: plan.video_approved_at ? todayIn(plan.offer_zone || countryZone(plan.country ?? ""), Date.parse(plan.video_approved_at)) : null,
 });
 

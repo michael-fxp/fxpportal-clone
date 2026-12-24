@@ -74,7 +74,7 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
     sql: `${latest.sql} IS ? AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND NOT ${HELD_SQL})`,
     binds: [...latest.binds, sent?.latest ?? null, id, holdDay, holdDay],
   } : ALWAYS;
-  return { ...now, asRead, seriesFrom: sent?.first ?? null };
+  return { ...now, asRead, seriesFrom: sent?.first ?? null, videoDone: facts?.video_done === 1 };
 }
 export type SecondState = Awaited<ReturnType<typeof secondNow>>;
 
@@ -98,7 +98,7 @@ export async function overdueMailGuard(database: D1Database, plan: PlanRow, nowM
 
 /**
  * Issue #758: the player has a split's second payment to make now, so the screen after the approved video (and its YouTube link) is the payment step: there is a date for it, or
- * the video is approved (an older plan may still have no date; it is agreed with staff).
+ * the video is approved (a plan with no first-funds day on record may still have no date).
  */
 export async function secondPaymentWaiting(database: D1Database, accountId: string): Promise<boolean> {
   const plan = await playerPlan(database, accountId), second = plan && await secondPayment(database, plan);
