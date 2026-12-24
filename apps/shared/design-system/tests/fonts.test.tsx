@@ -29,12 +29,25 @@ test("Geist and Geist Mono each have a latin and an ext file, all present, varia
   assert.deepEqual(files("Geist Mono"), ["../assets/fonts/geist-mono-ext.woff2", "../assets/fonts/geist-mono-latin.woff2"]);
   for (const face of faces.filter(face => face.url)) {
     assert.ok(existsSync(new URL(face.url!, styles)), `${face.url} exists`);
-    assert.match(face.body, /font-weight:100 900;font-style:normal;font-display:swap/);
+    assert.match(face.body, /font-weight:100 900;font-style:normal;font-display:/);
     assert.ok(face.range, `${face.url} has a unicode-range`);
   }
   // The latin file is declared last, so it wins the characters both ranges list (U+0304, U+0308, U+0329), as in Google's CSS.
   assert.match(faces.find(face => face.url?.endsWith("/geist-latin.woff2"))!.range!, /^U\+0000-00FF,/);
   assert.ok(existsSync(new URL("../src/assets/fonts/OFL.txt", import.meta.url)));
+});
+
+test("Geist Auth is the Geist files with font-display optional, for the signed-out auth shell only; every other face swaps (#735)", () => {
+  const rest = (family: string) => faces.filter(face => face.family === family).map(({ url, range }) => ({ url, range }));
+  assert.deepEqual(rest("Geist Auth"), rest("Geist"));
+  const display = faces.filter(face => face.url).map(face => [face.family, /font-display:(\w+)/.exec(face.body)?.[1]]);
+  assert.deepEqual(display, [["Geist", "swap"], ["Geist", "swap"], ["Geist Auth", "optional"], ["Geist Auth", "optional"], ["Geist Mono", "swap"], ["Geist Mono", "swap"]]);
+
+  const stack = (sheet: string, rule: string) => new RegExp(`^${rule}\\{[^}]*--font:([^;}]+)`, "m").exec(readFileSync(new URL(sheet, styles), "utf8"))?.[1];
+  assert.equal(stack("auth.css", "\\.auth-shell:not\\(\\.auth-shell--signed-in\\)"), stack("onboarding.css", ":root")!.replace('"Geist"', '"Geist Auth"'));
+  const roots = [styles, new URL("../../../portal/src/", import.meta.url)];
+  const named = roots.flatMap(root => readdirSync(root, { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".css") && readFileSync(new URL(file, root), "utf8").includes('"Geist Auth"')));
+  assert.deepEqual(named.sort(), ["auth-bundle.css", "auth.css", "base.css"], "no other sheet names the family");
 });
 
 test("the fallback faces are local fonts resized to Geist, and the font tokens list them right after Geist", () => {

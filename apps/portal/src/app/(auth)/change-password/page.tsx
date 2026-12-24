@@ -14,7 +14,7 @@ export default async function ChangePassword({ searchParams }: { searchParams: P
   if (!current?.user) redirect("/login");
   if (!current.user.mustChangePassword) redirect("/");
   return (
-    <PortalAuthLayout page="Set password">
+    <PortalAuthLayout page="Set password" signedIn>
       <AuthCard title="Set your password">
         <ChangePasswordForm />
       </AuthCard>

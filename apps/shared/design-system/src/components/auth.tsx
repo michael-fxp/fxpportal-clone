@@ -15,16 +15,17 @@ export type AuthMedia = { sources: readonly { type: "image/avif" | "image/webp";
  * The one shell of every signed-out screen (sign in, reset, set password, activate), always in the player theme and dark: the photo and a statement box on the left,
  * the brand, the card (`children`, an `AuthCard`) and the footer on the right. It answers its own width, not the window's (container query, 1000px): from 1000px it is a 7/5 split; under it the shell stacks
  * as a masthead, a 240px photo band, the card and the footer (the statement is not shown). `label` is the name of the page for screen readers, and the card's title is the page's one `h1`.
+ * `signedIn` is for the screen that needs a session (change password): it keeps the portal's own Geist instead of the signed-out screens' `Geist Auth` (#735).
  * The photo is the first thing the browser fetches: `media` is preloaded with its own `srcSet` and `sizes`, and the `<img>` is `fetchPriority="high"`.
  */
-export function AuthLayout({ brand, brandHref = "/", media, statement, features = [], footer, label, children }: {
-  brand: string; brandHref?: string; media: AuthMedia; statement: { title: string; description?: string }; features?: readonly AuthFeature[]; footer: ReactNode; label: string; children: ReactNode;
+export function AuthLayout({ brand, brandHref = "/", media, statement, features = [], footer, label, signedIn = false, children }: {
+  brand: string; brandHref?: string; media: AuthMedia; statement: { title: string; description?: string }; features?: readonly AuthFeature[]; footer: ReactNode; label: string; signedIn?: boolean; children: ReactNode;
 }) {
   const [first] = media.sources;
   return (
     <PortalThemeProvider value={PLAYER_PORTAL}>
       {first && <link rel="preload" as="image" type={first.type} imageSrcSet={first.srcSet} imageSizes={media.sizes} fetchPriority="high" />}
-      <div className="auth-shell ds-player-theme" data-theme="dark">
+      <div className={cx("auth-shell ds-player-theme", signedIn && "auth-shell--signed-in")} data-theme="dark">
         <div className="auth-shell__grain" aria-hidden="true" />
         <div className="auth-shell__grid">
           <header className="auth-shell__brand">
