@@ -3,6 +3,7 @@ import type { FilmingGuideStatus } from "./filming-guide";
 import { managerTitle } from "./manager-title";
 import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
+import type { LevelTier } from "./levels";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
 import { cvAwaitsPlayer, cvNeedsAdmin } from "./cv";
@@ -217,6 +218,7 @@ const NOT_APPROVED_YET: readonly RegistrationStatus[] = ["pending_review", "awai
  */
 export const nextActionLocked = (state: { held: boolean; registration: RegistrationStatus | null | undefined }) => state.held || (!!state.registration && NOT_APPROVED_YET.includes(state.registration));
 
+export type PlayerLevels = { set: LevelTier | null; plan: LevelTier | null };
 /** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
 export type PlayerDetail = {
   player: PlayerDetailFields;
@@ -245,6 +247,8 @@ export type PlayerDetail = {
   portalOnly?: boolean;
   /** Admin only: the Edit player modal's fields and current values. Never in the player's own view. */
   edit?: EditForm;
+  /** Issue #763: `player.level` before the two are merged, for the Shortlist card: `set` is the GHL tier an admin can change, `plan` the closer's. Absent for a portal-only player. Never in the player's own view. */
+  levels?: PlayerLevels;
   /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */
   intake?: IntakeCollection[];
   /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the newest payment link while it can be used; `linkState` is that link's state, null when no link was made yet. */

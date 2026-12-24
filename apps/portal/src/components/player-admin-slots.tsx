@@ -10,6 +10,7 @@ import type { AdminShortlistForm } from "@/server/shortlist-form";
 import type { AdminCheckins } from "@/server/checkins";
 import type { AdminWindowBlock } from "@/lib/player-windows";
 import type { PlayerManager } from "@/lib/players";
+import type { PlayerLevels } from "@/lib/player-detail";
 import { CheckinsAdminCard } from "./checkins-admin-card";
 import { MarketAdminCard } from "./market-admin-card";
 import { OpportunityRequestsAdminCard } from "./opportunity-requests-admin-card";
@@ -42,6 +43,7 @@ export function playerAdminSlots(input: {
   /** Issue #532: whether the player has the VSL only mark; false, null or missing: no card. Full page only. */ vslOnly?: boolean | null;
   /** Issue #250: `contactReadiness` (already checked for this user); null or missing: no card. */ readiness?: StaffReadiness | null; /** BUSINESS_TIME_ZONE, for the live time. */ zone?: string;
   /** Issue #702: the Shortlist form's part of the Shortlist card; null or missing (a failed read): the card shows the status line only. */ shortlistForm?: AdminShortlistForm | null;
+  /** Issue #763: the Shortlist card's Level dropdown (admins); missing: the player has no GHL contact to save to. */ level?: PlayerLevels;
 }): { slots: PlayerSlots; summaries: PlayerSummaries } {
   const { user, contactId, stage } = input, full = can(user, "players.list");
   const market = stage && can(user, "players.market") ? input.market : null;
@@ -59,7 +61,7 @@ export function playerAdminSlots(input: {
     ...(market ? { market: <MarketAdminCard contactId={contactId} market={market} /> } : {}),
     // Issue #593: the card also shows the guarantee, Match to player, the declines and the presentation log. The decision on a decline is for `flags.manage` (admins).
     ...(requests ? { requests: <OpportunityRequestsAdminCard contactId={contactId} data={requests} canDecide={can(user, "flags.manage")} zone={input.zone} /> } : {}),
-    ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} form={input.shortlistForm} /> } : {}),
+    ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} form={input.shortlistForm} level={input.level} /> } : {}),
     ...(checkins ? { checkins: <CheckinsAdminCard data={checkins} today={input.today} part="checkins" />, holds: <CheckinsAdminCard data={checkins} today={input.today} part="holds" /> } : {}),
     ...(windows.length > 0 ? { windows: <WindowsAdminCard contactId={contactId} blocks={[...windows]} /> } : {}),
     ...(readiness ? { readiness: <StaffReadinessSummary view={readiness} zone={input.zone} /> } : {}),
