@@ -1,7 +1,7 @@
 import { FOOTAGE_FILE_PATH, FOOTAGE_TYPES, PART_BYTES, ZIP_TYPE, editKey, editKindsOfId, editRefusal, editTooLarge, editType, footageIdOf, footageKey, footageType, footageUrl, headMatches, isEditKind, isFootageId, kindOfId, maxBytesOf, maxEditBytes, maxParts, servedType, zipMatches } from "@/lib/video-files";
 import type { EditKind, EditUpload, EditUploadStart, FootageUpload } from "@/lib/video-files";
 import { CAPCUT_STATUSES, finalLinkVisible } from "@/lib/video";
-import { DELIVERABLE_ITEMS } from "@/lib/video-deliverables";
+import { PLAYER_DELIVERABLE_ITEMS } from "@/lib/video-deliverables";
 import type { VideoActor, VideoStatus, VideoSubmission } from "@/lib/video";
 import { VideoError } from "./videos";
 import { notHeldSql } from "./held-players";
@@ -128,14 +128,15 @@ export async function footageFor(database: D1Database, viewer: FootageViewer, id
   return hit && !(await deletedKeys(database, [hit.key])).size ? hit : undefined;
 }
 export const footageKeyFor = async (database: D1Database, viewer: FootageViewer, id: string) => (await footageFor(database, viewer, id))?.key;
-const ITEM_KINDS_SQL = DELIVERABLE_ITEMS.map(item => `'${item}'`).join(", ");
+const PLAYER_ITEM_KINDS_SQL = PLAYER_DELIVERABLE_ITEMS.map(item => `'${item}'`).join(", ");
 async function viewableFile(database: D1Database, viewer: FootageViewer, id: string): Promise<FootageHit | undefined> {
   if (!isFootageId(id)) return undefined;
   if (viewer.kind === "player") {
-    // Issue #699: an editor's item (final video, CapCut zip, IG Reel, IG Thumbnail, YouTube Cover) opens only through its row on the player's own video, and only once it passed the admin's check.
+    // Issue #699: an editor's item (final video, IG Reel, IG Thumbnail, YouTube Cover) opens only through its row on the player's own video, and only once it passed the admin's check.
+    // Issue #760: a CapCut zip never opens for a player or a parent.
     // An upload that no row links is never opened, and never a file of another player's folder.
     const key = editKey(viewer.contactId, id);
-    const item = await database.prepare(`SELECT v.status, f.file_name FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE f.file_key = ? AND f.kind IN (${ITEM_KINDS_SQL}) AND v.ghl_contact_id = ? LIMIT 1`)
+    const item = await database.prepare(`SELECT v.status, f.file_name FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE f.file_key = ? AND f.kind IN (${PLAYER_ITEM_KINDS_SQL}) AND v.ghl_contact_id = ? LIMIT 1`)
       .bind(key, viewer.contactId).first<{ status: VideoStatus; file_name: string | null }>();
     if (item) return finalLinkVisible(item.status) ? { key, ...(item.file_name ? { name: item.file_name } : {}) } : undefined;
     if (kindOfId(id) === "capcut") return undefined;

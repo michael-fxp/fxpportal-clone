@@ -4,7 +4,7 @@ import { filmingGuideByContact } from "./filming-guide";
 import { cvVersionSql } from "./cv";
 import { editKey, editTooLarge, footageIdOf, maxEditBytes } from "@/lib/video-files";
 import type { EditKind } from "@/lib/video-files";
-import { DELIVERABLE_ITEMS, deliverableFileName, deliverableLabel, deliverablesOf, missingMessage } from "@/lib/video-deliverables";
+import { DELIVERABLE_ITEMS, PLAYER_DELIVERABLE_ITEMS, deliverableFileName, deliverableLabel, deliverablesOf, isPlayerItem, missingMessage } from "@/lib/video-deliverables";
 import type { DeliverableItem } from "@/lib/video-deliverables";
 import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, ITEM_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
@@ -489,14 +489,15 @@ export function playerRevisions(moves: readonly MoveRow[], clips: readonly { id:
 export async function readPlayerVideo(database: D1Database, contactId: string, playerId: string): Promise<PlayerVideo | null> {
   const row = await ownRow(database, contactId);
   if (!row) return null;
-  const { results } = await database.prepare(`SELECT id, ${FILE_COLUMNS}, file_name FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip','final','capcut','ig_reel','ig_thumbnail','yt_cover') ORDER BY created_at, rowid`).bind(row.id).all<Omit<FileRow, "video_id"> & { id: string }>();
+  const kinds = ["photo", "clip", ...PLAYER_DELIVERABLE_ITEMS];
+  const { results } = await database.prepare(`SELECT id, ${FILE_COLUMNS}, file_name FROM player_video_files WHERE video_id = ? AND kind IN (${kinds.map(() => "?").join(",")}) ORDER BY created_at, rowid`).bind(row.id, ...kinds).all<Omit<FileRow, "video_id"> & { id: string }>();
   const { results: moves } = await database.prepare("SELECT e.id, e.actor_id, a.role AS actor_role, e.from_status, e.to_status, e.note, e.created_at FROM player_video_events e LEFT JOIN account a ON a.id = e.actor_id WHERE e.video_id = ? AND e.from_status IS NOT e.to_status ORDER BY e.created_at, e.rowid").bind(row.id).all<MoveRow>();
   const urls = (kind: FileRow["kind"]) => results.filter(file => file.kind === kind).map(file => file.url);
   return {
     status: row.status, onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, false), clipNote: row.clip_note, missingFilesNote: row.status === "files_missing" ? row.missing_files_note : null,
     revisionsLeft: Math.max(0, MAX_REVISIONS - row.revision_count), photos: urls("photo"), clips: results.filter(file => file.kind === "clip").map(clipOf), finalUrl: finalLinkVisible(row.status) ? urls("final").at(-1) ?? "" : "",
-    // Issue #699: from Player Review on the player sees all 5 items; before that none of them has passed the admin's check.
-    ...(finalLinkVisible(row.status) ? { deliverables: deliverablesOf(results.map(file => ({ ...file, created_at: "" })), null).map(({ item, url, fileName }) => ({ item, url, fileName })) } : {}),
+    // Issues #699 and #760: from Player Review on the player sees every item but CapCut; before that none of them has passed the admin's check.
+    ...(finalLinkVisible(row.status) ? { deliverables: deliverablesOf(results.map(file => ({ ...file, created_at: "" })), null).flatMap(({ item, url, fileName }) => (isPlayerItem(item) ? [{ item, url, fileName }] : [])) } : {}),
     revisions: playerRevisions(moves, results, playerId, row.status),
     // Issue #163: the video's ID reaches the player only while they may withdraw it (before an editor has it); otherwise it stays on the server.
     ...(videoWithdrawable({ status: row.status, assignedEditorId: row.assigned_editor_id }) ? { id: row.id, canWithdraw: true } : {}),

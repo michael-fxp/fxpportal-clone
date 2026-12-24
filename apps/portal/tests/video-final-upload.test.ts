@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import * as React from "react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createAccountAuth } from "../src/server/account-auth";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
@@ -11,6 +14,9 @@ import { POST as completeUpload } from "../src/app/api/videos/[id]/files/[fileId
 import { POST as final } from "../src/app/api/videos/[id]/final/route";
 import { POST as check } from "../src/app/api/videos/[id]/check/route";
 import { POST as decide } from "../src/app/api/player/video/decision/route";
+import { GET as playerCard } from "../src/app/api/player/video/route";
+import { PlayerVideoDetail } from "../src/components/player-video-board";
+import type { PlayerVideoCardData } from "../src/lib/video";
 import { PUT as putItem, DELETE as deleteItem } from "../src/app/api/videos/[id]/items/[item]/route";
 import { PART_BYTES, editRefusal, editType, zipMatches } from "../src/lib/video-files";
 import type { EditKind } from "../src/lib/video-files";
@@ -19,6 +25,9 @@ import { canUseNotifications } from "../src/server/notifications";
 import { listAdminVideos, listEditingVideos, readPlayerVideo } from "../src/server/videos";
 import { playerActivity } from "../src/server/activity-log";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
+
+// The design-system sources compiled by tsx use the classic JSX runtime and look up a global React.
+Object.assign(globalThis, { React });
 
 /*
  * Plan 0094 and issue #699: the editor's five items (final video, CapCut zip, IG Reel, IG Thumbnail, YouTube Cover), sent in parts through R2 multipart, saved one by one, sent for final check together, and who may open them. Real route handlers,
@@ -386,7 +395,7 @@ test("the final form: uploads are linked with their key, a CapCut item alone rep
   });
 });
 
-test("who opens the files: the player gets all 5 items from Player Review on, each saved under its own name; editors and admins as before; nobody opens an unlinked upload (issue #699, acceptance 4, 6, 7, 8, 12)", async () => {
+test("who opens the files: the player gets every item but CapCut from Player Review on, each saved under its own name; editors and admins as before; nobody opens an unlinked upload (issues #699 and #760, acceptance 4, 6, 7, 8, 12)", async () => {
   await run(async database => {
     const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]), dan = await signedIn(database, "dan", "staff", ["highlight_editors"]);
     const boss = await signedIn(database, "boss", "admin"), second = await signedIn(database, "second", "admin"), pia = await player(database, "pia"), olu = await player(database, "olu");
@@ -419,8 +428,8 @@ test("who opens the files: the player gets all 5 items from Player Review on, ea
     const ranged = await open(pia, video.id, { range: "bytes=0-3" });
     assert.equal(ranged.status, 206);
     assert.equal(ranged.headers.get("content-range"), `bytes 0-3/${MP4.byteLength}`);
-    for (const file of items) assert.equal((await open(pia, file.id)).status, 200, `the player has ${file.kind}`);
-    assert.match((await open(pia, zip.id)).headers.get("content-disposition") ?? "", /^attachment/, "the CapCut zip is a download");
+    for (const file of [video, reel, thumb, cover]) assert.equal((await open(pia, file.id)).status, 200, `the player has ${file.kind}`);
+    assert.equal((await open(pia, zip.id)).status, 404, "never the CapCut zip (issue #760)");
     const named = await open(pia, reel.id, {}, "?download=1");
     assert.equal(named.headers.get("content-disposition"), `attachment; filename="Player v_IG Reel_Rev1.mov"; filename*=UTF-8''Player%20v_IG%20Reel_Rev1.mov`, "<Player>_<Item>_Rev<n>.<ext>");
     for (const file of items) assert.equal((await open(olu, file.id)).status, 404, "never another player");
@@ -431,7 +440,7 @@ test("who opens the files: the player gets all 5 items from Player Review on, ea
   });
 });
 
-test("what the boards and the player read: the final video of an earlier round is Pending only while the editor works on a revision, never in Final check or after; the player gets the five items from Player Review on (issue #699)", async () => {
+test("what the boards and the player read: the final video of an earlier round is Pending only while the editor works on a revision, never in Final check or after; the player gets four of them from Player Review on (issues #699 and #760)", async () => {
   await run(async database => {
     const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]), second = await signedIn(database, "second", "admin"), pia = await player(database, "pia");
     await seedVideo(database, "v", "c-pia", "editing", "carla");
@@ -443,12 +452,12 @@ test("what the boards and the player read: the final video of an earlier round i
     assert.deepEqual([(await board()).deliverables.length, await staleOf()], [5, []], "Final check: the video just sent is not Pending (it was, before this fix)");
     const editorView = (await listEditingVideos(database, { kind: "editor", id: "carla" })).find(video => video.id === "v")!;
     assert.deepEqual([editorView.deliverables.length, editorView.deliverables.filter(item => item.stale).length], [5, 0], "the editor's board reads the same");
-    assert.equal((await readPlayerVideo(database, "c-pia", "pia"))?.deliverables, undefined, "the player has none of the five items during Final check");
+    assert.equal((await readPlayerVideo(database, "c-pia", "pia"))?.deliverables, undefined, "the player has none of the items during Final check");
 
     assert.equal((await check(request("/api/videos/v/check", { method: "POST", cookie: second, body: { decision: "pass" } }), params("v"))).status, 200);
     const passed = (await readPlayerVideo(database, "c-pia", "pia"))!;
     assert.equal(passed.status, "player_review");
-    assert.deepEqual(passed.deliverables?.map(item => item.item), ["final", "capcut", "ig_reel", "ig_thumbnail", "yt_cover"], "Player review: all five, in the list's order");
+    assert.deepEqual(passed.deliverables?.map(item => item.item), ["final", "ig_reel", "ig_thumbnail", "yt_cover"], "Player review: all but CapCut, in the list's order");
     for (const item of passed.deliverables ?? []) assert.deepEqual(Object.keys(item).sort(), ["fileName", "item", "url"], "no stale flag, nothing else about the file reaches the player");
     assert.deepEqual(await staleOf(), [], "Player review: still nothing stale");
 
@@ -461,6 +470,138 @@ test("what the boards and the player read: the final video of an earlier round i
     assert.deepEqual(await staleOf(), [], "the new final video is attached again");
     assert.equal((await sendFinal(carla, "v", {})).status, 200);
     assert.deepEqual(await staleOf(), [], "second Final check: nothing stale");
+  });
+});
+
+/* Issue #760: the CapCut file is the editor's working file. Admins and the video's assigned editor keep it; a player, and a parent acting for one, never see or get it. */
+
+/** A linked guardian of the player, signed in: the player's routes serve their child. */
+async function parentOf(database: D1Database, childId: string) {
+  const cookie = await signedIn(database, `parent-${childId}`, "parent");
+  await database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES (?, ?)").bind(`parent-${childId}`, childId).run();
+  return cookie;
+}
+/** Editor, two admins, the player and their parent, with a video carrying all five items (CapCut as an uploaded zip or a share link), checked and waiting for the player. */
+async function reviewed(database: D1Database, capcutLink?: string) {
+  const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]), boss = await signedIn(database, "boss", "admin");
+  const pia = await player(database, "pia"), pat = await parentOf(database, "pia");
+  await seedVideo(database, "v", "c-pia", "editing", "carla");
+  const final = await addItem(carla, "v", "final");
+  for (const item of ["ig_reel", "ig_thumbnail", "yt_cover"] as const) await addItem(carla, "v", item);
+  const zip = capcutLink ? undefined : await addItem(carla, "v", "capcut");
+  if (capcutLink) assert.equal((await saveItem(carla, "v", "capcut", capcutLink)).status, 200);
+  assert.equal((await sendFinal(carla, "v", {})).status, 200);
+  assert.equal((await check(request("/api/videos/v/check", { method: "POST", cookie: boss, body: { decision: "pass" } }), params("v"))).status, 200);
+  return { carla, boss, pia, pat, final, zip };
+}
+const approve = async (cookie: string) => assert.equal((await decide(request("/api/player/video/decision", { method: "POST", cookie, body: { decision: "approve" } }))).status, 200);
+const cardBody = async (cookie: string) => {
+  const response = await playerCard(request("/api/player/video", { cookie }));
+  assert.equal(response.status, 200);
+  return await response.text();
+};
+/** The names of the rows under "Your files", as the player's card draws the data the route sent. */
+function yourFiles(body: string) {
+  const markup = renderToStaticMarkup(createElement(PlayerVideoDetail, { card: JSON.parse(body) as PlayerVideoCardData, onDone: () => undefined }));
+  const section = markup.slice(markup.indexOf('aria-label="Your files"'));
+  return [...section.slice(0, section.indexOf("</ul>")).matchAll(/aria-label="Download ([^"]+)"/g)].map(match => match[1]);
+}
+const FOUR = ["Final video", "IG Reel", "IG Thumbnail", "YouTube Cover"];
+/** Every way of asking for the file: opened, downloaded, and as a range. */
+async function assertClosed(cookie: string, id: string) {
+  assert.equal((await open(cookie, id)).status, 404, "opened");
+  assert.equal((await open(cookie, id, {}, "?download=1")).status, 404, "downloaded");
+  assert.equal((await open(cookie, id, { range: "bytes=0-3" })).status, 404, "a range");
+}
+
+test("#760 AC1: in Player review and in Done, Your files lists the final video, IG Reel, IG Thumbnail and YouTube Cover, and no CapCut", async () => {
+  await run(async database => {
+    const { pia, pat } = await reviewed(database);
+    for (const cookie of [pia, pat]) assert.deepEqual(yourFiles(await cardBody(cookie)), FOUR, "Player review");
+    await approve(pia);
+    for (const cookie of [pia, pat]) assert.deepEqual(yourFiles(await cardBody(cookie)), FOUR, "Done");
+  });
+});
+
+for (const [name, link] of [["an uploaded zip", undefined], ["a share link", "https://www.capcut.com/s/abc"]] as const) {
+  test(`#760 AC2: the data a player or a parent receives does not mention CapCut at all, with ${name}`, async () => {
+    await run(async database => {
+      const { pia, pat } = await reviewed(database, link);
+      for (const cookie of [pia, pat]) {
+        const body = await cardBody(cookie);
+        assert.ok(body.includes("yt_cover"), "the other files are there");
+        assert.ok(!body.toLowerCase().includes("capcut"), body);
+      }
+    });
+  });
+}
+
+test("#760 AC3: a player or a parent with the CapCut file's address gets 404, also to download it or read a range", async () => {
+  await run(async database => {
+    const { pia, pat, final, zip } = await reviewed(database);
+    for (const cookie of [pia, pat]) {
+      assert.equal((await open(cookie, final.id)).status, 200, "the same person does open the final video");
+      await assertClosed(cookie, zip!.id);
+    }
+  });
+});
+
+test("#760 AC4: a video finished before this change hides its CapCut file the same way, and the file and its row stay", async () => {
+  await run(async database => {
+    const boss = await signedIn(database, "boss", "admin"), pia = await player(database, "pia"), pat = await parentOf(database, "pia");
+    await seedVideo(database, "old", "c-pia", "done", null);
+    const ids: Partial<Record<EditKind, string>> = {};
+    for (const [kind, sample] of Object.entries(SAMPLE) as [EditKind, (typeof SAMPLE)[EditKind]][]) {
+      const id = `${crypto.randomUUID().replaceAll("-", "")}.${editType(kind, sample.name)!.ext}`, key = `videos/c-pia/edits/${id}`;
+      ids[kind] = id;
+      await bucket().put(key, sample.bytes, { httpMetadata: { contentType: editType(kind, sample.name)!.mime } });
+      await database.prepare("INSERT INTO player_video_files(id,video_id,kind,url,created_at,file_key,file_name) VALUES (?,?,?,?,'2026-11-02T00:00:00.000Z',?,?)")
+        .bind(`old-${kind}`, "old", kind, `/api/player/video/files/${id}`, key, `Player old_${kind}_Rev1`).run();
+    }
+    for (const cookie of [pia, pat]) {
+      const body = await cardBody(cookie);
+      assert.deepEqual(yourFiles(body), FOUR);
+      assert.ok(!body.toLowerCase().includes("capcut"), body);
+      assert.equal((await open(cookie, ids.final!)).status, 200);
+      await assertClosed(cookie, ids.capcut!);
+    }
+    assert.equal((await rows(database, "old", "capcut")).length, 1);
+    assert.equal((await open(boss, ids.capcut!)).status, 200, "the file is still there for staff");
+  });
+});
+
+test("#760 AC5: admins and the assigned editor still see the CapCut item and download the file, in Player review and in Done", async () => {
+  await run(async database => {
+    const { carla, boss, pia, zip } = await reviewed(database);
+    const assertStaffHaveIt = async () => {
+      for (const cookie of [boss, carla]) {
+        const download = await open(cookie, zip!.id, {}, "?download=1");
+        assert.equal(download.status, 200);
+        assert.match(download.headers.get("content-disposition") ?? "", /^attachment; filename="Player v_CapCut_Rev1\.zip"/);
+        assert.deepEqual(new Uint8Array(await download.arrayBuffer()), ZIP);
+      }
+      for (const videos of [await listAdminVideos(database), await listEditingVideos(database, { kind: "editor", id: "carla" })]) {
+        const video = videos.find(row => row.id === "v")!;
+        assert.equal(video.capcutUrl, zip!.url);
+        assert.ok(video.deliverables.some(item => item.item === "capcut"));
+      }
+    };
+    await assertStaffHaveIt();
+    await approve(pia);
+    await assertStaffHaveIt();
+  });
+});
+
+test("#760 AC6: an editor sending for final check without the CapCut file is still refused", async () => {
+  await run(async database => {
+    const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]);
+    await player(database, "pia");
+    await seedVideo(database, "v", "c-pia", "editing", "carla");
+    for (const item of ["final", "ig_reel", "ig_thumbnail", "yt_cover"] as const) await addItem(carla, "v", item);
+    const refused = await sendFinal(carla, "v", {});
+    assert.equal(refused.status, 409);
+    assert.equal(await errorOf(refused), "Add the CapCut before sending for final check.");
+    assert.equal(await statusOf(database, "v"), "editing");
   });
 });
 
