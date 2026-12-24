@@ -97,7 +97,9 @@ test("AC10: 6 weeks after the first funds with no video and no date, one task; n
   assert.equal(secondPaymentNow(facts("2027-02-11")).task, null);
   assert.equal(secondPaymentNow(facts("2027-02-12")).task, "second_date");
   assert.equal(secondPaymentNow(facts("2027-03-01", approvedOn("2027-02-20"))).task, null);
-  assert.equal(secondPaymentNow(facts("2027-03-01", { videoDone: true })).task, null);
+  assert.equal(secondPaymentNow(facts("2027-03-01", { videoDone: true, due: { followsVideo: false, pickRequired: true } })).task, null);
+  // A returning player's older video is not this plan's: no card, and the money is still followed up.
+  assert.deepEqual(secondPaymentNow(facts("2027-03-01", { videoDone: true })), { dueOn: null, card: false, reminder: null, task: "second_date" });
   assert.equal(secondPaymentNow(facts("2027-03-01", agreed("2027-03-20"))).task, null);
   assert.equal(secondPaymentNow(facts("2027-03-01", { paid: true })).task, null);
 });

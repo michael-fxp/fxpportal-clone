@@ -555,6 +555,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     }
     // Issue #758: a balance paid by any route leaves nothing to follow up.
     await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'balance_paid', done_at = ? WHERE status = 'open' AND kind IN ('second_date', 'call_payer')
+      AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = payment_tasks.submission_id AND s.status = 'funds_received')
       AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE ${OWING_SQL.replace("s.id = ?", "s.id = payment_tasks.submission_id")})`).bind(at).run();
   });
 

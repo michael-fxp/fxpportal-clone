@@ -51,7 +51,9 @@ export function secondPaymentNow(facts: SecondFacts): SecondNow {
   const dueOn = secondDueOn(due), approved = due.videoApprovedOn ?? null;
   /** A date someone or the old rules fixed, as against one that only follows the video. */
   const agreed = !due.followsVideo || !!due.splitDueDate;
-  const card = !plain || paid || facts.videoDone || !!approved || facts.dateSet || facts.partPaid || proof !== "none" || (!!dueOn && today >= addDays(dueOn, -ASK_DAYS_BEFORE));
+  // A plan that follows the video has its video once that approval is recorded: an older video of the same player is not it.
+  const videoDone = !!approved || (!due.followsVideo && facts.videoDone);
+  const card = !plain || paid || videoDone || facts.dateSet || facts.partPaid || proof !== "none" || (!!dueOn && today >= addDays(dueOn, -ASK_DAYS_BEFORE));
   if (paid) return { dueOn, card, reminder: null, task: null };
 
   const programPaused = !!dueOn && today >= addDays(dueOn, PROGRAM_PAUSE_DAYS);
@@ -69,7 +71,7 @@ export function secondPaymentNow(facts: SecondFacts): SecondNow {
   }
 
   let task: SecondNow["task"] = null;
-  if (plain && !dueOn && !facts.videoDone && !approved && due.firstFundsOn && today >= addDays(due.firstFundsOn, SECOND_DATE_TASK_DAYS)) task = "second_date";
+  if (plain && !dueOn && !videoDone && due.firstFundsOn && today >= addDays(due.firstFundsOn, SECOND_DATE_TASK_DAYS)) task = "second_date";
   if (plain && sent.first && proof !== "waiting" && !facts.remindersOff && !facts.held && (today >= addDays(sent.first, REMINDERS_LAST_DAYS) || programPaused)) task = "call_payer";
   return { dueOn, card, reminder, task };
 }
