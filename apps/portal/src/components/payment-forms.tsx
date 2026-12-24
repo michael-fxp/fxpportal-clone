@@ -87,13 +87,13 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
   );
 }
 
-/** Sign out, since this page has no portal shell. */
 export function ScrollIfTargeted({ id }: { id: string }) {
   // Issue #758: the browser does not scroll to `#<id>` for content that renders after the page load.
   useEffect(() => { if (window.location.hash === `#${id}`) document.getElementById(id)?.scrollIntoView(); }, [id]);
   return null;
 }
 
+/** Sign out, since this page has no portal shell. */
 export function SignOutLink() {
   async function signOut() {
     await fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => undefined);
