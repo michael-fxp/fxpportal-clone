@@ -56,7 +56,7 @@ Progress is a new commit, a change in the list of changed files, new concrete wo
 
 **Brief:** the issue URL, the criteria URL, the expected files, the answers so far, `<branch>`, and these lines:
 
-> First: `git fetch origin main && git switch --no-track -c <branch> origin/main`. Push only with `git push origin HEAD:refs/heads/<branch>`. Never force-push. Do not set the version or a final migration number: the coordinator does that at landing. Prove each criterion with `verify`. Then run `pnpm run check`, push and open the PR. If you need a decision, end your turn with 4 options and 1 recommended.
+> First: `git fetch origin main && git switch --no-track -c <branch> origin/main`. Push only with `git push origin HEAD:refs/heads/<branch>`. Never force-push. Do not set the version or a final migration number: the coordinator does that at landing. Stay inside the issue: report other faults, do not fix them. Prove each criterion with `verify`. Then run `pnpm run check`, push and open the PR. If you need a decision, end your turn with 4 options and 1 recommended.
 
 Start it with `delegate_task`: `mode: "async"`, `isolation: "worktree"`, model `claude-opus-5-6`, effort `high`. Before the first one, `orchestrator_capabilities` gives the provider and option names.
 
