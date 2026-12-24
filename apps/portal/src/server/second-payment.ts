@@ -78,9 +78,13 @@ export async function overdueMailGuard(database: D1Database, plan: PlanRow, nowM
   return { sql: `(SELECT MAX(sent_at) ${reminders.sql}) IS ?`, binds: [...reminders.binds, read?.reminder ?? null] };
 }
 
-/** Issue #758: the player has a split's second payment to make now, so the screen after the approved video (and its YouTube link) is the payment step. */
-export async function secondPaymentWaiting(database: D1Database, accountId: string, nowMs = Date.now()): Promise<boolean> {
+/**
+ * Issue #758: the player has a split's second payment to make now, so the screen after the approved video (and its YouTube link) is the payment step: there is a date for it, or
+ * the video is approved (an older plan may still have no date; it is agreed with staff).
+ */
+export async function secondPaymentWaiting(database: D1Database, accountId: string): Promise<boolean> {
   const plan = await playerPlan(database, accountId), second = plan && await secondPayment(database, plan);
   if (!plan || !second || second.recordedAt || second.uploadedAt || scheduleOf(plan)) return false;
-  return !!(await secondNow(database, plan, second, { zone: playerZone(plan), nowMs })).dueOn;
+  const due = dueInput(plan);
+  return !!(secondDueOn(due) || due.videoApprovedOn);
 }

@@ -589,6 +589,8 @@ export function secondDueText(plan: SecondDueInput & { splitSecondMinor: number 
   const amount = money(plan.splitSecondMinor), due = secondDueOn(plan);
   if (plan.splitDueDate || (plan.followsVideo && due)) return `${amount} by ${dateText(due!)}`;
   if (plan.followsVideo) return `${amount} ${VIDEO_WHEN}`;
+  // Issue #758: the video is approved and no date was picked: the picker is gone by then, so staff agree the date.
+  if (plan.pickRequired && plan.videoApprovedOn) return `${amount} on a date our team agrees with you`;
   if (plan.pickRequired) return `${amount} ${pickWhen}`;
   if (plan.firstFundsOn) return `${amount} by ${dateText(addDays(plan.firstFundsOn, SPLIT_DAYS))}`;
   return `${amount} due 28 days after we receive your first payment`;
