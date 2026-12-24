@@ -395,6 +395,8 @@ export const offerExpired = (plan: Pick<PlanRow, "status" | "funds_received_at" 
 export const offerToday = (plan: Pick<PlanRow, "offer_zone">, zone: string, nowMs: number) => todayIn(plan.offer_zone ?? zone, nowMs);
 /** Issue #621: the player's time zone as the plan stores it (`offer_zone`: the country's zone, which staff may have corrected on the letter setup); the country's zone only while it is empty. */
 export const playerZone = (plan: Pick<PlanRow, "offer_zone" | "country">) => plan.offer_zone || countryZone(plan.country);
+/** Issue #758: a plain Split's second payment runs on one clock, the player's (the approval day already is theirs). A Custom plan's instalments keep the caller's zone. */
+export const secondZone = (plan: Pick<PlanRow, "offer_zone" | "country" | "payment_option" | "schedule_json">, otherwise: string) => (plan.payment_option === "split" && !scheduleOf(plan) ? playerZone(plan) : otherwise);
 export const dueOf = (plan: PlanRow, seq: number) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1,
   savingMinor: plan.saving_minor, paidInFull: !!plan.paid_in_full_at, schedule: scheduleOf(plan) }, seq);
 /**
@@ -1291,7 +1293,7 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
   const firstLeft = Math.max(due - judgedFirst, 0);
   // In Proof uploaded the block is only for the rest of the first payment (round 4, item 4).
   const amounts = split && plan.status !== "proof_uploaded" ? [firstLeft, ...(schedule ? schedule.slice(1).map(item => item.amountMinor) : [plan.split_second_minor!])] : [firstLeft];
-  const second = await secondPayment(database, plan), today = offerToday(plan, deps.zone, nowMs);
+  const second = await secondPayment(database, plan), today = offerToday(plan, deps.zone, nowMs), secondDay = todayIn(secondZone(plan, plan.offer_zone ?? deps.zone), nowMs);
   // Issue #758: a plain Split's card waits for the video, unless there is something to finish or money is asked for.
   const card = !!second && (await secondNow(database, plan, second, { zone: plan.offer_zone ?? deps.zone, nowMs })).card;
   // Issue #344, #594: the balances asked of the player ("<seq>:<recorded EUR total>"): a short payment over the tolerance has its email 28 sent at once, so its open task counts (and a task closed by the old Request balance).
@@ -1344,8 +1346,8 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
       balance: second.seq === second.of && second.canUpload ? euro(Math.max(second.amountMinor - second.recordedMinor, 0)) : null,
       stillDue: second.recordedMinor > 0 && !second.recordedAt && requested.has(`${second.seq}:${second.bookedMinor}`) ? euro(second.amountMinor - second.recordedMinor) : null, title: instalmentTitle(second),
-      overdue: secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today),
-      canRequestDate: !second.recordedAt && !schedule && !!second.dueOn && dateRequest?.status !== "open", dateRequest, dateMin: addDays(today, 1),
+      overdue: secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, secondDay),
+      canRequestDate: !second.recordedAt && !schedule && !!second.dueOn && dateRequest?.status !== "open", dateRequest, dateMin: addDays(secondDay, 1),
     } : null,
     // Issue #186: the picker shows only while the first proof can be sent on a plan that needs the pick.
     secondPick: pickApplies(plan) && status === "awaiting_payment" && !expired && !firstPending ? (() => {
@@ -1839,7 +1841,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second),
       split: !scheduleOf(plan), followsVideo: !!dueInput(plan).followsVideo, remindersOff: !!plan.second_reminders_off_at } : null,
     canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), offerExpired: offerExpired(plan, clock), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
-    secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, today), clubOutreachStartedAt: plan.club_outreach_started_at,
+    secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, todayIn(secondZone(plan, plan.offer_zone ?? clock.zone), clock.nowMs)), clubOutreachStartedAt: plan.club_outreach_started_at,
     onboardingOverdue: !!onboarding?.overdue, dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
     activationFailedAt: plan.activated_at ? null : plan.activation_failed_at,
     letterPriceMissing: (() => { if (plan.activated_at) return null; const missing = letterPriceProblem(letterPlan(plan)); return missing ? letterPriceAlert(missing) : null; })(), welcomeFailedAt: plan.welcome_sent_at ? null : plan.welcome_failed_at, welcomeSentAt: plan.welcome_sent_at,
@@ -2489,7 +2491,7 @@ async function setSecondDate(deps: FlowDeps, plan: PlanRow, body: Extract<PlanAc
   const database = deps.database, id = plan.submission_id, eventId = crypto.randomUUID(), { actor, at, claimed } = ctx;
   const second = await secondPayment(database, plan);
   if (!second || second.recordedAt || scheduleOf(plan)) return json({ error: "A date can be set only while a split's second payment is owed." }, 409);
-  const today = offerToday(plan, deps.zone, Date.parse(at)), outside = "Choose a date after today, within a year.";
+  const today = todayIn(secondZone(plan, deps.zone), Date.parse(at)), outside = "Choose a date after today, within a year.";
   if (body.date <= today || body.date > addDays(today, 365)) return json({ error: outside, fields: { date: outside } }, 400);
   const results = await database.batch([
     ctx.claimEvent(eventId, "second_date_set", { from: second.dueOn, dueOn: body.date, reason: body.reason, summary: `Second payment due ${playerDate(body.date)}. Reason: ${body.reason}` },
@@ -2543,7 +2545,7 @@ export async function requestDueDate(request: Request, deps: FlowDeps, user: Pla
       for (const issue of parsed.error.issues) { const key = issue.path.join("."); if (key && !(key in fields)) fields[key] = issue.message; }
       return json({ error: Object.values(fields)[0] ?? "Check the form and try again.", fields }, 400);
     }
-    const second = await secondPayment(deps.database, plan), nowMs = (deps.now ?? Date.now)(), today = offerToday(plan, deps.zone, nowMs);
+    const second = await secondPayment(deps.database, plan), nowMs = (deps.now ?? Date.now)(), today = todayIn(secondZone(plan, deps.zone), nowMs);
     if (!second || second.recordedAt || scheduleOf(plan) || !second.dueOn) return json({ error: "Your second payment date cannot be changed now." }, 409);
     const { date, reason } = parsed.data;
     if (date <= today || date > addDays(today, 365)) return json({ error: "Choose a date after today, within a year.", fields: { date: "Choose a date after today, within a year." } }, 400);

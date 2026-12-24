@@ -11,7 +11,7 @@ import type { FlagKind, PaymentScreenViewer, ReminderKind } from "@/lib/payment-
 import { isGuardianRole } from "@/lib/portal-context";
 import { SEND, fundsReviewers, ghlUnavailable, linkFlowContact, requestWhatsapp } from "./payment-flow-contact";
 import type { WhatsappCheck, WhatsappResult, WhatsappTemplate } from "./payment-flow-contact";
-import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, secondPayment, sendLogged, welcomeDelivery } from "./payment-flow";
+import { FLOW_STATUSES_SQL, HELD_LETTER_SQL, REOPEN_DELAY_MS, SEND_LEASE_MS, activatePlan, reopenOnRequest, dueInput, dueOf, hasSecondPayment, loadPlan, nextDueSql, nameOf, payerIsSeparate, record, recordedMinor, secondPayment, sendLogged, welcomeDelivery, secondZone } from "./payment-flow";
 import type { FlowDeps, PlanRow, WhatsappGiveUp } from "./payment-flow";
 import { sendFlagNotice } from "./flag-notice";
 import { processInvoices } from "./invoices";
@@ -246,7 +246,7 @@ const closesRow = (result: WhatsappResult) => result === "requested" || result =
  */
 async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountMinor: number, date: string, key: string, at: string, deadline: string) {
   const database = deps.database, separate = payerIsSeparate(plan), deadlineText = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
-  const sent = await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(deps.zone, (deps.now ?? Date.now)()), deadline: deadlineText, reference: plan.reference, program: packageLabel(plan.package) }), `reminder_${kind}`);
+  const sent = await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(kind.startsWith("second_") ? secondZone(plan, deps.zone) : deps.zone, (deps.now ?? Date.now)()), deadline: deadlineText, reference: plan.reference, program: packageLabel(plan.package) }), `reminder_${kind}`);
   if (sent) {
     const waKey = waKeyOf(kind, key, deadline);
     const fingerprint: Fingerprint = { waKey, payer: await payerHash(plan.payer_whatsapp), amountMinor, mode: modeOf(plan), deadline, date };
@@ -504,6 +504,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       if (!plan || !hasSecondPayment(plan)) continue;
       const second = await secondPayment(database, plan);
       if (!second) continue;
+      // Issue #758: a plain Split's days are the player's.
+      const today = todayIn(secondZone(plan, deps.zone), nowMs);
       const now = await secondNow(database, plan, second, { zone: deps.zone, nowMs }), due = now.dueOn;
       if (!due) { await secondTasks(deps, plan, second.seq, now.task, at); continue; }
       // A proof waiting to be recorded stops the reminders; a short recording does not (review item 2): the reminders ask for the amount still due.

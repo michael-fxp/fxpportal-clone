@@ -1,14 +1,14 @@
 import { secondDueOn, todayIn } from "@/lib/payment-plan";
 import { secondPaymentNow } from "@/lib/second-payment";
-import { dueInput, playerPlan, playerZone, scheduleOf, secondPayment } from "./payment-flow";
+import { dueInput, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
 import type { BusinessClock, PlanRow, SecondPayment } from "./payment-flow";
 
 /**
- * Issue #758: the stored facts of `secondPaymentNow` for one plan with a payment now payable (`secondPayment`), judged on the day it is in `clock.zone`.
+ * Issue #758: the stored facts of `secondPaymentNow` for one plan with a payment now payable (`secondPayment`), judged on the day it is on its clock (`secondZone`; `clock.zone` for a Custom plan).
  * The reminders already sent are read off the job's own keys, so a second run of the job reads what the first one sent.
  */
 export async function secondNow(database: D1Database, plan: PlanRow, second: SecondPayment, clock: BusinessClock) {
-  const today = todayIn(clock.zone, clock.nowMs), due = dueInput(plan);
+  const zone = secondZone(plan, clock.zone), today = todayIn(zone, clock.nowMs), due = dueInput(plan);
   const facts = await database.prepare(`SELECT
       EXISTS (SELECT 1 FROM player_videos v WHERE v.ghl_contact_id = s.ghl_contact_id AND (v.status = 'done' OR v.is_update = 1)) AS video_done,
       EXISTS (SELECT 1 FROM checkin_holds h WHERE h.account_id = s.player_account_id AND h.ended_at IS NULL AND h.starts_on <= ?2 AND h.ends_on >= ?2)
@@ -24,7 +24,7 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
     due, plain: plan.payment_option === "split" && !scheduleOf(plan), paid: !!second.recordedAt, partPaid: !second.recordedAt && second.recordedMinor > 0,
     proof: second.uploadedAt ? "waiting" as const : second.rejection ? "rejected" as const : "none" as const,
     videoDone: facts?.video_done === 1, dateSet: !!plan.second_date_set_at, remindersOff: !!plan.second_reminders_off_at, held: facts?.held === 1, today,
-    sent: { first: sent?.first ?? null, last: sent?.last ?? null, any: sent?.latest ? todayIn(clock.zone, Date.parse(sent.latest)) : null },
+    sent: { first: sent?.first ?? null, last: sent?.last ?? null, any: sent?.latest ? todayIn(zone, Date.parse(sent.latest)) : null },
   });
 }
 

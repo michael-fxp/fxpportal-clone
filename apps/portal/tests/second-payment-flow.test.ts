@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Mail } from "../src/lib/approval-notice";
 import { addDays } from "../src/lib/payment-plan";
-import { paymentScreen, planAction } from "../src/server/payment-flow";
+import { paymentScreen, planAction, planReview, requestDueDate } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { runPaymentJobs } from "../src/server/payment-flow-jobs";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { paymentTaskAction } from "../src/server/payment-tasks";
+import { requestLock } from "../src/server/opportunity-requests";
 import { secondPaymentWaiting } from "../src/server/second-payment";
 import { balanceView } from "../src/server/shortlist";
 import { decidePlayerVideo, seedVideoSql } from "../src/server/videos";
@@ -24,7 +25,7 @@ const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = () => undefined; console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
 const post = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 
-async function world(options: { newPlan?: boolean; agreedOn?: string; video?: "player_review" | "done" } = {}) {
+async function world(options: { newPlan?: boolean; agreedOn?: string; video?: "player_review" | "done"; pick?: boolean; zone?: string; offerZone?: string } = {}) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
   await database.batch([
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
@@ -35,10 +36,22 @@ async function world(options: { newPlan?: boolean; agreedOn?: string; video?: "p
   await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(at(START)).toISOString(), offerExpiresOn: "2026-11-25" }));
   if (options.newPlan) await database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_after_video) VALUES (?, 1)").bind(SUB).run();
   if (options.agreedOn) await database.prepare("UPDATE payment_plans SET split_due_date = ? WHERE submission_id = ?").bind(options.agreedOn, SUB).run();
+  if (options.pick) await database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_pick_required) VALUES (?, 1)").bind(SUB).run();
+  if (options.offerZone) await database.prepare("UPDATE payment_plans SET offer_zone = ? WHERE submission_id = ?").bind(options.offerZone, SUB).run();
   if (options.video) await database.exec(seedVideoSql({ statuses: [options.video], contactId: CONTACT, suffix: "v", playerName: "Pay Split", editorId: "ed" }).replaceAll("\n", " "));
-  let clock = at(START);
-  const flow: FlowDeps = { database, files: opened.files, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock };
+  let clock = at(START), mailDown = false;
+  const mailer = async (mail: Mail) => { if (mailDown) throw new Error("mail is down"); sent.push(mail); };
+  const flow: FlowDeps = { database, files: opened.files, mailer, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: options.zone ?? "UTC", now: () => clock };
   const setDay = (day: string) => { clock = at(day); };
+  const setClock = (iso: string) => { clock = Date.parse(iso); };
+  const setMailDown = (down: boolean) => { mailDown = down; };
+  const payerMails = () => sent.filter(mail => mail.to === "payer@example.test");
+  /** The subjects the payer got while `work` ran. */
+  const payerGot = async (work: () => Promise<unknown>) => {
+    const before = payerMails().length;
+    await work();
+    return payerMails().slice(before).map(mail => mail.subject);
+  };
   const jobs = () => quietly(() => runPaymentJobs(flow));
   /** Runs the job twice each day; answers the days a reminder email went to the payer. */
   const daily = async (from: string, to: string) => {
@@ -57,10 +70,15 @@ async function world(options: { newPlan?: boolean; agreedOn?: string; video?: "p
   const approve = () => quietly(() => decidePlayerVideo(database, CONTACT, ACTOR, { decision: "approve" }, new Date(clock).toISOString()));
   const act = (body: unknown, user = REVIEWER) => quietly(() => planAction(post(`/api/approvals/${SUB}/plan`, body), flow, user, SUB));
   const screen = async () => (await paymentScreen(flow, PLAYER))!;
+  const taskStates = async () => (await tasks()).map(task => [task.kind, task.status, task.outcome]);
+  const uploadProof = (id: string, when: string) => database.prepare("INSERT INTO plan_payments (id, submission_id, seq, uploaded_at, created_at) VALUES (?, ?, 2, ?, ?)").bind(id, SUB, when, when).run();
+  const askDate = (date: string) => quietly(() => requestDueDate(post("/api/player/payment/due-date", { date, reason: "I am paid on that day" }), flow, PLAYER));
+  const dateRequests = async () => (await database.prepare("SELECT id, status FROM due_date_requests WHERE submission_id = ? ORDER BY requested_at, rowid").bind(SUB).all<{ id: string; status: string }>()).results;
+  const events = async (kind: string) => (await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind = ? ORDER BY at, rowid").bind(SUB, kind).all<{ detail_json: string }>()).results.map(row => JSON.parse(row.detail_json) as Record<string, unknown>);
   const tasks = async () => (await database.prepare("SELECT id, kind, status, outcome FROM payment_tasks WHERE submission_id = ? ORDER BY created_at, rowid").bind(SUB).all<{ id: string; kind: string; status: string; outcome: string | null }>()).results;
   const extras = () => database.prepare("SELECT video_approved_at FROM payment_plan_extras WHERE submission_id = ?").bind(SUB).first<{ video_approved_at: string | null }>();
   const flagDetails = async () => (await database.prepare("SELECT details_json FROM admin_flags WHERE submission_id = ? AND kind = 'payment_28_days_overdue' AND resolved_at IS NULL").bind(SUB).first<{ details_json: string }>())?.details_json ?? null;
-  return { ...opened, database, flow, sent, setDay, jobs, daily, reminders, approve, act, screen, tasks, extras, flagDetails };
+  return { ...opened, database, flow, sent, setDay, setClock, setMailDown, payerGot, jobs, daily, reminders, approve, act, screen, tasks, taskStates, uploadProof, askDate, dateRequests, events, extras, flagDetails };
 }
 
 test("AC1, AC2, AC3: no card before the video; the approval sets the date 7 days later, shows the card with the upload and starts the reminders without a YouTube link", async () => {
@@ -189,4 +207,51 @@ test("AC6, AC10: a balance paid closes the staff task and ends the reminders; a 
     await other.jobs();
     assert.deepEqual((await other.tasks()).map(row => [row.status, row.outcome]), [["done", "handled"]]);
   } finally { await other.proxy.dispose(); }
+});
+
+/*
+ * The risk review of PR #770: eight ways a second message, a stale read or a task that outlived its reason got through.
+ */
+const OVERDUE_SUBJECT = /second payment is overdue$/, REMINDER_SUBJECT = /second FUTXPERFORM payment (is|was) due/, REJECTED_SUBJECT = /new proof of payment$/;
+
+/** The same database, but each reminder claim waits until `runs` runs have reached theirs, so all of them have read the history before any writes to it. `before` runs just ahead of a claim. */
+function atClaim(database: D1Database, runs: number, before?: () => Promise<unknown>): D1Database {
+  let arrived = 0, release = () => undefined as void;
+  const all = new Promise<void>(resolve => { release = resolve; }), timeout = () => new Promise<void>(resolve => setTimeout(resolve, 2_000).unref());
+  const gate = async () => { if (++arrived >= runs) release(); await Promise.race([all, timeout()]); await before?.(); };
+  return new Proxy(database, { get(target, property) {
+    if (property === "prepare") return (sql: string) => {
+      const statement = target.prepare(sql);
+      if (!sql.startsWith("INSERT INTO scheduled_sends(key, sent_at) SELECT")) return statement;
+      return { bind: (...args: unknown[]) => {
+        const bound = statement.bind(...args);
+        return String(args[0]).startsWith("reminder:second_") ? { run: async () => { await gate(); return bound.run(); } } : bound;
+      } };
+    };
+    const value = Reflect.get(target, property);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+
+test("a plain Split runs on the player's clock: approved late on 1 December in Los Angeles with a Manila business, everything counts Los Angeles days", async () => {
+  const s = await world({ newPlan: true, video: "player_review", zone: "Asia/Manila", offerZone: "America/Los_Angeles" });
+  try {
+    s.setClock("2026-12-02T07:50:00Z");
+    await s.approve();
+    assert.equal((await s.screen()).second?.dueText, "€1,250.00 due on 08/12/2026");
+    const run = async (iso: string) => { s.setClock(iso); return s.payerGot(() => s.jobs()); };
+    assert.deepEqual(await run("2026-12-03T16:00:00Z"), [], "3 December in Los Angeles: two days after the approval");
+    const third = await run("2026-12-04T16:00:00Z");
+    assert.equal(third.length, 1);
+    assert.match(third[0], /is due 08\/12\/2026$/);
+
+    /** 8 December, 09:00 in Los Angeles: the due day there, the 9th already in Manila. */
+    s.setClock("2026-12-08T17:00:00Z");
+    assert.equal((await s.screen()).second?.overdue, false);
+    assert.equal((await planReview(s.database, SUB, { id: "lore", reviewer: true }, { zone: "Asia/Manila", nowMs: Date.parse("2026-12-08T17:00:00Z") }))?.secondOverdue, false);
+    const lock = await quietly(() => requestLock({ database: s.database, zone: "Asia/Manila", now: () => Date.parse("2026-12-08T17:00:00Z") }, ACCOUNT));
+    assert.ok(!lock.reasons.some(item => item.reason === "payment_overdue"), "no request lock on the due day");
+    assert.ok(!(await run("2026-12-08T17:00:00Z")).some(subject => OVERDUE_SUBJECT.test(subject)));
+    assert.ok((await run("2026-12-09T16:00:00Z")).some(subject => OVERDUE_SUBJECT.test(subject)));
+  } finally { await s.proxy.dispose(); }
 });

@@ -1,8 +1,8 @@
-import { addDays, euro, secondDueOn } from "@/lib/payment-plan";
+import { addDays, euro, secondDueOn, todayIn } from "@/lib/payment-plan";
 import type { PlanActionBody } from "@/lib/payment-plan";
 import { deadlinePassed } from "@/lib/letter-fields";
 import { signatureOf } from "@/lib/airwallex-signature";
-import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, instalmentCovered, judgedOf, loadPlan, nameOf, offerToday, partsOf, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
+import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, instalmentCovered, judgedOf, loadPlan, nameOf, partsOf, readTolerance, runPlanAction, signedEuro, toleranceAccepts, secondZone } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { AirwallexConversion } from "./airwallex";
@@ -192,7 +192,7 @@ export function holdOf(plan: PlanRow, seq: number, zone: string, nowMs: number):
   if (seq === 1 && plan.status === "awaiting_payment" && deadlinePassed(plan, zone, nowMs)) return "expired_offer";
   if (seq >= 2) {
     const due = secondDueOn(dueInput(plan));
-    if (!due || offerToday(plan, zone, nowMs) < addDays(due, -7)) return "not_due";
+    if (!due || todayIn(secondZone(plan, plan.offer_zone ?? zone), nowMs) < addDays(due, -7)) return "not_due";
   }
   return null;
 }
