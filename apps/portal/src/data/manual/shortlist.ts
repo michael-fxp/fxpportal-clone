@@ -67,6 +67,15 @@ export const shortlistManual: Manual = {
       ],
     },
     {
+      title: "Admin: set the player's level",
+      lines: [
+        "On the Shortlist card, choose a level in Level. Click Save level. Only admins have this field.",
+        "The portal saves the level to GHL first, then in the portal, as Set level on Players does. If GHL refuses the change, nothing is saved.",
+        "Not set means no admin or GHL level is stored. If the closer's plan has a level, the card shows it as a hint. It is not saved until you choose a level.",
+        "Opportunity matching uses your level. Clubs and partners still see the level on the closer's plan.",
+      ],
+    },
+    {
       title: "Admin: edit the answers for a player",
       lines: [
         "On the Shortlist card, click Edit answers.",
