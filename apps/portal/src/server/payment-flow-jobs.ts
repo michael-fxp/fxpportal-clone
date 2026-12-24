@@ -1,5 +1,5 @@
 import { addDays, euro, longDate, packageLabel, secondDueOn, todayIn } from "@/lib/payment-plan";
-import { overdueMailGuard, secondNow } from "./second-payment";
+import { overdueMailGuard, secondNow, unsentKey } from "./second-payment";
 import type { SecondState } from "./second-payment";
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, secondPaymentOverdueMail } from "@/lib/payment-flow-mail";
@@ -250,9 +250,9 @@ async function remind(deps: FlowDeps, plan: PlanRow, kind: ReminderKind, amountM
   const database = deps.database, separate = payerIsSeparate(plan), deadlineText = kind.startsWith("second_") ? undefined : timedDeadlineDate(plan) ?? undefined;
   const sent = await sendLogged(deps, plan.submission_id, "payer", payerReminderMail({ to: plan.payer_email, kind, playerName: nameOf(plan), payer: separate, amount: euro(amountMinor), date, baseUrl: deps.baseUrl, today: todayIn(kind.startsWith("second_") ? secondZone(plan, deps.zone) : deps.zone, (deps.now ?? Date.now)()), deadline: deadlineText, reference: plan.reference, program: packageLabel(plan.package) }), `reminder_${kind}`);
   const second = kind.startsWith("second_");
+  // Issue #758: a claimed second-payment reminder counts as sent unless it is recorded here as not sent.
+  if (!sent && second) await claim(database, unsentKey(key), at);
   if (sent) {
-    // Issue #758: a delivered second-payment reminder is marked, so the 3-day series counts it and no other.
-    if (second) await database.prepare("UPDATE scheduled_sends SET completed_at = ? WHERE key = ?").bind(at, key).run();
     const waKey = waKeyOf(kind, key, deadline);
     const fingerprint: Fingerprint = { waKey, payer: await payerHash(plan.payer_whatsapp), amountMinor, mode: modeOf(plan), deadline, date };
     await record(deps, plan.submission_id, FINGERPRINT, fingerprint);

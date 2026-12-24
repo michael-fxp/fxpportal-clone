@@ -1,6 +1,6 @@
 import { secondDueOn, todayIn } from "@/lib/payment-plan";
 import { secondPaymentNow } from "@/lib/second-payment";
-import { SEND_LEASE_MS, dueInput, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
+import { dueInput, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
 import type { BusinessClock, PlanRow, SecondPayment } from "./payment-flow";
 import type { MailGuard } from "./mail-once";
 
@@ -8,21 +8,28 @@ import type { MailGuard } from "./mail-once";
  * Issue #758: the reminder keys are `reminder:second_7d:<id>:<due>`, `reminder:second_1d:<id>:<due>` and `reminder:second_3d:<id>:<due>:<day>`; their WhatsApp copies end `:wa`.
  */
 const reminderPrefixes = (submissionId: string) => ["7d", "1d", "3d"].map(kind => `reminder:second_${kind}:${submissionId}:`);
-/** The `scheduled_sends` rows whose key starts with one of the prefixes, WhatsApp copies aside. */
+/** The key that records that a claimed reminder did not go (its send failed or was skipped). Without it a claim counts as sent: a missed reminder is better than two (mail-once.ts). */
+export const unsentKey = (key: string) => `unsent:${key}`;
+/** The `scheduled_sends` rows whose key starts with one of the prefixes, WhatsApp copies and those that did not go aside. */
 const sendRows = (prefixes: string[]) => ({
-  sql: `FROM scheduled_sends WHERE (${prefixes.map(() => "(key >= ? AND key < ? || '~')").join(" OR ")}) AND key NOT LIKE '%:wa'`,
+  sql: `FROM scheduled_sends c WHERE (${prefixes.map(() => "(key >= ? AND key < ? || '~')").join(" OR ")}) AND key NOT LIKE '%:wa'
+    AND NOT EXISTS (SELECT 1 FROM scheduled_sends u WHERE u.key = 'unsent:' || c.key)`,
   binds: prefixes.flatMap(prefix => [prefix, prefix]),
 });
+/** The delivery events of the second-payment emails with these templates. */
+const deliveredSql = (templates: string[]) => `kind = 'email_sent' AND json_extract(detail_json, '$.template') IN (${templates.map(template => `'${template}'`).join(",")})`;
 
 /**
- * When the latest second-payment email to this plan's payer was claimed or asked for, as one SQL value: a reminder, email 8.2, the small-balance email of the second payment, or
- * the email about a rejected proof of it. A plain Split's payer gets one of these a day.
+ * When the latest second-payment email to this plan's payer was claimed, delivered or asked for, as one SQL value: a reminder, email 8.2, the small-balance email of the second
+ * payment, or the email about a rejected proof of it. A plain Split's payer gets one of these a day. Only reminders and 8.2 wait for that: the small-balance email and the
+ * rejected-proof email answer something the payer did that day, so they go at once and only hold back a later reminder that day.
  */
 function latestMessage(submissionId: string, options: { overdueEmail: boolean } = { overdueEmail: true }): MailGuard {
   const rows = sendRows([...reminderPrefixes(submissionId), ...(options.overdueEmail ? [`mail:8.2:${submissionId}:`] : []), `mail:28:${submissionId}:2:`]);
+  const delivered = deliveredSql(["reminder_second_7d", "reminder_second_1d", "reminder_second_3d", ...(options.overdueEmail ? ["second_payment_overdue"] : [])]);
   return {
     sql: `(SELECT MAX(at) FROM (SELECT sent_at AS at ${rows.sql}
-      UNION ALL SELECT at FROM plan_events WHERE submission_id = ? AND kind = 'proof_rejected' AND json_extract(detail_json, '$.seq') >= 2))`,
+      UNION ALL SELECT at FROM plan_events WHERE submission_id = ? AND (${delivered} OR (kind = 'proof_rejected' AND json_extract(detail_json, '$.seq') >= 2))))`,
     binds: [...rows.binds, submissionId],
   };
 }
@@ -37,8 +44,9 @@ const ALWAYS: MailGuard = { sql: "1", binds: [] };
 
 /**
  * Issue #758: the stored facts of `secondPaymentNow` for one plan with a payment now payable (`secondPayment`), judged on the day it is on its clock (`secondZone`; `clock.zone`
- * for a Custom plan). The reminders already sent are read off the job's own keys, so a second run of the job reads what the first one sent. The 3-day series counts the delivered
- * ones (`completed_at`) and one that another run is sending now; a failed or skipped one is not of the series, so a later day tries again.
+ * for a Custom plan). A hold alone is judged on the day in `clock.zone`, the business zone, whatever the player's clock. The reminders already sent are read off the job's own
+ * keys, so a second run of the job reads what the first one sent. Every claimed one counts unless it is recorded as not sent (`unsentKey`): that one is not of the series, so a
+ * later day tries again. The latest one counts on the day it was delivered, when that is later than the day of its claim.
  *
  * `asRead` is what a reminder's claim re-checks in its own statement, so nothing that happened after this read gets past it: no other second-payment email since (two runs either
  * side of midnight claim different keys), and no hold or pause agreed since. `seriesFrom` is the day of the first 3-day reminder of this due date (null before it): what a call
@@ -51,13 +59,16 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
       ${HELD_SQL} AS held
     FROM onboarding_submissions s WHERE s.id = ?`).bind(holdDay, holdDay, id).first<{ video_done: number; held: number }>();
   const latest = latestMessage(id), series = sendRows([`reminder:second_3d:${id}:${secondDueOn(due) ?? "none"}:`]);
-  const sent = await database.prepare(`SELECT MIN(substr(key, -10)) AS first, MAX(substr(key, -10)) AS last, ${latest.sql} AS latest ${series.sql} AND (completed_at IS NOT NULL OR sent_at > ?)`)
-    .bind(...latest.binds, ...series.binds, new Date(clock.nowMs - SEND_LEASE_MS).toISOString()).first<{ first: string | null; last: string | null; latest: string | null }>();
+  const sent = await database.prepare(`SELECT MIN(substr(key, -10)) AS first, MAX(substr(key, -10)) AS last, ${latest.sql} AS latest,
+      (SELECT MAX(at) FROM plan_events WHERE submission_id = ? AND ${deliveredSql(["reminder_second_3d"])}) AS delivered ${series.sql}`)
+    .bind(...latest.binds, id, ...series.binds).first<{ first: string | null; last: string | null; latest: string | null; delivered: string | null }>();
+  const dayOf = (at: string | null | undefined) => at ? todayIn(zone, Date.parse(at)) : null;
+  const delivered = dayOf(sent?.delivered), lastClaimed = sent?.last ?? null;
   const now = secondPaymentNow({
     due, plain, paid: !!second.recordedAt, partPaid: !second.recordedAt && second.recordedMinor > 0,
     proof: second.uploadedAt ? "waiting" as const : second.rejection ? "rejected" as const : "none" as const,
     videoDone: facts?.video_done === 1, dateSet: !!plan.second_date_set_at, remindersOff: !!plan.second_reminders_off_at, held: facts?.held === 1, today,
-    sent: { first: sent?.first ?? null, last: sent?.last ?? null, any: sent?.latest ? todayIn(zone, Date.parse(sent.latest)) : null },
+    sent: { first: sent?.first ?? null, last: lastClaimed && delivered && delivered > lastClaimed ? delivered : lastClaimed, any: dayOf(sent?.latest) },
   });
   const asRead: MailGuard = plain ? {
     sql: `${latest.sql} IS ? AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND NOT ${HELD_SQL})`,

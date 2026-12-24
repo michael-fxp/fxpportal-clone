@@ -26,7 +26,10 @@ export type SecondFacts = {
   remindersOff: boolean;
   /** An agreed hold or a paused player. */
   held: boolean;
-  /** `first` and `last`: the days the first and latest 3-day reminders for this due date were delivered. `any`: the day of the latest second-payment email of any kind, delivered or not. */
+  /**
+   * `first` and `last`: the days of the first and latest 3-day reminders for this due date (a claimed one counts unless it is recorded as not sent; `last` is the delivery day when
+   * later). `any`: the day of the latest second-payment email of any kind.
+   */
   sent: { first: string | null; last: string | null; any: string | null };
   /** The player's day (YYYY-MM-DD). */
   today: string;

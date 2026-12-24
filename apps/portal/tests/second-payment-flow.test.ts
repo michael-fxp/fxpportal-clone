@@ -481,3 +481,45 @@ for (const way of ["in the read", "in the claim"] as const) {
     } finally { await s.proxy.dispose(); }
   });
 }
+
+/** The same database, but a write whose SQL starts with `start` fails. */
+function failingWrite(database: D1Database, start: string): D1Database {
+  return new Proxy(database, { get(target, property) {
+    if (property === "prepare") return (sql: string) => sql.startsWith(start) ? { bind: () => ({ run: async () => { throw new Error("D1 write failed"); } }) } : target.prepare(sql);
+    const value = Reflect.get(target, property);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+
+/** One approved plan whose first reminder is claimed at 23:59 on 21 November and delivered at 00:00:01 on the 22nd; `database` answers as given from then on. */
+async function deliveredAfterMidnight(s: Awaited<ReturnType<typeof world>>, database = s.database) {
+  await s.approve();
+  const slow = async (mail: Mail) => { if (mail.to === "payer@example.test") s.setClock("2026-11-22T00:00:01Z"); await s.flow.mailer!(mail); };
+  s.setClock("2026-11-21T23:59:00Z");
+  assert.equal((await s.payerGot(() => quietly(() => runPaymentJobs({ ...s.flow, database, mailer: slow })))).length, 1);
+  return async (iso: string) => {
+    s.setClock(iso);
+    return (await s.payerGot(() => quietly(() => runPaymentJobs({ ...s.flow, database })))).filter(subject => REMINDER_SUBJECT.test(subject));
+  };
+}
+
+test("a delivered reminder is not sent again when the write after it fails, and the 3 days count from the delivery", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    const run = await deliveredAfterMidnight(s, failingWrite(s.database, "UPDATE scheduled_sends SET completed_at"));
+    assert.deepEqual(await run("2026-11-22T00:15:00Z"), []);
+    assert.deepEqual(await run("2026-11-24T10:00:00Z"), [], "two days after the delivery");
+    assert.equal((await run("2026-11-25T10:00:00Z")).length, 1);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a reminder delivered after midnight is that day's message: a new date the same day asks for nothing until the next", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    const run = await deliveredAfterMidnight(s);
+    s.setClock("2026-11-22T09:00:00Z");
+    assert.equal((await s.act({ action: "set_second_date", date: "2026-11-28", reason: "Agreed with the payer on the phone" })).status, 200);
+    assert.deepEqual(await run("2026-11-22T10:00:00Z"), []);
+    assert.equal((await run("2026-11-23T10:00:00Z")).length, 1);
+  } finally { await s.proxy.dispose(); }
+});
