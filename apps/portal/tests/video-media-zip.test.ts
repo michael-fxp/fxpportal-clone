@@ -7,6 +7,7 @@ import { hashPassword } from "../src/server/password";
 import { POST as submit } from "../src/app/api/player/video/route";
 import { POST as upload } from "../src/app/api/player/video/upload/route";
 import { GET as mediaZipRoute } from "../src/app/api/videos/[id]/media.zip/route";
+import { GET as mediaCheckRoute } from "../src/app/api/videos/[id]/media/route";
 import { MEDIA_ZIP_LINKS, linksText, mediaZipName } from "../src/server/video-media-zip";
 import { originalFileName } from "../src/server/video-files";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
@@ -78,6 +79,14 @@ async function uploaded(cookie: string, bytes: Uint8Array, type: string, name?: 
   return await response.json() as { id: string; url: string; kind: string };
 }
 const download = (cookie: string, id: string) => mediaZipRoute(request(`/api/videos/${id}/media.zip`, { cookie }), { params: Promise.resolve({ id }) });
+const check = (cookie: string, id: string) => mediaCheckRoute(request(`/api/videos/${id}/media`, { cookie }), { params: Promise.resolve({ id }) });
+/** The log lines of the refused downloads while `body` runs. */
+async function refusals(body: () => Promise<unknown>) {
+  const lines: Record<string, unknown>[] = [], warn = console.warn;
+  console.warn = (line: string) => { lines.push(JSON.parse(line)); };
+  try { await body(); } finally { console.warn = warn; }
+  return lines;
+}
 const archive = async (response: Response) => new Uint8Array(await response.arrayBuffer());
 const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
@@ -164,6 +173,8 @@ test("media.zip: only the assigned editor and an admin; another editor, a missin
     for (const cookie of [pia, olu]) assert.equal((await download(cookie, id)).status, 403, "a player is not staff");
     assert.equal((await download("", id)).status, 401, "signed out");
 
+    for (const [cookie, status] of [[carla, 200], [boss, 200], [dan, 404], [pia, 403], [olu, 403], ["", 401]] as const) assert.equal((await check(cookie, id)).status, status, "the check before the download has the same rule (issue #759)");
+
     // A held player (waiting for funds, no invoice details yet) answers as missing, even to the editor.
     const at = "2026-09-01T10:00:00.000Z";
     await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,flow_version) VALUES ('s-held',?,?,?,'held@example.test','c-held','{}','[]','awaiting_payment',2)").bind(at, at, at).run();
@@ -186,11 +197,53 @@ test("media.zip: a withdrawn file (issue #163) and one gone from the bucket are 
     await bucket().delete(`videos/c-pia/${third.id}`);
     const { entries } = readZip(await archive(await download(carla, id)));
     assert.deepEqual(entries.map(entry => entry.name), ["keep.png", "clip.mp4"], "withdrawn and missing files are not in the archive");
+    assert.deepEqual(await (await check(carla, id)).json(), { missing: ["withdrawn.png", "lost.png"] }, "and the check names them (issue #759)");
+    await database.prepare("UPDATE player_video_files SET file_name = NULL WHERE file_name = 'lost.png'").run();
+    assert.deepEqual(await (await check(carla, id)).json(), { missing: ["withdrawn.png", "Photo 3"] }, "a file with no name is named as its tile");
 
     await database.prepare("DELETE FROM player_video_files WHERE video_id = ?").bind(id).run();
     const empty = readZip(await archive(await download(carla, id)));
     assert.deepEqual(empty.entries, [], "no files: an empty but valid ZIP");
     await database.prepare("INSERT INTO player_video_files(id,video_id,kind,url,created_at) VALUES ('l1',?, 'clip','https://youtu.be/z','2026-11-02T00:00:00.000Z')").bind(id).run();
     assert.deepEqual(readZip(await archive(await download(carla, id))).entries.map(entry => entry.name), [MEDIA_ZIP_LINKS], "a link alone: only links.txt");
+  });
+});
+
+test("issue #759: a refused or failed download logs its status and reason, with no id, name or cookie; storage that cannot be read is a failure, not a missing file", async () => {
+  await run(async database => {
+    const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]), dan = await signedIn(database, "dan", "staff", ["highlight_editors"]), pia = await player(database, "pia");
+    const photo = await uploaded(pia, png(60), "image/png", "a.png"), clip = await uploaded(pia, mp4(60), "video/mp4", "b.mp4");
+    assert.equal((await submit(request("/api/player/video", { method: "POST", cookie: pia, body: {
+      photos: [photo.url, "https://example.com/p.jpg"], onScreenLabel: "", clipNote: "", clips: [{ url: clip.url, title: "", timestamps: "0:05 - 0:10 Goal", durationSeconds: 130 }],
+    } }))).status, 200);
+    const id = (await database.prepare("SELECT id FROM player_videos WHERE ghl_contact_id = 'c-pia'").first<{ id: string }>("id"))!;
+    await database.prepare("UPDATE player_videos SET assigned_editor_id = 'carla', status = 'editing' WHERE id = ?").bind(id).run();
+    const line = (step: string, status: number, reason: string) => ({ event: "video_download_refused", step, status, reason, dest: "none" });
+
+    assert.deepEqual(await refusals(async () => { await download("", id); await download(dan, id); await download(pia, id); await check("", id); }), [
+      line("file", 401, "no_session_cookie"), line("file", 404, "not_their_video"), line("file", 403, "no_editor_access"), line("check", 401, "no_session_cookie"),
+    ]);
+    await database.prepare("DELETE FROM session WHERE userId = 'dan'").run();
+    assert.deepEqual(await refusals(() => download(dan, id)), [line("file", 401, "session_ended")], "the browser sent a cookie, but its session is over");
+
+    const files = bucket(), global = globalThis as unknown as Record<symbol, { env: { PORTAL_FILES: unknown } }>;
+    global[CONTEXT].env.PORTAL_FILES = { head: async () => { throw new Error("storage is down"); } };
+    try {
+      assert.deepEqual(await refusals(async () => {
+        const answer = await check(carla, id);
+        assert.deepEqual([answer.status, await answer.json()], [500, { error: "The files could not be downloaded." }]);
+      }), [line("check", 500, "failed")]);
+    } finally { global[CONTEXT].env.PORTAL_FILES = files; }
+  });
+});
+
+test("issue #759: the ZIP answers the page's ticket with a cookie named after it, and only a ticket of the page's shape", async () => {
+  await run(async database => {
+    const boss = await signedIn(database, "boss", "admin"), at = "2026-09-01T10:00:00.000Z";
+    await database.prepare("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,on_screen_label,clip_note,created_at,updated_at) VALUES ('v-t','c-t','Tia','editing','','',?,?)").bind(at, at).run();
+    const cookieFor = async (ticket: string) => (await mediaZipRoute(request(`/api/videos/v-t/media.zip?ticket=${encodeURIComponent(ticket)}`, { cookie: boss }), { params: Promise.resolve({ id: "v-t" }) })).headers.get("set-cookie");
+    assert.equal(await cookieFor("0b7e1f5a-1111-4111-8111-111111111111"), "fxp_zip_0b7e1f5a-1111-4111-8111-111111111111=1; Path=/; Max-Age=60; SameSite=Strict");
+    for (const bad of ["", "short", "a=1; Domain=evil.example", "x".repeat(65)]) assert.equal(await cookieFor(bad), null, bad);
+    assert.equal((await download("", "v-t")).headers.get("set-cookie"), null, "a refusal never says the download started");
   });
 });
