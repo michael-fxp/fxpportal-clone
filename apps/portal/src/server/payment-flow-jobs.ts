@@ -291,16 +291,17 @@ async function secondOverdueEmail(deps: FlowDeps, plan: PlanRow, input: { seq: n
 }
 /**
  * Issue #758: the staff task the rule asks for, once per plan and instalment however often the job runs (a task staff closed is not made again). The call to the payer
- * extends an open 28-day overdue flag instead of adding a task next to it; the "agree a date" task closes once there is a video or a date.
+ * extends an open 28-day overdue flag instead of adding a task next to it; the "agree a date" task closes once there is a video or a date. `asRead` holds while the plan is
+ * still as the job read it: a task is made only then, so a run that overlaps a new date does not bring back the old date's task.
  */
-async function secondTasks(deps: FlowDeps, plan: PlanRow, seq: number, now: SecondState, at: string) {
+async function secondTasks(deps: FlowDeps, plan: PlanRow, seq: number, now: SecondState, at: string, asRead: Guard) {
   const database = deps.database, id = plan.submission_id, task = now.task;
   const close = (kind: string, outcome: string) => database.prepare("UPDATE payment_tasks SET status = 'done', outcome = ?, done_at = ? WHERE kind = ? AND submission_id = ? AND status = 'open'").bind(outcome, at, kind, id).run();
   /** At most one open task of a kind, and none when one was already made at or after `since`. */
   const open = async (kind: "second_date" | "call_payer", status: "open" | "done", since = "") => {
     const added = await database.prepare(`INSERT INTO payment_tasks(id, kind, submission_id, seq, due_minor, status, outcome, created_at, done_at) SELECT ?,?,?,?,?,?,?,?,?
-      WHERE NOT EXISTS (SELECT 1 FROM payment_tasks WHERE kind = ? AND submission_id = ? AND seq = ? AND (status = 'open' OR created_at >= ?))`)
-      .bind(crypto.randomUUID(), kind, id, seq, plan.next_due_minor ?? plan.split_second_minor, status, status === "done" ? "flagged" : null, at, status === "done" ? at : null, kind, id, seq, since).run();
+      WHERE NOT EXISTS (SELECT 1 FROM payment_tasks WHERE kind = ? AND submission_id = ? AND seq = ? AND (status = 'open' OR created_at >= ?)) AND ${asRead.sql}`)
+      .bind(crypto.randomUUID(), kind, id, seq, plan.next_due_minor ?? plan.split_second_minor, status, status === "done" ? "flagged" : null, at, status === "done" ? at : null, kind, id, seq, since, ...asRead.binds).run();
     if (added.meta.changes === 1) await record(deps, id, "payment_task_opened", { task: kind, seq });
   };
   // The date task stays until there is a date (or the balance is paid: the sweep in the job). One for the plan, and one more at the approval: a video with no date is a new reason.
@@ -567,7 +568,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         }
       }
       // Last, so a 28-day overdue flag raised just above takes the call to the payer with it.
-      await secondTasks(deps, plan, seq, now, at);
+      await secondTasks(deps, plan, seq, now, at, sameState(row.id, row.state));
     }
     // Issue #758: a balance paid by any route leaves nothing to follow up.
     await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'balance_paid', done_at = ? WHERE status = 'open' AND kind IN ('second_date', 'call_payer')

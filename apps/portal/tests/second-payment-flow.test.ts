@@ -551,3 +551,30 @@ test("reminders switched off between the job's read and the claim of email 8.2 s
     assert.deepEqual(s.sent.filter(mail => OVERDUE_SUBJECT.test(mail.subject)).map(mail => mail.to), []);
   } finally { await s.proxy.dispose(); }
 });
+
+/** The same database, but `before` runs just ahead of each write whose SQL starts with `start`. */
+function beforeWrite(database: D1Database, start: string, before: () => Promise<unknown>): D1Database {
+  return new Proxy(database, { get(target, property) {
+    if (property === "prepare") return (sql: string) => {
+      const statement = target.prepare(sql);
+      if (!sql.startsWith(start)) return statement;
+      return { bind: (...args: unknown[]) => { const bound = statement.bind(...args); return { run: async () => { await before(); return bound.run(); } }; } };
+    };
+    const value = Reflect.get(target, property);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+
+test("a new date saved while a job is about to ask for the call leaves no call task", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    await s.daily("2026-11-19", "2026-12-18");
+    s.setDay("2026-12-19");
+    let saved = 0;
+    const newDate = async () => { if (!saved) saved = (await s.act({ action: "set_second_date", date: "2027-01-10", reason: "Agreed with the payer on the phone" })).status; };
+    await quietly(() => runPaymentJobs({ ...s.flow, database: beforeWrite(s.database, "INSERT INTO payment_tasks", newDate) }));
+    assert.equal(saved, 200);
+    assert.deepEqual(await s.taskStates(), []);
+  } finally { await s.proxy.dispose(); }
+});
