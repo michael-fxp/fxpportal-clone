@@ -396,3 +396,21 @@ test("a date task staff closed before the approval is opened again by the approv
     assert.deepEqual(await s.taskStates(), [["second_date", "done", "handled"], ["second_date", "done", "handled"]]);
   } finally { await s.proxy.dispose(); }
 });
+
+test("Set date closes the player's open date request as replaced: it can no longer be approved or declined, and the player hears of the new date only", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    assert.equal((await s.askDate("2026-11-28")).status, 200);
+    const [request] = await s.dateRequests();
+    assert.equal((await s.act({ action: "set_second_date", date: "2026-12-20", reason: "Agreed with the payer on the phone" })).status, 200);
+    s.setDay("2026-12-05");
+    assert.equal((await s.act({ action: "approve_due_date", requestId: request.id })).status, 409);
+    assert.equal((await s.act({ action: "decline_due_date", requestId: request.id, reason: "Too late." })).status, 409);
+    const screen = await s.screen();
+    assert.equal(screen.second?.dueText, "€1,250.00 due on 20/12/2026");
+    assert.equal(screen.second?.dateRequest?.status, "replaced");
+    const notices = (await s.database.prepare("SELECT title FROM notifications WHERE account_id = ? AND kind = 'payment_due_date'").bind(ACCOUNT).all<{ title: string }>()).results;
+    assert.deepEqual(notices.map(row => row.title), ["Your second payment date is set"]);
+  } finally { await s.proxy.dispose(); }
+});

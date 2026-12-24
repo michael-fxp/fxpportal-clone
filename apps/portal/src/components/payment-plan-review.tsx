@@ -359,7 +359,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
               ...(review.dueDateRequest.currentOn ? [{ label: "Due date then", value: longDate(review.dueDateRequest.currentOn) }] : []),
               { label: "Reason", value: review.dueDateRequest.reason },
               { label: "Requested", value: when(review.dueDateRequest.requestedAt) },
-              { label: "Status", value: review.dueDateRequest.status === "open" ? "Waiting for a decision" : `${review.dueDateRequest.status === "approved" ? "Approved" : "Declined"} ${when(review.dueDateRequest.actedAt)}` },
+              { label: "Status", value: review.dueDateRequest.status === "open" ? "Waiting for a decision" : `${{ approved: "Approved", declined: "Declined", replaced: "Replaced by a new date" }[review.dueDateRequest.status]} ${when(review.dueDateRequest.actedAt)}` },
               ...(review.dueDateRequest.declineReason ? [{ label: "Declined", value: review.dueDateRequest.declineReason }] : []),
             ]} />
             {review.canActDueDate && <>

@@ -1162,10 +1162,10 @@ export type PaymentScreen = {
   planChanged: string | null;
 };
 /** Issue #186: a "Need a different date?" request as the player and the reviewer see it. */
-export type DueDateRequestView = { id: string; requestedOn: string; currentOn: string | null; reason: string; status: "open" | "approved" | "declined"; requestedAt: string; actedAt: string | null; declineReason: string | null };
-type DueDateRequestRow = { id: string; requested_on: string; current_on: string | null; reason: string; status: "open" | "approved" | "declined"; requested_at: string; acted_at: string | null; decline_reason: string | null };
-const dueRequestView = (row: DueDateRequestRow | null): DueDateRequestView | null => row ? { id: row.id, requestedOn: row.requested_on, currentOn: row.current_on, reason: row.reason, status: row.status, requestedAt: row.requested_at, actedAt: row.acted_at, declineReason: row.decline_reason } : null;
-const latestDueRequest = (database: D1Database, id: string) => database.prepare("SELECT id, requested_on, current_on, reason, status, requested_at, acted_at, decline_reason FROM due_date_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<DueDateRequestRow>();
+export type DueDateRequestView = { id: string; requestedOn: string; currentOn: string | null; reason: string; status: "open" | "approved" | "declined" | "replaced"; requestedAt: string; actedAt: string | null; declineReason: string | null };
+type DueDateRequestRow = { id: string; requested_on: string; current_on: string | null; reason: string; status: "open" | "approved" | "declined"; requested_at: string; acted_at: string | null; decline_reason: string | null; replaced_at: string | null };
+const dueRequestView = (row: DueDateRequestRow | null): DueDateRequestView | null => row ? { id: row.id, requestedOn: row.requested_on, currentOn: row.current_on, reason: row.reason, status: row.replaced_at ? "replaced" : row.status, requestedAt: row.requested_at, actedAt: row.acted_at, declineReason: row.decline_reason } : null;
+const latestDueRequest = (database: D1Database, id: string) => database.prepare("SELECT id, requested_on, current_on, reason, status, requested_at, acted_at, decline_reason, replaced_at FROM due_date_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<DueDateRequestRow>();
 
 /**
  * A payment can be recorded in parts (a short transfer, then the rest): the recorded rows of one payment (`seq`) add up, and at most one proof waits to be recorded
@@ -2500,6 +2500,9 @@ async function setSecondDate(deps: FlowDeps, plan: PlanRow, body: Extract<PlanAc
     database.prepare(`UPDATE payment_plans SET split_due_date = ?, second_reminder_7d_at = NULL, second_reminder_2d_at = NULL, second_reminder_due_at = NULL, overdue_flag_at = NULL, overdue_cleared_at = NULL,
         updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(body.date, at, id, eventId),
     dateSetStatement(database, id, at, claimed, eventId),
+    // The player's open request is answered by this date: closed as replaced, so it cannot be approved over it. The notice below is the only one.
+    database.prepare(`UPDATE due_date_requests SET status = 'declined', replaced_at = ?, acted_by = ?, acted_at = ? WHERE submission_id = ? AND status = 'open' AND ${claimed}`)
+      .bind(at, actor, at, id, eventId),
     database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'instalment_due_set',?,? WHERE ${claimed}`)
       .bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ seq: 2, of: 2, amount: euro(second.amountMinor), dueOn: body.date, source: "staff_set" }), eventId),
     database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = 'system' WHERE submission_id = ? AND resolved_at IS NULL AND kind IN ('second_payment_overdue', 'payment_28_days_overdue')
