@@ -64,9 +64,10 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 const UNPAID = "('awaiting_payment', 'card_requested', 'card_link_sent')";
 /**
  * Issue #344 (PR B): money from Airwallex that is waiting for a person (an open deposit task) or for its conversion stops the payer's reminders, flags and offer-ended handling,
- * as a proof upload does. A short payment already recorded keeps its reminders, as for a short payment recorded by hand.
+ * as a proof upload does. A short payment already recorded keeps its reminders, as for a short payment recorded by hand. Home reads it too, so it never asks for money that has
+ * arrived (issue #762).
  */
-const depositWaitingSql = (alias: string) => `NOT EXISTS (SELECT 1 FROM payment_tasks t WHERE t.submission_id = ${alias}.id AND t.status = 'open' AND t.deposit_id IS NOT NULL)
+export const depositWaitingSql = (alias: string) => `NOT EXISTS (SELECT 1 FROM payment_tasks t WHERE t.submission_id = ${alias}.id AND t.status = 'open' AND t.deposit_id IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM airwallex_deposits d WHERE d.submission_id = ${alias}.id AND d.state IN ('received', 'converting'))`;
 const log = (event: string) => console.error(JSON.stringify({ event }));
 

@@ -115,6 +115,21 @@ export const onboardingManual: Manual = {
       ],
     },
     {
+      // Issue #762: "Pay the rest now" on Home, and the one early deposit the portal accepts by itself.
+      title: "Pay the rest early (new payment flow)",
+      lines: [
+        "A player with a split or Custom plan who still owes money sees a payment card on Home. A parent of the player sees it too.",
+        "The player clicks Pay the rest now. The payment step opens with the bank details and the proof upload.",
+        "On a Custom plan with more than one instalment to pay, the button gives the number of the next instalment.",
+        "While a proof or a bank deposit waits for a check, Home says so and shows no button.",
+        "The plan review shows that the player chose to pay early, and when. Opening a page does not record a choice. Only the button does.",
+        "A click 7 days or less before the due date, or after it, records no choice. The normal deposit rules apply then.",
+        "The portal can accept an early bank deposit by itself. First, the player must have clicked the button.",
+        "The deposit must have one payment reference. The currency and the amount must be the same as on the payment screen.",
+        "All other early deposits go to a payment task. A person then checks the deposit.",
+      ],
+    },
+    {
       // Issue #686: the closer's Billing details, the address the invoice details screen fills first, and the short summary.
       title: "Billing details and the invoice details screen (new payment flow)",
       lines: [

@@ -350,6 +350,7 @@ type PlanRow = {
   // Issue #334: the pre-call letter fields (plan_letter_answers; NULL without a row).
   la_countries_tried: string | null; la_call_answer: string | null;
 };
+// D1 returns at most 100 columns and this SELECT has them all: read a new plan fact on its own (as `payEarlyChosenAt` does).
 const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.player_email, s.answers_json, s.player_account_id, s.submitted_by_user_id, s.version, p.public_code, p.reference, p.package, p.windows,
   p.payment_option, p.bt_price_minor, p.standard_price_minor, p.saving_minor, p.split_first_minor, p.split_second_minor, p.split_due_date, p.split_custom, p.offer_expires_on, p.country, p.settlement_currency,
   p.payer_name, p.payer_email, p.payer_whatsapp, p.split_approved_at, p.split_declined_at, p.split_decline_reason, p.activated_at, p.letter_sent_at, p.invite_sent_at, p.terms_accepted_at, p.terms_version, x.terms_accepted_by,
@@ -1132,7 +1133,7 @@ export type PaymentScreen = {
   /** Issue #180: the Terms of Service page the final tick links to. Issue #364: no WhatsApp link for player screens. Issue #428: no Revolut tag. */
   termsPath: string;
   /** Phase 3: the second split payment at Funds received (upload from this screen), null otherwise. */
-  second: { amount: string; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null; stillDue: string | null;
+  second: { amount: string; dueOn: string | null; dueText: string; banks: BankBlock[]; canUpload: boolean; uploaded: boolean; recorded: boolean; rejection: string | null; stillDue: string | null;
     /** Issue #174: "Second payment", or "Instalment 3 of 4" in a Custom plan. */ title: string;
     /**
      * Issue #363 (R2 §5.2, split to full after the first payment): the rest of the plan, payable now with the same reference and bank details ("Pay your balance now"), while
@@ -1219,7 +1220,7 @@ export const instalmentCovered = (rows: readonly (Pick<PaymentPart, "seq" | "rej
 export const graceMinor = (tolerance: number, judged: number, recorded: number) => tolerance + judged - recorded;
 
 /** The SQL of a payment's recorded total, for conditional writes. Binds: the submission id. */
-const recordedSql = (seq: number | string, cardOnly = false) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NOT NULL${cardOnly ? " AND method = 'card'" : ""})`;
+export const recordedSql = (seq: number | string, cardOnly = false) => `(SELECT COALESCE(SUM(amount_minor), 0) FROM plan_payments WHERE submission_id = ? AND seq = ${seq} AND rejected_at IS NULL AND recorded_at IS NOT NULL${cardOnly ? " AND method = 'card'" : ""})`;
 
 /**
  * Issue #174: a Custom plan's next instalment opens once instalment `seq` is recorded in full (in the same batch, after the claim `eventId`): next_seq, its amount and its due
@@ -1342,7 +1343,7 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
     },
     termsPath: TERMS_PATH,
     second: second && card ? {
-      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate, euro, PICK_WHEN),
+      amount: euro(second.amountMinor), dueOn: second.dueOn, dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate, euro, PICK_WHEN),
       banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed, country: plan.country }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
       balance: second.seq === second.of && second.canUpload ? euro(Math.max(second.amountMinor - second.recordedMinor, 0)) : null,
@@ -1399,6 +1400,15 @@ export type SecondPayment = { amountMinor: number; dueOn: string | null; uploade
   /** Issue #174: the instalment now payable (2 for a plain split; 2 to 12 for a Custom plan) and how many there are. */ seq: number; of: number };
 /** Issue #178: a split paid in full ("I paid in full", `paid_in_full_at`) has no second payment either. */
 export const hasSecondPayment = (plan: Pick<PlanRow, "payment_option" | "paid_in_full_card" | "paid_in_full_at" | "split_second_minor">) => plan.payment_option === "split" && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at && (plan.split_second_minor ?? 0) > 0;
+/**
+ * Issue #762: when the player chose to pay the instalment now payable early, or null. The mark names an instalment and its amount due, so one made before the plan changed, or for
+ * an earlier instalment of a Custom plan, no longer counts.
+ */
+export async function payEarlyChosenAt(database: D1Database, plan: Pick<PlanRow, "submission_id" | "next_seq" | "next_due_minor" | "split_second_minor">): Promise<string | null> {
+  const row = await database.prepare("SELECT pay_early_at AS at FROM payment_plan_extras WHERE submission_id = ? AND pay_early_seq = ? AND pay_early_due_minor = ?")
+    .bind(plan.submission_id, plan.next_seq, plan.next_due_minor ?? plan.split_second_minor).first<{ at: string | null }>();
+  return row?.at ?? null;
+}
 export async function secondPayment(database: D1Database, plan: PlanRow): Promise<SecondPayment | null> {
   if (plan.status !== "funds_received" || !hasSecondPayment(plan)) return null;
   const seq = plan.next_seq ?? 2, schedule = scheduleOf(plan);
@@ -1678,7 +1688,8 @@ export type PlanReview = {
   paidInFull: boolean;
   /** Phase 3: the second split payment once the first funds are in (null otherwise), with the overdue flag (item 10). */
   second: { amount: string; dueOn: string | null; recorded: boolean; stillDue: string | null; overdueAt: string | null; overdueClearedAt: string | null; /** Issue #174 */ seq: number; title: string;
-    /** Issue #758: a split (not a Custom plan), which alone takes Set date and the reminders switch; its date follows the video; its reminders are off. */ split: boolean; followsVideo: boolean; remindersOff: boolean } | null;
+    /** Issue #758: a split (not a Custom plan), which alone takes Set date and the reminders switch; its date follows the video; its reminders are off. */ split: boolean; followsVideo: boolean; remindersOff: boolean;
+    /** Issue #762: when the player chose to pay the instalment now payable early, or null. */ paidEarlyChosenAt: string | null } | null;
   /** Phase 3 (item 6): the closer or an admin can set a new expiry date while the offer is unpaid. */
   canSetExpiry: boolean;
   /** Issue #656: the offer's deadline has passed while it is unpaid (the player cannot pay or upload a proof). The one fact the review's next action needs to ask for a new expiry date. */
@@ -1840,7 +1851,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     canIssueCardLink: viewer.reviewer && plan.status === "awaiting_payment" && nothingPaid && !openLink && !(card && !card.closed_at), 
     second: second ? { amount: euro(second.amountMinor), dueOn: second.dueOn, recorded: !!second.recordedAt, stillDue: second.recordedMinor > 0 && !second.recordedAt ? euro(second.amountMinor - second.recordedMinor) : null,
       overdueAt: flags?.overdue_flag_at ?? null, overdueClearedAt: flags?.overdue_cleared_at ?? null, seq: second.seq, title: instalmentTitle(second),
-      split: !scheduleOf(plan), followsVideo: !!dueInput(plan).followsVideo, remindersOff: !!plan.second_reminders_off_at } : null,
+      split: !scheduleOf(plan), followsVideo: !!dueInput(plan).followsVideo, remindersOff: !!plan.second_reminders_off_at, paidEarlyChosenAt: await payEarlyChosenAt(database, plan) } : null,
     canSetExpiry: (PAYMENT_ONLY as readonly string[]).includes(plan.status), offerExpired: offerExpired(plan, clock), reopenRequestedAt: plan.reopen_requested_at, reopenedAt: plan.reopened_at,
     secondOverdue: secondPaymentOverdue({ second: second ? { dueOn: second.dueOn, recorded: !!second.recordedAt } : null }, todayIn(secondZone(plan, plan.offer_zone ?? clock.zone), clock.nowMs)), clubOutreachStartedAt: plan.club_outreach_started_at,
     onboardingOverdue: !!onboarding?.overdue, dueDateRequest, canActDueDate: viewer.reviewer && dueDateRequest?.status === "open" && !!second && !second.recordedAt,
