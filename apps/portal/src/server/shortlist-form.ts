@@ -290,22 +290,25 @@ export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVi
     eventStatement(database, who, at, "submitted", detail, all(neverSubmitted(who.contactId), guard)),
     eventStatement(database, who, at, "edited", detail, all(submittedBefore(who.contactId), guard)),
   ];
+  // The form's row changes what `sameVersion` reads, so every write under the guard comes before it; the draft goes only when that row is this save's.
+  const guarded = [...decide, ...(link?.statements ?? [])];
   const results = await database.batch([
-    ...decide,
+    ...guarded,
     database.prepare(`INSERT INTO shortlist_forms (contact_id, account_id, answers_json, submitted_at, grandfathered_at, updated_at, updated_by) SELECT ?, ?, ?, ?, NULL, ?, ? WHERE ${guard.sql}
       ON CONFLICT(contact_id) DO UPDATE SET answers_json = excluded.answers_json, submitted_at = COALESCE(shortlist_forms.submitted_at, excluded.submitted_at),
       updated_at = excluded.updated_at, updated_by = excluded.updated_by WHERE shortlist_forms.account_id = excluded.account_id RETURNING submitted_at`)
       .bind(who.contactId, who.accountId, JSON.stringify(answers), at, at, who.actorId, ...guard.values),
-    ...(link?.statements ?? []),
-    database.prepare(`DELETE FROM shortlist_drafts WHERE contact_id = ? AND account_id = ? AND ${guard.sql}`).bind(who.contactId, who.accountId, ...guard.values),
+    database.prepare(`DELETE FROM shortlist_drafts WHERE contact_id = ? AND account_id = ? AND ${mine.sql} AND ${sameVideo.sql}
+      AND EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = ? AND f.account_id = ? AND f.updated_at = ? AND f.updated_by = ?)`)
+      .bind(who.contactId, who.accountId, ...mine.values, ...sameVideo.values, who.contactId, who.accountId, at, who.actorId),
     database.prepare(`SELECT ${mine.sql} AS mine, ${sameVideo.sql} AS same, ${current?.sql ?? "1"} AS current`).bind(...mine.values, ...sameVideo.values, ...(current?.values ?? [])),
   ]);
-  const row = (results[decide.length].results as { submitted_at: string | null }[])[0];
+  const row = (results[guarded.length].results as { submitted_at: string | null }[])[0];
   if (!row) {
     const now = (results.at(-1)?.results as { mine: number; same: number; current: number }[])[0];
     return !now?.mine ? { ok: false, status: 404, error: NOT_THIS_ACCOUNT } : !now.same ? { ok: false, status: 409, error: VIDEO_CHANGED } : { ok: false, status: 409, error: PLAYER_CHANGED };
   }
-  const youtubeSynced = !!link && !!results[decide.length + 1 + link.upsert].meta.changes;
+  const youtubeSynced = !!link && !!results[decide.length + link.upsert].meta.changes;
   return { ok: true, submittedAt: row.submitted_at ?? at, kind: who.admin ? "admin_edited" : results[1].meta.changes ? "submitted" : "edited", youtubeSynced };
 }
 
@@ -314,7 +317,7 @@ export type DraftSave = { ok: true } | { ok: false; status: 404 | 409; error: st
 /**
  * Issue #769: one automatic save, in one batch. The write itself decides, never a read before it: the contact is still this account's, the account is not anonymised, the form
  * was never submitted (so a late save cannot change a submitted answer) and the video the player sees is still `video` (else 409). The draft keeps each browser tab's last
- `seq` (`writers`), so a late request of any tab changes nothing. `writer` is [a-z0-9]{1,64} (the route checks it). Nothing is checked as a submit, and no event or notice is written.
+ * `seq` (`writers`), so a late request of any tab changes nothing. `writer` is [a-z0-9]{1,64} (the route checks it). Nothing is checked as a submit, and no event or notice is written.
  */
 export async function saveShortlistDraft(deps: Deps, who: Pick<SaveWho, "contactId" | "accountId" | "actorId">, video: ShownVideo | null,
   input: { answers: unknown; writer: string; seq: number }): Promise<DraftSave> {

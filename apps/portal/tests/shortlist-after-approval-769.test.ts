@@ -395,6 +395,20 @@ test("a staff edit opened before the player's newer draft or save cannot overwri
   } finally { await s.proxy.dispose(); }
 });
 
+test("a staff save on the player's draft writes all of it: the form, the video's link and the end of the draft, so staff can edit again", async () => {
+  const s = await world();
+  try {
+    assert.equal((await s.type(VALID)).status, 200);
+    const saved = await s.admin(VALID);
+    assert.deepEqual([saved.status, ((await saved.json()) as { youtubeSynced: boolean }).youtubeSynced], [200, true]);
+    assert.equal(await contactYoutube(s.database, CONTACT), LINK);
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_drafts"), 0);
+    s.tick(60_000);
+    assert.equal((await s.admin({ ...VALID, videoHighlight: OLD_LINK })).status, 200, "a second edit saves");
+    assert.equal(await contactYoutube(s.database, CONTACT), OLD_LINK);
+  } finally { await s.proxy.dispose(); }
+});
+
 test("a page opened before the release (no key) cannot save, for the player or an admin: 409 and nothing written", async () => {
   const s = await world();
   try {
