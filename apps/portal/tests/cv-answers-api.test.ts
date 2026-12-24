@@ -13,7 +13,7 @@ import { GET as publicPhoto } from "../src/app/cv-photos/[file]/route";
 import { GET as videoCard, POST as videoSubmit } from "../src/app/api/player/video/route";
 import { POST as videoUpload } from "../src/app/api/player/video/upload/route";
 import { createAccountAuth } from "../src/server/account-auth";
-import { cvPdfRef, readCvReview } from "../src/server/cv";
+import { cvSummary, cvPdfRef, readCvReview } from "../src/server/cv";
 import { fundsReceivedCvNotice } from "../src/server/cv-answers";
 import { readGeneratorLink } from "../src/server/cv-generator-link";
 import { anonymisePlayer } from "../src/server/privacy";
@@ -342,6 +342,24 @@ test("notifications: a held player cannot send a CV; issue #366: with the invoic
     await fundsReceivedCvNotice(database, "s-paid", new Date().toISOString()).run();
     assert.equal((await notices(database)).length, 2, "a retry is ignored");
     assert.ok(files);
+  });
+});
+
+test("issue #727: a player who registers again on the GHL contact of an anonymised player takes the CV record over with their first save, so it no longer reads as removed", async () => {
+  await withPortal(async ({ database }) => {
+    const at = "2026-09-01T09:00:00.000Z";
+    await signedIn(database, "old", "player");
+    for (const [id, status, revision] of [["ann", "form_sent", 3], ["bea", "own_failed", 0]] as const) {
+      const cookie = await player(database, id), contact = `c-${id}`;
+      // What Anonymise leaves of the first account's CV.
+      await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,'old','Deleted player','own',?,NULL,NULL,?,?)").bind(contact, status, at, at).run();
+      if (revision) await database.prepare("INSERT INTO player_cv_answers(contact_id,answers,revision,portal_flow,updated_at) VALUES (?,'{}',?,1,?)").bind(contact, revision, at).run();
+      assert.equal((await cvSummary(database, contact))?.removed, true, status);
+      assert.equal((await edit(cookie, answers => ({ ...answers, position: "CB" }))).status, 200, status);
+      const summary = await cvSummary(database, contact);
+      assert.deepEqual([summary?.status, summary?.hasFile, summary?.removed], ["form_sent", false, undefined], status);
+      assert.deepEqual(await database.prepare("SELECT player_name, player_account_id FROM player_cvs WHERE contact_id = ?").bind(contact).first(), { player_name: `Player ${id}`, player_account_id: id }, "their name, and their account gets the CV notices");
+    }
   });
 });
 

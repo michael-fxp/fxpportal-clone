@@ -6,12 +6,12 @@ import { cvApprovedMail, cvFailedMail, cvReadyMail, cvUpdatedMail } from "@/lib/
 import { CV_LINK_AFTER_LABEL, CV_LINK_AUDIT_ACTION, CV_LINK_NOT_SWITCHED_ACTION } from "@/lib/cv-link-switch";
 import type { CvLinkAfterReason, CvLinkHistoryEntry } from "@/lib/cv-link-switch";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
+import { ANONYMISED_NAME } from "@/lib/privacy";
 import { cleanFileName } from "@/lib/receipt";
 import { cvDeletable, cvFileIdOf } from "@/lib/withdrawals";
 import type { AppEnvironment } from "@/lib/version";
 import { readCvAnswers } from "@/lib/cv-answers";
 import { cvPrefillFor } from "./cv-prefill";
-import { accountKeptSql, isRemovedCv, removedCvSql, startCleanStatements } from "./cv-removed";
 import { CV_REPLACED_NOTE, CV_UPDATE_NOT_APPROVED, CV_UPDATE_NOT_OPEN, cvUpdateDeclineSchema } from "@/lib/live-self-service";
 import type { CvUpdateRequest } from "@/lib/live-self-service";
 import { HEIGHT_CHECK_REQUIRED, HEIGHT_CHECK_REQUIRED_UPLOAD, cvHeightFlag, heightCheckLine } from "@/lib/height-flag";
@@ -54,13 +54,6 @@ const flowGuard = (contactId: string, flow: CvFlow): NonNullable<Move["guard"]> 
 
 export const readCv = (database: D1Database, contactId: string) => database.prepare("SELECT * FROM player_cvs WHERE contact_id = ?").bind(contactId).first<CvRow>();
 
-/** Issue #727: the CV as its player and every write see it: a removed one (anonymised player) is no CV. */
-export const readOpenCv = async (database: D1Database, contactId: string) => {
-  const row = await readCv(database, contactId);
-  return row && !isRemovedCv(row) ? row : null;
-};
-const REMOVED = "This CV was removed when the player was anonymised.";
-
 /** SQL for an approved CV's version (issue #87): the number of approvals, at least 1. `contact` is the SQL expression of the contact id. */
 export const cvVersionSql = (contact: string) => `max(1, (SELECT COUNT(*) FROM player_cv_events ve WHERE ve.contact_id = ${contact} AND ve.to_status = 'approved'))`;
 
@@ -102,15 +95,10 @@ export async function cvSummary(database: D1Database, contactId: string): Promis
   const portal = await portalFlow(database, contactId), ref = row.status === "ready_for_player" && row.file_key ? await cvPdfRef(row.file_key) : undefined;
   // Issue #163: the file's ID of an own CV the player may still delete, which the delete request sends back.
   const fileId = cvDeletable({ status: row.status, source: row.source }) ? cvFileIdOf(row.file_key) : undefined;
-  const removed = isRemovedCv(row);
+  // Issue #727: anonymise keeps `status`. A missing file alone does not mean removed: a CV sent from the portal form has no file either.
+  const removed = row.player_name === ANONYMISED_NAME && !row.file_key;
   return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url, ...(version ? { version } : {}), ...(portal ? { portalFlow: true } : {}), ...(ref ? { pdfRef: ref } : {}), ...(fileId ? { fileId } : {}), ...(revisionBy ? { revisionBy } : {}), ...(removed ? { removed } : {}) };
 }
-
-/** The same for the player's own pages and score (issue #727): a removed CV is none, so a player who registers again is asked for theirs. */
-export const ownCvSummary = async (database: D1Database, contactId: string) => {
-  const cv = await cvSummary(database, contactId);
-  return cv?.removed ? null : cv;
-};
 
 /** The CV form's address for this environment, or "" when unset or not allowed. Never throws: a setting that cannot be read counts as unset. */
 export async function cvFormUrl(): Promise<string> {
@@ -123,28 +111,24 @@ export async function cvFormUrl(): Promise<string> {
  */
 type Move = { contactId: string; actorId: string; from: CvStatus; to: CvStoredStatus; note?: string | null; heightCheck?: string | null; at?: string; fields?: Partial<Pick<CvRow, "source" | "file_key" | "file_name" | "review_url" | "approved_at">>; create?: { accountId: string; name: string; source: CvSource }; guard?: { sql: string; values: unknown[] }; after?: (at: string) => D1PreparedStatement[] };
 
-/**
- * One move, or false when the status was no longer `from`. The first move makes the row, so the event's condition is then "no row yet".
- * Issue #727: false too on a removed CV, or when the account a first move is for was anonymised, both read inside the batch. A first move of another account clears the removed CV before it.
- */
+/** One move, or false when the status was no longer `from`. The first move makes the row, so the event's condition is then "no row yet". */
 async function applyMove(database: D1Database, move: Move): Promise<boolean> {
   const { contactId, actorId, from, to, fields = {} } = move, at = move.at ?? new Date().toISOString();
   const event = "INSERT INTO player_cv_events(contact_id,actor_account_id,from_status,to_status,note,height_check,created_at) SELECT ?,?,?,?,?,?,?";
   const values = [contactId, actorId, from, to, move.note ?? null, move.heightCheck ?? null, at];
   const guard = move.guard ? ` AND ${move.guard.sql}` : "", guardValues = move.guard?.values ?? [];
-  const clean = from === "not_started" ? startCleanStatements(database, contactId, move.create!.accountId) : [], open = `NOT ${removedCvSql("player_cvs")}`;
-  const results = await database.batch([...clean, ...(from === "not_started"
+  const results = await database.batch([...(from === "not_started"
     ? [
-      database.prepare(`${event} WHERE NOT EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?) AND ${accountKeptSql("?")}`).bind(...values, contactId, move.create!.accountId),
-      database.prepare(`INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,approved_at,created_at,updated_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE ${accountKeptSql("?")} ON CONFLICT(contact_id) DO NOTHING`)
-        .bind(contactId, move.create!.accountId, move.create!.name, move.create!.source, to, fields.file_key ?? null, fields.file_name ?? null, fields.approved_at ?? null, at, at, move.create!.accountId),
+      database.prepare(`${event} WHERE NOT EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ?)`).bind(...values, contactId),
+      database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,approved_at,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(contact_id) DO NOTHING")
+        .bind(contactId, move.create!.accountId, move.create!.name, move.create!.source, to, fields.file_key ?? null, fields.file_name ?? null, fields.approved_at ?? null, at, at),
     ]
     : [
-      database.prepare(`${event} WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ? AND ${open}${guard})`).bind(...values, contactId, from, ...guardValues),
-      database.prepare(`UPDATE player_cvs SET status = ?, updated_at = ?${Object.keys(fields).map(name => `, ${name} = ?`).join("")} WHERE contact_id = ? AND status = ? AND ${open}${guard}`)
+      database.prepare(`${event} WHERE EXISTS (SELECT 1 FROM player_cvs WHERE contact_id = ? AND status = ?${guard})`).bind(...values, contactId, from, ...guardValues),
+      database.prepare(`UPDATE player_cvs SET status = ?, updated_at = ?${Object.keys(fields).map(name => `, ${name} = ?`).join("")} WHERE contact_id = ? AND status = ?${guard}`)
         .bind(to, at, ...Object.values(fields).map(value => value ?? null), contactId, from, ...guardValues),
     ]), ...(move.after?.(at) ?? [])]);
-  return results[clean.length + 1].meta.changes === 1;
+  return results[1].meta.changes === 1;
 }
 
 /** The signed-in player's contact for a CV action: the work gate, then `resolveOwnContact`; 403 otherwise. */
@@ -164,7 +148,7 @@ export async function ownCvFile(config: GhlConfig, database: D1Database, account
 
 /** The player's status now, and the table's row for the action they asked for. Refuses before anything is stored. */
 async function playerStart(config: GhlConfig, database: D1Database, account: OwnAccount, action: CvAction) {
-  const own = await ownContact(config, database, account), row = await readOpenCv(database, own.contactId), from: CvStatus = row?.status ?? "not_started";
+  const own = await ownContact(config, database, account), row = await readCv(database, own.contactId), from: CvStatus = row?.status ?? "not_started";
   const rule = cvRule("player", from, action, cvFlow(await portalFlow(database, own.contactId)));
   if (!rule?.to) throw new CvError(STALE, 409);
   return { own, from, row, rule, to: rule.to, create: { accountId: account.id, name: own.player.name } };
@@ -409,7 +393,6 @@ const ADMIN_MOVE_ACTION: Record<"approved" | "own_failed" | "revision_requested"
 async function adminRow(database: D1Database, contactId: string) {
   const row = await readStaffCv(database, contactId);
   if (!row) throw new CvError("CV not found.", 404);
-  if (isRemovedCv(row)) throw new CvError(REMOVED, 409);
   return row;
 }
 
@@ -533,7 +516,7 @@ export async function declineCvUpdate(database: D1Database, contactId: string, a
   const notice = await cvPlayerNotice(database, { kind: "cv_update_declined", eventKey: `decline|${request.id}`, accountId: row.player_account_id, at, href: "/player/profile", body: input.data.note,
     when: { sql: "EXISTS (SELECT 1 FROM player_cv_update_requests WHERE id = ? AND status = 'declined' AND closed_at = ?)", values: [request.id, at] } });
   const [closed] = await database.batch([
-    database.prepare(`UPDATE player_cv_update_requests SET status = 'declined', staff_note = ?, closed_at = ?, closed_by = ? WHERE id = ? AND status = 'open' AND EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ? AND NOT ${removedCvSql("c")})`).bind(input.data.note, at, actorId, request.id, contactId),
+    database.prepare("UPDATE player_cv_update_requests SET status = 'declined', staff_note = ?, closed_at = ?, closed_by = ? WHERE id = ? AND status = 'open'").bind(input.data.note, at, actorId, request.id),
     notice,
   ]);
   if (closed.meta.changes !== 1) throw new CvError(CV_UPDATE_NOT_OPEN, 409);
