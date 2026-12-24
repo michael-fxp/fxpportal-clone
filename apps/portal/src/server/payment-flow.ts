@@ -1766,7 +1766,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
     database.prepare("SELECT l.*, COALESCE(a.name, a.email, l.issued_by) AS issuer FROM card_links l LEFT JOIN account a ON a.id = l.issued_by WHERE l.submission_id = ? ORDER BY l.issued_at DESC, l.rowid DESC").bind(id).all<CardLinkRow & { issuer: string }>(),
     readPaymentSettings(database),
   ]);
-  const dueDateRequest = dueRequestView(await latestDueRequest(database, id)), today = offerToday(plan, clock.zone, clock.nowMs);
+  const dueDateRequest = dueRequestView(await latestDueRequest(database, id));
   // Issue #344: the funds approver's buttons (approver-only actions are checked again on the server).
   const approver = viewer.reviewer && viewer.approver;
   const onboarding = await onboardStateForSubmission(database, id, clock.zone, clock.nowMs).catch(() => { log("onboard_state_failed"); return null; });
