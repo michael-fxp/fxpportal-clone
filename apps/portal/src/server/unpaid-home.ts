@@ -1,4 +1,5 @@
 import { applicantName } from "@/lib/player-approvals";
+import { playerTier } from "@/lib/levels";
 import { accountTier } from "./player-tier";
 import { getPassportRegion, parsePassportCountries } from "@/lib/passport-region";
 import { OPPORTUNITY_DAYS, OPPORTUNITY_LIMIT, matchOpportunities, opportunityCard, regionOpportunities } from "@/lib/opportunities";
@@ -98,7 +99,7 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   const database = deps.database, plan = await database.prepare(JOURNEY_PLAN_SQL).bind(account.id).first<JourneyPlan>().catch(() => null);
   // "Today" in the plan's own time zone (the offer's), else the business one.
   const nowMs = (deps.now ?? Date.now)(), today = todayIn(plan?.offer_zone || deps.zone, nowMs);
-  // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
+  // Issue #635: matching uses the GHL tier first (the level an admin sets), then the plan's. Issue #777: the card shows the plan's only; the admin's level is internal.
   const tier = await accountTier(database, account.id, plan?.playing_level), country = targetCountryOf(plan);
   const regions = savedRegions(plan?.regions_json);
   // Issue #362: the Opportunities card counts the target regions' rows whatever the tier, so the rows are read for every player (the profile match still needs a tier).
@@ -126,7 +127,7 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   return {
     welcomeVideo,
     countdown,
-    cv: { name, position: position?.name ?? null, nationality: nationality?.name ?? null, level: tier ?? (plan?.playing_level?.trim() || null) },
+    cv: { name, position: position?.name ?? null, nationality: nationality?.name ?? null, level: playerTier(null, plan?.playing_level) ?? (plan?.playing_level?.trim() || null) },
     opportunities: matchOpportunities(recent, { positions, passport: passportRegion, tier }, today, regions, mapping).map(opportunityCard),
     market: { count: inMarket.length, regionsText: regionListText(resultRegions), cards: inMarket.slice(0, OPPORTUNITY_LIMIT).map(opportunityCard) },
     likeYou: pickPlayersLikeYou(results, { from: plan?.country ? mapping(plan.country) : null, to: resultRegions, tier }).map(resultCard),
