@@ -70,7 +70,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const bell = player && canUseNotifications(player) ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined;
   const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} /> : showsReadiness(query, readiness)
     ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} />
-    : <PlayerWizard detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
+    : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
   const windows = player ? await safePlayerWindowAlert(await db(), player.id, Date.now()) : null;
   const home = windows ? <DoubleWindowAlert alert={windows}>{body}</DoubleWindowAlert> : body;
   return live ? <>{home}<YouAreLiveView plan={plan} /></> : home;
