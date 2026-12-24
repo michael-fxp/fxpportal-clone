@@ -1,5 +1,6 @@
 import { actorIdOf, actsAsGuardian, guardianActorLabel } from "@/lib/portal-context";
-import { FIRST_WEEK_VIDEO_SETTING, WELCOME_VIDEO_SETTING, welcomeVideoUrl } from "@/lib/player-tasks";
+import { FIRST_WEEK_VIDEO_SETTING, WELCOME_VIDEO_LINK_ERROR, WELCOME_VIDEO_SETTING, httpsVideoUrl } from "@/lib/player-tasks";
+import { welcomeLinkUrl } from "@/lib/video-link";
 import { FILMING_GUIDE_SETTING, FILMING_GUIDE_URL_ERROR, FILMING_GUIDE_URL_MAX, filmingGuideUrl } from "@/lib/filming-guide";
 import { playerDate } from "@/lib/dates";
 import { readR3Settings } from "@/lib/r3-settings";
@@ -148,7 +149,7 @@ const later = (deps: Pick<FlowDeps, "defer">, work: Promise<unknown>) => deps.de
 // Issue #545: the switch lives in payment-flow-switch.ts (light, for callers that need only the switch); re-exported here for the flow's own callers.
 export { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
 /**
- * Issue #179: `welcomeVideoUrl` is the welcome video's embed link (https), or "" while it is not set. Issue #428: `banks` holds `bank:<CUR>` by currency and the optional EUR SWIFT
+ * Issue #179: `welcomeVideoUrl` is the welcome video's link as the admin typed it, or "" while it is not set. Issue #428: `banks` holds `bank:<CUR>` by currency and the optional EUR SWIFT
  * account (`bank:EUR:swift`) under `EUR:swift`; the Revolut tag (issue #180) is no longer read (its `revolut:tag` row stays, unused).
  */
 /** Issue #227: `firstWeekVideoUrl` is the "Your first week, from Jay" video's embed link (https), or "" while it is not set. */
@@ -175,8 +176,8 @@ export async function readPaymentSettings(database: D1Database): Promise<Payment
   for (const row of results) {
     if (row.key === FLOW_SETTING) settings.flow = row.value === "on";
     else if (row.key === AUTO_CONVERT_SETTING) settings.autoConvert = row.value === "on";
-    else if (row.key === WELCOME_VIDEO_SETTING) settings.welcomeVideoUrl = welcomeVideoUrl(row.value) ?? "";
-    else if (row.key === FIRST_WEEK_VIDEO_SETTING) settings.firstWeekVideoUrl = welcomeVideoUrl(row.value) ?? "";
+    else if (row.key === WELCOME_VIDEO_SETTING) settings.welcomeVideoUrl = row.value;
+    else if (row.key === FIRST_WEEK_VIDEO_SETTING) settings.firstWeekVideoUrl = httpsVideoUrl(row.value) ?? "";
     else if (row.key === FILMING_GUIDE_SETTING) settings.filmingGuideVideoUrl = filmingGuideUrl(row.value) ?? "";
     else if (row.key.startsWith("bank:")) { const currency = row.key.slice(5); if (isBankKey(currency)) try { settings.banks[currency] = JSON.parse(row.value) as BankDetails; } catch { log("payment_bank_setting_invalid"); } }
     else if (row.key.startsWith("fx:") && rateOk(row.value)) settings.rates[row.key.slice(3)] = row.value;
@@ -3127,16 +3128,16 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
       if (typeof value !== "string" || !rateOk(value.trim())) return json({ error: `Enter the ${currency} rate as units per 1 EUR, for example 1.08.` }, 400);
       statements.push(settingStatement(deps.database, `fx:${currency}`, value.trim(), at, user!.id));
     }
-    // Issue #179: the welcome video's embed link, https only; empty or null clears it (the player sees the placeholder).
+    // Issue #761: the welcome video's YouTube or Vimeo link, stored as typed (players get its embed address); empty or null clears it, which hides the video. The form sends the link with every save, so the one already saved passes.
     if (body.welcomeVideoUrl !== undefined) {
       const text = typeof body.welcomeVideoUrl === "string" ? body.welcomeVideoUrl.trim() : body.welcomeVideoUrl === null ? "" : undefined;
-      if (text === undefined || text.length > 500 || (text && !welcomeVideoUrl(text))) return json({ error: "Enter the welcome video's embed link, starting with https://." }, 400);
+      if (text === undefined || text.length > 500 || (text && !welcomeLinkUrl(text, (await readPaymentSettings(deps.database)).welcomeVideoUrl))) return json({ error: `${WELCOME_VIDEO_LINK_ERROR} The saved link is unchanged.` }, 400);
       statements.push(settingStatement(deps.database, WELCOME_VIDEO_SETTING, text || null, at, user!.id));
     }
     // Issue #227: the "Your first week, from Jay" video, the same rules.
     if (body.firstWeekVideoUrl !== undefined) {
       const text = typeof body.firstWeekVideoUrl === "string" ? body.firstWeekVideoUrl.trim() : body.firstWeekVideoUrl === null ? "" : undefined;
-      if (text === undefined || text.length > 500 || (text && !welcomeVideoUrl(text))) return json({ error: "Enter the first week video's embed link, starting with https://." }, 400);
+      if (text === undefined || text.length > 500 || (text && !httpsVideoUrl(text))) return json({ error: "Enter the first week video's embed link, starting with https://." }, 400);
       statements.push(settingStatement(deps.database, FIRST_WEEK_VIDEO_SETTING, text || null, at, user!.id));
     }
     // Issue #228: the filming guide video file; empty or null clears it, which turns the footage gate off.

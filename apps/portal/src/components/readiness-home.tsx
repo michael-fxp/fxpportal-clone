@@ -2,9 +2,11 @@ import { Alert, ButtonIcon, CompletionScreen, DeadlineRow, ReadinessPanel, Video
 import type { ReadinessRowItem } from "@fxp/design-system";
 import { LIVE_LINES, LIVE_UNPAID_LINE, READINESS_TOTAL, liveLine } from "@/lib/readiness";
 import type { Readiness } from "@/lib/readiness";
+import type { HomeWelcomeVideo } from "@/lib/player-tasks";
 import type { ReadinessPlan } from "@/server/readiness";
 import type { OnboardCountdown } from "@/server/onboard-by";
 import { ONBOARDING_OVERDUE, ONBOARDING_PAUSED_LINE } from "@/lib/onboard-by";
+import { WelcomeVideoCard } from "./welcome-video";
 
 const HOME = "/player/home";
 
@@ -21,13 +23,14 @@ export function readinessItems(readiness: Readiness): ReadinessRowItem[] {
  * the profile is live. Screens 01 to 06 have no journey tracker (the lean frame), so the rows are the screen's one step list again. Once overdue, a notice says opportunities
  * are paused until onboarding is complete.
  */
-export function ReadinessHomeView({ readiness, plan, countdown }: { readiness: Readiness; plan: ReadinessPlan | null; countdown?: OnboardCountdown | null }) {
+export function ReadinessHomeView({ readiness, plan, countdown, welcomeVideo = null }: { readiness: Readiness; plan: ReadinessPlan | null; countdown?: OnboardCountdown | null; welcomeVideo?: HomeWelcomeVideo | null }) {
   const next = readiness.next, live = readiness.score >= READINESS_TOTAL;
   const by = plan?.onboardBy ? `Onboard by ${plan.onboardBy}` : "";
   const meta = !live && countdown ? [by, countdown.text].filter(Boolean).join(" · ") : by || undefined;
   return (
     <div className="readiness-home">
       <DeadlineRow deadline={meta} tone={!live && (countdown || by) ? "urgent" : "quiet"} />
+      <WelcomeVideoCard video={welcomeVideo} />
       <ReadinessPanel score={readiness.score} total={READINESS_TOTAL} caption="Window ready" ringSize={220}
         line={live ? "Your profile is live to clubs." : "Hit 100 and your profile goes live to clubs."} items={readinessItems(readiness)}
         action={!live && next && <a className={buttonClass()} href={`${HOME}?step=${next.step}`}><ButtonIcon name="arrow-circle-right" motion="nudge" />Continue: {next.title}</a>}>
