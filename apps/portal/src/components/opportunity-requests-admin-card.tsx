@@ -26,7 +26,8 @@ function staffLockBody(reason: LockReason): string {
  * Issue #231: the admin's "Opportunity requests" section on /players/<contact id>: the player's requests with their status actions (each notifies the player), and the pause:
  * automatic at 3 "Not a fit" since the last unpause, or by hand with a reason. Each notice sits under the button that triggered it.
  */
-export function OpportunityRequestsAdminCard({ contactId, data, canDecide = false, zone }: { contactId: string; data: AdminPlayerRequests; /** Issue #593: the viewer may record the team's decision on a declined matched opportunity (`flags.manage`). */ canDecide?: boolean; zone?: string }) {
+export function OpportunityRequestsAdminCard({ contactId, data, canDecide = false, zone, levelHref }: { contactId: string; data: AdminPlayerRequests; /** Issue #593: the viewer may record the team's decision on a declined matched opportunity (`flags.manage`). */ canDecide?: boolean; zone?: string;
+  /** Issue #764: the admin's link to this player's level. */ levelHref?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(""), [notice, setNotice] = useState<{ at: string; tone: "error" | "success"; text: string } | null>(null), [reason, setReason] = useState("");
   async function send(at: string, url: string, method: string, body: unknown, done: string) {
@@ -79,7 +80,7 @@ export function OpportunityRequestsAdminCard({ contactId, data, canDecide = fals
       )}
     </Card>
     {/* Issue #593 (spec 7.1 and 7.2): the guarantee, Match to player, the declines and the permanent presentation log. */}
-    <OpportunityRecordCard contactId={contactId} record={data.record} canDecide={canDecide} zone={zone} />
+    <OpportunityRecordCard contactId={contactId} record={data.record} canDecide={canDecide} zone={zone} levelHref={levelHref} />
     </>
   );
 }

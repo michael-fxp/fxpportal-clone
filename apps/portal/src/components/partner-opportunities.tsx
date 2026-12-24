@@ -72,7 +72,7 @@ export function PartnerOpportunities({ countries, submissions }: { countries: st
             <div className="partner-form-row partner-form-row--3">
               <FormField label={COPY.passport} required><Dropdown name="passport" options={PASSPORT_REQUIREMENTS} value={draft.passport} onChange={passport => set({ passport })} /></FormField>
               <FormField label={COPY.kind} required><Dropdown name="kind" options={OPPORTUNITY_KINDS} value={draft.kind} onChange={kind => set({ kind })} /></FormField>
-              <FormField label={COPY.levelTier} required><Dropdown name="levelTier" options={LEVEL_OPTIONS} placeholder="Choose a tier" value={draft.levelTier} onChange={levelTier => set({ levelTier })} /></FormField>
+              <FormField label={COPY.levelTier} help={COPY.levelTierHelp} required><Dropdown name="levelTier" options={LEVEL_OPTIONS} placeholder="Choose a level" value={draft.levelTier} onChange={levelTier => set({ levelTier })} /></FormField>
             </div>
             <FormField label={COPY.offer} markOptional help={COPY.offerHelp}><Input name="offer" maxLength={PARTNER_OFFER_MAX} value={draft.offer} onChange={event => set({ offer: event.target.value })} /></FormField>
             <FormField label={COPY.notes} markOptional help={COPY.notesHelp}><Textarea name="notes" rows={4} maxLength={PARTNER_NOTES_MAX} value={draft.notes} onChange={event => set({ notes: event.target.value })} /></FormField>

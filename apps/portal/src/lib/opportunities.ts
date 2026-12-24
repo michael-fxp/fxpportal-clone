@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { LEVEL_TIERS } from "./registration";
 import type { LevelTier } from "./registration";
+import { levelBlock } from "./levels";
+import type { LevelBlock } from "./levels";
 import { addDays, countryName } from "./payment-plan";
 import { positionCode, positionName } from "./player-detail";
 import { isRegion, regionOf } from "./regions";
@@ -22,6 +24,9 @@ export const PASSPORT_REQUIREMENTS = [{ value: "any", label: "Any passport" }, {
 export type PassportRequirement = typeof PASSPORT_REQUIREMENTS[number]["value"];
 /** The days an opportunity stays "recent": the one window for the unpaid Home's match and its Opportunities card (issue #362: 90 days, R2; was 60). */
 export const OPPORTUNITY_DAYS = 90;
+/** Issue #764: the level field's name on the forms, the staff table and the player's card. */
+export const MINIMUM_LEVEL_LABEL = "Minimum level";
+export const MINIMUM_LEVEL_HELP = "Players at this level or higher qualify. College or academy counts as Low semi pro.";
 /** The most opportunities the unpaid Home shows. */
 export const OPPORTUNITY_LIMIT = 3;
 /** The label above the cards: shared with FXP players, never "your opportunities". */
@@ -39,14 +44,13 @@ export type OpportunityPlayer = { positions: readonly string[]; passport: "EU" |
 
 /**
  * The matching rule (issue #179): not archived, dated in the last `OPPORTUNITY_DAYS` days (today included, nothing in the future), the position is one of the player's,
- * the level tier is the player's, and the passport requirement is "any" or the player's passport type. Newest first (id tiebreak), every match.
+ * the player's level is the row's minimum or higher (`levelBlock`, issue #764), and the passport requirement is "any" or the player's passport type. Newest first (id tiebreak), every match.
  */
 export function filterOpportunities(rows: readonly Opportunity[], player: OpportunityPlayer, today: string): Opportunity[] {
-  if (!player.tier) return [];
   const positions = new Set<string>(normalizePositions(player.positions).codes);
   const passport = player.passport === "EU" ? "eu" : player.passport === "Non-EU" ? "non_eu" : null, from = addDays(today, -OPPORTUNITY_DAYS);
   return rows
-    .filter(row => !row.archived && row.opportunityOn >= from && row.opportunityOn <= today && positions.has(row.position) && row.levelTier === player.tier
+    .filter(row => !row.archived && row.opportunityOn >= from && row.opportunityOn <= today && positions.has(row.position) && !levelBlock(player.tier, row.levelTier)
       && (row.passport === "any" || row.passport === passport))
     .sort((a, b) => b.opportunityOn.localeCompare(a.opportunityOn) || a.id.localeCompare(b.id));
 }
@@ -127,7 +131,7 @@ const optionalAge = z.union([z.number(), z.string()]).nullish().transform((value
  */
 export const opportunitySchema = z.strictObject({
   country: z.string().trim().regex(/^[A-Za-z]{2}$/, "Choose the country.").transform(value => value.toUpperCase()),
-  levelTier: z.enum(LEVEL_TIERS, { message: "Choose the level tier." }),
+  levelTier: z.enum(LEVEL_TIERS, { message: "Choose the minimum level." }),
   positions: z.array(z.string().refine(value => positionCode(value) === value, "Choose the position."), { message: "Choose at least one position." })
     .min(1, "Choose at least one position.").max(OPPORTUNITY_POSITIONS_MAX, `Choose at most ${OPPORTUNITY_POSITIONS_MAX} positions.`).transform(values => [...new Set(values)]),
   kind: z.enum(["trial", "signing"], { message: "Choose trial or direct signing." }),
@@ -185,12 +189,23 @@ export function storedPositions(json: string | null | undefined, position: strin
 export type FitPlayer = OpportunityPlayer & { age: number | null };
 const playerPassport = (passport: FitPlayer["passport"]) => (passport === "EU" ? "eu" : passport === "Non-EU" ? "non_eu" : null);
 /**
- * Fits (Senior Developer decision 3): a position of the row is one of the player's, the passport is OK, the age is inside the range and the level tier is the player's.
+ * Fits (Senior Developer decision 3): a position of the row is one of the player's, the passport is OK, the age is inside the range and the player's level is the row's
+ * minimum or higher (issue #764).
  * Passport: "any" fits everyone; "eu" (EU only) fits an EU passport; "non_eu" (Non EU ok: the club can take a non-EU player) fits any known passport. An unknown passport fits only "any".
  * Age: no range fits everyone; with a range, an unknown age never fits (decision 2).
  */
 export function fitsOpportunity(row: LiveOpportunity, player: FitPlayer): boolean {
-  if (!player.tier || row.levelTier !== player.tier) return false;
+  return !levelBlock(player.tier, row.levelTier) && fitsProfile(row, player);
+}
+/**
+ * Issue #764: what the player is told about their level, only when the level is the one thing keeping them out. A role that also fails on position, passport or age carries
+ * no hint, so roles that do not fit tell nothing about the level. The card and the request's answer both read it.
+ */
+export function levelHint(row: LiveOpportunity, player: FitPlayer): LevelBlock | null {
+  return fitsProfile(row, player) ? levelBlock(player.tier, row.levelTier) : null;
+}
+/** The fit without the level: position, passport and age. */
+function fitsProfile(row: LiveOpportunity, player: FitPlayer): boolean {
   const positions = new Set<string>(normalizePositions(player.positions).codes);
   if (!row.positions.some(code => positions.has(code))) return false;
   const passport = playerPassport(player.passport);
@@ -292,6 +307,7 @@ export const pausedLine = (reason: string | null) => `Your requests are paused${
  */
 export type LiveOpportunityCard = {
   id: string; title: string; detail: string; salary: string | null; chips: string[]; facts: { label: string; text: string }[]; fits: boolean; strong: boolean;
+  /** Issue #764: set when the level is the only thing keeping the player out (`levelHint`; never the level itself). */ levelBlock: LevelBlock | null;
   /** The player's request status for this row, or null. */ request: RequestStatus | null;
   /** Issue #593 (spec 7.1): the team matched this opportunity to the player; the card is tagged "Matched for you". */ matched: boolean;
 };
@@ -299,9 +315,9 @@ export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, reg
   return {
     id: row.id, title: [countryName(row.country), row.division].filter(Boolean).join(" · "),
     detail: [positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "), salary: row.salary ?? null,
-    chips: [ageChip(row.ageMin, row.ageMax), PASSPORT_CHIP[row.passport], row.levelTier].filter((chip): chip is string => !!chip),
+    chips: [ageChip(row.ageMin, row.ageMax), PASSPORT_CHIP[row.passport], `${MINIMUM_LEVEL_LABEL}: ${row.levelTier}`].filter((chip): chip is string => !!chip),
     facts: opportunityFacts(row),
-    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), request, matched,
+    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), levelBlock: levelHint(row, player), request, matched,
   };
 }
 

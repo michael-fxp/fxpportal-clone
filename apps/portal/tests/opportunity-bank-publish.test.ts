@@ -249,7 +249,7 @@ test("the live player's card shows Perks and Requirements and never pay, in the 
     const card = page.all.find(item => item.id === id)!;
     assert.equal(card.title, "Sweden · Division 2 Norra");
     assert.equal(card.detail, "Striker or right winger · Trial · Arrive early Jan");
-    assert.deepEqual(card.chips, ["EU only", "Semi pro"]);
+    assert.deepEqual(card.chips, ["EU only", "Minimum level: Semi pro"]);
     assert.deepEqual(card.facts, [{ label: "Perks", text: "Housing and car" }, { label: "Requirements", text: "Recent video and CV" }]);
     assert.ok(card.fits);
     assert.ok(!JSON.stringify(page).includes("99999") && !/"pay"|bank/i.test(JSON.stringify(page)), "no pay and no bank id in the player's JSON");

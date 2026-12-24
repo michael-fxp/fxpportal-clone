@@ -233,3 +233,6 @@ export function answerRows(answers: ShortlistAnswers): { field: ShortlistField; 
   return SHORTLIST_FIELDS.filter(field => field !== "freeAgent" && field !== "noVisa" && !(answers.freeAgent && field === "contractExpiry") && !(answers.noVisa && field === "visaExpiry"))
     .map(field => ({ field, label: SHORTLIST_LABEL[field], text: value[field] }));
 }
+
+/** Where the bell notice (and issue #764's level link) opens: Player Detail with its Shortlist card open and in view. */
+export const shortlistNoticeHref = (contactId: string) => `/players/${encodeURIComponent(contactId)}?open=shortlist#shortlist`;
