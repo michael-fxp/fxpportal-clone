@@ -67,7 +67,7 @@ test("the field: blank is off without a message; a YouTube video link is on; any
 });
 
 test("the files for YouTube are the final video then the YouTube Cover; a video approved before the five items has only its final link", () => {
-  const all = [{ item: "capcut" as const, url: "/c", fileName: "" }, { item: "yt_cover" as const, url: "/y", fileName: "y.jpg" }, { item: "final" as const, url: "/f", fileName: "f.mp4" }, { item: "ig_reel" as const, url: "/r", fileName: "" }];
+  const all = [{ item: "ig_thumbnail" as const, url: "/t", fileName: "t.png" }, { item: "yt_cover" as const, url: "/y", fileName: "y.jpg" }, { item: "final" as const, url: "/f", fileName: "f.mp4" }, { item: "ig_reel" as const, url: "/r", fileName: "" }];
   assert.deepEqual(youtubeFiles(all, "/ignored").map(file => file.item), ["final", "yt_cover"]);
   assert.deepEqual(youtubeFiles(undefined, "/api/player/video/files/old.mp4"), [{ item: "final", url: "/api/player/video/files/old.mp4", fileName: "" }]);
   assert.deepEqual(youtubeFiles([], ""), []);

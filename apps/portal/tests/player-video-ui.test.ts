@@ -195,13 +195,13 @@ test("staff modal (issue #699): an uploaded final and an uploaded CapCut zip are
 
 test("issue #699: the player's card lists the delivered files from Player Review on, under their stored names, and no other step does", () => {
   const id = "e".repeat(32), name = "Pia_IG-Reel_Rev1.mov";
-  const files = [{ item: "final" as const, url: `/api/player/video/files/${id}.mp4`, fileName: "Pia_Final-video_Rev1.mp4" }, { item: "capcut" as const, url: "https://www.capcut.com/s/x", fileName: "" }, { item: "ig_reel" as const, url: `/api/player/video/files/${"f".repeat(32)}.mov`, fileName: name }];
+  const files = [{ item: "final" as const, url: "https://example.com/final.mp4", fileName: "" }, { item: "ig_reel" as const, url: `/api/player/video/files/${"f".repeat(32)}.mov`, fileName: name }, { item: "yt_cover" as const, url: `/api/player/video/files/${id}.png`, fileName: "Pia_YouTube-Cover_Rev1.png" }];
   const html = on("player_review", { deliverables: files, finalUrl: files[0].url });
   const section = html.slice(html.indexOf('aria-label="Your files"'));
   assert.ok(html.includes(">Your files</h3>"), "titled Your files");
-  assert.ok(section.includes(name) && section.includes("Pia_Final-video_Rev1.mp4"), "an uploaded file under its stored name");
-  assert.ok(section.includes(`href="${files[0].url}?download=1"`) && section.includes(`href="${files[2].url}?download=1"`), "an uploaded file downloads as its stored name");
-  assert.ok(section.includes('href="https://www.capcut.com/s/x"') && !section.includes("https://www.capcut.com/s/x?download=1"), "a link only opens");
+  assert.ok(section.includes(name) && section.includes("Pia_YouTube-Cover_Rev1.png"), "an uploaded file under its stored name");
+  assert.ok(section.includes(`href="${files[1].url}?download=1"`) && section.includes(`href="${files[2].url}?download=1"`), "an uploaded file downloads as its stored name");
+  assert.ok(section.includes(`href="${files[0].url}"`) && !section.includes(`${files[0].url}?download=1`), "a link only opens");
   assert.ok(!on("editing", { deliverables: undefined }).includes("Your files") && !on("player_review", { deliverables: [] }).includes("Your files"), "nothing to list: no section");
 });
 

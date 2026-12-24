@@ -146,11 +146,11 @@ test("a full player run across the three boards: submit, missing files, correct,
     await staff("start", row.id, carla);
     await staff("final", row.id, carla, { finalUrl: "https://example.com/final-1.mp4", capcutUrl: "https://example.com/capcut" });
     seen = await read(pia);
-    assert.ok(seen.state === "video" && seen.video.status === "final_review" && seen.video.finalUrl === "" && !seen.video.deliverables, "a link the admin has not checked stays hidden, and so do the other four items (issue #699)");
+    assert.ok(seen.state === "video" && seen.video.status === "final_review" && seen.video.finalUrl === "" && !seen.video.deliverables, "a link the admin has not checked stays hidden, and so do the other items (issue #699)");
     await staff("check", row.id, admin, { decision: "pass" });
     seen = await read(pia);
     assert.ok(seen.state === "video" && seen.video.finalUrl === "https://example.com/final-1.mp4" && seen.video.revisionsLeft === 3);
-    assert.deepEqual(seen.video.deliverables?.map(item => item.item), ["final", "capcut", "ig_reel", "ig_thumbnail", "yt_cover"], "issue #699: from Player Review on the player sees all 5 items");
+    assert.deepEqual(seen.video.deliverables?.map(item => item.item), ["final", "ig_reel", "ig_thumbnail", "yt_cover"], "issues #699 and #760: from Player Review on the player sees every item but CapCut");
     assert.ok(!JSON.stringify(seen).includes(row.id) && !JSON.stringify(seen).includes("carla"), "no video ID or editor reaches the player");
 
     assert.equal((await decision(pia, { decision: "revise", note: "  " })).status, 400, "a revision needs a note");
@@ -672,7 +672,7 @@ test("issue #701: the YouTube step shows only once the video is approved and sho
     await setting("on");
     assert.deepEqual(await youtubeOf(), { url: "" }, "approved with the setting on: the step, with no link and nothing after it");
     const seen = await read(pia);
-    assert.ok(seen.state === "video" && seen.video.deliverables?.map(item => item.item).sort().join() === "capcut,final,ig_reel,ig_thumbnail,yt_cover", "the files for YouTube are on the card");
+    assert.ok(seen.state === "video" && seen.video.deliverables?.map(item => item.item).sort().join() === "final,ig_reel,ig_thumbnail,yt_cover", "the files for YouTube are on the card");
 
     for (const bad of ["", "not a link", "https://vimeo.com/123", "https://www.youtube.com/channel/UCabcdefghijklmnopqrstu", "http://www.youtube.com/watch?v=dQw4w9WgXcQ", 42]) {
       const refused = await link(bad);
