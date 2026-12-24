@@ -103,19 +103,29 @@ async function world(ghl: string, plan: string) {
   return opened;
 }
 
-for (const [label, ghl, plan, tier, fits] of [["AC 4: GHL Mid pro, plan Semi pro", "Mid pro", "Semi pro", "Mid pro", "mid"], ["AC 5: no GHL tier, plan Amateur", "", "Amateur", "Amateur", "am"]] as const) {
+// Issue #764: the level is a minimum, so a Mid pro player also fits the Amateur row.
+for (const [label, ghl, plan, tier, fits] of [["AC 4: GHL Mid pro, plan Semi pro", "Mid pro", "Semi pro", "Mid pro", ["am", "mid"]], ["AC 5: no GHL tier, plan Amateur", "", "Amateur", "Amateur", ["am"]]] as const) {
   test(`${label}: matching, the unpaid Home and the paid Home all use ${tier}`, async () => {
     const { proxy, database } = await world(ghl, plan);
     try {
       const profile = { positions: ["ST"], passports: ["Brazil"] }, deps = { database, zone: ZONE, now: () => NOW };
       assert.equal((await fitContext(database, "p-1", profile, ZONE, NOW)).player.tier, tier, "fitContext");
       const unpaid = await unpaidHome(deps, { id: "p-1", name: "Pia Player" }, { ...profile, passportRegion: "Non-EU" });
-      assert.equal(unpaid.cv.level, tier, "the unpaid Home's card");
-      assert.deepEqual(unpaid.opportunities.map(card => card.id), [fits], "the unpaid Home's matches");
-      assert.equal((await paidHome(deps, { id: "p-1", name: "Pia Player" }, profile, wizardSteps({ onboarding: null, cv: null, video: null }))).opportunities, 1, "the paid Home counts the one that fits");
+      assert.equal(unpaid.cv.level, plan, "the unpaid Home's card: the closer's level only (#777 AC6)");
+      if (tier !== plan) assert.doesNotMatch(JSON.stringify({ ...unpaid, opportunities: [], market: null }), new RegExp(tier), "the admin's level is not in the page data");
+      assert.deepEqual(unpaid.opportunities.map(card => card.id), fits, "the unpaid Home's matches");
+      assert.equal((await paidHome(deps, { id: "p-1", name: "Pia Player" }, profile, wizardSteps({ onboarding: null, cv: null, video: null }))).opportunities, fits.length, "the paid Home counts those that fit");
     } finally { await proxy.dispose(); }
   });
 }
+
+test("#777 AC7: an admin's level and none on the plan: the unpaid Home's card shows no level", async () => {
+  const { proxy, database } = await world("Mid pro", "");
+  try {
+    const unpaid = await unpaidHome({ database, zone: ZONE, now: () => NOW }, { id: "p-1", name: "Pia Player" }, { positions: ["ST"], passports: ["Brazil"], passportRegion: "Non-EU" });
+    assert.equal(unpaid.cv.level, null);
+  } finally { await proxy.dispose(); }
+});
 
 // ---------- The save (AC 2, 7, 8) ----------
 

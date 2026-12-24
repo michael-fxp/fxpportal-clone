@@ -1,6 +1,6 @@
 {
   "name": "@fxp/design-system",
-  "version": "1.0.1",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "sideEffects": [

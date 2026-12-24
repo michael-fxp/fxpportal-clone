@@ -20,7 +20,13 @@ export type PresentationWrite = {
   /** The opportunity in words as it is now (`opportunitySentence`); kept from the first write. */ shown: string;
 };
 
-const UPSERT = `INSERT INTO opportunity_presentations (id, opportunity_id, account_id, kind, first_presented_at, channel, created_by, shown, matched_at, matched_by) VALUES (?,?,?,?,?,?,?,?,?,?)
+/** Issue #764: the guard of a new request's row, so it is written only while the opportunity is still as it was judged; bind the opportunity id, then the level. */
+export const STILL_AS_JUDGED = "WHERE EXISTS (SELECT 1 FROM opportunities WHERE id = ? AND status = 'open' AND archived_at IS NULL AND level_tier = ?)";
+/** The guard of every other write in that batch, so none stays without the request row; bind the request id. */
+export const WITH_REQUEST = "WHERE EXISTS (SELECT 1 FROM opportunity_requests WHERE id = ?)";
+export const OPPORTUNITY_CHANGED = "This opportunity changed while it was being saved. Try again.";
+
+const upsert = (source: string) => `INSERT INTO opportunity_presentations (id, opportunity_id, account_id, kind, first_presented_at, channel, created_by, shown, matched_at, matched_by) ${source}
   ON CONFLICT (opportunity_id, account_id) DO UPDATE SET
     channel = CASE WHEN opportunity_presentations.channel = excluded.channel THEN opportunity_presentations.channel ELSE 'both' END,
     kind = CASE WHEN opportunity_presentations.kind = 'matched' OR excluded.kind = 'matched' THEN 'matched' ELSE 'open' END,
@@ -28,10 +34,12 @@ const UPSERT = `INSERT INTO opportunity_presentations (id, opportunity_id, accou
     matched_by = COALESCE(opportunity_presentations.matched_by, excluded.matched_by)
   WHERE (opportunity_presentations.channel <> 'both' AND opportunity_presentations.channel <> excluded.channel) OR (opportunity_presentations.kind = 'open' AND excluded.kind = 'matched')`;
 
-/** The upsert as a statement, so a caller can put it in the batch of the step that presents the opportunity. */
-export const presentationStatement = (database: D1Database, write: PresentationWrite) =>
-  database.prepare(UPSERT).bind(crypto.randomUUID(), write.opportunityId, write.accountId, write.kind, write.at, write.via, write.by, write.shown,
-    write.kind === "matched" ? write.at : null, write.kind === "matched" ? write.by : null);
+const UPSERT = upsert("VALUES (?,?,?,?,?,?,?,?,?,?)"), UPSERT_WITH_REQUEST = upsert(`SELECT ?,?,?,?,?,?,?,?,?,? ${WITH_REQUEST}`);
+
+/** The upsert as a statement, so a caller can put it in the batch of the step that presents the opportunity. `requestId`: only when that request row was written. */
+export const presentationStatement = (database: D1Database, write: PresentationWrite, requestId?: string) =>
+  database.prepare(requestId ? UPSERT_WITH_REQUEST : UPSERT).bind(crypto.randomUUID(), write.opportunityId, write.accountId, write.kind, write.at, write.via, write.by, write.shown,
+    write.kind === "matched" ? write.at : null, write.kind === "matched" ? write.by : null, ...(requestId ? [requestId] : []));
 
 /** Records that the player was shown these open opportunities in the portal. A failure is logged and never reaches the player. */
 export async function recordPortalPresentations(database: D1Database, accountId: string, shown: readonly { id: string; shown: string }[], at: string): Promise<void> {

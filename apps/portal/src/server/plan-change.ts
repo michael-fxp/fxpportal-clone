@@ -254,7 +254,8 @@ async function applyChange(deps: FlowDeps, plan: PlanRow, proposed: Proposed & {
         .bind(change.package, windows, change.paymentOption, change.price.btMinor, change.price.standardMinor, change.price.savingMinor, change.split?.firstMinor ?? null, change.split?.secondMinor ?? null,
           change.custom ? 1 : 0, change.priceRow.id, change.priceRow.listName, change.custom ? 1 : 0, change.schedule ? JSON.stringify(change.schedule) : null, change.schedule?.[1]?.amountMinor ?? null,
           approvedNow ? at : null, approvedNow ? who.actor : null, fxRates, at, id, eventId),
-      database.prepare(`UPDATE payment_plan_extras SET second_due_pick_required = ? WHERE submission_id = ? AND ${claimed}`).bind(pick, id, eventId),
+      // Issue #758: a registration whose date follows the video never gets the picker.
+      database.prepare(`UPDATE payment_plan_extras SET second_due_pick_required = CASE WHEN second_due_after_video = 1 THEN 0 ELSE ? END WHERE submission_id = ? AND ${claimed}`).bind(pick, id, eventId),
       database.prepare(`UPDATE plan_pathway SET one_window_minor = ?, two_window_minor = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(change.listPrices.oneMinor, change.listPrices.twoMinor, at, id, eventId),
       // A new version, so the scheduled reminders decide again on the new amounts.
       database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),

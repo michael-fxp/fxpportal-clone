@@ -92,9 +92,13 @@ test("item 2: a short second payment stays due: amount on the screen, reminders,
     assert.equal((await act("second_proof_uploaded", { action: "record_payment", seq: 2, method: "bank_transfer", amount: "1000", receivedOn: "2026-11-18" })).status, 200);
 
     const counts = await jobs();
-    assert.equal(counts.secondReminders, 1, "the 7-day reminder still goes for the short payment");
-    assert.ok(sent.some(mail => mail.to === "payer@example.test" && mail.text.includes("€750.00")), "the reminder asks for the amount still due");
+    // Issue #758: email 28 already went to this payer today (one second-payment email a day), so the 7-day reminder waits for the next day.
+    assert.equal(counts.secondReminders, 0);
     assert.equal(counts.overdue, 1, "the short overdue payment is still flagged");
+    setClock(NOW + DAY);
+    const before = sent.length;
+    assert.equal((await jobs()).secondReminders, 2, "the 7-day reminder still goes for the short payment, and the other short plan reaches its 7-day window");
+    assert.ok(sent.slice(before).some(mail => mail.to === "payer@example.test" && /second FUTXPERFORM payment is due/.test(mail.subject) && mail.text.includes("€750.00")), "the reminder asks for the amount still due");
     setClock(NOW + 3 * DAY);
     await jobs();
     assert.ok(await database.prepare("SELECT 1 FROM scheduled_sends WHERE key = 'flag:funds:seed-pp-second-proof-uploaded-2'").first(), "the 3-day funds flag for the partly recorded proof");

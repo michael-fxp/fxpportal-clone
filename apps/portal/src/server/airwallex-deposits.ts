@@ -1,8 +1,8 @@
-import { addDays, euro, secondDueOn } from "@/lib/payment-plan";
-import type { PlanActionBody } from "@/lib/payment-plan";
+import { addDays, euro, fixedQuotesOf, lockedRatesOf, payableCurrencies, quoteMinor, secondDueOn, todayIn } from "@/lib/payment-plan";
+import type { BankCurrency, PlanActionBody } from "@/lib/payment-plan";
 import { deadlinePassed } from "@/lib/letter-fields";
 import { signatureOf } from "@/lib/airwallex-signature";
-import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, instalmentCovered, judgedOf, loadPlan, nameOf, offerToday, partsOf, readTolerance, runPlanAction, signedEuro, toleranceAccepts } from "./payment-flow";
+import { AUTO_CONVERT_SETTING, dueInput, dueOf, eurTolerance, hasSecondPayment, instalmentCovered, judgedOf, loadPlan, nameOf, partsOf, payEarlyChosenAt, readPaymentSettings, readTolerance, runPlanAction, signedEuro, toleranceAccepts, secondZone } from "./payment-flow";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { AirwallexConversion } from "./airwallex";
@@ -19,7 +19,8 @@ import { unmatchedDepositMail } from "@/lib/payment-flow-mail";
  *    (`airwallex_deposits`), the answer is 200 at once, and the work runs after it (`waitUntil`). The 15-minute cron (`runAirwallexJobs`) picks up anything unfinished.
  * 2. `processDeposit`: one worker at a time (a lease on the row). The deposit is read from Airwallex (amount, currency, reference, payer), then:
  *    - no FXP reference: logged only (`ignored`). An FXP reference that matches no player with a payment due, or several: an `unmatched` task. Unmatched money is never converted.
- *    - matched, but the player pays by card link, the offer expired, or the instalment is not due yet: a task (never accepted by itself, never converted).
+ *    - matched, but the player pays by card link, the offer expired, or the instalment is not due yet: a task (never accepted by itself, never converted). Issue #762: money
+ *      for an instalment not due yet goes on when the player chose to pay early and it is exactly what the payment screen asks (`paidEarlyAsAsked`).
  *    - EUR: straight to the tolerance check. Another currency: converted only when "Auto convert" is on (`request_id` = the deposit ID, so it is converted at most once), else a
  *      `convert` task. A conversion that fails, or is not settled within 24 hours, becomes a `convert` task.
  *    - the EUR amount is recorded as the payment (`source = 'airwallex'`, `deposit_id`, unique, no proof needed) with the rules of a payment recorded by hand (PR A): within the
@@ -192,9 +193,25 @@ export function holdOf(plan: PlanRow, seq: number, zone: string, nowMs: number):
   if (seq === 1 && plan.status === "awaiting_payment" && deadlinePassed(plan, zone, nowMs)) return "expired_offer";
   if (seq >= 2) {
     const due = secondDueOn(dueInput(plan));
-    if (!due || offerToday(plan, zone, nowMs) < addDays(due, -7)) return "not_due";
+    if (!due || todayIn(secondZone(plan, plan.offer_zone ?? zone), nowMs) < addDays(due, -7)) return "not_due";
   }
   return null;
+}
+/**
+ * Issue #762: money for an instalment that is not due yet (`not_due`) is still accepted when nothing needs a person: the player chose to pay this instalment early, the deposit
+ * names this plan's reference and no other (or staff matched it by hand), its currency is one the payment screen offers, and it is exactly what that screen asks for what is left.
+ * No tolerance, either way.
+ */
+async function paidEarlyAsAsked(database: D1Database, row: DepositRow, plan: PlanRow, seq: number): Promise<boolean> {
+  if (seq !== plan.next_seq || !await payEarlyChosenAt(database, plan)) return false;
+  const { references } = fxpReferences(row.reference_text ?? "");
+  // A match by hand is read from its event: the row's `submission_id` is also set by the automatic match, which a retry must not mistake for a person's.
+  if (!(references.length === 1 && references[0] === plan.reference) && !(await database.prepare("SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'deposit_matched' AND json_extract(detail_json, '$.depositId') = ?")
+    .bind(plan.submission_id, row.deposit_id).first())) return false;
+  const rates = lockedRatesOf(plan), currency = row.currency as BankCurrency;
+  if (!payableCurrencies((await readPaymentSettings(database)).banks, rates).includes(currency)) return false;
+  const left = Math.max(dueFor(plan, seq) - (await judgedOf(database, plan, seq)).judged, 0);
+  return left > 0 && row.amount_minor === quoteMinor(left, currency, rates, fixedQuotesOf(plan));
 }
 const autoConvertOn = async (database: D1Database) => (await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(AUTO_CONVERT_SETTING).first<{ value: string }>())?.value === "on";
 
@@ -255,7 +272,7 @@ async function route(deps: FlowDeps, start: DepositRow, nowMs: number): Promise<
   row = { ...row, submission_id: plan.submission_id, seq };
   if (row.seq !== start.seq) await database.prepare("UPDATE airwallex_deposits SET seq = ?, updated_at = ? WHERE deposit_id = ?").bind(seq, at, row.deposit_id).run();
   const hold = holdOf(plan, seq, deps.zone, nowMs);
-  if (hold) return openTask(deps, row, nowMs, { kind: hold, plan, seq, note: hold === "card_link" ? "The player pays by card link." : hold === "expired_offer" ? "The offer expired before the money came." : `Instalment ${seq} is not due yet.` });
+  if (hold && !(hold === "not_due" && await paidEarlyAsAsked(database, row, plan, seq))) return openTask(deps, row, nowMs, { kind: hold, plan, seq, note: hold === "card_link" ? "The player pays by card link." : hold === "expired_offer" ? "The offer expired before the money came." : `Instalment ${seq} is not due yet.` });
   if (row.currency === "EUR") return record(deps, row, plan, seq, nowMs, { eurMinor: amountMinor, conversion: null, by: AIRWALLEX_ACTOR, from: ["received"] });
   if (!(await autoConvertOn(database))) return openTask(deps, row, nowMs, { kind: "convert", plan, seq, note: "Auto convert is off." });
   return convert(deps, row, plan, seq, nowMs);
@@ -372,6 +389,9 @@ export async function record(deps: FlowDeps, row: DepositRow, plan: PlanRow, seq
     const fresh = await loadPlan(database, plan.submission_id), foreign = row.currency !== "EUR";
     // The same approval guard as `payableSeq`, on the plan as it is now: an unapproved Custom plan never records its first deposit automatically.
     if (seq === 1 && fresh && awaitsApproval(fresh)) return openTask(deps, { ...row, eur_minor: input.eurMinor }, nowMs, { kind: "unmatched", note: AWAITS_APPROVAL_NOTE });
+    // Issue #762: money that is still early is checked again on the plan as it is now (a conversion can take a day). An instalment that has moved on is refused by `record_payment`.
+    if (fresh && seq === fresh.next_seq && holdOf(fresh, seq, deps.zone, nowMs) === "not_due" && !(await paidEarlyAsAsked(database, row, fresh, seq)))
+      return openTask(deps, { ...row, eur_minor: input.eurMinor }, nowMs, { kind: "check_deposit", plan: fresh, seq, note: `Not recorded automatically: instalment ${seq} changed while this deposit was handled.` });
     const body = { action: "record_payment", seq, method: "bank_transfer", amount: input.eurMinor, receivedOn: (row.settled_at ?? row.received_at).slice(0, 10),
       ...(foreign ? { currency: row.currency, receivedAmount: row.amount_minor } : {}) } as unknown as PlanActionBody;
     const response = fresh ? await runPlanAction(deps, AIRWALLEX_ACTOR, fresh, body, { source: "airwallex", depositId: row.deposit_id }) : null;

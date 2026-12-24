@@ -71,6 +71,7 @@ export const onboardingManual: Manual = {
         "LW and RW together use 1 slot, so they show the same number. When all slots are used, or 2 positions do not go together, the other chips are grey. Point at a chip to read the reason.",
         "Passports: pick up to 5 countries. The counter shows how many you picked. An EU country has an EU tag. Click the cross on a chip to remove it.",
         "Payment setup: select the program, the price and the payment option. Click Edit custom amount to type a custom amount and the date of the deadline.",
+        "With the split option, the second payment is due 7 days after the player approves the highlight video. The payer gets a reminder every 3 days, for up to 28 days. Then our team calls the payer. A funds reviewer can turn the reminders off for one player, which also stops the overdue email.",
         "Click Edit payer when a person other than the player pays. Untick Player is paying, or click Edit payer, then type the details of the payer.",
         "Billing details (optional): click the line under the payer to open it. If the payer gives an address on the call, type the street, city, postcode and country. If you do not know them, leave them empty.",
         "Click Save registration. If a field in a window has an error, the portal opens that window. The cursor goes to the field.",
@@ -111,6 +112,21 @@ export const onboardingManual: Manual = {
         "Select one story, or No case study.",
         "Then tick I confirmed the route, target country and case study with the player. A green Confirmed tag shows next to the box.",
         "The payer and the parent get a copy of the letter after the player gets the letter.",
+      ],
+    },
+    {
+      // Issue #762: "Pay the rest now" on Home, and the one early deposit the portal accepts by itself.
+      title: "Pay the rest early (new payment flow)",
+      lines: [
+        "A player with a split or Custom plan who still owes money sees a payment card on Home. A parent of the player sees it too.",
+        "The player clicks Pay the rest now. The payment step opens with the bank details and the proof upload.",
+        "On a Custom plan with more than one instalment to pay, the button gives the number of the next instalment.",
+        "While a proof or a bank deposit waits for a check, Home says so and shows no button.",
+        "The plan review shows that the player chose to pay early, and when. Opening a page does not record a choice. Only the button does.",
+        "A click 7 days or less before the due date, or after it, records no choice. The normal deposit rules apply then.",
+        "The portal can accept an early bank deposit by itself. First, the player must have clicked the button.",
+        "The deposit must have one payment reference. The currency and the amount must be the same as on the payment screen.",
+        "All other early deposits go to a payment task. A person then checks the deposit.",
       ],
     },
     {

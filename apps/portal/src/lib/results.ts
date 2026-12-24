@@ -4,6 +4,7 @@ import type { LevelTier } from "./registration";
 import { countryName } from "./payment-plan";
 import { REGIONS, isRegion, regionOf } from "./regions";
 import type { Region } from "./regions";
+import { videoEmbedUrl } from "./video-link";
 
 /**
  * The Results list (issue #184): real FXP results, entered by an admin, that an unpaid player sees before paying. Pure: shared by the admin page, the API, the unpaid Home and the tests.
@@ -73,22 +74,6 @@ export function routeText(from: string | null | undefined, to: string | null | u
   const a = label(from), b = label(to);
   return a && b ? `${a} to ${b}` : null;
 }
-/**
- * The address a stored video link plays from inside the portal: a YouTube or Vimeo page link becomes its embed address; any other https link is used as it is (it must allow
- * embedding). Null for anything that is not https.
- */
-export function videoEmbedUrl(url: string | null | undefined): string | null {
-  let parsed: URL;
-  try { parsed = new URL(url ?? ""); } catch { return null; }
-  if (parsed.protocol !== "https:") return null;
-  const host = parsed.hostname.replace(/^www\.|^m\./, "");
-  const youtube = host === "youtu.be" ? parsed.pathname.slice(1) : host === "youtube.com" ? (parsed.pathname === "/watch" ? parsed.searchParams.get("v") : /^\/shorts\/([\w-]+)/.exec(parsed.pathname)?.[1]) : null;
-  if (youtube && /^[\w-]{6,20}$/.test(youtube)) return `https://www.youtube-nocookie.com/embed/${youtube}`;
-  const vimeo = host === "vimeo.com" ? /^\/(\d+)/.exec(parsed.pathname)?.[1] : null;
-  if (vimeo) return `https://player.vimeo.com/video/${vimeo}`;
-  return parsed.href;
-}
-
 /** What a player sees: label, country, level, outcome and month; issue #362 adds the route and the video (its embed address, or null). Nothing else leaves the server. */
 export type ResultCard = { id: string; label: string; country: string; level: string; outcome: string; month: string; route?: string | null; videoUrl?: string | null };
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
