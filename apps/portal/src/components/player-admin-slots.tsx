@@ -61,7 +61,7 @@ export function playerAdminSlots(input: {
     ...(market ? { market: <MarketAdminCard contactId={contactId} market={market} /> } : {}),
     // Issue #593: the card also shows the guarantee, Match to player, the declines and the presentation log. The decision on a decline is for `flags.manage` (admins).
     ...(requests ? { requests: <OpportunityRequestsAdminCard contactId={contactId} data={requests} canDecide={can(user, "flags.manage")} zone={input.zone} /> } : {}),
-    ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} form={input.shortlistForm} level={input.level} /> } : {}),
+    ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} form={input.shortlistForm} level={full ? input.level : undefined} /> } : {}),
     ...(checkins ? { checkins: <CheckinsAdminCard data={checkins} today={input.today} part="checkins" />, holds: <CheckinsAdminCard data={checkins} today={input.today} part="holds" /> } : {}),
     ...(windows.length > 0 ? { windows: <WindowsAdminCard contactId={contactId} blocks={[...windows]} /> } : {}),
     ...(readiness ? { readiness: <StaffReadinessSummary view={readiness} zone={input.zone} /> } : {}),

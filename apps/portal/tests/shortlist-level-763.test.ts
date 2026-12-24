@@ -4,6 +4,7 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { playerAdminSlots } from "../src/components/player-admin-slots";
 import { ShortlistAdminCard } from "../src/components/shortlist-admin-card";
 import { LEVEL_EDIT_KEY } from "../src/lib/player-edit";
 import { PLAYING_LEVEL_FIELD_ID } from "../src/lib/players";
@@ -12,7 +13,7 @@ import { PATCH as editRoute } from "../src/app/api/players/[id]/route";
 import { clubCard } from "../src/server/player-card";
 import { listPartnerPlayers } from "../src/server/partner-portal";
 import { createPartner, setPlayerPartners } from "../src/server/partners";
-import { getPlayerDetail } from "../src/server/player-detail";
+import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
 import { playerChanges } from "../src/server/player-edit";
 import { queryPlayers } from "../src/server/players-store";
 import type { AdminShortlist } from "../src/server/shortlist";
@@ -62,6 +63,19 @@ test("the card: staff without the manage right get no dropdown (AC 7)", () => {
   assert.equal(saveButton(html), undefined);
 });
 
+test("the page: only an admin's browser receives the levels; Recruitment and Creatives staff get the card without them (AC 7)", () => {
+  const level = { set: "Low pro", plan: "Semi pro" } as const;
+  const sent = (user: Parameters<typeof playerAdminSlots>[0]["user"]) => (playerAdminSlots({
+    user, contactId: "c-l", playerName: "Lee Level", today: "2026-12-24", stage: { stage: { stage: 1 } } as never, market: null, requests: null, shortlist: DATA, checkins: null, windows: [], managed: null, level,
+  }).slots.shortlist as React.ReactElement<Parameters<typeof ShortlistAdminCard>[0]>).props;
+  assert.deepEqual(sent({ role: "admin" } as never).level, level);
+  for (const hub of ["recruitment", "creatives"]) {
+    const props = sent({ role: "staff", hubs: [hub] } as never);
+    assert.equal(props.data, DATA, `${hub}: still gets the card`);
+    assert.equal(props.level, undefined, `${hub}: no level in the payload`);
+  }
+});
+
 /** c-l in the list with `level` in GHL, owned by account p-1, whose plan says Semi pro, and assigned to one partner. */
 async function world(level = "") {
   const opened = await importWorld(), { database, files } = opened;
@@ -81,6 +95,13 @@ async function world(level = "") {
   const save = async (user: string, value: string) => withBindings(database, files, async () => editRoute(
     routeRequest("/api/players/c-l", { changes: { [LEVEL_EDIT_KEY]: value } }, await cookieFor(database, user), "PATCH"), { params: Promise.resolve({ id: "c-l" }) }));
   const detail = async () => (await getPlayerDetail(configFor(ghl), database, "c-l", { activity: false, defer: () => undefined }))!;
+  const own = async () => {
+    // An old-flow registration: no invoice details screen in the way of the player's pages.
+    await run("UPDATE onboarding_submissions SET flow_version = 1, status = 'approved' WHERE id = 's-1'");
+    const result = await getOwnPlayerDetail(configFor(ghl), database, { id: "p-1", email: "c-l@example.test" } as never);
+    assert.equal(result.status, "ready");
+    return result;
+  };
   const listed = async () => (await queryPlayers(database, parsePlayerQuery("tab=active"))).rows.find(player => player.id === "c-l")?.level;
   const elsewhere = async () => ({
     club: (await clubCard(database, { contactId: "c-l", audience: "public" })).now.level,
@@ -90,7 +111,7 @@ async function world(level = "") {
   const writes = () => ghl.calls.filter(call => call.method === "PUT");
   // The log entries that name the level (the partner assignment above writes its own `player.edited` row).
   const levelLog = async () => (await playerChanges(database, "c-l")).filter(change => change.fields.includes("Application Playing Level")).map(change => [change.actorName, change.fields]);
-  return { ...opened, save, detail, listed, elsewhere, writes, levelLog };
+  return { ...opened, save, detail, own, listed, elsewhere, writes, levelLog };
 }
 
 test("only the closer's level: it is told apart from an admin's, and reading the page saves nothing (AC 6)", async () => {
@@ -114,6 +135,8 @@ test("an admin's save shows after a new read on the card, the Players list and E
     assert.equal(detail.edit?.fields.find(field => field.key === LEVEL_EDIT_KEY)?.value, "Low pro", "Edit player");
     assert.deepEqual(await w.levelLog(), [["admin-1 name", ["Application Playing Level"]]]);
     assert.deepEqual(await w.elsewhere(), before, "clubs, the player and partners see what they saw");
+    const own = await w.own();
+    assert.ok(!JSON.stringify(own).includes("Low pro"), "the admin's level is not in the player's own payload");
   } finally { await w.proxy.dispose(); }
 });
 

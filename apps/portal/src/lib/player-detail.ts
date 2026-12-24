@@ -278,13 +278,13 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
 
 /**
  * The page's data as a player may see it (plan 0073), applied on the server because `PlayerDetail` is a client component and everything passed to it reaches the browser.
- * No partners, no raw Program Status (the Players list stays, for the badge), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
+ * No partners, no raw Program Status (the Players list stays, for the badge), no level (an admin's is internal, issue #763), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
  * Of the CV (plan 0075): status, source, the latest note and whether a PDF exists; for an own CV the player may delete, its file ID (issue #163). No CV review link, event actors or history.
  */
 export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
   const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
   return {
-    player: { ...detail.player, partners: [], programStatus: "", balance: undefined },
+    player: { ...detail.player, partners: [], programStatus: "", balance: undefined, level: undefined },
     submission: null,
     closer: staff && !staff.includes("@") ? { name: staff } : null,
     payment: detail.payment,
