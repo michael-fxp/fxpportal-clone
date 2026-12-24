@@ -4,14 +4,14 @@ import { cx } from "./utils";
 import { Label } from "./ui/label";
 import { SourceTag } from "./source-tag";
 
-type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { /** Text, or text with an inline link (issue #180: the Terms of Service link in the payment tick). */ label: ReactNode; description?: string; compact?: boolean; wrapperClassName?: string };
+type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { /** Text, or text with an inline link (issue #180: the Terms of Service link in the payment tick). */ label: ReactNode; description?: string; compact?: boolean; /** One bordered row, the text first and the tick at its end; the whole row is the hit area. */ tile?: boolean; wrapperClassName?: string };
 
 /** Rounded checkbox with an optional supporting description. */
-export function Checkbox({ label, description, compact = false, wrapperClassName, className, id, ...props }: CheckboxProps) {
+export function Checkbox({ label, description, compact = false, tile = false, wrapperClassName, className, id, ...props }: CheckboxProps) {
   const generated = useId(), inputId = id || "checkbox-" + generated.replaceAll(":", "");
   const labelId = inputId + "-label", descriptionId = inputId + "-description";
   return (
-    <Label className={cx("fxp-checkbox", compact && "fxp-checkbox--compact", wrapperClassName)} htmlFor={inputId}>
+    <Label className={cx("fxp-checkbox", compact && "fxp-checkbox--compact", tile && "fxp-checkbox--tile", wrapperClassName)} htmlFor={inputId}>
       <input {...props} className={className} type="checkbox" id={inputId} aria-labelledby={labelId} aria-describedby={description ? descriptionId : undefined} />
       <span className="fxp-checkbox__copy">
         <span id={labelId} className="fxp-checkbox__label">{label}</span>
