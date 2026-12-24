@@ -317,11 +317,9 @@ export async function saveShortlistDraft(deps: Deps, who: Pick<SaveWho, "contact
 
 const saved = (result: SaveResult) => result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind, youtubeSynced: result.youtubeSynced })
   : result.status === 400 ? answer({ error: "Check the fields marked in the form.", errors: result.errors }, 400) : answer({ error: result.error }, result.status);
-/** Issue #769: the page that sent this was read for another account, contact or video. A body with no key is not checked. */
-const stalePage = async (body: unknown, accountId: string, contactId: string, video: ShownVideo | null) => {
-  const key = (body as { formKey?: unknown } | null | undefined)?.formKey;
-  return typeof key === "string" && key !== await formKeyOf(accountId, contactId, video);
-};
+/** Issue #769: the page that sent this was read for another account, contact or video, or before the key existed (no key). */
+const stalePage = async (body: unknown, accountId: string, contactId: string, video: ShownVideo | null) =>
+  (body as { formKey?: unknown } | null | undefined)?.formKey !== await formKeyOf(accountId, contactId, video);
 const ownCvUrl = async (database: D1Database, contactId: string, player: GhlPlayerDetail) => ((await readCv(database, contactId).catch(() => null))?.status === "approved" ? CV_OWN_FILE : player.cvUrl);
 
 /**

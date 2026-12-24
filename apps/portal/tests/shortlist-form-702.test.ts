@@ -17,6 +17,8 @@ import { paidHome } from "../src/server/paid-home";
 import { postEntries } from "../src/server/payments-ledger";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, formByPayment, shownVideo } from "../src/server/shortlist";
+import { formKeyOf } from "../src/server/shortlist-form";
+import { accountForContact } from "../src/server/player-stage";
 import {
   CONTACT_QUERY_RESERVE, FORM_RATE_LIMIT, GRANDFATHER_CRON, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, VIDEO_CHANGED, VIDEO_FIRST, adminShortlistForm,
   adminShortlistFormRoute, playerShortlistRoute, readShortlistForm, runShortlistGrandfather, shortlistFormAccess,
@@ -40,6 +42,9 @@ const LINK = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 const render = (element: React.ReactElement) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: { refresh: () => undefined } as never }, element));
 const request = (path: string, method: string, body?: unknown, origin = ORIGIN) =>
   new Request(`${ORIGIN}${path}`, { method, headers: { origin, host: "localhost:3000", "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+/** Issue #769: a save carries its page's key (account, contact, shown video), as the browser sends it; a body with its own `formKey` is sent as it is. */
+const keyed = async (database: D1Database, body: unknown, accountId: string, contactId: string) => (body && typeof body === "object" && !("formKey" in body)
+  ? { ...body, formKey: await formKeyOf(accountId, contactId, await shownVideo(database, contactId)) } : body);
 const count = async (database: D1Database, sql: string, ...values: unknown[]) => (await database.prepare(sql).bind(...values).first<{ n: number }>())?.n ?? 0;
 
 /** A complete, valid set of answers. */
@@ -205,8 +210,10 @@ async function world(input: { flag?: boolean; paid?: boolean; live?: boolean; yo
   let clock = NOW;
   const deps = { database, zone: ZONE, now: () => clock, own: async () => own };
   const player = { id: ACCOUNT, role: "player", status: "active" };
-  const route = (method: string, body?: unknown, user: Parameters<typeof playerShortlistRoute>[2] = player, origin = ORIGIN) => playerShortlistRoute(request("/api/player/shortlist", method, body, origin), deps, user);
-  const admin = (body: unknown, user: Parameters<typeof adminShortlistFormRoute>[2] = ADMIN, contactId = CONTACT, origin = ORIGIN) => adminShortlistFormRoute(request(`/api/players/${contactId}/shortlist`, "PUT", body, origin), deps, user, contactId);
+  const route = async (method: string, body?: unknown, user: Parameters<typeof playerShortlistRoute>[2] = player, origin = ORIGIN) =>
+    playerShortlistRoute(request("/api/player/shortlist", method, method === "PUT" ? await keyed(database, body, user?.id ?? "", CONTACT) : body, origin), deps, user);
+  const admin = async (body: unknown, user: Parameters<typeof adminShortlistFormRoute>[2] = ADMIN, contactId = CONTACT, origin = ORIGIN) =>
+    adminShortlistFormRoute(request(`/api/players/${contactId}/shortlist`, "PUT", await keyed(database, body, await accountForContact(database, contactId) ?? "", contactId), origin), deps, user, contactId);
   return { ...opened, deps, player, route, admin, tick: (ms: number) => { clock += ms; } };
 }
 
@@ -579,7 +586,8 @@ async function oldFlowWorld(paid: boolean) {
   assert.ok(profile);
   const own: OwnContact = { status: "ready", contactId: "c-old", copiedAt: at, ...profile };
   const deps = { database, zone: ZONE, now: () => NOW, own: async () => own };
-  const route = (method: string, body?: unknown) => playerShortlistRoute(request("/api/player/shortlist", method, body), deps, { id: "p-old", role: "player", status: "active" });
+  const route = async (method: string, body?: unknown) =>
+    playerShortlistRoute(request("/api/player/shortlist", method, method === "PUT" ? await keyed(database, body, "p-old", "c-old") : body), deps, { id: "p-old", role: "player", status: "active" });
   return { ...opened, deps, route };
 }
 
@@ -819,12 +827,12 @@ test("save: a replacement video that arrives between the save's read and its bat
   try {
     const db = s.database, at = new Date(NOW + 60_000).toISOString();
     const replace = () => db.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v2', ?, 'Made Up', 'done', ?, ?)").bind(CONTACT, at, at).run();
-    const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", VALID), { ...s.deps, database: changeBeforeBatch(db, replace) }, s.player);
+    const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", await keyed(db, VALID, ACCOUNT, CONTACT)), { ...s.deps, database: changeBeforeBatch(db, replace) }, s.player);
     assert.deepEqual([response.status, (await response.json() as { error: string }).error], [409, VIDEO_CHANGED]);
     assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1], "no form, event, notice or #701 event; only v1's link");
     assert.equal(await readYoutubeOf(db, "v1"), STEP_LINK, "the old video's link is unchanged");
     assert.equal(await count(db, "SELECT COUNT(*) n FROM player_video_youtube WHERE video_id = 'v2'"), 0);
-    const admin = await adminShortlistFormRoute(request(`/api/players/${CONTACT}/shortlist`, "PUT", VALID), { ...s.deps, database: changeBeforeBatch(db, () => db.prepare("UPDATE player_videos SET created_at = ? WHERE id = 'v1'").bind(new Date(NOW + 120_000).toISOString()).run()) }, ADMIN, CONTACT);
+    const admin = await adminShortlistFormRoute(request(`/api/players/${CONTACT}/shortlist`, "PUT", await keyed(db, VALID, ACCOUNT, CONTACT)), { ...s.deps, database: changeBeforeBatch(db, () => db.prepare("UPDATE player_videos SET created_at = ? WHERE id = 'v1'").bind(new Date(NOW + 120_000).toISOString()).run()) }, ADMIN, CONTACT);
     assert.equal(admin.status, 409, "the admin's edit too, when the shown video changes under it");
     assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1]);
   } finally { await s.proxy.dispose(); }
@@ -836,7 +844,7 @@ test("ownership inside the write: a contact moved to another account between the
     const db = s.database;
     const move = () => db.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('p-owner', ?, 'test')").bind(CONTACT).run();
     await db.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('p-owner','Owner','owner@example.test','player','active',1,0)").run();
-    const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", VALID), { ...s.deps, database: changeBeforeBatch(db, move) }, s.player);
+    const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", await keyed(db, VALID, ACCOUNT, CONTACT)), { ...s.deps, database: changeBeforeBatch(db, move) }, s.player);
     assert.equal(response.status, 404);
     assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1], "nothing written");
     assert.equal(await readYoutubeOf(db, "v1"), STEP_LINK);
@@ -876,7 +884,7 @@ test("#723 save: a replacement video picked between the access check and the sav
   const s = await world();
   try {
     const db = s.database;
-    const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", VALID), { ...s.deps, database: changeAfterFirstVideoRead(db, replacement(db)) }, s.player);
+    const response = await playerShortlistRoute(request("/api/player/shortlist", "PUT", await keyed(db, VALID, ACCOUNT, CONTACT)), { ...s.deps, database: changeAfterFirstVideoRead(db, replacement(db)) }, s.player);
     assert.deepEqual([response.status, (await response.json() as { error: string }).error], [409, VIDEO_CHANGED]);
     assert.equal(await count(db, "SELECT COUNT(*) n FROM player_videos WHERE id = 'v2'"), 1, "the replacement arrived during the request");
     assert.equal(await readYoutubeOf(db, "v2"), "", "the replacement keeps no link: the form asks for its own");

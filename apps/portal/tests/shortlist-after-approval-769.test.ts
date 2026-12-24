@@ -25,7 +25,7 @@ import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from 
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, shownVideo, youtubeLinksFor } from "../src/server/shortlist";
 import {
-  ALREADY_SUBMITTED, DRAFT_MAX_BYTES, DRAFT_RATE_LIMIT, VIDEO_CHANGED, adminShortlistForm, formKeyOf, ownShortlistCard, playerShortlistDraftRoute, playerShortlistRoute, readShortlistDraft,
+  ALREADY_SUBMITTED, DRAFT_MAX_BYTES, DRAFT_RATE_LIMIT, VIDEO_CHANGED, adminShortlistForm, adminShortlistFormRoute, formKeyOf, ownShortlistCard, playerShortlistDraftRoute, playerShortlistRoute, readShortlistDraft,
   readShortlistForm, saveShortlistDraft, shortlistCard,
 } from "../src/server/shortlist-form";
 import { decidePlayerVideo, seedVideoSql } from "../src/server/videos";
@@ -73,7 +73,12 @@ async function world(input: { video?: "player_review" | "done"; youtube?: string
   const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: at, ...profile };
   let clock = NOW;
   const deps = { database, zone: "UTC", now: () => clock };
-  const form = (method: string, body?: unknown, user = PLAYER) => playerShortlistRoute(request("/api/player/shortlist", method, body), { ...deps, own: async () => own }, user);
+  /** A save carries the page's key, as the browser sends it; a body with its own `formKey` (even undefined) is sent as it is. */
+  const keyed = async (body: unknown, accountId: string) => (body && typeof body === "object" && !("formKey" in body)
+    ? { ...body, formKey: await formKeyOf(accountId, CONTACT, await shownVideo(database, CONTACT)) } : body);
+  const form = async (method: string, body?: unknown, user = PLAYER) =>
+    playerShortlistRoute(request("/api/player/shortlist", method, method === "PUT" ? await keyed(body, user.id) : body), { ...deps, own: async () => own }, user);
+  const admin = async (body: unknown) => adminShortlistFormRoute(request(`/api/players/${CONTACT}/shortlist`, "PUT", await keyed(body, ACCOUNT)), deps, ADMIN, CONTACT);
   const draft = (body: unknown, options: { user?: Parameters<typeof playerShortlistDraftRoute>[2]; contactId?: string; origin?: string; database?: D1Database } = {}) =>
     playerShortlistDraftRoute(request("/api/player/shortlist/draft", "PUT", body, options.origin), { ...deps, database: options.database ?? database, own: async () => options.contactId ?? CONTACT }, options.user === undefined ? PLAYER : options.user);
   const view = async () => ((await (await form("GET")).json()) as { view: ShortlistView }).view;
@@ -83,7 +88,7 @@ async function world(input: { video?: "player_review" | "done"; youtube?: string
   const card = () => shortlistCard(deps, ACCOUNT, CONTACT);
   const staff = () => adminShortlistForm(database, CONTACT, ACCOUNT);
   const replaceVideo = () => database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v2', ?, 'Made Up', 'done', '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z')").bind(CONTACT).run();
-  return { ...opened, database, deps, form, draft, view, type, card, staff, replaceVideo, tick: (ms: number) => { clock += ms; } };
+  return { ...opened, database, deps, form, admin, draft, view, type, card, staff, replaceVideo, tick: (ms: number) => { clock += ms; } };
 }
 const errorOf = async (response: Response) => ((await response.json()) as { error: string }).error;
 /** A database whose batch number `nth` waits for `release`: that write is decided after what happens in between. */
@@ -353,6 +358,17 @@ test("one key names the account, the contact and the video: a save that carries 
       assert.equal((await s.form("PUT", { ...VALID, formKey })).status, 409);
     }
     assert.equal(await count(s.database, "SELECT (SELECT COUNT(*) FROM shortlist_forms) + (SELECT COUNT(*) FROM shortlist_drafts) n"), 0);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a page opened before the release (no key) cannot save, for the player or an admin: 409 and nothing written", async () => {
+  const s = await world();
+  try {
+    for (const response of [await s.form("PUT", { ...VALID, formKey: undefined }), await s.admin({ ...VALID, formKey: undefined })]) {
+      assert.deepEqual([response.status, await errorOf(response)], [409, VIDEO_CHANGED]);
+    }
+    assert.equal(await count(s.database, "SELECT (SELECT COUNT(*) FROM shortlist_forms) + (SELECT COUNT(*) FROM shortlist_form_events) + (SELECT COUNT(*) FROM player_video_youtube) n"), 0);
+    assert.equal((await s.admin(VALID)).status, 200, "with the key the same save goes through");
   } finally { await s.proxy.dispose(); }
 });
 
