@@ -40,6 +40,11 @@ export type SecondNow = {
   reminder: "second_7d" | "second_1d" | "second_3d" | null;
   /** The staff task that should exist now. */
   task: "second_date" | "call_payer" | null;
+  /**
+   * No reminder may reach the payer while this holds, on any day or channel: the payment is recorded, a proof waits, or (a plain Split) the reminders are off, the player is on
+   * hold or paused, or the program is paused. The one-email-a-day limit is not part of it.
+   */
+  stopped: boolean;
 };
 
 /**
@@ -54,12 +59,12 @@ export function secondPaymentNow(facts: SecondFacts): SecondNow {
   // A plan that follows the video has its video once that approval is recorded: an older video of the same player is not it.
   const videoDone = !!approved || (!due.followsVideo && facts.videoDone);
   const card = !plain || paid || videoDone || facts.dateSet || facts.partPaid || proof !== "none" || (!!dueOn && today >= addDays(dueOn, -ASK_DAYS_BEFORE));
-  if (paid) return { dueOn, card, reminder: null, task: null };
+  if (paid) return { dueOn, card, reminder: null, task: null, stopped: true };
 
   const programPaused = !!dueOn && today >= addDays(dueOn, PROGRAM_PAUSE_DAYS);
-  const stopped = plain && (facts.remindersOff || facts.held || programPaused || sent.any === today);
+  const stopped = proof === "waiting" || (plain && (facts.remindersOff || facts.held || programPaused));
   let reminder: SecondNow["reminder"] = null;
-  if (dueOn && proof !== "waiting" && !stopped) {
+  if (dueOn && !stopped && !(plain && sent.any === today)) {
     if (agreed && today >= addDays(dueOn, -ASK_DAYS_BEFORE) && today < addDays(dueOn, -1)) reminder = "second_7d";
     if (agreed && today === addDays(dueOn, -1)) reminder = "second_1d";
     if (plain && approved) {
@@ -73,5 +78,5 @@ export function secondPaymentNow(facts: SecondFacts): SecondNow {
   let task: SecondNow["task"] = null;
   if (plain && !dueOn && !videoDone && due.firstFundsOn && today >= addDays(due.firstFundsOn, SECOND_DATE_TASK_DAYS)) task = "second_date";
   if (plain && sent.first && proof !== "waiting" && !facts.remindersOff && !facts.held && (today >= addDays(sent.first, REMINDERS_LAST_DAYS) || programPaused)) task = "call_payer";
-  return { dueOn, card, reminder, task };
+  return { dueOn, card, reminder, task, stopped };
 }

@@ -204,7 +204,7 @@ const holds = async (database: D1Database, guard: Guard) => !!(await database.pr
 /**
  * Issue #155 part B, the reminder rows of the pre-send check table, run with a fresh read and clock before the field write and again right before the tag add. Skips (closed for
  * good, `whatsapp_skipped`): `unverified` (no fingerprint), `paid` (funds in, a proof waiting, or the status moved on), `expired`, `terms_changed` (deadline or due date, amount
- * or mode, a card switch included), `payer_changed`.
+ * or mode, a card switch included), `stopped` (a second-payment copy the rule would not send now), `payer_changed`.
  */
 async function reminderCheck(deps: FlowDeps, submissionId: string, kind: ReminderKind, waKey: string): Promise<WhatsappCheck> {
   const database = deps.database, fingerprint = await fingerprintOf(database, submissionId, waKey);
@@ -212,10 +212,12 @@ async function reminderCheck(deps: FlowDeps, submissionId: string, kind: Reminde
   const plan = await loadPlan(database, submissionId);
   if (!plan) return { skip: "unverified" };
   if (kind.startsWith("second_")) {
-    // Issue #758: turned off for this player since the email went.
-    if (modeOf(plan) !== fingerprint.mode || plan.second_reminders_off_at) return { skip: "terms_changed" };
+    if (modeOf(plan) !== fingerprint.mode) return { skip: "terms_changed" };
     if (!(await holds(database, secondGuard(submissionId)))) return { skip: "paid" };
     if (secondDueOn(dueInput(plan)) !== fingerprint.deadline || await secondOwed(database, plan) !== fingerprint.amountMinor) return { skip: "terms_changed" };
+    // Issue #758: whatever stops the email since it went (reminders turned off, a hold or a pause, the program paused) stops its copy: the same rule, from the same facts.
+    const second = await secondPayment(database, plan);
+    if (!second || (await secondNow(database, plan, second, { zone: deps.zone, nowMs: (deps.now ?? Date.now)() })).stopped) return { skip: "stopped" };
   } else {
     if (!(await holds(database, unpaidGuard(submissionId, plan.offer_expires_on, plan.offer_deadline_at)))) return { skip: "paid" };
     const nowMs = (deps.now ?? Date.now)();
