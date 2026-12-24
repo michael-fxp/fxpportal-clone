@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, DatePicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, PropertyList, PropertyRow, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
 import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
 import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS, cvHasAnswers, cvSectionOf, cvSectionsDone, hasProfilePrefill } from "@/lib/cv-answers";
@@ -29,6 +29,16 @@ const NO_UNMAPPED: Unmapped = { positions: [], passports: [] };
 /** Issue #334: reads the pre-call CV PDF on the player's contact; the server takes the link from the contact, never from here. */
 export const INTAKE_PATH = "/api/player/cv/import-intake";
 type Errors = Record<string, string>;
+const ANSWERS_PATH = "/api/player/cv/answers";
+/** Issue #757: the answers asked for before the CV step opened. The form's next load takes them once; null (nothing asked, or it failed) means it asks itself. */
+export type EarlyCvAnswersRef = { current: Promise<Loaded | null> | null };
+export const EarlyCvAnswers = createContext<EarlyCvAnswersRef>({ current: null });
+export async function requestCvAnswers(): Promise<Loaded | null> {
+  try {
+    const response = await fetch(ANSWERS_PATH, { cache: "no-store" });
+    return response.ok ? await response.json() as Loaded : null;
+  } catch { return null; }
+}
 /** Issue #235: the start of the CV step. `choose` offers "Upload my CV" or "Start blank"; `upload` takes the PDF; `form` is the form. */
 type Mode = "choose" | "upload" | "form";
 /**
@@ -77,6 +87,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   // Each load has a number: an import answer for an older load (a 409 reload) is stale. `modeNow`, `sendingNow` and `mounted` are read by that late answer.
   const loadGen = useRef(0), initialized = useRef(false), attempted = useRef(false), importAbort = useRef<AbortController | null>(null);
   const modeNow = useRef<Mode>(startChoice ? "choose" : "form"), sendingNow = useRef(false), mounted = useRef(false);
+  const early = useContext(EarlyCvAnswers);
   const goTo = (next: Mode) => { modeNow.current = next; if (next === "upload") importAbort.current?.abort(); setMode(next); };
 
   const load = useCallback(async () => {
@@ -84,11 +95,17 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     importAbort.current?.abort();
     setProblem("");
     try {
-      const response = await fetch("/api/player/cv/answers", { cache: "no-store" });
+      let data = await early.current;
       if (gen !== loadGen.current) return;
-      if (!response.ok) { setProblem(await failureMessage(response, "Your answers could not be loaded.")); return; }
-      const data = await response.json() as Loaded;
-      if (gen !== loadGen.current) return;
+      if (!data) {
+        const response = await fetch(ANSWERS_PATH, { cache: "no-store" });
+        if (gen !== loadGen.current) return;
+        if (!response.ok) { setProblem(await failureMessage(response, "Your answers could not be loaded.")); return; }
+        data = await response.json() as Loaded;
+        if (gen !== loadGen.current) return;
+      }
+      // Used once: a later load (a 409) asks the server again.
+      early.current = null;
       answers.current = data.answers; revision.current = data.revision; dirty.current = false; holding.current = false;
       setLoaded(data); setImported(null); setUnmapped(data.unmapped ?? NO_UNMAPPED); setFilledNote(""); setIntakeStatus(""); setPrefilled(new Set(data.filled ?? []));
       // Only the first load decides the start screen and reads the pre-call CV; a later reload (a 409) never moves the player.
@@ -99,7 +116,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       }
     } catch { if (gen === loadGen.current) setProblem("Unable to connect. Please try again."); }
     // `importIntake` reads only refs and state setters, so the first render's copy is current.
-  }, []);
+  }, [early]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; clearTimeout(timer.current); importAbort.current?.abort(); }; }, []);
   // Issue #368: the required sections ready to send go to the journey tracker's CV sub-step ("3 of 5 sections"), while the form can be sent.
@@ -113,7 +130,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     const run = (async () => {
       dirty.current = false; setStatus("Saving…");
       try {
-        const response = await fetch("/api/player/cv/answers", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: answers.current, revision: revision.current }) });
+        const response = await fetch(ANSWERS_PATH, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: answers.current, revision: revision.current }) });
         if (response.status === 409) { setStatus(""); setNotice(await failureMessage(response, "Your answers changed elsewhere.")); await load(); return false; }
         if (!response.ok) {
           dirty.current = true; setStatus("Not saved");
