@@ -96,15 +96,9 @@ export async function readShortlistDraft(database: D1Database, contactId: string
 /** What a page's answers were read for and its saves are for: the account, the contact and the shown video. Never empty, and a digest, so no ID leaves the server (issue #163). */
 export const formKeyOf = async (accountId: string, contactId: string, video: ShownVideo | null) => (await digest(JSON.stringify([accountId, contactId, video?.id ?? null]))).slice(0, 16);
 
-/**
- * Issue #769 (Q6): the approved video has no link of its own while the player gave one before, for an earlier video or in a submitted form. `previousLink` is the one staff
- * still read. Null: the video has its link, or no link was ever given.
- */
-async function newVideoNeedsLink(database: D1Database, contactId: string, video: ShownVideo | null, stored: StoredForm | null): Promise<{ previousLink: string } | null> {
-  if (video?.status !== "done" || video.url) return null;
-  const previous = (await youtubeLinksFor(database, [contactId]))[contactId] ?? "";
-  return previous || stored?.submittedAt ? { previousLink: previous || (stored?.answers.videoHighlight ?? "") } : null;
-}
+/** Issue #769 (Q6): the approved video has no link of its own while the player's own form holds one. `previousLink` is that one, never a link another account gave on the contact. */
+const newVideoNeedsLink = (video: ShownVideo | null, stored: StoredForm | null): { previousLink: string } | null =>
+  video?.status === "done" && !video.url && stored?.answers.videoHighlight ? { previousLink: stored.answers.videoHighlight } : null;
 
 /** What Player Detail already read about the player, for a contact with no D1 copy (a portal-only player). */
 export type ProfileFallback = Pick<GhlPlayerDetail, "name" | "email" | "phone" | "dateOfBirth">;
@@ -152,7 +146,7 @@ export async function shortlistView(database: D1Database, contactId: string, acc
   fallback?: ProfileFallback, audience: "player" | "staff" = "staff"): Promise<ShortlistView> {
   const [stored, draft] = await Promise.all([readShortlistForm(database, contactId, accountId), readShortlistDraft(database, contactId, accountId)]);
   const done = video?.status === "done", own = done ? video.url : "";
-  const needs = audience === "player" ? await newVideoNeedsLink(database, contactId, video, stored) : null;
+  const needs = audience === "player" ? newVideoNeedsLink(video, stored) : null;
   const prefill = async () => {
     const sources = await shortlistSources(database, contactId, accountId, profile, own);
     return shortlistPrefill(done ? { ...sources, ghl: { ...sources.ghl, videoUrl: "" } } : sources);
@@ -265,9 +259,9 @@ export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVi
   const database = deps.database, at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
   const before = await readShortlistForm(database, who.contactId, who.accountId);
   const sameVideo = shownVideoIs(who.contactId, video?.id ?? null), done = video?.status === "done" ? video : null;
-  // Issue #769 (Q6): an admin who leaves the old link in place has not given the new video one, so the player is still asked for it.
-  const needs = who.admin ? await newVideoNeedsLink(database, who.contactId, video, before) : null;
-  const keptOld = !!needs && [needs.previousLink, before?.answers.videoHighlight].includes(answers.videoHighlight);
+  // Issue #769 (Q6): an admin who leaves the old link in place (the one staff read, or the form's) has not given the new video one, so the player is still asked for it.
+  const keptOld = who.admin && video?.status === "done" && !video.url
+    && [(await youtubeLinksFor(database, [who.contactId]))[who.contactId], before?.answers.videoHighlight].includes(answers.videoHighlight);
   const guard = all(ownsContact(who.contactId, who.accountId), ownRow(who.contactId, who.accountId), notAnonymisedAccount(who.accountId), sameVideo);
   const fields = changedFields(before && { ...before.answers, videoHighlight: done?.url || before.answers.videoHighlight }, answers);
   const detail = detailExpression(who, done?.id ?? null, fields, answers.videoHighlight);

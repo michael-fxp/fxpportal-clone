@@ -23,7 +23,7 @@ import type { OwnContact } from "../src/server/own-contact";
 import { paidHome } from "../src/server/paid-home";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
-import { adminShortlist, contactYoutube, shownVideo } from "../src/server/shortlist";
+import { adminShortlist, contactYoutube, shownVideo, youtubeLinksFor } from "../src/server/shortlist";
 import {
   ALREADY_SUBMITTED, DRAFT_MAX_BYTES, DRAFT_RATE_LIMIT, VIDEO_CHANGED, adminShortlistForm, formKeyOf, ownShortlistCard, playerShortlistDraftRoute, playerShortlistRoute, readShortlistDraft,
   readShortlistForm, saveShortlistDraft, shortlistCard,
@@ -73,7 +73,7 @@ async function world(input: { video?: "player_review" | "done"; youtube?: string
   const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: at, ...profile };
   let clock = NOW;
   const deps = { database, zone: "UTC", now: () => clock };
-  const form = (method: string, body?: unknown) => playerShortlistRoute(request("/api/player/shortlist", method, body), { ...deps, own: async () => own }, PLAYER);
+  const form = (method: string, body?: unknown, user = PLAYER) => playerShortlistRoute(request("/api/player/shortlist", method, body), { ...deps, own: async () => own }, user);
   const draft = (body: unknown, options: { user?: Parameters<typeof playerShortlistDraftRoute>[2]; contactId?: string; origin?: string; database?: D1Database } = {}) =>
     playerShortlistDraftRoute(request("/api/player/shortlist/draft", "PUT", body, options.origin), { ...deps, database: options.database ?? database, own: async () => options.contactId ?? CONTACT }, options.user === undefined ? PLAYER : options.user);
   const view = async () => ((await (await form("GET")).json()) as { view: ShortlistView }).view;
@@ -353,6 +353,20 @@ test("one key names the account, the contact and the video: a save that carries 
       assert.equal((await s.form("PUT", { ...VALID, formKey })).status, 409);
     }
     assert.equal(await count(s.database, "SELECT (SELECT COUNT(*) FROM shortlist_forms) + (SELECT COUNT(*) FROM shortlist_drafts) n"), 0);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a player never receives a link another account gave: the contact's new account sees no old link and is not told it has one; staff still read it", async () => {
+  const s = await world({ youtube: OLD_LINK });
+  try {
+    assert.equal((await s.type({ ...VALID, videoHighlight: OLD_LINK })).status, 200);
+    await s.replaceVideo();
+    await s.database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('other', ?, 'test')").bind(CONTACT).run();
+    const response = await s.form("GET", undefined, { id: "other", role: "player", status: "active" });
+    const body = await response.text(), view = (JSON.parse(body) as { view: ShortlistView }).view;
+    assert.deepEqual([response.status, view.answers.videoHighlight, view.newVideo], [200, "", undefined]);
+    assert.ok(!body.includes("ccccccccccc"), "the other account's link is nowhere in the answer");
+    assert.equal((await youtubeLinksFor(s.database, [CONTACT]))[CONTACT], OLD_LINK, "staff read by contact");
   } finally { await s.proxy.dispose(); }
 });
 

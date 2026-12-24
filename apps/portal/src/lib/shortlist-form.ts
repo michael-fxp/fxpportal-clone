@@ -214,7 +214,7 @@ export type ShortlistProfile = { firstName: string; lastName: string; email: str
 /**
  * `saved`: a stored form exists (a draft or the prefill is not one).
  * Issue #769: `formKey` names what the answers were read for (the account, the contact and the video), sent back with every save. `newVideo` (the player only): the approved video has no
- * link yet although the player gave one before, so the video highlight is empty and marked; `previousLink` is the link staff still read.
+ * link yet although their own form holds one, so the video highlight is empty and marked; `previousLink` is that link.
  */
 export type ShortlistView = {
   profile: ShortlistProfile; answers: ShortlistAnswers; saved: boolean; submittedAt: string | null; grandfatheredAt: string | null; updatedAt: string | null;
