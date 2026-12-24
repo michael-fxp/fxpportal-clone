@@ -3,14 +3,13 @@
 -- staff card, and the grandfathering job (which skips a contact with a row for good).
 -- One per contact and account, so a contact that changes accounts never shows the old owner's draft. The submit deletes it.
 -- video_id: the portal video the answers were typed for (NULL: none), so a link typed for an earlier video is not brought back.
--- writer and seq: the browser tab that wrote it and that tab's count, so a late request of the same tab changes nothing.
+-- writers: each browser tab's last count, {"<tab>": seq}, so a late request of any tab changes nothing.
 CREATE TABLE shortlist_drafts (
   contact_id TEXT NOT NULL,
   account_id TEXT NOT NULL,
   answers_json TEXT NOT NULL CHECK (json_valid(answers_json) AND length(answers_json) <= 8192),
   video_id TEXT,
-  writer TEXT NOT NULL,
-  seq INTEGER NOT NULL,
+  writers TEXT NOT NULL CHECK (json_valid(writers)),
   updated_at TEXT NOT NULL,
   updated_by TEXT NOT NULL,
   PRIMARY KEY (contact_id, account_id)

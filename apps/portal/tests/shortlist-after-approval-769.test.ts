@@ -84,7 +84,7 @@ async function world(input: { video?: "player_review" | "done"; youtube?: string
   const view = async () => ((await (await form("GET")).json()) as { view: ShortlistView }).view;
   /** A draft save as the browser sends it: the page's video key, this tab and the next number. */
   let seq = 0;
-  const type = async (answers: unknown, writer = "tab-1") => draft({ formKey: (await view()).formKey, writer, seq: ++seq, answers });
+  const type = async (answers: unknown, writer = "tab1") => draft({ formKey: (await view()).formKey, writer, seq: ++seq, answers });
   const card = () => shortlistCard(deps, ACCOUNT, CONTACT);
   const staff = () => adminShortlistForm(database, CONTACT, ACCOUNT);
   const replaceVideo = () => database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v2', ?, 'Made Up', 'done', '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z')").bind(CONTACT).run();
@@ -300,6 +300,9 @@ test("AC10: a draft that lands after a submit changes nothing, also when it was 
     assert.equal((await readShortlistDraft(s.database, CONTACT, ACCOUNT))?.answers.currentClub, "Newer");
     await s.draft({ formKey, writer: "b", seq: 1, answers: { currentClub: "Other device" } });
     assert.equal((await readShortlistDraft(s.database, CONTACT, ACCOUNT))?.answers.currentClub, "Other device");
+    // Tab a's slow first save, after its newer one and the other device's: every writer's own last number is kept, so it loses.
+    assert.equal((await s.draft({ formKey, writer: "a", seq: 3, answers: { currentClub: "Oldest" } })).status, 200);
+    assert.equal((await readShortlistDraft(s.database, CONTACT, ACCOUNT))?.answers.currentClub, "Other device");
 
     // The route's first batch counts the request; its second is the write itself.
     const slow = held(s.database, 2);
@@ -410,7 +413,7 @@ test("the draft route: its own session, origin, size, shape and rate limit; 404 
     assert.equal((await s.draft(body, { user: null })).status, 401);
     assert.equal((await s.draft(body, { user: ADMIN })).status, 403);
     assert.equal((await s.draft(body, { origin: "https://evil.example" })).status, 403);
-    for (const bad of ["not json", { ...body, writer: "" }, { ...body, writer: "w".repeat(65) }, { ...body, seq: 1.5 }, { ...body, answers: "text" }]) assert.equal((await s.draft(bad)).status, 400, JSON.stringify(bad));
+    for (const bad of ["not json", { ...body, writer: "" }, { ...body, writer: "w".repeat(65) }, { ...body, writer: "a.b" }, { ...body, writer: 'a"b' }, { ...body, writer: "Tab" }, { ...body, seq: 1.5 }, { ...body, answers: "text" }]) assert.equal((await s.draft(bad)).status, 400, JSON.stringify(bad));
     assert.equal((await s.draft({ ...body, answers: { currentClub: "x".repeat(DRAFT_MAX_BYTES) } })).status, 413);
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_drafts"), 0);
     await s.database.prepare("UPDATE auth_rate_limits SET attempts = ?").bind(DRAFT_RATE_LIMIT).run();

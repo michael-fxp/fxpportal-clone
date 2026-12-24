@@ -292,19 +292,19 @@ export const ALREADY_SUBMITTED = "This form is already submitted. Reload the pag
 export type DraftSave = { ok: true } | { ok: false; status: 404 | 409; error: string };
 /**
  * Issue #769: one automatic save, in one batch. The write itself decides, never a read before it: the contact is still this account's, the account is not anonymised, the form
- * was never submitted (so a late save cannot change a submitted answer) and the video the player sees is still `video` (else 409). A late request of the same browser tab
- * (`writer`, `seq`) changes nothing. Nothing is checked as a submit, and no event or notice is written.
+ * was never submitted (so a late save cannot change a submitted answer) and the video the player sees is still `video` (else 409). The draft keeps each browser tab's last
+ `seq` (`writers`), so a late request of any tab changes nothing. `writer` is [a-z0-9]{1,64} (the route checks it). Nothing is checked as a submit, and no event or notice is written.
  */
 export async function saveShortlistDraft(deps: Deps, who: Pick<SaveWho, "contactId" | "accountId" | "actorId">, video: ShownVideo | null,
   input: { answers: unknown; writer: string; seq: number }): Promise<DraftSave> {
   const database = deps.database, at = new Date((deps.now ?? Date.now)()).toISOString();
   const mine = all(ownsContact(who.contactId, who.accountId), ownRow(who.contactId, who.accountId), notAnonymisedAccount(who.accountId));
-  const sameVideo = shownVideoIs(who.contactId, video?.id ?? null), unsent = neverSubmitted(who.contactId), guard = all(mine, sameVideo, unsent);
+  const sameVideo = shownVideoIs(who.contactId, video?.id ?? null), unsent = neverSubmitted(who.contactId), guard = all(mine, sameVideo, unsent), path = `$."${input.writer}"`;
   const [, after] = await database.batch([
-    database.prepare(`INSERT INTO shortlist_drafts (contact_id, account_id, answers_json, video_id, writer, seq, updated_at, updated_by) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard.sql}
-      ON CONFLICT(contact_id, account_id) DO UPDATE SET answers_json = excluded.answers_json, video_id = excluded.video_id, writer = excluded.writer, seq = excluded.seq,
-      updated_at = excluded.updated_at, updated_by = excluded.updated_by WHERE shortlist_drafts.writer <> excluded.writer OR excluded.seq > shortlist_drafts.seq`)
-      .bind(who.contactId, who.accountId, JSON.stringify(draftAnswers(input.answers)), video?.id ?? null, input.writer, input.seq, at, who.actorId, ...guard.values),
+    database.prepare(`INSERT INTO shortlist_drafts (contact_id, account_id, answers_json, video_id, writers, updated_at, updated_by) SELECT ?, ?, ?, ?, json_object(?, ?), ?, ? WHERE ${guard.sql}
+      ON CONFLICT(contact_id, account_id) DO UPDATE SET answers_json = excluded.answers_json, video_id = excluded.video_id, writers = json_set(shortlist_drafts.writers, ?, ?),
+      updated_at = excluded.updated_at, updated_by = excluded.updated_by WHERE COALESCE(json_extract(shortlist_drafts.writers, ?), -1) < ?`)
+      .bind(who.contactId, who.accountId, JSON.stringify(draftAnswers(input.answers)), video?.id ?? null, input.writer, input.seq, at, who.actorId, ...guard.values, path, input.seq, path, input.seq),
     database.prepare(`SELECT ${mine.sql} AS mine, ${unsent.sql} AS unsent, ${sameVideo.sql} AS same`).bind(...mine.values, ...unsent.values, ...sameVideo.values),
   ]);
   const now = (after.results as { mine: number; unsent: number; same: number }[])[0];
@@ -374,7 +374,7 @@ export async function playerShortlistDraftRoute(request: Request, deps: Deps & {
     let body: DraftBody | null = null;
     try { body = JSON.parse(new TextDecoder().decode(bytes)) as DraftBody | null; } catch { /* refused below */ }
     const { formKey, writer, seq, answers } = body ?? {};
-    if (typeof formKey !== "string" || typeof writer !== "string" || !writer || writer.length > 64 || !Number.isSafeInteger(seq) || !answers || typeof answers !== "object") return answer({ error: "Not a draft." }, 400);
+    if (typeof formKey !== "string" || typeof writer !== "string" || !/^[a-z0-9]{1,64}$/.test(writer) || !Number.isSafeInteger(seq) || !answers || typeof answers !== "object") return answer({ error: "Not a draft." }, 400);
     const contactId = await deps.own(viewer);
     if (!contactId) return answer({ error: "Your profile is being set up. Try again later." }, 409);
     const access = await shortlistFormAccess(deps, viewer.id, contactId);

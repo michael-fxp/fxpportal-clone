@@ -1,6 +1,6 @@
 /**
  * Issue #769: saves a half-filled form while the player types. One request at a time and the newest answers after it, so nothing typed is left unsent and an older save never
- * follows a newer one. Each save carries this editor's `writer` and a rising `seq`; the server drops a save older than what it holds from the same writer.
+ * follows a newer one. Each save carries this editor's `writer` and a rising `seq`; the server drops a save older than the last one it took from that writer.
  */
 export type DraftStatus = "idle" | "saving" | "saved" | "failed";
 export type DraftReply = { ok: true } | { ok: false; /** The server will refuse every later save too: its message. */ final?: string };

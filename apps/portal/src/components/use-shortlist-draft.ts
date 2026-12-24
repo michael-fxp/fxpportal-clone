@@ -16,7 +16,7 @@ export const DRAFT_LINE: Record<DraftStatus, string> = {
 export function useShortlistDraft(url: string | undefined, formKey: string | undefined) {
   const [state, setState] = useState<{ status: DraftStatus; refusal?: string }>({ status: "idle" });
   const [saver] = useState(() => (url ? createDraftSaver<ShortlistAnswers>({
-    writer: Math.random().toString(36).slice(2, 14),
+    writer: crypto.randomUUID().replaceAll("-", ""),
     onStatus: (status, refusal) => setState({ status, refusal }),
     send: async (answers, order, keepalive) => {
       const response = await fetch(url, { method: "PUT", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify({ formKey, ...order, answers }) });
