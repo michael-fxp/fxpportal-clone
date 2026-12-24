@@ -19,6 +19,8 @@ export type ZipOptions = {
   modified?: Date;
   /** Sizes and offsets from here on need ZIP64 (default 0xFFFFFFFF, the classic limit). Lowered only by the tests, to cover ZIP64 with small data. */
   limit?: number;
+  /** Called when the archive breaks after it has started: its reader only sees a download that fails. */
+  onBroken?: () => void;
 };
 
 const CLASSIC = 0xffffffff, utf8 = new TextEncoder();
@@ -134,7 +136,7 @@ export function zipStream(entries: readonly ZipEntry[], options: ZipOptions = {}
   const iterator = chunks(entries, options);
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      try { const next = await iterator.next(); if (next.done) controller.close(); else controller.enqueue(next.value); } catch (error) { controller.error(error); }
+      try { const next = await iterator.next(); if (next.done) controller.close(); else controller.enqueue(next.value); } catch (error) { options.onBroken?.(); controller.error(error); }
     },
     async cancel() { await iterator.return(undefined).catch(() => undefined); },
   });
