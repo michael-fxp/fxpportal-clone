@@ -25,7 +25,7 @@ import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from 
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, shownVideo } from "../src/server/shortlist";
 import {
-  ALREADY_SUBMITTED, DRAFT_MAX_BYTES, DRAFT_RATE_LIMIT, VIDEO_CHANGED, adminShortlistForm, ownShortlistCard, playerShortlistDraftRoute, playerShortlistRoute, readShortlistDraft,
+  ALREADY_SUBMITTED, DRAFT_MAX_BYTES, DRAFT_RATE_LIMIT, VIDEO_CHANGED, adminShortlistForm, formKeyOf, ownShortlistCard, playerShortlistDraftRoute, playerShortlistRoute, readShortlistDraft,
   readShortlistForm, saveShortlistDraft, shortlistCard,
 } from "../src/server/shortlist-form";
 import { decidePlayerVideo, seedVideoSql } from "../src/server/videos";
@@ -79,7 +79,7 @@ async function world(input: { video?: "player_review" | "done"; youtube?: string
   const view = async () => ((await (await form("GET")).json()) as { view: ShortlistView }).view;
   /** A draft save as the browser sends it: the page's video key, this tab and the next number. */
   let seq = 0;
-  const type = async (answers: unknown, writer = "tab-1") => draft({ videoKey: (await view()).videoKey, writer, seq: ++seq, answers });
+  const type = async (answers: unknown, writer = "tab-1") => draft({ formKey: (await view()).formKey, writer, seq: ++seq, answers });
   const card = () => shortlistCard(deps, ACCOUNT, CONTACT);
   const staff = () => adminShortlistForm(database, CONTACT, ACCOUNT);
   const replaceVideo = () => database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v2', ?, 'Made Up', 'done', '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z')").bind(CONTACT).run();
@@ -289,38 +289,38 @@ test("AC9: staff see a draft as not submitted with what is missing; the player i
 test("AC10: a draft that lands after a submit changes nothing, also when it was already on its way; an older save of the same tab loses", async () => {
   const s = await world();
   try {
-    const videoKey = (await s.view()).videoKey;
-    await s.draft({ videoKey, writer: "a", seq: 5, answers: { currentClub: "Newer" } });
-    await s.draft({ videoKey, writer: "a", seq: 4, answers: { currentClub: "Older" } });
+    const formKey = (await s.view()).formKey;
+    await s.draft({ formKey, writer: "a", seq: 5, answers: { currentClub: "Newer" } });
+    await s.draft({ formKey, writer: "a", seq: 4, answers: { currentClub: "Older" } });
     assert.equal((await readShortlistDraft(s.database, CONTACT, ACCOUNT))?.answers.currentClub, "Newer");
-    await s.draft({ videoKey, writer: "b", seq: 1, answers: { currentClub: "Other device" } });
+    await s.draft({ formKey, writer: "b", seq: 1, answers: { currentClub: "Other device" } });
     assert.equal((await readShortlistDraft(s.database, CONTACT, ACCOUNT))?.answers.currentClub, "Other device");
 
     // The route's first batch counts the request; its second is the write itself.
     const slow = held(s.database, 2);
-    const late = s.draft({ videoKey, writer: "a", seq: 6, answers: { currentClub: "Late" } }, { database: slow.database });
+    const late = s.draft({ formKey, writer: "a", seq: 6, answers: { currentClub: "Late" } }, { database: slow.database });
     await slow.atBatch;
     try { assert.equal((await s.form("PUT", VALID)).status, 200); } finally { slow.release(); }
     const answer = await late;
     assert.deepEqual([answer.status, await errorOf(answer)], [409, ALREADY_SUBMITTED]);
     assert.equal((await readShortlistForm(s.database, CONTACT, ACCOUNT))?.answers.currentClub, "FC Madeup");
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_drafts"), 0);
-    assert.equal((await s.draft({ videoKey, writer: "a", seq: 7, answers: VALID })).status, 409);
+    assert.equal((await s.draft({ formKey, writer: "a", seq: 7, answers: VALID })).status, 409);
   } finally { await s.proxy.dispose(); }
 });
 
 test("AC11: a page read for the old video can write neither a draft nor a submit onto the replacement, also when the draft was already on its way", async () => {
   const s = await world({ youtube: OLD_LINK });
   try {
-    const videoKey = (await s.view()).videoKey, video = await shownVideo(s.database, CONTACT);
+    const formKey = (await s.view()).formKey, video = await shownVideo(s.database, CONTACT);
     const slow = held(s.database, 1);
     const late = saveShortlistDraft({ ...s.deps, database: slow.database }, { contactId: CONTACT, accountId: ACCOUNT, actorId: ACCOUNT }, video, { answers: VALID, writer: "a", seq: 1 });
     await slow.atBatch;
     try { await s.replaceVideo(); } finally { slow.release(); }
     assert.deepEqual(await late, { ok: false, status: 409, error: VIDEO_CHANGED });
-    const stale = await s.draft({ videoKey, writer: "a", seq: 2, answers: VALID });
+    const stale = await s.draft({ formKey, writer: "a", seq: 2, answers: VALID });
     assert.deepEqual([stale.status, await errorOf(stale)], [409, VIDEO_CHANGED]);
-    const submit = await s.form("PUT", { ...VALID, videoKey });
+    const submit = await s.form("PUT", { ...VALID, formKey });
     assert.deepEqual([submit.status, await errorOf(submit)], [409, VIDEO_CHANGED]);
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_drafts"), 0);
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_forms"), 0);
@@ -340,11 +340,27 @@ test("AC11: after the replacement the card and the form ask for the new video's 
   } finally { await s.proxy.dispose(); }
 });
 
+test("one key names the account, the contact and the video: a save that carries another child's key is refused and writes nothing", async () => {
+  const s = await world();
+  try {
+    const mine = (await s.view()).formKey!, video = await shownVideo(s.database, CONTACT);
+    assert.match(mine, /^[0-9a-f]{16}$/);
+    assert.equal(mine, await formKeyOf(ACCOUNT, CONTACT, video));
+    const others = await Promise.all([formKeyOf("other", CONTACT, video), formKeyOf(ACCOUNT, "other-contact", video), formKeyOf(ACCOUNT, CONTACT, null)]);
+    assert.equal(new Set([mine, ...others]).size, 4, "another account, contact or video gives another key, and none is empty");
+    for (const formKey of [others[0], others[1]]) {
+      assert.equal((await s.draft({ formKey, writer: "a", seq: 1, answers: VALID })).status, 409);
+      assert.equal((await s.form("PUT", { ...VALID, formKey })).status, 409);
+    }
+    assert.equal(await count(s.database, "SELECT (SELECT COUNT(*) FROM shortlist_forms) + (SELECT COUNT(*) FROM shortlist_drafts) n"), 0);
+  } finally { await s.proxy.dispose(); }
+});
+
 test("AC14: a draft is read and written only by its own account, is in that player's export and goes with anonymise", async () => {
   const s = await world();
   try {
     await s.type(HALF);
-    assert.equal((await s.draft({ videoKey: "", writer: "x", seq: 1, answers: VALID }, { user: { id: "other", role: "player", status: "active" } })).status, 404, "another account");
+    assert.equal((await s.draft({ formKey: "", writer: "x", seq: 1, answers: VALID }, { user: { id: "other", role: "player", status: "active" } })).status, 404, "another account");
     assert.equal(await readShortlistDraft(s.database, CONTACT, "other"), null);
     const exported = await exportPlayerData(s.database, ACCOUNT);
     assert.match(JSON.stringify(exported), /"shortlistDraft":\[\{"answers"/);
@@ -352,7 +368,7 @@ test("AC14: a draft is read and written only by its own account, is in that play
     await s.database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('del-1', ?, 'open', ?)").bind(ACCOUNT, new Date(NOW).toISOString()).run();
     await quietly(() => anonymisePlayer({ database: s.database, files: s.files, now: () => NOW }, "del-1", ADMIN));
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_drafts"), 0);
-    assert.equal((await s.draft({ videoKey: "", writer: "x", seq: 2, answers: VALID })).status === 200, false);
+    assert.equal((await s.draft({ formKey: "", writer: "x", seq: 2, answers: VALID })).status === 200, false);
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_drafts"), 0);
   } finally { await s.proxy.dispose(); }
 });
@@ -360,7 +376,7 @@ test("AC14: a draft is read and written only by its own account, is in that play
 test("the draft route: its own session, origin, size, shape and rate limit; 404 while shortlist_v1 is off", async () => {
   const s = await world();
   try {
-    const videoKey = (await s.view()).videoKey, body = { videoKey, writer: "a", seq: 1, answers: HALF };
+    const formKey = (await s.view()).formKey, body = { formKey, writer: "a", seq: 1, answers: HALF };
     assert.equal((await s.draft(body, { user: null })).status, 401);
     assert.equal((await s.draft(body, { user: ADMIN })).status, 403);
     assert.equal((await s.draft(body, { origin: "https://evil.example" })).status, 403);
@@ -372,7 +388,7 @@ test("the draft route: its own session, origin, size, shape and rate limit; 404 
   } finally { await s.proxy.dispose(); }
   const off = await world({ flag: false });
   try {
-    assert.equal((await off.draft({ videoKey: "", writer: "a", seq: 1, answers: HALF })).status, 404);
+    assert.equal((await off.draft({ formKey: "", writer: "a", seq: 1, answers: HALF })).status, 404);
     assert.equal(await ownShortlistCard(off.deps, ACCOUNT), null);
   } finally { await off.proxy.dispose(); }
 });
@@ -386,7 +402,7 @@ const FILES = [
 const answers = () => { const parsed = parseShortlistAnswers(VALID); assert.ok(parsed.ok); return parsed.answers as ShortlistAnswers; };
 const viewOf = (): ShortlistView => ({
   profile: { firstName: "Made", lastName: "Up", email: "made-up@example.test", dateOfBirth: "", whatsapp: "", residence: "", cvUrl: "" },
-  answers: answers(), saved: false, submittedAt: null, grandfatheredAt: null, updatedAt: null, videoKey: "k",
+  answers: answers(), saved: false, submittedAt: null, grandfatheredAt: null, updatedAt: null, formKey: "k",
 });
 
 test("AC5: the form has the downloads and the folded how-to by the link field; without files, neither", () => {

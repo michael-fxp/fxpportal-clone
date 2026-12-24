@@ -93,8 +93,8 @@ export async function readShortlistDraft(database: D1Database, contactId: string
   return row ? { answers: storedAnswers(row.answers_json), videoId: row.video_id, updatedAt: row.updated_at } : null;
 }
 
-/** How a page and its saves name the shown video ("" with none): the ID itself stays on the server (issue #163). */
-export const videoKeyOf = async (video: ShownVideo | null) => (video ? (await digest(video.id)).slice(0, 16) : "");
+/** What a page's answers were read for and its saves are for: the account, the contact and the shown video. Never empty, and a digest, so no ID leaves the server (issue #163). */
+export const formKeyOf = async (accountId: string, contactId: string, video: ShownVideo | null) => (await digest(JSON.stringify([accountId, contactId, video?.id ?? null]))).slice(0, 16);
 
 /**
  * Issue #769 (Q6): the approved video has no link of its own while the player gave one before, for an earlier video or in a submitted form. `previousLink` is the one staff
@@ -163,7 +163,7 @@ export async function shortlistView(database: D1Database, contactId: string, acc
     : { ...base, videoHighlight: link };
   return {
     profile: profileFields(profile, cvUrl, fallback), answers, saved: !!stored, submittedAt: stored?.submittedAt ?? null, grandfatheredAt: stored?.grandfatheredAt ?? null,
-    updatedAt: stored?.updatedAt ?? null, videoKey: await videoKeyOf(video), ...(needs ? { newVideo: needs } : {}),
+    updatedAt: stored?.updatedAt ?? null, formKey: await formKeyOf(accountId, contactId, video), ...(needs ? { newVideo: needs } : {}),
   };
 }
 
@@ -323,10 +323,10 @@ export async function saveShortlistDraft(deps: Deps, who: Pick<SaveWho, "contact
 
 const saved = (result: SaveResult) => result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind, youtubeSynced: result.youtubeSynced })
   : result.status === 400 ? answer({ error: "Check the fields marked in the form.", errors: result.errors }, 400) : answer({ error: result.error }, result.status);
-/** Issue #769: the page that sent this was read for another video (a replacement was approved since). A body with no key is not checked. */
-const staleVideo = async (body: unknown, video: ShownVideo | null) => {
-  const key = (body as { videoKey?: unknown } | null | undefined)?.videoKey;
-  return typeof key === "string" && key !== await videoKeyOf(video);
+/** Issue #769: the page that sent this was read for another account, contact or video. A body with no key is not checked. */
+const stalePage = async (body: unknown, accountId: string, contactId: string, video: ShownVideo | null) => {
+  const key = (body as { formKey?: unknown } | null | undefined)?.formKey;
+  return typeof key === "string" && key !== await formKeyOf(accountId, contactId, video);
 };
 const ownCvUrl = async (database: D1Database, contactId: string, player: GhlPlayerDetail) => ((await readCv(database, contactId).catch(() => null))?.status === "approved" ? CV_OWN_FILE : player.cvUrl);
 
@@ -357,15 +357,15 @@ export async function playerShortlistRoute(request: Request, deps: Deps & { own:
     if (!write) return answer({ open: true, view: await shortlistView(database, own.contactId, viewer.id, access.video, own, await ownCvUrl(database, own.contactId, own.player), undefined, "player") });
     const who = { contactId: own.contactId, accountId: viewer.id, actorId: actorIdOf(viewer), admin: false, playerName: own.player.name };
     const body = await request.json().catch(() => undefined);
-    if (await staleVideo(body, access.video)) return answer({ error: VIDEO_CHANGED }, 409);
+    if (await stalePage(body, viewer.id, own.contactId, access.video)) return answer({ error: VIDEO_CHANGED }, 409);
     return saved(await saveShortlistForm(deps, who, access.video, body));
   } catch { log("shortlist_form_failed"); return answer({ error: "Your form could not be saved. Try again." }, 500); }
 }
 
-type DraftBody = { videoKey?: unknown; writer?: unknown; seq?: unknown; answers?: unknown };
+type DraftBody = { formKey?: unknown; writer?: unknown; seq?: unknown; answers?: unknown };
 /**
- * PUT /api/player/shortlist/draft `{ videoKey, writer, seq, answers }` (issue #769): the automatic save before the first submit. `player.self`, same origin, the read-only guard,
- * its own rate limit and a size limit. `own`: the session's own contact ID, never from the request. 404 while `shortlist_v1` is off; 409 once submitted, or after the video changed.
+ * PUT /api/player/shortlist/draft `{ formKey, writer, seq, answers }` (issue #769): the automatic save before the first submit. `player.self`, same origin, the read-only guard,
+ * its own rate limit and a size limit. `own`: the session's own contact ID, never from the request. 404 while `shortlist_v1` is off; 409 once submitted, or for a page read for another account, contact or video.
  */
 export async function playerShortlistDraftRoute(request: Request, deps: Deps & { own: (user: Viewer) => Promise<string | null> }, user: Viewer | null | undefined): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
@@ -381,15 +381,15 @@ export async function playerShortlistDraftRoute(request: Request, deps: Deps & {
     if (!bytes) return answer({ error: "These answers are too long to save." }, 413);
     let body: DraftBody | null = null;
     try { body = JSON.parse(new TextDecoder().decode(bytes)) as DraftBody | null; } catch { /* refused below */ }
-    const { videoKey, writer, seq, answers } = body ?? {};
-    if (typeof videoKey !== "string" || typeof writer !== "string" || !writer || writer.length > 64 || !Number.isSafeInteger(seq) || !answers || typeof answers !== "object") return answer({ error: "Not a draft." }, 400);
+    const { formKey, writer, seq, answers } = body ?? {};
+    if (typeof formKey !== "string" || typeof writer !== "string" || !writer || writer.length > 64 || !Number.isSafeInteger(seq) || !answers || typeof answers !== "object") return answer({ error: "Not a draft." }, 400);
     const contactId = await deps.own(viewer);
     if (!contactId) return answer({ error: "Your profile is being set up. Try again later." }, 409);
     const access = await shortlistFormAccess(deps, viewer.id, contactId);
     if (access.reason === "off" || access.reason === "owner") return answer({ error: SETTING_NOT_FOUND }, 404);
     if (access.reason === "video") return answer({ error: VIDEO_CHANGED }, 409);
     if (!access.open) return answer({ error: SHORTLIST_NOT_OPEN }, 409);
-    if (videoKey !== await videoKeyOf(access.video)) return answer({ error: VIDEO_CHANGED }, 409);
+    if (formKey !== await formKeyOf(viewer.id, contactId, access.video)) return answer({ error: VIDEO_CHANGED }, 409);
     const result = await saveShortlistDraft(deps, { contactId, accountId: viewer.id, actorId: actorIdOf(viewer) }, access.video, { answers, writer, seq: seq as number });
     return result.ok ? answer({ saved: true }) : answer({ error: result.error }, result.status);
   } catch { log("shortlist_draft_failed"); return answer({ error: "Your answers could not be saved. Try again." }, 500); }
@@ -406,7 +406,7 @@ export async function adminShortlistFormRoute(request: Request, deps: Deps, user
     const accountId = await accountForContact(deps.database, contactId);
     if (!accountId) return answer({ error: "This player has no portal account." }, 404);
     const video = await shownVideo(deps.database, contactId), body = await request.json().catch(() => undefined);
-    if (await staleVideo(body, video)) return answer({ error: VIDEO_CHANGED }, 409);
+    if (await stalePage(body, accountId, contactId, video)) return answer({ error: VIDEO_CHANGED }, 409);
     return saved(await saveShortlistForm(deps, { contactId, accountId, actorId: user!.id, admin: true, playerName: "" }, video, body));
   } catch { log("shortlist_admin_form_failed"); return answer({ error: "The form could not be saved. Try again." }, 500); }
 }

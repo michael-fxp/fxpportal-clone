@@ -213,12 +213,12 @@ export function shortlistPrefill(sources: ShortlistSources): ShortlistAnswers {
 export type ShortlistProfile = { firstName: string; lastName: string; email: string; dateOfBirth: string; whatsapp: string; residence: string; cvUrl: string };
 /**
  * `saved`: a stored form exists (a draft or the prefill is not one).
- * Issue #769: `videoKey` names the video the answers were read for, sent back with every save ("" with no portal video). `newVideo` (the player only): the approved video has no
+ * Issue #769: `formKey` names what the answers were read for (the account, the contact and the video), sent back with every save. `newVideo` (the player only): the approved video has no
  * link yet although the player gave one before, so the video highlight is empty and marked; `previousLink` is the link staff still read.
  */
 export type ShortlistView = {
   profile: ShortlistProfile; answers: ShortlistAnswers; saved: boolean; submittedAt: string | null; grandfatheredAt: string | null; updatedAt: string | null;
-  videoKey?: string; newVideo?: { previousLink: string };
+  formKey?: string; newVideo?: { previousLink: string };
 };
 /** The form's state on the cards: not stored yet (null) or its two dates. */
 export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: string | null } | null;

@@ -13,13 +13,13 @@ export const DRAFT_LINE: Record<DraftStatus, string> = {
  * Issue #769 (Q5, Q10): the draft of a first fill-in (`url` missing: no draft). What is left unsent goes when the page is hidden, closed or left. `refusal`: the server takes no
  * more drafts (submitted elsewhere, or a new video was approved), with its reason.
  */
-export function useShortlistDraft(url: string | undefined, videoKey: string | undefined) {
+export function useShortlistDraft(url: string | undefined, formKey: string | undefined) {
   const [state, setState] = useState<{ status: DraftStatus; refusal?: string }>({ status: "idle" });
   const [saver] = useState(() => (url ? createDraftSaver<ShortlistAnswers>({
     writer: Math.random().toString(36).slice(2, 14),
     onStatus: (status, refusal) => setState({ status, refusal }),
     send: async (answers, order, keepalive) => {
-      const response = await fetch(url, { method: "PUT", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify({ videoKey, ...order, answers }) });
+      const response = await fetch(url, { method: "PUT", keepalive, headers: { "content-type": "application/json" }, body: JSON.stringify({ formKey, ...order, answers }) });
       if (response.ok) return { ok: true };
       return response.status === 409 ? { ok: false, final: await failureMessage(response) } : { ok: false };
     },

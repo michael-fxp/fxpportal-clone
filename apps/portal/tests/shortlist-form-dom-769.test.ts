@@ -12,7 +12,7 @@ import type { ShortlistView } from "../src/lib/shortlist-form";
  * can be lost. Made-up player; the server's answers are canned.
  */
 const window = new Window({ url: "https://portal.test/player/shortlist" });
-type Call = { method: string; url: string; signal?: AbortSignal | null; body?: { videoKey?: string; answers?: { currentClub: string } } };
+type Call = { method: string; url: string; signal?: AbortSignal | null; body?: { formKey?: string; answers?: { currentClub: string } } };
 const calls: Call[] = [];
 let read: () => Promise<Response> = async () => new Response("unset", { status: 500 });
 Object.assign(globalThis, {
@@ -33,7 +33,7 @@ type FormProps = Parameters<typeof ShortlistForm>[0];
 
 const viewOf = (currentClub: string, more: Partial<ShortlistView> = {}): ShortlistView => ({
   profile: { firstName: "Made", lastName: "Up", email: "made-up@example.test", dateOfBirth: "", whatsapp: "", residence: "", cvUrl: "" },
-  answers: { ...EMPTY_ANSWERS, currentClub }, saved: false, submittedAt: null, grandfatheredAt: null, updatedAt: null, videoKey: "page-key", ...more,
+  answers: { ...EMPTY_ANSWERS, currentClub }, saved: false, submittedAt: null, grandfatheredAt: null, updatedAt: null, formKey: "page-key", ...more,
 });
 const stored = (currentClub: string, more: Partial<ShortlistView> = {}) => Response.json({ open: true, view: viewOf(currentClub, more) });
 const PLAYER_FORM: FormProps = { view: viewOf("FC Served"), endpoint: "/api/player/shortlist", audience: "player", submitLabel: "Submit", draftUrl: "/api/player/shortlist/draft" };
@@ -75,7 +75,7 @@ test("while the stored draft is being read every field is off, with a status; th
   assert.doesNotMatch(page.text(), /Loading your draft/);
   await page.type("FC Typed");
   await page.leave();
-  assert.deepEqual(puts().map(call => [call.url, call.body?.videoKey, call.body?.answers?.currentClub]), [["/api/player/shortlist/draft", "page-key", "FC Typed"]]);
+  assert.deepEqual(puts().map(call => [call.url, call.body?.formKey, call.body?.answers?.currentClub]), [["/api/player/shortlist/draft", "page-key", "FC Typed"]]);
 });
 
 test("a read that fails or times out turns the fields on, with what the page was served", async () => {
@@ -102,4 +102,20 @@ test("with no draft there is no read and the fields are never off: the admin's e
   await sent.press("Edit answers");
   assert.deepEqual([sent.off(), calls.length, sent.club().value], [false, 0, "FC Sent"]);
   await sent.leave();
+});
+
+test("answers read for another account or video, or a form sent meanwhile, are never shown: the page asks for a reload, stays off and saves nothing", async () => {
+  for (const [name, answer] of [
+    ["another account or video", () => stored("FC Another Child", { formKey: "another-key" })],
+    ["sent meanwhile", () => stored("FC Sent Elsewhere", { submittedAt: "2026-12-01T00:00:00Z" })],
+  ] as const) {
+    read = async () => answer();
+    const page = await mount(React.createElement(ShortlistForm, PLAYER_FORM));
+    assert.equal(page.club().value, "FC Served", name);
+    assert.match(page.text(), /Reload the page/, name);
+    assert.equal(page.off(), true, name);
+    assert.doesNotMatch(page.text(), /saved as you type|Loading your draft/, name);
+    await page.leave();
+    assert.deepEqual(puts(), [], name);
+  }
 });

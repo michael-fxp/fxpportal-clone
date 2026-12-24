@@ -58,9 +58,9 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
   // What is on screen, readable by the draft saver between renders.
   const typed = useRef(view.answers);
   const show = (next: ShortlistAnswers) => { typed.current = next; setAnswers(next); };
-  const draft = useShortlistDraft(draftUrl, view.videoKey);
+  const draft = useShortlistDraft(draftUrl, view.formKey);
   // Back and forward restore the page as it was first served, so the stored draft is read again. The fields are off until it has answered: nothing typed meanwhile can be lost.
-  const [read, setRead] = useState(false), off = !!draftUrl && !read;
+  const [read, setRead] = useState<"reading" | "done" | "stale">("reading"), off = !!draftUrl && read !== "done";
   useEffect(() => {
     if (!draftUrl) return;
     let closed = false;
@@ -69,11 +69,14 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
       .catch(() => null)
       .then(body => {
         if (closed) return;
-        if (body?.view && !body.view.submittedAt) show(body.view.answers);
-        setRead(true);
+        const next = body?.view;
+        // Another account's, child's or video's answers, or a form sent meanwhile: never shown here, and nothing is saved from this page.
+        if (next && (next.formKey !== view.formKey || next.submittedAt)) { setRead("stale"); return; }
+        if (next) show(next.answers);
+        setRead("done");
       });
     return () => { closed = true; };
-  }, [draftUrl, endpoint]);
+  }, [draftUrl, endpoint, view.formKey]);
   const set = (patch: Partial<ShortlistAnswers>) => {
     show({ ...typed.current, ...patch });
     draft.saver?.change(typed.current);
@@ -91,7 +94,7 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
     setBusy(true); draft.saver?.hold();
     let sent = false;
     try {
-      const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parsed.answers, videoKey: view.videoKey }) });
+      const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parsed.answers, formKey: view.formKey }) });
       if (!response.ok) {
         const body = await response.clone().json().catch(() => null) as { errors?: ShortlistErrors } | null;
         if (body?.errors) { setErrors(body.errors); setNotice({ tone: "error", text: fixText(Object.keys(body.errors).length) }); return; }
@@ -106,7 +109,8 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
 
   return (
     <form className="shortlist-form fxp-stack" noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
-      {off && <p className="field-help" role="status">Loading your draft…</p>}
+      {off && read === "reading" && <p className="field-help" role="status">Loading your draft…</p>}
+      {read === "stale" && <Alert tone="warning" title="Reload the page">This page is out of date, so nothing on it is saved.</Alert>}
       <fieldset className="shortlist-form__fields fxp-stack" disabled={off}>
         <FormSection title={details} description={audience === "player" ? "From your profile. Clubs see these with your answers." : "From the player's profile. Read only here."} card compact
           action={audience === "player" ? <a className="player-link" href={PROFILE_HREF}>Change in Profile <Icon name="arrow-right" size={16} /></a> : undefined}>
