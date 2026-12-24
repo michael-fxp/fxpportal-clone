@@ -4,9 +4,10 @@ import * as React from "react";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { PaymentSettingsCard } from "../src/components/payment-settings-card";
+import { PaymentSettingsCard, paymentSavePayload } from "../src/components/payment-settings-card";
 import { WATCH_LABEL, WelcomeVideoCard } from "../src/components/welcome-video";
-import { playerEmbedUrl, videoEmbedUrl } from "../src/lib/video-link";
+import { playerEmbedUrl, videoEmbedUrl, welcomeLinkUrl } from "../src/lib/video-link";
+import { readWelcomeVideoUrl } from "../src/server/player-tasks";
 import { paymentSettingsRoute, readPaymentSettings } from "../src/server/payment-flow";
 import type { PaymentSettings } from "../src/server/payment-flow";
 import { unpaidHome } from "../src/server/unpaid-home";
@@ -18,7 +19,7 @@ import { openPortalDb } from "./portal-db";
  */
 Object.assign(globalThis, { React });
 const ORIGIN = "http://localhost:3000";
-const YOUTUBE = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", EMBED = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ";
+const YOUTUBE = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", EMBED = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", OLD_EMBED = "https://media.example.test/welcome.mp4";
 
 test("AC5 AC6 one parser: a YouTube or Vimeo video link becomes its embed address; every other link is not embeddable", () => {
   const embeds: [string, string][] = [
@@ -78,8 +79,8 @@ test("AC2 AC3 AC4 closing is saved for the person who is signed in: a parent and
     assert.equal((await s.close(ALEX)).status, 200);
     await s.setLink("https://vimeo.com/999");
     assert.deepEqual(await readWelcomeVideo(s.database, "player-alex"), { url: "https://player.vimeo.com/video/999", closed: true });
-    await s.setLink("https://drive.google.com/file/d/abc/view");
-    assert.equal(await readWelcomeVideo(s.database, "player-alex"), null, "a stored link that cannot be embedded shows nothing");
+    await s.setLink("not a link");
+    assert.equal(await readWelcomeVideo(s.database, "player-alex"), null, "a stored value that is no https link shows nothing");
   } finally { await s.proxy.dispose(); }
 });
 
@@ -99,8 +100,8 @@ test("AC5 AC6 the setting keeps the admin's own link and refuses one that cannot
   try {
     const user = { id: "lore", role: "admin", status: "active", mustChangePassword: false };
     const flow = { database: s.database, appUrl: ORIGIN, now: () => Date.parse("2026-12-24T00:00:00Z") } as unknown as Parameters<typeof paymentSettingsRoute>[1];
-    const put = async (welcomeVideoUrl: unknown) => {
-      const response = await paymentSettingsRoute(new Request(`${ORIGIN}/api/settings/payment`, { method: "PUT", headers: { origin: ORIGIN, host: "localhost:3000", "content-type": "application/json" }, body: JSON.stringify({ welcomeVideoUrl }) }), flow, user);
+    const put = async (welcomeVideoUrl: unknown, others: object = {}) => {
+      const response = await paymentSettingsRoute(new Request(`${ORIGIN}/api/settings/payment`, { method: "PUT", headers: { origin: ORIGIN, host: "localhost:3000", "content-type": "application/json" }, body: JSON.stringify({ welcomeVideoUrl, ...others }) }), flow, user);
       return { status: response.status, body: await response.json() as { error?: string; settings?: PaymentSettings } };
     };
     const saved = await put(YOUTUBE);
@@ -110,6 +111,15 @@ test("AC5 AC6 the setting keeps the admin's own link and refuses one that cannot
     assert.match(refused.body.error!, /YouTube or Vimeo/);
     assert.equal((await readPaymentSettings(s.database)).welcomeVideoUrl, YOUTUBE);
     assert.equal((await put(null)).body.settings?.welcomeVideoUrl, "", "clearing still works");
+
+    // A link saved before #761 could be any https embed. It keeps playing, and the form, which sends it with every save, can still change something else.
+    await s.setLink(OLD_EMBED);
+    assert.equal(await readWelcomeVideoUrl(s.database), OLD_EMBED, "the welcome step after payment");
+    assert.deepEqual(await readWelcomeVideo(s.database, "player-alex"), { url: OLD_EMBED, closed: false }, "Home");
+    const { welcomeVideoUrl, ...others } = paymentSavePayload({ flow: true, banks: {}, video: OLD_EMBED, firstWeek: "", guide: "" });
+    const other = await put(welcomeVideoUrl, others);
+    assert.deepEqual([other.status, other.body.settings?.flow, other.body.settings?.welcomeVideoUrl], [200, true, OLD_EMBED]);
+    assert.equal((await put("https://media.example.test/other.mp4")).status, 400, "a new link still has to be YouTube or Vimeo");
   } finally { await s.proxy.dispose(); }
 });
 
@@ -129,6 +139,9 @@ test("AC5 the setting previews the typed link with the same parser, and shows an
   const settings: PaymentSettings = { flow: true, banks: {}, rates: {}, welcomeVideoUrl: YOUTUBE, firstWeekVideoUrl: "", filmingGuideVideoUrl: "", tolerance: { short_payment_tolerance_percent: 1, short_payment_tolerance_cap_minor: 1500 }, autoConvert: false };
   const good = render(h(PaymentSettingsCard, { initial: settings }));
   assert.ok(good.includes(`src="${EMBED}"`) && !good.includes("cannot be played"));
-  const bad = render(h(PaymentSettingsCard, { initial: { ...settings, welcomeVideoUrl: "https://drive.google.com/file/d/abc/view" } }));
+  const old = render(h(PaymentSettingsCard, { initial: { ...settings, welcomeVideoUrl: OLD_EMBED } }));
+  assert.ok(old.includes(`src="${OLD_EMBED}"`) && !old.includes("cannot be played"), "the link already saved is no error");
+  const bad = render(h(PaymentSettingsCard, { initial: { ...settings, welcomeVideoUrl: "not a link" } }));
   assert.ok(!bad.includes("<iframe") && bad.includes("cannot be played"));
+  assert.deepEqual([welcomeLinkUrl("https://drive.google.com/file/d/abc/view", YOUTUBE), welcomeLinkUrl("https://drive.google.com/file/d/abc/view", "")], [null, null], "a typed link that is not the saved one");
 });

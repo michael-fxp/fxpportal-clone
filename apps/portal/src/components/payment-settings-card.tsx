@@ -4,7 +4,7 @@ import { ActionStack, Alert, AttachedTabPanel, Button, Card, FormField, Input, M
 import { BANK_FIELDS, BANK_KEYS, EUR_SWIFT, INTERMEDIARY_FIELDS } from "@/lib/payment-plan";
 import type { BankDetails, BankKey } from "@/lib/payment-plan";
 import { WELCOME_VIDEO_LINK_ERROR } from "@/lib/player-tasks";
-import { playerEmbedUrl } from "@/lib/video-link";
+import { welcomeLinkUrl } from "@/lib/video-link";
 import type { PaymentSettings } from "@/server/payment-flow";
 import { WelcomePlayer } from "./welcome-video";
 
@@ -82,7 +82,7 @@ export function PaymentSettingsCard({ initial, approver = false, sectionValue, i
     finally { setBusy(false); }
   }
 
-  const videoPreview = playerEmbedUrl(video);
+  const videoPreview = welcomeLinkUrl(video, initial.welcomeVideoUrl);
   const tabs = BANK_KEYS.map(key => {
     const configured = isBankConfigured(key, banks[key]);
     return { value: key, label: bankTabLabel(key), indicated: configured, indicatorLabel: configured ? "configured" : undefined };

@@ -13,7 +13,7 @@ export type PlayerTask = typeof PLAYER_TASKS[number];
 export const WELCOME_VIDEO_SETTING = "welcome_video_url";
 /** Issue #227: the portal setting with the "Your first week, from Jay" video's embed link (https), next to the welcome video on the payment settings card. Empty: a placeholder card. */
 export const FIRST_WEEK_VIDEO_SETTING = "first_week_video_url";
-/** The setting's and the field's words for a welcome video link `playerEmbedUrl` cannot read. */
+/** The setting's and the field's words for a welcome video link `welcomeLinkUrl` refuses. */
 export const WELCOME_VIDEO_LINK_ERROR = "This link cannot be played in the portal. Use a YouTube or Vimeo video link.";
 /** Issue #761: the welcome video as a Home shows it: the embed address, and whether the signed-in person closed it. */
 export type HomeWelcomeVideo = { url: string; closed: boolean };

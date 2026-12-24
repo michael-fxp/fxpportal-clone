@@ -1,6 +1,6 @@
 import { actorIdOf } from "@/lib/portal-context";
 import { PLAYER_RULES, RULES_VERSION, WELCOME_VIDEO_SETTING, playerTaskSchema } from "@/lib/player-tasks";
-import { playerEmbedUrl } from "@/lib/video-link";
+import { videoEmbedUrl } from "@/lib/video-link";
 import type { PlayerTask, PlayerTasksView } from "@/lib/player-tasks";
 import { NEW_FLOW_OPEN } from "@/lib/player-wizard";
 import { workOpen } from "@/lib/invoice";
@@ -21,7 +21,7 @@ const TASK_KEY: Record<PlayerTask, "details" | "rules"> = { confirm_details: "de
 
 /** The welcome video's embed address (the `welcome_video_url` setting), or null: the welcome step reads it here (issue #179), the Homes in `server/welcome-video.ts`. Never throws. */
 export async function readWelcomeVideoUrl(database: D1Database): Promise<string | null> {
-  try { return playerEmbedUrl((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(WELCOME_VIDEO_SETTING).first<{ value: string }>())?.value); }
+  try { return videoEmbedUrl((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(WELCOME_VIDEO_SETTING).first<{ value: string }>())?.value); }
   catch { log("welcome_video_read_failed"); return null; }
 }
 

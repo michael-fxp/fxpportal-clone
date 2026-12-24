@@ -22,5 +22,8 @@ export function playerEmbedUrl(link: string | null | undefined): string | null {
   return id ? `https://player.vimeo.com/video/${id}${hash ? `?h=${hash}` : ""}` : null;
 }
 
-/** A results video's address: YouTube and Vimeo as `playerEmbedUrl`; any other https link is used as it is (it must allow embedding). Null for anything that is not https. */
+/** A stored link's address (a results video, the welcome video): YouTube and Vimeo as `playerEmbedUrl`; any other https link is used as it is (it must allow embedding). Null for anything that is not https. */
 export const videoEmbedUrl = (link: string | null | undefined): string | null => playerEmbedUrl(link) ?? httpsUrl(link)?.href ?? null;
+
+/** Issue #761: the address of the welcome video link an admin enters, or null: refused. A new link is YouTube or Vimeo; the one already `saved` (the setting took any https embed before) stays valid. */
+export const welcomeLinkUrl = (link: string, saved: string): string | null => playerEmbedUrl(link) ?? (link.trim() === saved.trim() ? videoEmbedUrl(saved) : null);

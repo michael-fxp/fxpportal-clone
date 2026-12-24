@@ -2,7 +2,7 @@ import { actorIdOf } from "@/lib/portal-context";
 import { WELCOME_VIDEO_SETTING } from "@/lib/player-tasks";
 import type { HomeWelcomeVideo } from "@/lib/player-tasks";
 import { can } from "@/lib/permissions";
-import { playerEmbedUrl } from "@/lib/video-link";
+import { videoEmbedUrl } from "@/lib/video-link";
 import { requireSameOrigin } from "./security";
 
 /**
@@ -17,7 +17,7 @@ export async function readWelcomeVideo(database: D1Database, actorId: string): P
   try {
     const row = await database.prepare("SELECT value, (SELECT closed_at FROM welcome_video_closures WHERE account_id = ?) AS closed_at FROM portal_settings WHERE key = ?")
       .bind(actorId, WELCOME_VIDEO_SETTING).first<{ value: string; closed_at: string | null }>();
-    const url = playerEmbedUrl(row?.value);
+    const url = videoEmbedUrl(row?.value);
     return url ? { url, closed: !!row?.closed_at } : null;
   } catch { log("welcome_video_read_failed"); return null; }
 }

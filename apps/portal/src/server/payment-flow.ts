@@ -1,6 +1,6 @@
 import { actorIdOf, actsAsGuardian, guardianActorLabel } from "@/lib/portal-context";
 import { FIRST_WEEK_VIDEO_SETTING, WELCOME_VIDEO_LINK_ERROR, WELCOME_VIDEO_SETTING, httpsVideoUrl } from "@/lib/player-tasks";
-import { playerEmbedUrl } from "@/lib/video-link";
+import { welcomeLinkUrl } from "@/lib/video-link";
 import { FILMING_GUIDE_SETTING, FILMING_GUIDE_URL_ERROR, FILMING_GUIDE_URL_MAX, filmingGuideUrl } from "@/lib/filming-guide";
 import { playerDate } from "@/lib/dates";
 import { readR3Settings } from "@/lib/r3-settings";
@@ -3060,10 +3060,10 @@ export async function paymentSettingsRoute(request: Request, deps: FlowDeps, use
       if (typeof value !== "string" || !rateOk(value.trim())) return json({ error: `Enter the ${currency} rate as units per 1 EUR, for example 1.08.` }, 400);
       statements.push(settingStatement(deps.database, `fx:${currency}`, value.trim(), at, user!.id));
     }
-    // Issue #761: the welcome video's YouTube or Vimeo link, stored as typed (players get its embed address); empty or null clears it, which hides the video.
+    // Issue #761: the welcome video's YouTube or Vimeo link, stored as typed (players get its embed address); empty or null clears it, which hides the video. The form sends the link with every save, so the one already saved passes.
     if (body.welcomeVideoUrl !== undefined) {
       const text = typeof body.welcomeVideoUrl === "string" ? body.welcomeVideoUrl.trim() : body.welcomeVideoUrl === null ? "" : undefined;
-      if (text === undefined || text.length > 500 || (text && !playerEmbedUrl(text))) return json({ error: `${WELCOME_VIDEO_LINK_ERROR} The saved link is unchanged.` }, 400);
+      if (text === undefined || text.length > 500 || (text && !welcomeLinkUrl(text, (await readPaymentSettings(deps.database)).welcomeVideoUrl))) return json({ error: `${WELCOME_VIDEO_LINK_ERROR} The saved link is unchanged.` }, 400);
       statements.push(settingStatement(deps.database, WELCOME_VIDEO_SETTING, text || null, at, user!.id));
     }
     // Issue #227: the "Your first week, from Jay" video, the same rules.
