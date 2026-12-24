@@ -304,9 +304,9 @@ async function secondTasks(deps: FlowDeps, plan: PlanRow, seq: number, now: Seco
       .bind(crypto.randomUUID(), kind, id, seq, plan.next_due_minor ?? plan.split_second_minor, status, status === "done" ? "flagged" : null, at, status === "done" ? at : null, kind, id, seq, since, ...asRead.binds).run();
     if (added.meta.changes === 1) await record(deps, id, "payment_task_opened", { task: kind, seq });
   };
-  // The date task stays until there is a date (or the balance is paid: the sweep in the job). One for the plan, and one more at the approval: a video with no date is a new reason.
+  // The date task stays until there is a date (or the balance is paid: the sweep in the job). One for the plan.
   if (now.dueOn) await close("second_date", "date_set");
-  if (task === "second_date") await open("second_date", "open", plan.video_approved_at ?? "");
+  if (task === "second_date") await open("second_date", "open");
   // A call is for one due date. One opened before this date's reminders began (or with none yet) is from a date that has moved: it closes, and never joins this date's flag.
   await database.prepare("UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_at = ?1 WHERE kind = 'call_payer' AND submission_id = ?2 AND status = 'open' AND (?3 IS NULL OR created_at < ?3)")
     .bind(at, id, now.seriesFrom).run();

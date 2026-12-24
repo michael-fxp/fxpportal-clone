@@ -373,41 +373,59 @@ test("a failed email is no reminder: not logged, not repeated that day, tried ag
   } finally { await s.proxy.dispose(); }
 });
 
-test("an existing Split with no agreed date, approved after the release: the card, the payment step and a task to agree a date; no reminder until there is one", async () => {
+test("#777 AC1, AC2: an existing Split with no agreed date is due 7 days after the approval, with the card, the 3-day reminders and no date task", async () => {
   const s = await world({ pick: true, video: "player_review" });
   try {
     await s.approve();
     const screen = await s.screen();
     assert.equal(screen.second?.canUpload, true);
     assert.equal(screen.second?.overdue, false);
-    assert.equal(screen.second?.dueText, "€1,250.00 on a date our team agrees with you", "no date picker is left, so the card does not promise one");
-    assert.equal(await secondPaymentWaiting(s.database, ACCOUNT), true, "the payment step follows the YouTube link");
-    assert.deepEqual(await s.daily("2026-11-18", "2026-12-12"), [], "no date, so no reminder");
-    assert.deepEqual(await s.taskStates(), [["second_date", "open", null]]);
-    assert.equal((await s.act({ action: "set_second_date", date: "2026-12-20", reason: "Agreed with the payer on the phone" })).status, 200);
-    assert.deepEqual(await s.daily("2026-12-13", "2026-12-23"), ["2026-12-13", "2026-12-19", "2026-12-23"]);
-    assert.deepEqual(await s.taskStates(), [["second_date", "done", "date_set"]]);
+    assert.equal(screen.second?.dueText, "€1,250.00 due on 25/11/2026");
+    assert.equal(await secondPaymentWaiting(s.database, ACCOUNT), true, "the payment step is next");
+    assert.deepEqual(await s.daily("2026-11-18", "2026-11-24"), ["2026-11-21", "2026-11-24"], "every 3 days from the approval, as on a new plan");
+    assert.deepEqual(await s.taskStates(), []);
   } finally { await s.proxy.dispose(); }
 });
 
-test("a date task staff closed before the approval is opened again by the approval, once", async () => {
-  const s = await world({ pick: true, video: "player_review" });
-  const resolve = async () => {
-    const open = (await s.tasks()).find(task => task.status === "open")!;
-    assert.equal((await quietly(() => paymentTaskAction(post(`/api/payment-tasks/${open.id}`, { action: "resolve", reason: "No answer yet." }), s.flow, REVIEWER, open.id))).status, 200);
-  };
+for (const closed of [false, true]) {
+  test(`#777 AC3: the approval ends the 6-week date task (${closed ? "one staff closed" : "still open"}), and none comes back`, async () => {
+    const s = await world({ pick: true, video: "player_review" });
+    try {
+      s.setDay("2026-12-07");
+      await s.jobs();
+      assert.deepEqual(await s.taskStates(), [["second_date", "open", null]]);
+      if (closed) {
+        const task = (await s.tasks())[0]!;
+        assert.equal((await quietly(() => paymentTaskAction(post(`/api/payment-tasks/${task.id}`, { action: "resolve", reason: "No answer yet." }), s.flow, REVIEWER, task.id))).status, 200);
+      }
+      s.setDay("2026-12-09");
+      await s.approve();
+      await s.daily("2026-12-09", "2026-12-14");
+      assert.deepEqual((await s.taskStates()).filter(([kind]) => kind === "second_date"), [["second_date", "done", closed ? "handled" : "date_set"]]);
+    } finally { await s.proxy.dispose(); }
+  });
+}
+
+for (const when of ["before", "after"] as const) {
+  test(`#777 AC4: a date a funds reviewer sets ${when} the approval counts, not the 7 days`, async () => {
+    const s = await world({ pick: true, video: "player_review" });
+    const set = async () => assert.equal((await s.act({ action: "set_second_date", date: "2026-12-20", reason: "Agreed with the payer on the phone" })).status, 200);
+    try {
+      if (when === "before") await set();
+      await s.approve();
+      if (when === "after") await set();
+      assert.equal((await s.screen()).second?.dueText, "€1,250.00 due on 20/12/2026");
+      assert.deepEqual(await s.daily("2026-11-18", "2026-12-23"), ["2026-12-13", "2026-12-19", "2026-12-23"]);
+    } finally { await s.proxy.dispose(); }
+  });
+}
+
+test("#777 AC5: with no approval recorded, a plan with no date keeps no due date and gets no reminder", async () => {
+  const s = await world({ pick: true, video: "done" });
   try {
-    s.setDay("2026-12-07");
-    await s.jobs();
-    await resolve();
-    s.setDay("2026-12-09");
-    await s.approve();
-    await s.jobs();
-    assert.deepEqual(await s.taskStates(), [["second_date", "done", "handled"], ["second_date", "open", null]]);
-    await resolve();
-    s.setDay("2026-12-10");
-    await s.jobs();
-    assert.deepEqual(await s.taskStates(), [["second_date", "done", "handled"], ["second_date", "done", "handled"]]);
+    assert.equal(await secondPaymentWaiting(s.database, ACCOUNT), false);
+    assert.deepEqual(await s.daily("2026-11-18", "2026-12-12"), []);
+    assert.deepEqual(await s.taskStates(), []);
   } finally { await s.proxy.dispose(); }
 });
 
