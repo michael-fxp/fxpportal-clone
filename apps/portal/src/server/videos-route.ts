@@ -1,4 +1,5 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { SIGN_IN_REQUIRED } from "@/lib/media-download";
 import { canManageVideos, canUseEditingBoard, videoProblem } from "@/lib/video";
 import type { VideoActor } from "@/lib/video";
 import type { z } from "zod";
@@ -24,7 +25,7 @@ export async function withVideoAccess(request: Request, gate: "admin" | "editing
   try {
     if (request.method !== "GET") requireSameOrigin(request);
     const user = (await (await getAuth()).api.getSession({ headers: request.headers }))?.user;
-    if (!user || user.status !== "active") return videoAnswer({ error: "Sign in required." }, 401);
+    if (!user || user.status !== "active") return videoAnswer({ error: SIGN_IN_REQUIRED }, 401);
     if (!(gate === "admin" ? canManageVideos(user) : canUseEditingBoard(user))) return videoAnswer({ error: "Not allowed." }, 403);
     return await run({ kind: can(user, "videos.manage") ? "admin" : "editor", id: user.id }, await db());
   } catch (error) {
