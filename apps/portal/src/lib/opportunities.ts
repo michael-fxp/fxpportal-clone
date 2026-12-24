@@ -195,7 +195,17 @@ const playerPassport = (passport: FitPlayer["passport"]) => (passport === "EU" ?
  * Age: no range fits everyone; with a range, an unknown age never fits (decision 2).
  */
 export function fitsOpportunity(row: LiveOpportunity, player: FitPlayer): boolean {
-  if (levelBlock(player.tier, row.levelTier)) return false;
+  return !levelBlock(player.tier, row.levelTier) && fitsProfile(row, player);
+}
+/**
+ * Issue #764: what the player is told about their level, only when the level is the one thing keeping them out. A role that also fails on position, passport or age carries
+ * no hint, so roles that do not fit tell nothing about the level. The card and the request's answer both read it.
+ */
+export function levelHint(row: LiveOpportunity, player: FitPlayer): LevelBlock | null {
+  return fitsProfile(row, player) ? levelBlock(player.tier, row.levelTier) : null;
+}
+/** The fit without the level: position, passport and age. */
+function fitsProfile(row: LiveOpportunity, player: FitPlayer): boolean {
   const positions = new Set<string>(normalizePositions(player.positions).codes);
   if (!row.positions.some(code => positions.has(code))) return false;
   const passport = playerPassport(player.passport);
@@ -297,7 +307,7 @@ export const pausedLine = (reason: string | null) => `Your requests are paused${
  */
 export type LiveOpportunityCard = {
   id: string; title: string; detail: string; salary: string | null; chips: string[]; facts: { label: string; text: string }[]; fits: boolean; strong: boolean;
-  /** Issue #764: set when the level is what keeps the player out (never the level itself). */ levelBlock: LevelBlock | null;
+  /** Issue #764: set when the level is the only thing keeping the player out (`levelHint`; never the level itself). */ levelBlock: LevelBlock | null;
   /** The player's request status for this row, or null. */ request: RequestStatus | null;
   /** Issue #593 (spec 7.1): the team matched this opportunity to the player; the card is tagged "Matched for you". */ matched: boolean;
 };
@@ -307,7 +317,7 @@ export function liveOpportunityCard(row: LiveOpportunity, player: FitPlayer, reg
     detail: [positionsText(row.positions), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "), salary: row.salary ?? null,
     chips: [ageChip(row.ageMin, row.ageMax), PASSPORT_CHIP[row.passport], `${MINIMUM_LEVEL_LABEL}: ${row.levelTier}`].filter((chip): chip is string => !!chip),
     facts: opportunityFacts(row),
-    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), levelBlock: levelBlock(player.tier, row.levelTier), request, matched,
+    fits: fitsOpportunity(row, player), strong: strongFit(row, player, regions, mapping), levelBlock: levelHint(row, player), request, matched,
   };
 }
 

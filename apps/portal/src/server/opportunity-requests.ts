@@ -1,6 +1,6 @@
 import { actorIdOf } from "@/lib/portal-context";
 import {
-  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
+  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus, levelHint,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
 import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
@@ -39,7 +39,7 @@ import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import { migratedLocks } from "./migrated-access";
 import { accountTier } from "./player-tier";
-import { LEVEL_BLOCK_MESSAGE, levelBlock } from "@/lib/levels";
+import { LEVEL_BLOCK_MESSAGE } from "@/lib/levels";
 import type { SettleCard } from "./shortlist";
 
 /**
@@ -241,7 +241,7 @@ export async function requestOpportunity(deps: { database: D1Database; zone?: st
   const id = typeof input.opportunityId === "string" && ID.test(input.opportunityId) ? input.opportunityId : null;
   const row = id ? (await openOpportunityRows(database)).find(item => item.id === id) : undefined;
   if (!row) return { ok: false, status: 404, error: REQUEST_MESSAGES.missing };
-  const block = levelBlock(context.player.tier, row.levelTier);
+  const block = levelHint(row, context.player);
   if (block) return { ok: false, status: 409, error: LEVEL_BLOCK_MESSAGE[block] };
   if (!fitsOpportunity(row, context.player)) return { ok: false, status: 409, error: REQUEST_MESSAGES.notFit };
   if (await database.prepare("SELECT 1 FROM opportunity_requests WHERE opportunity_id = ? AND account_id = ?").bind(row.id, accountId).first()) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };

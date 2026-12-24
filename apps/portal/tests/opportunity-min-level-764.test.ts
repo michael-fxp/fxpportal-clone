@@ -111,18 +111,37 @@ test("AC 3, 6, 7: below the minimum is blocked on the card and by the server; at
     await s.role("low-eu", "Low semi pro", { passport: "eu" });
     await s.role("low-age", "Amateur", { ageMin: 30 });
     assert.deepEqual(await s.ask("semi"), { status: 409, body: { error: NOT_QUALIFIED } });
-    assert.deepEqual(await s.ask("semi-gk"), { status: 409, body: { error: NOT_QUALIFIED } }, "below the minimum: the level is named first");
-    for (const id of ["low-gk", "low-eu", "low-age"]) assert.deepEqual(await s.ask(id), { status: 409, body: { error: NOT_FIT } }, id);
+    for (const id of ["semi-gk", "low-gk", "low-eu", "low-age"]) assert.deepEqual(await s.ask(id), { status: 409, body: { error: NOT_FIT } }, id);
     assert.equal(await s.count("opportunity_requests"), 0);
 
     const page = await s.page();
     const view = (id: string) => router(createElement(PlayerOpportunitiesView, { data: { ...page, all: page.all.filter(card => card.id === id) }, initialTab: "all" }));
     assert.ok(view("semi").includes(NOT_QUALIFIED));
     assert.ok(!view("semi").includes(VIEW_ONLY));
-    for (const id of ["low-gk", "low-eu", "low-age"]) { assert.ok(view(id).includes(VIEW_ONLY), id); assert.ok(!view(id).includes(NOT_QUALIFIED), id); }
+    for (const id of ["semi-gk", "low-gk", "low-eu", "low-age"]) { assert.ok(view(id).includes(VIEW_ONLY), id); assert.ok(!view(id).includes(NOT_QUALIFIED), id); }
     assert.ok(page.all.find(card => card.id === "semi")!.chips.includes("Minimum level: Semi pro"));
     const sentToBrowser = JSON.stringify([page.fits, page.all.filter(card => card.id !== "low-gk" && card.id !== "low-eu"), page.requested]);
     assert.ok(!sentToBrowser.includes("Low semi pro") && !sentToBrowser.includes("Mid pro"), "neither the admin's level nor the plan's: " + sentToBrowser);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("AC 7: a role that fails on position, passport or age carries no level hint, whatever its minimum, so those roles tell nothing about the level", async () => {
+  const s = await seeded();
+  try {
+    const failing = LEVEL_TIERS.map((minimum, index) => ({ id: `gk-${index}`, minimum, values: { positions: ["GK"] } }) as const);
+    for (const item of failing) await s.role(item.id, item.minimum, { positions: ["GK"] });
+    await s.role("eu", "Mid pro", { passport: "eu" });
+    await s.role("age", "Mid pro", { ageMin: 30 });
+    await s.role("fits-but-level", "Mid pro");
+    const ids = [...failing.map(item => item.id), "eu", "age"];
+    for (const [level, block, line] of [["Semi pro", "below_level", NOT_QUALIFIED], [null, "level_missing", STILL_CHECKING]] as const) {
+      await s.levels(null, level);
+      const page = await s.page();
+      assert.deepEqual(page.all.filter(card => card.id !== "fits-but-level").map(card => card.levelBlock), ids.map(() => null), String(level));
+      for (const id of ids) assert.deepEqual(await s.ask(id), { status: 409, body: { error: NOT_FIT } }, `${level} ${id}`);
+      assert.equal(page.all.find(card => card.id === "fits-but-level")!.levelBlock, block, "the level is the only thing left");
+      assert.deepEqual(await s.ask("fits-but-level"), { status: 409, body: { error: line } });
+    }
   } finally { await s.proxy.dispose(); }
 });
 
@@ -133,10 +152,12 @@ test("AC 5, 9, 10: no level says the team is still checking; a raised level requ
     await s.role("semi", "Semi pro");
     await s.role("amateur", "Amateur", { positions: ["GK"] });
     assert.deepEqual(await s.ask("semi"), { status: 409, body: { error: STILL_CHECKING } });
-    assert.deepEqual(await s.ask("amateur"), { status: 409, body: { error: STILL_CHECKING } }, "no level, whatever else fails");
-    const html = router(createElement(PlayerOpportunitiesView, { data: await s.page(), initialTab: "all" }));
-    assert.ok(html.includes(STILL_CHECKING));
-    assert.ok(!html.includes("not qualified"));
+    assert.deepEqual(await s.ask("amateur"), { status: 409, body: { error: NOT_FIT } }, "the position fails too");
+    const first = await s.page();
+    const view = (id: string) => router(createElement(PlayerOpportunitiesView, { data: { ...first, all: first.all.filter(card => card.id === id) }, initialTab: "all" }));
+    assert.ok(view("semi").includes(STILL_CHECKING));
+    assert.ok(!view("semi").includes("not qualified"));
+    assert.ok(view("amateur").includes(VIEW_ONLY));
 
     await s.levels(null, "Amateur");
     assert.deepEqual(await s.ask("semi"), { status: 409, body: { error: NOT_QUALIFIED } });
