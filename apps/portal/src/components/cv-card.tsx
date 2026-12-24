@@ -146,6 +146,15 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 /** What an admin sees on the Assets tab: where the CV stands, and the way to CV Review, where the actions are. */
 /** `contactId` (issue #488): with no CV record, a link to CV Review's Attach approved CV for this player. */
 export function CvAdminSummary({ cv, contactId }: { cv: PlayerCv | null; contactId?: string }) {
+  if (cv?.removed) return (
+    <section className="cv-card cv-card--flat" aria-labelledby="cv-admin-title">
+      <div className="cv-card__head">
+        <h3 id="cv-admin-title">CV workflow</h3>
+        <StatusBadge tone="neutral">Removed</StatusBadge>
+      </div>
+      <p className="cv-card__text">The CV was removed when this player was anonymised.</p>
+    </section>
+  );
   return (
     <section className="cv-card cv-card--flat" aria-labelledby="cv-admin-title">
       <div className="cv-card__head">

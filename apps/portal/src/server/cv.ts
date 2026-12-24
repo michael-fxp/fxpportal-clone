@@ -6,6 +6,7 @@ import { cvApprovedMail, cvFailedMail, cvReadyMail, cvUpdatedMail } from "@/lib/
 import { CV_LINK_AFTER_LABEL, CV_LINK_AUDIT_ACTION, CV_LINK_NOT_SWITCHED_ACTION } from "@/lib/cv-link-switch";
 import type { CvLinkAfterReason, CvLinkHistoryEntry } from "@/lib/cv-link-switch";
 import { MailRefusedError, mailAllowed } from "@/lib/mail-guard";
+import { ANONYMISED_NAME } from "@/lib/privacy";
 import { cleanFileName } from "@/lib/receipt";
 import { cvDeletable, cvFileIdOf } from "@/lib/withdrawals";
 import type { AppEnvironment } from "@/lib/version";
@@ -94,7 +95,9 @@ export async function cvSummary(database: D1Database, contactId: string): Promis
   const portal = await portalFlow(database, contactId), ref = row.status === "ready_for_player" && row.file_key ? await cvPdfRef(row.file_key) : undefined;
   // Issue #163: the file's ID of an own CV the player may still delete, which the delete request sends back.
   const fileId = cvDeletable({ status: row.status, source: row.source }) ? cvFileIdOf(row.file_key) : undefined;
-  return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url, ...(version ? { version } : {}), ...(portal ? { portalFlow: true } : {}), ...(ref ? { pdfRef: ref } : {}), ...(fileId ? { fileId } : {}), ...(revisionBy ? { revisionBy } : {}) };
+  // Issue #727: anonymise keeps `status`. A missing file alone does not mean removed: a CV sent from the portal form has no file either.
+  const removed = row.player_name === ANONYMISED_NAME && !row.file_key;
+  return { status: row.status, source: row.source, note: latest?.note ?? null, hasFile: Boolean(row.file_key), contactId, reviewUrl: row.review_url, ...(version ? { version } : {}), ...(portal ? { portalFlow: true } : {}), ...(ref ? { pdfRef: ref } : {}), ...(fileId ? { fileId } : {}), ...(revisionBy ? { revisionBy } : {}), ...(removed ? { removed } : {}) };
 }
 
 /** The CV form's address for this environment, or "" when unset or not allowed. Never throws: a setting that cannot be read counts as unset. */

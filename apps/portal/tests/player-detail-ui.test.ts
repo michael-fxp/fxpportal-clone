@@ -278,6 +278,19 @@ test("the admin's Assets tab (plan 0075): the GHL link until approved, then the 
   assert.match(html(full, "assets"), /The player has not chosen how to add a CV\./);
 });
 
+test("issue #727: an anonymised player's CV reads as removed on the admin's Assets tab, with no CV link, whatever its status was; other approved CVs keep Approved and Open CV", () => {
+  const cv = { source: "own", note: null, hasFile: false, contactId: "c1", reviewUrl: null } as const;
+  for (const status of ["approved", "for_review", "own_check", "form_sent"] as const) {
+    const removed = html({ ...full, cv: { ...cv, status, removed: true } }, "assets");
+    assert.equal(row(removed, "CV"), '<span class="player-info__empty">CV removed</span>', status);
+    assert.match(removed, /<h3 id="cv-admin-title">CV workflow<\/h3><span[^>]*>(?:<[^>]*>)*Removed</, status);
+    assert.match(removed, /The CV was removed when this player was anonymised\./, status);
+    assert.doesNotMatch(removed, /Open CV|Open in CV Review|Attach approved CV|cv-review|CV progress|>Approved</, status);
+  }
+  const live = html({ ...full, cv: { ...cv, status: "approved" } }, "assets");
+  assert.match(row(live, "CV"), /Open CV/); assert.match(live, />Approved</); assert.match(live, /Open in CV Review/); assert.doesNotMatch(live, /CV removed|>Removed</);
+});
+
 test("Payments (issue #394): the Payments section card with the read-only Payments card, then Player Information in its own section card; with no registration, the no-record line", () => {
   const markup = html(full, "payments");
   assert.deepEqual(titles(markup), ["Payments", "Player Information"]);

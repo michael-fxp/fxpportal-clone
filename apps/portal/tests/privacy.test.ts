@@ -12,6 +12,7 @@ import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
 import { issuePaymentLink, uploadReceipt } from "../src/server/payment-links";
 import type { Mailer } from "../src/server/approval-notice";
+import { cvSummary } from "../src/server/cv";
 import { purgeOnHold } from "../src/server/on-hold-purge";
 import { PrivacySettingsCard } from "../src/components/privacy-settings-card";
 import { KeptContacts, PrivacyRequestsView } from "../src/components/privacy-requests-page";
@@ -213,6 +214,9 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
     assert.equal(await count(database, "SELECT COUNT(*) n FROM guardian_contacts WHERE id = ?", `guardian-${A}`), 0);
     assert.deepEqual(await database.prepare("SELECT answers FROM player_cv_answers WHERE contact_id = ?").bind(contact).first(), { answers: "{}" });
     assert.deepEqual(await database.prepare("SELECT player_name, file_key, file_name FROM player_cvs WHERE contact_id = ?").bind(contact).first(), { player_name: "Deleted player", file_key: null, file_name: null });
+    // Issue #727: the row keeps its status, so the summary says the CV was removed. A missing file alone does not (an approved portal CV has no PDF).
+    const summary = await cvSummary(database, contact);
+    assert.deepEqual([summary?.status, summary?.hasFile, summary?.removed], ["approved", false, true]);
     assert.equal(await count(database, "SELECT COUNT(*) n FROM player_video_files WHERE video_id = ?", `video-${A}`), 0);
     assert.deepEqual(await database.prepare("SELECT first_name, last_name, email FROM player_contacts WHERE contact_id = ?").bind(contact).first(), { first_name: "", last_name: "", email: "" });
     assert.deepEqual(await database.prepare("SELECT body FROM contact_log WHERE id = ?").bind(`log-${A}`).first(), { body: "(removed)" });
@@ -232,6 +236,10 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
     assert.deepEqual(await exportPlayerData(database, `seed-pay-${B}`, NOW), bBefore);
     for (const prefix of personalPrefixes([seedSubmissionId(B)], [seedContactId(B)])) assert.equal((await keys(prefix)).length, 1, `B's ${prefix} kept`);
     assert.equal(await count(database, "SELECT COUNT(*) n FROM session WHERE userId = ?", `seed-pay-${B}`), 1);
+    // Issue #727: last, because it changes B's row.
+    await database.prepare("UPDATE player_cvs SET file_key = NULL WHERE contact_id = ?").bind(seedContactId(B)).run();
+    const other = await cvSummary(database, seedContactId(B));
+    assert.deepEqual([other?.status, other?.hasFile, other?.removed], ["approved", false, undefined], "B was not anonymised");
   } finally { await proxy.dispose(); }
 });
 

@@ -303,6 +303,7 @@ const linkOrMissing = (url: string, open: string) => (url ? <a className="player
 /**
  * The asset link rows: label and value. The CV row is the admin's only (the player's CV is all in the CV card).
  * Plan 0075: for an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays. Plan 0113: it opens the original (admins' file route), not the partner copy.
+ * Issue #727: an anonymised player's CV says it was removed, with no link.
  * Plan 0076: GHL's video link wins; without one, a finished portal video's final link from D1 (`doneVideoUrl`). Nothing is written to GHL.
  * Issue #542: a GHL value shows as typed through `LinkText`, each link in it in place (`assetText`; `cvUrl`, `videoUrl` and `tmUrl` when it is not there).
  */
@@ -312,7 +313,7 @@ function assetRows(detail: Detail, withCv: boolean): [string, ReactNode][] {
   const shown = (value: string) => (value ? <LinkText text={value} /> : missing);
   const cvText = text(typed?.cv, player.cvUrl), video = text(typed?.video, player.videoUrl), tm = text(typed?.tm, player.tmUrl);
   const videoRow = !findLinks(video).length && detail.doneVideoUrl ? linkOrMissing(detail.doneVideoUrl, "Open video") : shown(video);
-  const value: Record<string, ReactNode> = { "CV": cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText), "Highlight video": videoRow, "Transfermarkt": shown(tm) };
+  const value: Record<string, ReactNode> = { "CV": cv?.removed ? <span className="player-info__empty">CV removed</span> : cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText), "Highlight video": videoRow, "Transfermarkt": shown(tm) };
   return sectionOf("assets").rows.filter(row => withCv || row.label !== "CV").map(row => [row.label, value[row.label]]);
 }
 
