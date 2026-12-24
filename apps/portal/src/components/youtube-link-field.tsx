@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Alert, Button, FormField, Input } from "@fxp/design-system";
 import { YOUTUBE_CONFIRM_LABEL, YOUTUBE_ERROR, YOUTUBE_HINT, YOUTUBE_PREFILL_HINT, normalizeYoutubeUrl, youtubeFieldState } from "@/lib/shortlist";
 import { failureMessage } from "@/lib/http";
+import { SECOND_PAY_HREF } from "@/lib/payment-target";
 
 /**
  * Issue #297, reworked by issue #701: the link of the highlights video the player uploaded to YouTube, and the one button that says so ("I've uploaded it"). The button stays off until the box
@@ -23,7 +24,9 @@ export function YoutubeLinkField({ url, prefill = "", invalid = false, onSaved, 
     try {
       const response = await fetch("/api/player/video/youtube", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: value }) });
       if (!response.ok) { setNotice(await failureMessage(response, "The link could not be saved. Try again.")); return; }
-      const body = await response.json() as { url: string };
+      const body = await response.json() as { url: string; payment?: boolean };
+      // Issue #758: the first save goes on to the second payment; editing a saved link stays here.
+      if (body.payment && !url) { window.location.assign(SECOND_PAY_HREF); return; }
       setValue(body.url); setFromGhl(false); onSaved?.(body.url);
     } catch { setNotice("We could not reach the server. Try again."); }
     finally { setBusy(false); }

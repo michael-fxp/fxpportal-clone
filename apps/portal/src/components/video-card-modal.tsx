@@ -6,6 +6,7 @@ import { ActivityFeed, Alert, Button, ButtonIcon, DetailGrid, Dropdown, FormFiel
 import type { DetailGridItem, StatusTone } from "@fxp/design-system";
 import { EDITOR_BOARD_LABEL } from "@/lib/nav";
 import { failureMessage } from "@/lib/http";
+import { SECOND_PAY_HREF } from "@/lib/payment-target";
 import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 import { manilaTime } from "@/lib/player-sync";
 import { LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
@@ -28,6 +29,8 @@ export function useVideoAction(path: string, onDone: () => void, onRefused?: () 
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
       if (!response.ok) { setProblem(await failureMessage(response, "The video could not be updated. Try again.")); await onRefused?.(); return; }
+      // Issue #758: an approval with no step between it and the second payment answers `payment`.
+      if (((await response.json().catch(() => null)) as { payment?: boolean } | null)?.payment) { window.location.assign(SECOND_PAY_HREF); return; }
       onDone();
     } catch { setProblem("The video could not be updated. Try again."); }
     finally { setBusy(false); }
