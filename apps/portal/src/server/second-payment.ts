@@ -1,6 +1,6 @@
 import { secondDueOn, todayIn } from "@/lib/payment-plan";
 import { secondPaymentNow } from "@/lib/second-payment";
-import { dueInput, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
+import { SEND_LEASE_MS, dueInput, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
 import type { BusinessClock, PlanRow, SecondPayment } from "./payment-flow";
 import type { MailGuard } from "./mail-once";
 
@@ -37,7 +37,8 @@ const ALWAYS: MailGuard = { sql: "1", binds: [] };
 
 /**
  * Issue #758: the stored facts of `secondPaymentNow` for one plan with a payment now payable (`secondPayment`), judged on the day it is on its clock (`secondZone`; `clock.zone`
- * for a Custom plan). The reminders already sent are read off the job's own keys, so a second run of the job reads what the first one sent.
+ * for a Custom plan). The reminders already sent are read off the job's own keys, so a second run of the job reads what the first one sent. The 3-day series counts the delivered
+ * ones (`completed_at`) and one that another run is sending now; a failed or skipped one is not of the series, so a later day tries again.
  *
  * `asRead` is what a reminder's claim re-checks in its own statement, so nothing that happened after this read gets past it: no other second-payment email since (two runs either
  * side of midnight claim different keys), and no hold or pause agreed since.
@@ -49,8 +50,8 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
       ${HELD_SQL} AS held
     FROM onboarding_submissions s WHERE s.id = ?`).bind(today, today, id).first<{ video_done: number; held: number }>();
   const latest = latestMessage(id), series = sendRows([`reminder:second_3d:${id}:${secondDueOn(due) ?? "none"}:`]);
-  const sent = await database.prepare(`SELECT MIN(substr(key, -10)) AS first, MAX(substr(key, -10)) AS last, ${latest.sql} AS latest ${series.sql}`)
-    .bind(...latest.binds, ...series.binds).first<{ first: string | null; last: string | null; latest: string | null }>();
+  const sent = await database.prepare(`SELECT MIN(substr(key, -10)) AS first, MAX(substr(key, -10)) AS last, ${latest.sql} AS latest ${series.sql} AND (completed_at IS NOT NULL OR sent_at > ?)`)
+    .bind(...latest.binds, ...series.binds, new Date(clock.nowMs - SEND_LEASE_MS).toISOString()).first<{ first: string | null; last: string | null; latest: string | null }>();
   const now = secondPaymentNow({
     due, plain, paid: !!second.recordedAt, partPaid: !second.recordedAt && second.recordedMinor > 0,
     proof: second.uploadedAt ? "waiting" as const : second.rejection ? "rejected" as const : "none" as const,

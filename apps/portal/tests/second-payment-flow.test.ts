@@ -293,6 +293,20 @@ test("two runs on either side of midnight, both reading the history before eithe
   } finally { await s.proxy.dispose(); }
 });
 
+test("a run after midnight sends nothing while the last run of the day before is still sending", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    let second: string[] = [];
+    const slow = async (mail: Mail) => {
+      if (mail.to === "payer@example.test") second = await s.payerGot(async () => { s.setClock("2026-11-22T00:00:00Z"); await runPaymentJobs(s.flow); });
+      await s.flow.mailer!(mail);
+    };
+    await quietly(() => runPaymentJobs({ ...s.flow, mailer: slow, now: () => Date.parse("2026-11-21T23:59:00Z") }));
+    assert.deepEqual(second, []);
+  } finally { await s.proxy.dispose(); }
+});
+
 test("a hold agreed between the job's read and its claim stops the reminder", async () => {
   const s = await world({ newPlan: true, video: "player_review" });
   try {
@@ -324,5 +338,23 @@ test("a plain Split runs on the player's clock: approved late on 1 December in L
     assert.ok(!lock.reasons.some(item => item.reason === "payment_overdue"), "no request lock on the due day");
     assert.ok(!(await run("2026-12-08T17:00:00Z")).some(subject => OVERDUE_SUBJECT.test(subject)));
     assert.ok((await run("2026-12-09T16:00:00Z")).some(subject => OVERDUE_SUBJECT.test(subject)));
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a failed email is no reminder: not logged, not repeated that day, tried again the next; the 28 days start at the first delivered one", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    s.setDay("2026-11-21");
+    s.setMailDown(true);
+    await s.jobs();
+    s.setMailDown(false);
+    assert.deepEqual(await s.payerGot(() => s.jobs()), [], "not repeated the same day");
+    assert.deepEqual(await s.events("reminder_sent"), []);
+    assert.deepEqual(await s.daily("2026-11-22", "2026-12-19"), ["2026-11-22", "2026-11-25", "2026-11-28", "2026-12-01", "2026-12-04", "2026-12-07", "2026-12-10", "2026-12-13", "2026-12-16", "2026-12-19"]);
+    assert.equal((await s.events("reminder_sent")).length, 10);
+    assert.deepEqual(await s.taskStates(), [], "27 days after the first delivered reminder");
+    await s.daily("2026-12-20", "2026-12-20");
+    assert.deepEqual(await s.taskStates(), [["call_payer", "open", null]]);
   } finally { await s.proxy.dispose(); }
 });
