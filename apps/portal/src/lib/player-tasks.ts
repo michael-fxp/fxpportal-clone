@@ -9,12 +9,16 @@ import { z } from "zod";
 export const PLAYER_TASKS = ["confirm_details", "rules"] as const;
 export type PlayerTask = typeof PLAYER_TASKS[number];
 
-/** The portal setting with the welcome video's embed link (https), set on the payment settings card. Without it the video's place shows a placeholder. */
+/** The portal setting with the welcome video's YouTube or Vimeo link (issue #761), set on the payment settings card. Read for players through `playerEmbedUrl`. */
 export const WELCOME_VIDEO_SETTING = "welcome_video_url";
 /** Issue #227: the portal setting with the "Your first week, from Jay" video's embed link (https), next to the welcome video on the payment settings card. Empty: a placeholder card. */
 export const FIRST_WEEK_VIDEO_SETTING = "first_week_video_url";
-/** Only an https link is embedded. */
-export const welcomeVideoUrl = (value: string | null | undefined) => {
+/** The setting's and the field's words for a welcome video link `playerEmbedUrl` cannot read. */
+export const WELCOME_VIDEO_LINK_ERROR = "This link cannot be played in the portal. Use a YouTube or Vimeo video link.";
+/** Issue #761: the welcome video as a Home shows it: the embed address, and whether the signed-in person closed it. */
+export type HomeWelcomeVideo = { url: string; closed: boolean };
+/** The first week video: only an https link is embedded. */
+export const httpsVideoUrl = (value: string | null | undefined) => {
   const text = value?.trim() ?? "";
   try { return new URL(text).protocol === "https:" ? text : null; } catch { return null; }
 };

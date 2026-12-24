@@ -4,14 +4,14 @@ import type { ReactNode } from "react";
 import { NavLink } from "./nav-link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { BlurredPreview, Button, ButtonIcon, CountdownStrip, FeatureVideo, GoldBanner, Icon, Item, ItemGroup, LockedGrid, LockedGridTile, Logo, LogoMark, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, PropertyList, PropertyRow, StatusDot, buttonClass } from "@fxp/design-system";
+import { BlurredPreview, Button, ButtonIcon, CountdownStrip, GoldBanner, Icon, Item, ItemGroup, LockedGrid, LockedGridTile, Logo, LogoMark, Modal, PreviewAreaLinks, PreviewFrame, PrimaryAction, PropertyList, PropertyRow, StatusDot, buttonClass } from "@fxp/design-system";
 import { REQUEST_LOCKED, opportunitiesLine } from "@/lib/opportunities";
 import type { ResultCard } from "@/lib/results";
 import { playerDate } from "@/lib/dates";
 import { PREVIEW_AREAS, PREVIEW_BACK, PREVIEW_BANNER, PREVIEW_CARD_LINE, PREVIEW_CARD_TITLE, PREVIEW_PROMPT, previewArea } from "@/lib/portal-preview";
 import type { PreviewAreaId } from "@/lib/portal-preview";
 import type { DraftCv, UnpaidHome } from "@/server/unpaid-home";
-import { WelcomeVideo } from "./welcome-video";
+import { WelcomeVideoCard } from "./welcome-video";
 import { PAY_HREF } from "@/lib/payment-target";
 
 /** Where the payment wizard opens: step 1 on Home, inside the shell (issue #179). */
@@ -25,7 +25,6 @@ export const CV_LOCKED = "Goes live to clubs once your CV and video are approved
 /** Issue #234: the unpaid Home's main button and the modal's pay button (the pack's wording). `PAY_LABEL` stays for the other payment screens. */
 export const SECURE_LABEL = "Secure my spot";
 export const SPOT_HELD_TITLE = "Spot held";
-export const VIDEO_TITLE = "A message from Jay";
 /** Issue #362: the four cards of "What is waiting for you", in order. A card with nothing real to show is left out: no card ever says "None yet". */
 export const WAITING_TITLE = "What is waiting for you";
 export const CV_CARD = { title: "CV & Highlights Reel", about: "Your FXP CV and highlights reel, made with the team and sent to clubs once both are approved." } as const;
@@ -97,7 +96,7 @@ export function UnpaidHomeView({ home, name }: { home: UnpaidHome; /** The accou
         <p className="unpaid-home__eyebrow">{ACCEPTED_EYEBROW}</p>
         <h1 className="unpaid-home__title ds-display">{welcomeTitle(name)}</h1>
       </header>
-      <FeatureVideo className="unpaid-home__video" title={VIDEO_TITLE}><WelcomeVideo url={home.videoUrl} /></FeatureVideo>
+      <WelcomeVideoCard video={home.welcomeVideo} />
       <LockedGrid label={WAITING_INSIDE}>{[
         <LockedGridTile key="cv" title={CV_CARD.title} line={CV_LOCKED} onOpen={() => setPrompt({ title: LOCKED_TITLE, text: CV_CARD.about, cv: true })} className="unpaid-home__cv" />,
         home.market.count > 0 && <LockedGridTile key="opportunities" title={OPPORTUNITIES_CARD} line={opportunitiesLine(home.market.count, home.market.regionsText)} onOpen={() => setMarketOpen(true)} className="unpaid-home__opportunities" />,

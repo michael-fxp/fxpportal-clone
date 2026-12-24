@@ -1,4 +1,4 @@
-import { FIRST_WEEK_VIDEO_SETTING, welcomeVideoUrl } from "@/lib/player-tasks";
+import { FIRST_WEEK_VIDEO_SETTING, httpsVideoUrl } from "@/lib/player-tasks";
 import { READINESS_TOTAL, liveWindowName, onboardByText } from "@/lib/readiness";
 import type { Readiness } from "@/lib/readiness";
 
@@ -22,7 +22,7 @@ export async function readinessPlan(database: D1Database, accountId: string): Pr
       FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN payment_plan_extras x ON x.submission_id = s.id LEFT JOIN plan_pathway w ON w.submission_id = s.id
       WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`).bind(FIRST_WEEK_VIDEO_SETTING, accountId).first<Row>();
     if (!row) return null;
-    return { onboardBy: onboardByText(row.offer_expires_on), window: liveWindowName(row.window1, row.windows), fullyPaid: !!row.club_outreach_started_at, firstWeekVideoUrl: welcomeVideoUrl(row.first_week) };
+    return { onboardBy: onboardByText(row.offer_expires_on), window: liveWindowName(row.window1, row.windows), fullyPaid: !!row.club_outreach_started_at, firstWeekVideoUrl: httpsVideoUrl(row.first_week) };
   } catch { log("readiness_plan_failed"); return null; }
 }
 

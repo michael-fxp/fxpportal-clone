@@ -22,7 +22,9 @@ import { canUseNotifications } from "@/server/notifications";
 import { ReadOnlyNotice } from "@/components/read-only-notice";
 import { readOnlyAccount } from "@/server/migrated-access";
 import { readOnlyLine } from "@/lib/migrated-access";
-import { pageHeld } from "@/server/app-gate";
+import { pageHeld, playerLiveNow } from "@/server/app-gate";
+import { actorIdOf } from "@/lib/portal-context";
+import { readWelcomeVideo } from "@/server/welcome-video";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
@@ -68,9 +70,13 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const paid = liveNow && player ? await paidHome(flow ?? await flowDeps(), player, await ownPlayerProfile(), steps).catch(() => { console.error(JSON.stringify({ event: "paid_home_failed" })); return null; }) : null;
   // Screen 08: the live shell has no top bar, so the live Home leads with its own header row (logo, greeting, the bell).
   const bell = player && canUseNotifications(player) ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined;
-  const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} /> : showsReadiness(query, readiness)
-    ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} />
-    : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={steps} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
+  // Issue #761: the welcome video on whichever Home this is, closed or not for the person signed in (a guardian has their own).
+  const welcomeVideo = player ? await readWelcomeVideo(await db(), actorIdOf(player)) : null;
+  // The step list is the Home of an old-flow player who is not live yet (on every step: the address carries `?step=`); otherwise a step is not Home.
+  const stepListHome = !!welcomeVideo && !!player && !readiness && !paid && !await playerLiveNow(player.id);
+  const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
+    ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} />
+    : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={steps} welcomeVideo={stepListHome ? welcomeVideo : null} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
   const windows = player ? await safePlayerWindowAlert(await db(), player.id, Date.now()) : null;
   const home = windows ? <DoubleWindowAlert alert={windows}>{body}</DoubleWindowAlert> : body;
   return live ? <>{home}<YouAreLiveView plan={plan} /></> : home;
