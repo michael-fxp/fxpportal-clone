@@ -48,6 +48,8 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
   // A pick holds only while the stored level is the one it was made over: after a save here or in Edit player, the stored level shows again.
   const [picked, setPicked] = useState<{ over: string; value: string } | null>(null);
   const stored = level?.set ?? "", pick = picked?.over === stored ? picked.value : "", shown = pick || stored;
+  // The refresh after a save takes a moment to bring the new stored level: Save stays off and the hint is hidden meanwhile.
+  const justSaved = notice?.at === "level" && notice.tone === "success";
   return (
     <Card id="shortlist">
       <h2 className="section-title">Shortlist</h2>
@@ -61,16 +63,17 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
           ? <a className="player-link" href={data.youtubeUrl} target="_blank" rel="noopener noreferrer">Open on YouTube <Icon name="youtube-logo" size={16} /></a>
           : "Not added"}</dd></div>
       </dl>
-      {manage && level && (
+      {manage && level && <>
+        <Divider />
         <div className="fxp-stack">
-          <FormField label="Level" help={stored ? undefined : level.plan ? `Not set. Matching uses the plan's level: ${level.plan}. Pick a level to confirm or change it.` : "Not set. Set a level so opportunities can match this player."}>
+          <FormField label="Level" help={stored || justSaved ? undefined : level.plan ? `Not set. Matching uses the plan's level: ${level.plan}. Pick a level to confirm or change it.` : "Not set. Set a level so opportunities can match this player."}>
             <Dropdown options={LEVEL_OPTIONS} value={shown} onChange={value => { setNotice(null); setPicked({ over: stored, value }); }} placeholder="Not set" disabled={!!busy} />
           </FormField>
-          <div className="fxp-row"><Button type="button" variant="secondary" loading={busy === "level"} disabled={!!busy || !tierOk(shown) || shown === stored}
+          <div className="fxp-row"><Button type="button" variant="secondary" loading={busy === "level"} disabled={!!busy || justSaved || !tierOk(shown) || shown === stored}
             onClick={() => void send("level", "", "PATCH", { changes: { [LEVEL_EDIT_KEY]: shown } }, "Level saved.")}>Save level</Button></div>
           {noticeAt("level")}
         </div>
-      )}
+      </>}
       {manage && data.paymentState === "unknown" && !data.checked && (
         <div className="fxp-stack">
           <p className="muted">No price is on record. Check the payment outside the portal, then mark it checked so the player can be shortlisted.</p>
