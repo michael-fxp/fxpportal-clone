@@ -1,11 +1,13 @@
 import { cvFiles } from "@/server/cv-routes";
-import { mediaZip } from "@/server/video-media-zip";
+import { loggedDownload, mediaZip } from "@/server/video-media-zip";
 import { withVideoAccess } from "@/server/videos-route";
 
 /**
  * Download all (issue #697): every photo and clip the player uploaded, streamed from R2 into one ZIP with no compression, plus `links.txt` for the clips and photos that are links.
  * Only the video's assigned editor or an admin; another editor's video, a missing one and a held player's are 404, a player or a closer is 403, signed out is 401.
+ * `ticket` (issue #759): the page's random id for this download, answered as a cookie so the page knows the browser has it.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  return withVideoAccess(request, "editing", async (actor, database) => mediaZip(database, await cvFiles(), (await params).id, actor));
+  const ticket = new URL(request.url).searchParams.get("ticket");
+  return loggedDownload(request, "file", withVideoAccess(request, "editing", async (actor, database) => mediaZip(database, await cvFiles(), (await params).id, actor, ticket)));
 }
