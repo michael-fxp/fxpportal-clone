@@ -1,7 +1,7 @@
 /* Geist and Geist Mono, self-hosted (#647): scripts/geist-fonts.py cuts them from the geist npm package (OFL, assets/fonts/OFL.txt) into the subsets Google Fonts
    served. The bundler gives each file a hashed URL; the portal preloads Geist latin (GeistPreload). The ext file loads only for a character in its range.
    The "Fallback" faces are local Arial and Courier New resized to Geist's metrics (the numbers come from the script), so text keeps its size when Geist arrives.
-   "Geist Auth" is the same two files for the auth shell only (auth.css, #735). A face cannot be scoped to a selector, so a second family carries `optional`: a visit
+   "Geist Auth" is the same two files for the signed-out auth shell only (auth.css, #735). A face cannot be scoped to a selector, so a second family carries `optional`: a visit
    where Geist comes late keeps the fallback, so no title re-wraps, and the next visit has Geist from the cache. */
 /* auth-bundle:start */
 @font-face{font-family:"Geist";src:url("../assets/fonts/geist-ext.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+0400-052F,U+1C80-1C8A,U+1D00-1DBF,U+1E00-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2116,U+2C60-2C7F,U+2DE0-2DFF,U+A640-A69F,U+A720-A7FF,U+FE2E-FE2F}

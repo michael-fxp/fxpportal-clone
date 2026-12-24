@@ -56,6 +56,11 @@ test.describe("signed-out screens", () => {
   const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
   const noticeSeen = (page: Page, text: string | RegExp) => expect(page.locator("[role=alert], [role=status]").filter({ hasText: text })).toBeVisible();
 
+  async function signInToChangePassword(page: Page, origin: string) {
+    const signedIn = await page.request.post("/api/auth/sign-in/email", { data: { email: AUTH_VISUAL.changeEmail, password: AUTH_VISUAL.password }, headers: { origin } });
+    expect(signedIn.ok()).toBe(true);
+  }
+
   for (const width of WIDTHS) {
     test(`sign in at ${width}`, async ({ page, context }) => {
       await open(page, "/login", width, { photo: true });
@@ -143,8 +148,7 @@ test.describe("signed-out screens", () => {
     });
 
     test(`change password at ${width}`, async ({ page, baseURL }) => {
-      const signedIn = await page.request.post("/api/auth/sign-in/email", { data: { email: AUTH_VISUAL.changeEmail, password: AUTH_VISUAL.password }, headers: { origin: baseURL! } });
-      expect(signedIn.ok()).toBe(true);
+      await signInToChangePassword(page, baseURL!);
       await open(page, "/change-password", width);
       await expect(page.getByRole("heading", { name: "Set your password" })).toBeVisible();
       await shot(page, `change-${width}-idle`);
@@ -222,38 +226,54 @@ test.describe("signed-out screens", () => {
   // The portal's own file: `next dev` also serves a geist-latin.woff2 for its overlay, from another path.
   const GEIST_LATIN = /\/_next\/static\/.*geist-latin[^/]*\.woff2(\?|$)/;
 
+  /** Loads `path` with Geist held back until the card has been on screen for 500 ms: the card's box and whether its title is drawn in Geist, before and after Geist arrives. */
+  async function lateGeist(page: Page, path: string) {
+    const card = async () => ({
+      ...await page.evaluate(() => { const { top, height } = document.querySelector(".auth-card")!.getBoundingClientRect(); return { top, height }; }),
+      geist: (await drawnFonts(page, ".auth-card__title")).includes("Geist"),
+    });
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route(GEIST_LATIN, async route => { await held; await route.continue(); });
+    const arrived = page.waitForResponse(GEIST_LATIN);
+    await page.goto(path, { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length > 0 && document.querySelector(".auth-card__title"));
+    await page.waitForTimeout(500);
+    const before = await card();
+    release();
+    await (await arrived).finished();
+    await page.evaluate(async () => { await document.fonts.ready; await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); });
+    const after = await card();
+    // Playwright turns the browser cache off while a route is set.
+    await page.unroute(GEIST_LATIN);
+    return { before, after };
+  }
+
   // #735: some card titles take one more line in the fallback face than in Geist, so a late Geist re-wrapped them and the centred card moved. Each visit starts
   // with an empty cache, and Geist is held back until the card has been on screen for 500 ms. The reload then has Geist in the cache.
   test("the card stays put when Geist arrives", async ({ browser, baseURL }) => {
     test.setTimeout(180_000);
     const paths = ["/login", "/reset-password", `/reset-password?token=${AUTH_VISUAL.inviteToken}`, `/accept-invite?token=${"0".repeat(64)}`, "/launch"];
     const before: Record<string, unknown> = {}, after: Record<string, unknown> = {}, reloaded: Record<string, unknown> = {};
-    const cardBox = (page: Page) => page.evaluate(() => { const { top, height } = document.querySelector(".auth-card")!.getBoundingClientRect(); return { top, height }; });
     for (const path of paths) for (const width of [320, 360, 375, 1002]) {
       const at = `${path} @${width}`;
       const context = await browser.newContext({ baseURL, viewport: { width, height: 844 }, storageState: { cookies: [], origins: [] } });
       const page = await context.newPage();
-      let release = () => {};
-      const held = new Promise<void>(resolve => { release = resolve; });
-      await page.route(GEIST_LATIN, async route => { await held; await route.continue(); });
-      const arrived = page.waitForResponse(GEIST_LATIN);
-      await page.goto(path, { waitUntil: "domcontentloaded" });
-      await page.waitForFunction(() => performance.getEntriesByName("first-contentful-paint").length > 0 && document.querySelector(".auth-card__title"));
-      await page.waitForTimeout(500);
-      before[at] = await cardBox(page);
-      expect(await drawnFonts(page, ".auth-card__title"), `${at}: before Geist arrives`).not.toContain("Geist");
-      release();
-      await (await arrived).finished();
-      await page.evaluate(async () => { await document.fonts.ready; await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); });
-      after[at] = { ...await cardBox(page), geist: (await drawnFonts(page, ".auth-card__title")).includes("Geist") };
-      // Playwright turns the browser cache off while a route is set.
-      await page.unroute(GEIST_LATIN);
+      ({ before: before[at], after: after[at] } = await lateGeist(page, path));
+      expect(before[at], `${at}: before Geist arrives`).toMatchObject({ geist: false });
       await page.reload({ waitUntil: "load" });
       reloaded[at] = await drawnFonts(page, ".auth-card__title");
       await context.close();
     }
-    expect(after).toEqual(Object.fromEntries(Object.entries(before).map(([at, box]) => [at, { ...box as object, geist: false }])));
+    expect(after).toEqual(before);
     expect(reloaded).toEqual(Object.fromEntries(Object.keys(before).map(at => [at, ["Geist"]])));
+  });
+
+  // The one screen of the shell behind a session: it keeps the portal's own Geist (`font-display: swap`).
+  test("/change-password is signed in, so its title changes to Geist when Geist arrives", async ({ page, baseURL }) => {
+    await signInToChangePassword(page, baseURL!);
+    const { before, after } = await lateGeist(page, "/change-password");
+    expect([before.geist, after.geist]).toEqual([false, true]);
   });
 
   test("a first visit asks for the Geist latin file once, and it is the file the preload names", async ({ page }) => {
