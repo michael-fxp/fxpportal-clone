@@ -420,6 +420,30 @@ for (const when of ["before", "after"] as const) {
   });
 }
 
+test("#777: an approval counts for the player's own plans only, not for another player with the same GHL contact", async () => {
+  const s = await world({ pick: true, video: "player_review" });
+  const other = "funds_received" as const;
+  try {
+    await run(s.database, seedPlayerSql(other, { passwordHash: "hash", now: new Date(at(START)).toISOString(), offerExpiresOn: "2026-11-25" }));
+    await s.database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = ? WHERE id = ?").bind(CONTACT, seedSubmissionId(other)).run();
+    await s.approve();
+    const { results } = await s.database.prepare("SELECT submission_id FROM payment_plan_extras WHERE video_approved_at IS NOT NULL").all<{ submission_id: string }>();
+    assert.deepEqual(results.map(row => row.submission_id), [SUB]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("#777 AC3: the date task closes at the approval also while a deposit waits for staff", async () => {
+  const s = await world({ pick: true, video: "player_review" });
+  try {
+    s.setDay("2026-12-07");
+    await s.jobs();
+    await s.database.prepare("INSERT INTO payment_tasks(id, kind, submission_id, seq, status, deposit_id, created_at) VALUES ('t-dep', 'not_due', ?, 2, 'open', 'dep-1', '2026-12-07T11:00:00Z')").bind(SUB).run();
+    await s.approve();
+    await s.jobs();
+    assert.deepEqual(await s.taskStates(), [["second_date", "done", "date_set"], ["not_due", "open", null]]);
+  } finally { await s.proxy.dispose(); }
+});
+
 test("#777 AC5: with no approval recorded, a plan with no date keeps no due date and gets no reminder", async () => {
   const s = await world({ pick: true, video: "done" });
   try {
