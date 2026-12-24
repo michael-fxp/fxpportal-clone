@@ -49,4 +49,4 @@ Run as `/fxp-full-stop <task>`, for example "show the default password in the In
 
 ## Report format
 
-QA's PR comments follow `roles/qa.md`: a report headed `### QA report` and an evidence comment headed `### fxp-qa screenshots` or `### fxp-qa demo video`.
+QA's PR comments follow `roles/qa.md`: a report headed `### fxp-qa report` with the criteria table and the tested SHA, and an evidence comment headed `### fxp-qa screenshots` or `### fxp-qa demo video`.

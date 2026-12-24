@@ -1,6 +1,6 @@
 ---
 name: fxp-qa
-description: Check a FutXPerform portal change like a user, driven in the user's Ardia browser, in its separate FXP QA profile, with `ardia browse` (macOS, the default), or by Playwright in headless Chromium (Linux/cloud) or a throwaway Helium window (macOS fallback when Ardia is not reachable) against the local dev server, via a subagent that captures screenshots (under 8 pages) or a silent demo video (8+ pages). Uses a feature map of roles, routes and flows (features/). Reports what was seen, failed requests and console errors. Use when asked to QA, verify, check or try a change in the browser. Posts report and evidence on the PR; never fixes, commits, pushes or merges.
+description: Check a FutXPerform portal change like a user, driven in the user's Ardia browser, in its separate FXP QA profile, with `ardia browse` (macOS, the default), or by Playwright in headless Chromium (Linux/cloud) or a throwaway Helium window (macOS fallback when Ardia is not reachable) against the local dev server, via a subagent that captures screenshots (under 8 pages) or a silent demo video (8+ pages). Uses a feature map of roles, routes and flows (features/). Reports what was seen, failed requests and console errors. Use when asked to QA, verify, check or try a change in the browser. Posts one report with a PASS / FAIL / NOT CHECKED row per acceptance criterion and the tested SHA, plus the evidence, on the PR; never fixes, commits, pushes or merges.
 ---
 
 # fxp-qa
@@ -22,6 +22,17 @@ Files: `features/README.md` (feature map: roles, routes, flows; read before writ
 - Browser by OS: macOS → Ardia (`ardia --version` works and `ardia windows` exits 0; exit 2 = Ardia not running or its command control is off in Settings, then fall back to `verify:helium`, which hardcodes `/Applications/Helium.app`, and say so in the report). Linux → `scripts/chromium-cdp.sh start|stop` + walk records network/console itself (`walk-template.mjs`); `--video` needs Helium helper, so on Linux a video run records with Playwright `recordVideo` or reports no video.
 - Dark mode only, unless request asks dark and light. Then finish whole walk dark, then light.
 
+## Independent gate
+
+`fxp-qa` is the independent check and the only QA report on a PR. `verify` is the developer's own headless check and posts no report. For a PR:
+
+- Tested code = the PR head. `git rev-parse HEAD` must equal the SHA in the handoff and the PR's `headRefOid`, with `git status --porcelain` empty, before the walk and again before you post. If not, stop: no report.
+- Criteria = the `### Acceptance criteria` table (URL in the handoff), else the plan's or issue's list, numbered AC1, AC2, … in order. Never edit, reword, merge or drop one. Every criterion gets exactly one row.
+- You did not build it. Do not take a result from the PR text, the developer's `verify` run or an earlier report.
+- `PASS` = you saw it on this SHA. Evidence names the test or command in backticks (one you ran), the capture file or the video time. `FAIL` = you saw it break, or its precondition is missing. `NOT CHECKED` = only for a criterion marked `external: <system>`, with the reason; a `local` one that you did not check blocks the merge.
+- No UI in a criterion → no capture: run the test or command and quote its result line. No criterion with UI → skip browser and role; "Role: none".
+- State your own model. If an earlier model failed as a tool, copy the `Model switch` line from the handoff. A FAIL is never a reason to change the model.
+
 ## Pick role
 
 Find the feature in `features/README.md`: use its routes, role, preconditions and proof. Missing feature → walk from source routes (`apps/portal/src/app`), add nothing to the map (report it under Not checked as "unmapped"). Write expectations (one line each), then walk as numbered steps (step = one user action or check). Count **pages** = distinct paths. Same path in other theme, width, tab, query or with modal = same page; redirect to another path = new page.
@@ -42,7 +53,7 @@ Choose by page count only. Report page count, step count, role.
    - Server: `curl -s -o /dev/null -w '%{http_code}' localhost:3000/login`. Not 200 → start in background with stdin closed (`</dev/null`; Next's interactive upgrade prompt otherwise grabs the TTY): key present → `pnpm dev` in `apps/portal`; no key → `.agent/skills/fxp-qa/scripts/dev-no-key.sh`. Remember you started it.
    - Admin: fresh DB → `printf '%s\n' qa-admin@example.test 'QA Admin' "$PW" | pnpm --filter @fxp/portal bootstrap:admin` (non-TTY reads 3 lines; `$PW` = random 8+ chars you generate, never printed in report). "An active administrator already exists" → use known throwaway creds or ask user.
    - Doctor (run first whenever anything looks off): `/login` 200; `POST /api/auth/sign-in/email` with the admin returns 200 (500 = key/env problem, see Rules); port 3000 owned by the server you started (`ss -ltnp | grep 3000`).
-3. One fresh subagent (Agent, `general-purpose`, foreground). Handoff: this file's path, role file path, expectations, walk, PR number if given, admin creds. Nothing else.
+3. One fresh subagent (Agent, `general-purpose`, foreground). Handoff: this file's path, role file path, expectations, walk, PR number, head SHA, criteria URL and model if given, admin creds. Nothing else.
    - Subagent can't run Playwright → run role yourself.
    - Already a subagent (e.g. QA in `fxp-full-stop`) → follow role file yourself.
    - Screenshot run grew to 8+ pages → fresh `qa-video` subagent with longer walk.
@@ -93,16 +104,26 @@ Playwright (Linux, and macOS when Ardia is not reachable):
 
 ## Report format
 
-Print and post (run step 6), headed `### fxp-qa report`.
+Print and post (run step 6), headed `### fxp-qa report`. Post it as Markdown, not in a code block: the merge gate (`fxp-full-send/scripts/merge-gate.mjs`) reads the lines and the table. Without a PR or criteria, leave out the table.
 
 ```
 Verify: <what>   Branch: <name>   Date: <date>
-Role: qa-screenshot | qa-video, <pages> pages, <steps> steps
+Tested SHA: <40 characters>
+QA model: <model and effort>
+Model switch: <model> failed as a tool: <error>          (only after a switch)
+
+| ID | Result | Evidence |
+|---|---|---|
+| AC1 | PASS | 1-saved.png |
+| AC2 | PASS | `saves once on a double click` (portal tests, 1 passed) |
+| AC3 | NOT CHECKED | external: GHL is off in no-key mode |
+
+Role: qa-screenshot | qa-video | none, <pages> pages, <steps> steps
 Steps: numbered, one phrase each
 Evidence: one phrase per screenshot or video section
 Failed requests: one line each, `METHOD URL (redacted) status`; "none" if none
 Console: one line each, `type: short text`; "none" if none
-Expectations: one line each, `PASS|FAIL phrase (screenshot or mm:ss)`
+Expectations beyond the criteria: one line each, `PASS|FAIL phrase (screenshot or mm:ss)`
 Not checked: one phrase each, with reason
 ```
 
