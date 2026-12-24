@@ -55,11 +55,12 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
 }) {
   const [answers, setAnswers] = useState<ShortlistAnswers>(view.answers), [errors, setErrors] = useState<ShortlistErrors>({});
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "error" | "success"; text: string } | null>(null);
-  // What is on screen, readable by the draft saver between renders, and the fields typed in since the page opened.
-  const typed = useRef(view.answers), touched = useRef(new Set<keyof ShortlistAnswers>()), reading = useRef(!!draftUrl);
+  // What is on screen, readable by the draft saver between renders.
+  const typed = useRef(view.answers);
   const show = (next: ShortlistAnswers) => { typed.current = next; setAnswers(next); };
   const draft = useShortlistDraft(draftUrl, view.videoKey);
-  // Back and forward restore the page as it was first served, so the stored draft is read again. Nothing is saved until it is, so those old answers never overwrite it.
+  // Back and forward restore the page as it was first served, so the stored draft is read again. The fields are off until it has answered: nothing typed meanwhile can be lost.
+  const [read, setRead] = useState(false), off = !!draftUrl && !read;
   useEffect(() => {
     if (!draftUrl) return;
     let closed = false;
@@ -68,16 +69,14 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
       .catch(() => null)
       .then(body => {
         if (closed) return;
-        reading.current = false;
-        if (body?.view && !body.view.submittedAt) show({ ...body.view.answers, ...Object.fromEntries([...touched.current].map(key => [key, typed.current[key]])) });
-        if (touched.current.size) draft.saver?.change(typed.current);
+        if (body?.view && !body.view.submittedAt) show(body.view.answers);
+        setRead(true);
       });
     return () => { closed = true; };
-  }, [draftUrl, endpoint, draft.saver]);
+  }, [draftUrl, endpoint]);
   const set = (patch: Partial<ShortlistAnswers>) => {
-    for (const key of Object.keys(patch) as (keyof ShortlistAnswers)[]) touched.current.add(key);
     show({ ...typed.current, ...patch });
-    if (!reading.current) draft.saver?.change(typed.current);
+    draft.saver?.change(typed.current);
     setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch) as ShortlistField[]) delete next[key]; return next; });
     setNotice(null);
   };
@@ -107,79 +106,82 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
 
   return (
     <form className="shortlist-form fxp-stack" noValidate onSubmit={event => { event.preventDefault(); void save(); }}>
-      <FormSection title={details} description={audience === "player" ? "From your profile. Clubs see these with your answers." : "From the player's profile. Read only here."} card compact
-        action={audience === "player" ? <a className="player-link" href={PROFILE_HREF}>Change in Profile <Icon name="arrow-right" size={16} /></a> : undefined}>
-        <ProfileBlock profile={view.profile} label={details} />
-      </FormSection>
-      <FormSection title="Club and contract" card compact errorCount={count(["currentClub", "contractExpiry"])}>
-        <Checkbox tile label="I'm a free agent" description="I have no club now" checked={answers.freeAgent} onChange={event => set({ freeAgent: event.target.checked })} />
-        {!answers.freeAgent && (
+      {off && <p className="field-help" role="status">Loading your draft…</p>}
+      <fieldset className="shortlist-form__fields fxp-stack" disabled={off}>
+        <FormSection title={details} description={audience === "player" ? "From your profile. Clubs see these with your answers." : "From the player's profile. Read only here."} card compact
+          action={audience === "player" ? <a className="player-link" href={PROFILE_HREF}>Change in Profile <Icon name="arrow-right" size={16} /></a> : undefined}>
+          <ProfileBlock profile={view.profile} label={details} />
+        </FormSection>
+        <FormSection title="Club and contract" card compact errorCount={count(["currentClub", "contractExpiry"])}>
+          <Checkbox tile label="I'm a free agent" description="I have no club now" checked={answers.freeAgent} onChange={event => set({ freeAgent: event.target.checked })} />
+          {!answers.freeAgent && (
+            <div className="wizard-grid">
+              <FormField label="Current club" required error={err("currentClub")}>
+                <Input name="currentClub" value={answers.currentClub} maxLength={120} autoComplete="off" placeholder="Club name" onChange={event => set({ currentClub: event.target.value })} />
+              </FormField>
+              <FormField label="Contract expiry date" required error={err("contractExpiry")}>
+                <DatePicker name="contractExpiry" value={answers.contractExpiry} yearMenus placeholder="Pick a date" onChange={value => set({ contractExpiry: value })} />
+              </FormField>
+            </div>
+          )}
+        </FormSection>
+        <FormSection title="Passports and visas" card compact errorCount={count(["passports", "visasHeld", "visaExpiry"])}>
+          <CountryPicker id="shortlist-passports" name="passports" label="Passports held" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={answers.passports} error={err("passports")}
+            help="Pick each country you hold a passport for." labelAside={`${answers.passports.length} / ${MAX_PASSPORTS} max`} onChange={value => set({ passports: value })} />
+          <Checkbox tile label="I don't hold a visa" checked={answers.noVisa} onChange={event => set({ noVisa: event.target.checked })} />
+          {!answers.noVisa && (
+            <div className="wizard-grid">
+              <FormField label="Visas held" required error={err("visasHeld")} help="The type and the country, for example: US F-1 student visa.">
+                <Input name="visasHeld" value={answers.visasHeld} maxLength={200} autoComplete="off" onChange={event => set({ visasHeld: event.target.value })} />
+              </FormField>
+              <FormField label="Visa expiry date" required error={err("visaExpiry")}>
+                <DatePicker name="visaExpiry" value={answers.visaExpiry} yearMenus placeholder="Pick a date" onChange={value => set({ visaExpiry: value })} />
+              </FormField>
+            </div>
+          )}
+        </FormSection>
+        <FormSection title="Positions and availability" card compact errorCount={count(["positions", "availableDate", "countryPreferences"])}>
+          <div className="wizard-field">
+            <div className="wizard-field__head">
+              <span className="fxp-selection__label">Positions</span>
+              <span className="wizard-field__aside">{choices.slots} / {MAX_POSITIONS} slots</span>
+            </div>
+            <ChipToggleGroup<PositionCode> label="Positions" ordered columns={4} places={choices.places} invalid={!!err("positions")} options={POSITION_OPTIONS} value={answers.positions} disabledReasons={choices.reasons}
+              onChange={value => set({ positions: value })} />
+            <p className="field-help">{POSITION_HELP}</p>
+            {err("positions") && <p className="field-error" role="alert">{err("positions")}</p>}
+            {!err("positions") && choices.problem && <Alert tone="warning" title="Fix these positions">{choices.problem}</Alert>}
+          </div>
           <div className="wizard-grid">
-            <FormField label="Current club" required error={err("currentClub")}>
-              <Input name="currentClub" value={answers.currentClub} maxLength={120} autoComplete="off" placeholder="Club name" onChange={event => set({ currentClub: event.target.value })} />
+            <FormField label="Available date" required error={err("availableDate")} help="The first day you can join a club.">
+              <DatePicker name="availableDate" value={answers.availableDate} yearMenus placeholder="Pick a date" onChange={value => set({ availableDate: value })} />
             </FormField>
-            <FormField label="Contract expiry date" required error={err("contractExpiry")}>
-              <DatePicker name="contractExpiry" value={answers.contractExpiry} yearMenus placeholder="Pick a date" onChange={value => set({ contractExpiry: value })} />
-            </FormField>
+            <CountryPicker id="shortlist-countries" name="countryPreferences" label="Country preferences" required options={PASSPORT_OPTIONS} max={MAX_COUNTRY_PREFERENCES} value={answers.countryPreferences}
+              error={err("countryPreferences")} placeholder="Choose the countries" help="The countries you want to play in." labelAside={`${answers.countryPreferences.length} / ${MAX_COUNTRY_PREFERENCES} max`}
+              onChange={value => set({ countryPreferences: value })} />
           </div>
-        )}
-      </FormSection>
-      <FormSection title="Passports and visas" card compact errorCount={count(["passports", "visasHeld", "visaExpiry"])}>
-        <CountryPicker id="shortlist-passports" name="passports" label="Passports held" required options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={answers.passports} error={err("passports")}
-          help="Pick each country you hold a passport for." labelAside={`${answers.passports.length} / ${MAX_PASSPORTS} max`} onChange={value => set({ passports: value })} />
-        <Checkbox tile label="I don't hold a visa" checked={answers.noVisa} onChange={event => set({ noVisa: event.target.checked })} />
-        {!answers.noVisa && (
+        </FormSection>
+        <FormSection title="Links" card compact action={<CvStatus url={view.profile.cvUrl} />} errorCount={count(["videoHighlight", "fullMatch", "transfermarkt"])}>
+          {!!files?.length && <YoutubeUpload files={files} />}
+          {view.newVideo && <Alert tone="warning" title={NEW_VIDEO_LINK}>The team keeps your old link until you save the new one.</Alert>}
           <div className="wizard-grid">
-            <FormField label="Visas held" required error={err("visasHeld")} help="The type and the country, for example: US F-1 student visa.">
-              <Input name="visasHeld" value={answers.visasHeld} maxLength={200} autoComplete="off" onChange={event => set({ visasHeld: event.target.value })} />
+            <FormField label="Video highlight" required wide error={err("videoHighlight")} help={`${YOUTUBE_HINT}.`}>
+              <Input name="videoHighlight" type="url" inputMode="url" value={answers.videoHighlight} maxLength={500} placeholder="https://www.youtube.com/watch?v=…" onChange={event => set({ videoHighlight: event.target.value })} />
             </FormField>
-            <FormField label="Visa expiry date" required error={err("visaExpiry")}>
-              <DatePicker name="visaExpiry" value={answers.visaExpiry} yearMenus placeholder="Pick a date" onChange={value => set({ visaExpiry: value })} />
+            <FormField label="Full match link" markOptional error={err("fullMatch")} help="A link to one full match. Dropbox link is ideal.">
+              <Input name="fullMatch" type="url" inputMode="url" value={answers.fullMatch} maxLength={500} placeholder="https://" onChange={event => set({ fullMatch: event.target.value })} />
+            </FormField>
+            <FormField label="Transfermarkt link" markOptional error={err("transfermarkt")}>
+              <Input name="transfermarkt" type="url" inputMode="url" value={answers.transfermarkt} maxLength={500} placeholder="https://www.transfermarkt.com/…" onChange={event => set({ transfermarkt: event.target.value })} />
             </FormField>
           </div>
-        )}
-      </FormSection>
-      <FormSection title="Positions and availability" card compact errorCount={count(["positions", "availableDate", "countryPreferences"])}>
-        <div className="wizard-field">
-          <div className="wizard-field__head">
-            <span className="fxp-selection__label">Positions</span>
-            <span className="wizard-field__aside">{choices.slots} / {MAX_POSITIONS} slots</span>
-          </div>
-          <ChipToggleGroup<PositionCode> label="Positions" ordered columns={4} places={choices.places} invalid={!!err("positions")} options={POSITION_OPTIONS} value={answers.positions} disabledReasons={choices.reasons}
-            onChange={value => set({ positions: value })} />
-          <p className="field-help">{POSITION_HELP}</p>
-          {err("positions") && <p className="field-error" role="alert">{err("positions")}</p>}
-          {!err("positions") && choices.problem && <Alert tone="warning" title="Fix these positions">{choices.problem}</Alert>}
-        </div>
-        <div className="wizard-grid">
-          <FormField label="Available date" required error={err("availableDate")} help="The first day you can join a club.">
-            <DatePicker name="availableDate" value={answers.availableDate} yearMenus placeholder="Pick a date" onChange={value => set({ availableDate: value })} />
-          </FormField>
-          <CountryPicker id="shortlist-countries" name="countryPreferences" label="Country preferences" required options={PASSPORT_OPTIONS} max={MAX_COUNTRY_PREFERENCES} value={answers.countryPreferences}
-            error={err("countryPreferences")} placeholder="Choose the countries" help="The countries you want to play in." labelAside={`${answers.countryPreferences.length} / ${MAX_COUNTRY_PREFERENCES} max`}
-            onChange={value => set({ countryPreferences: value })} />
-        </div>
-      </FormSection>
-      <FormSection title="Links" card compact action={<CvStatus url={view.profile.cvUrl} />} errorCount={count(["videoHighlight", "fullMatch", "transfermarkt"])}>
-        {!!files?.length && <YoutubeUpload files={files} />}
-        {view.newVideo && <Alert tone="warning" title={NEW_VIDEO_LINK}>The team keeps your old link until you save the new one.</Alert>}
-        <div className="wizard-grid">
-          <FormField label="Video highlight" required wide error={err("videoHighlight")} help={`${YOUTUBE_HINT}.`}>
-            <Input name="videoHighlight" type="url" inputMode="url" value={answers.videoHighlight} maxLength={500} placeholder="https://www.youtube.com/watch?v=…" onChange={event => set({ videoHighlight: event.target.value })} />
-          </FormField>
-          <FormField label="Full match link" markOptional error={err("fullMatch")} help="A link to one full match. Dropbox link is ideal.">
-            <Input name="fullMatch" type="url" inputMode="url" value={answers.fullMatch} maxLength={500} placeholder="https://" onChange={event => set({ fullMatch: event.target.value })} />
-          </FormField>
-          <FormField label="Transfermarkt link" markOptional error={err("transfermarkt")}>
-            <Input name="transfermarkt" type="url" inputMode="url" value={answers.transfermarkt} maxLength={500} placeholder="https://www.transfermarkt.com/…" onChange={event => set({ transfermarkt: event.target.value })} />
-          </FormField>
-        </div>
-      </FormSection>
-      <SaveRow>
-        <Button type="submit" loading={busy} disabled={busy}>{submitLabel}</Button>
-        {onCancel && <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>}
-      </SaveRow>
-      {draft.line && <p className="field-help" role="status">{draft.line}</p>}
+        </FormSection>
+        <SaveRow>
+          <Button type="submit" loading={busy} disabled={busy}>{submitLabel}</Button>
+          {onCancel && <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>}
+        </SaveRow>
+      </fieldset>
+      {!off && draft.line && <p className="field-help" role="status">{draft.line}</p>}
       {draft.refusal && <Alert tone="warning" title="Draft not saved">{draft.refusal}</Alert>}
       {notice && <Alert tone={notice.tone} title={notice.tone === "error" ? "Not saved" : undefined}>{notice.text}</Alert>}
     </form>
