@@ -500,11 +500,11 @@ const cardBody = async (cookie: string) => {
   assert.equal(response.status, 200);
   return await response.text();
 };
-/** The names of the rows under "Your files", as the player's card draws the data the route sent. */
+/** The names of the rows under "Your files" that can be opened or downloaded, as the player's card draws the data the route sent. */
 function yourFiles(body: string) {
   const markup = renderToStaticMarkup(createElement(PlayerVideoDetail, { card: JSON.parse(body) as PlayerVideoCardData, onDone: () => undefined }));
   const section = markup.slice(markup.indexOf('aria-label="Your files"'));
-  return [...section.slice(0, section.indexOf("</ul>")).matchAll(/aria-label="Download ([^"]+)"/g)].map(match => match[1]);
+  return [...new Set([...section.slice(0, section.indexOf("</ul>")).matchAll(/aria-label="(?:Open|Download) ([^"]+)"/g)].map(match => match[1]))];
 }
 const FOUR = ["Final video", "IG Reel", "IG Thumbnail", "YouTube Cover"];
 /** Every way of asking for the file: opened, downloaded, and as a range. */
@@ -514,16 +514,16 @@ async function assertClosed(cookie: string, id: string) {
   assert.equal((await open(cookie, id, { range: "bytes=0-3" })).status, 404, "a range");
 }
 
-test("#760 AC1: in Player review and in Done, Your files lists the final video, IG Reel, IG Thumbnail and YouTube Cover, and no CapCut", async () => {
-  await run(async database => {
-    const { pia, pat } = await reviewed(database);
-    for (const cookie of [pia, pat]) assert.deepEqual(yourFiles(await cardBody(cookie)), FOUR, "Player review");
-    await approve(pia);
-    for (const cookie of [pia, pat]) assert.deepEqual(yourFiles(await cardBody(cookie)), FOUR, "Done");
-  });
-});
-
 for (const [name, link] of [["an uploaded zip", undefined], ["a share link", "https://www.capcut.com/s/abc"]] as const) {
+  test(`#760 AC1: in Player review and in Done, Your files lists the final video, IG Reel, IG Thumbnail and YouTube Cover, and no CapCut, with ${name}`, async () => {
+    await run(async database => {
+      const { pia, pat } = await reviewed(database, link);
+      for (const cookie of [pia, pat]) assert.deepEqual(yourFiles(await cardBody(cookie)), FOUR, "Player review");
+      await approve(pia);
+      for (const cookie of [pia, pat]) assert.deepEqual(yourFiles(await cardBody(cookie)), FOUR, "Done");
+    });
+  });
+
   test(`#760 AC2: the data a player or a parent receives does not mention CapCut at all, with ${name}`, async () => {
     await run(async database => {
       const { pia, pat } = await reviewed(database, link);
