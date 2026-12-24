@@ -2,7 +2,7 @@ import { SETTING_NOT_FOUND } from "@/lib/shortlist";
 import type { FormByPayment } from "@/lib/shortlist";
 import {
   SHORTLIST_FIELDS, SHORTLIST_NOT_OPEN, changedFields, draftAnswers, missingFields, parseShortlistAnswers, shortlistPrefill, storedAnswers, shortlistNoticeHref } from "@/lib/shortlist-form";
-import type { ShortlistAnswers, ShortlistCardData, ShortlistErrors, ShortlistField, ShortlistFormState, ShortlistProfile, ShortlistSources, ShortlistView } from "@/lib/shortlist-form";
+import type { ShortlistAnswers, ShortlistCardData, ShortlistErrors, ShortlistField, ShortlistFormState, ShortlistProfile, ShortlistSources, ShortlistVersion, ShortlistView } from "@/lib/shortlist-form";
 import { intakeSections, shortlistGhlValues } from "@/lib/intake-fields";
 import type { IntakeSection } from "@/lib/intake-fields";
 import { CV_OWN_FILE, cvReviewFile } from "@/lib/cv";
@@ -84,13 +84,13 @@ export async function readShortlistForm(database: D1Database, contactId: string,
   return row ? { accountId: row.account_id, answers: storedAnswers(row.answers_json), submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at, updatedAt: row.updated_at } : null;
 }
 
-export type StoredDraft = { answers: ShortlistAnswers; /** The portal video the answers were typed for, null with none. */ videoId: string | null; updatedAt: string };
+export type StoredDraft = { answers: ShortlistAnswers; /** The portal video the answers were typed for, null with none. */ videoId: string | null; updatedAt: string; /** Each tab's last save number (JSON). */ writers: string };
 /** Issue #769: the draft of `accountId` on the contact, while the form was never submitted. Another account's draft is never read. */
 export async function readShortlistDraft(database: D1Database, contactId: string, accountId: string): Promise<StoredDraft | null> {
   const unsent = neverSubmitted(contactId);
-  const row = await database.prepare(`SELECT answers_json, video_id, updated_at FROM shortlist_drafts WHERE contact_id = ? AND account_id = ? AND ${unsent.sql}`).bind(contactId, accountId, ...unsent.values)
-    .first<{ answers_json: string; video_id: string | null; updated_at: string }>();
-  return row ? { answers: storedAnswers(row.answers_json), videoId: row.video_id, updatedAt: row.updated_at } : null;
+  const row = await database.prepare(`SELECT answers_json, video_id, updated_at, writers FROM shortlist_drafts WHERE contact_id = ? AND account_id = ? AND ${unsent.sql}`).bind(contactId, accountId, ...unsent.values)
+    .first<{ answers_json: string; video_id: string | null; updated_at: string; writers: string }>();
+  return row ? { answers: storedAnswers(row.answers_json), videoId: row.video_id, updatedAt: row.updated_at, writers: row.writers } : null;
 }
 
 /** What a page's answers were read for and its saves are for: the account, the contact and the shown video. Never empty, and a digest, so no ID leaves the server (issue #163). */
@@ -158,6 +158,7 @@ export async function shortlistView(database: D1Database, contactId: string, acc
   return {
     profile: profileFields(profile, cvUrl, fallback), answers, saved: !!stored, submittedAt: stored?.submittedAt ?? null, grandfatheredAt: stored?.grandfatheredAt ?? null,
     updatedAt: stored?.updatedAt ?? null, formKey: await formKeyOf(accountId, contactId, video), ...(needs ? { newVideo: needs } : {}),
+    ...(audience === "staff" ? { version: { form: stored?.updatedAt ?? null, draft: draft?.writers ?? null } } : {}),
   };
 }
 
@@ -196,6 +197,7 @@ export type SaveResult = { ok: true; submittedAt: string; kind: "submitted" | "e
   | { ok: false; status: 400; errors: ShortlistErrors } | { ok: false; status: 404 | 409; error: string };
 export const NOT_THIS_ACCOUNT = "This form is not open to this account.";
 export const VIDEO_CHANGED = "Your video changed. Reload the page.";
+export const PLAYER_CHANGED = "The player changed these answers. Reload the page.";
 
 /** A SQL condition with its values, in the order of its `?`. */
 type Condition = { sql: string; values: unknown[] };
@@ -213,6 +215,16 @@ const notAnonymisedContact = (contactId: string): Condition => ({
     OR d.account_id IN (SELECT player_account_id FROM onboarding_submissions WHERE ghl_contact_id = ? AND player_account_id IS NOT NULL)))`,
   values: [contactId, contactId],
 });
+/** Issue #769: the stored form and the draft are still the ones an admin's Edit window was opened with (`ShortlistView.version`), read inside the write. */
+const sameVersion = (contactId: string, accountId: string, version: ShortlistVersion): Condition => ({
+  sql: "(SELECT updated_at FROM shortlist_forms WHERE contact_id = ? AND account_id = ?) IS ? AND (SELECT writers FROM shortlist_drafts WHERE contact_id = ? AND account_id = ?) IS ?",
+  values: [contactId, accountId, version.form, contactId, accountId, version.draft],
+});
+const versionOf = (body: unknown): ShortlistVersion | null => {
+  const version = (body as { version?: { form?: unknown; draft?: unknown } } | null | undefined)?.version;
+  const text = (value: unknown) => value === null || typeof value === "string";
+  return version && text(version.form) && text(version.draft) ? { form: version.form as string | null, draft: version.draft as string | null } : null;
+};
 const all = (...conditions: Condition[]): Condition => ({ sql: conditions.map(condition => condition.sql).join(" AND "), values: conditions.flatMap(condition => condition.values) });
 
 /** The condition, against the stored row, that the form was never submitted. Every statement that uses it runs before the row's upsert in the same batch. */
@@ -249,7 +261,8 @@ function detailExpression(who: SaveWho, videoId: string | null, fields: readonly
  * An older player with no portal video keeps the link in the answers only (`youtubeSynced` false: no #701 claim). An admin's save is `admin_edited` and sends no notice.
  * Every write needs the contact to be this account's (`accountForContact`, with no row of another account) and the account not anonymised, else the batch writes nothing (404),
  * and the video the player sees to be `video`, else nothing (409: a replacement arrived; the form, its event and the #701 link stay on one video). No GHL call.
- * Issue #769: the same batch deletes the account's draft, and from the row it writes, no later automatic save can change anything (`saveShortlistDraft`).
+ * Issue #769: the same batch deletes the account's draft, and from the row it writes, no later automatic save can change anything (`saveShortlistDraft`). An admin's save also
+ * sends back the Edit window's `version`; when the player saved or drafted since, nothing is written (409).
  * `video`: the shown video read once for this save (the player's `shortlistFormAccess`, the admin's `shownVideo`), the one the access check, the link and the guard all use.
  * Two racing first saves give one notice per admin and one `submitted` event.
  */
@@ -259,10 +272,15 @@ export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVi
   const database = deps.database, at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
   const before = await readShortlistForm(database, who.contactId, who.accountId);
   const sameVideo = shownVideoIs(who.contactId, video?.id ?? null), done = video?.status === "done" ? video : null;
+  // Issue #769: an admin's save holds only while the player has changed nothing since the Edit window opened (a newer draft, or a newer save).
+  const version = who.admin ? versionOf(body) : null;
+  if (who.admin && !version) return { ok: false, status: 409, error: PLAYER_CHANGED };
   // Issue #769 (Q6): an admin who leaves the old link in place (the one staff read, or the form's) has not given the new video one, so the player is still asked for it.
   const keptOld = who.admin && video?.status === "done" && !video.url
     && [(await youtubeLinksFor(database, [who.contactId]))[who.contactId], before?.answers.videoHighlight].includes(answers.videoHighlight);
-  const guard = all(ownsContact(who.contactId, who.accountId), ownRow(who.contactId, who.accountId), notAnonymisedAccount(who.accountId), sameVideo);
+  const mine = all(ownsContact(who.contactId, who.accountId), ownRow(who.contactId, who.accountId), notAnonymisedAccount(who.accountId));
+  const current = version ? sameVersion(who.contactId, who.accountId, version) : null;
+  const guard = all(mine, sameVideo, ...(current ? [current] : []));
   const fields = changedFields(before && { ...before.answers, videoHighlight: done?.url || before.answers.videoHighlight }, answers);
   const detail = detailExpression(who, done?.id ?? null, fields, answers.videoHighlight);
   const actor = { id: who.accountId, ...(who.actorId !== who.accountId ? { by: who.actorId } : {}) };
@@ -280,10 +298,13 @@ export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVi
       .bind(who.contactId, who.accountId, JSON.stringify(answers), at, at, who.actorId, ...guard.values),
     ...(link?.statements ?? []),
     database.prepare(`DELETE FROM shortlist_drafts WHERE contact_id = ? AND account_id = ? AND ${guard.sql}`).bind(who.contactId, who.accountId, ...guard.values),
-    database.prepare(`SELECT ${sameVideo.sql} AS same`).bind(...sameVideo.values),
+    database.prepare(`SELECT ${mine.sql} AS mine, ${sameVideo.sql} AS same, ${current?.sql ?? "1"} AS current`).bind(...mine.values, ...sameVideo.values, ...(current?.values ?? [])),
   ]);
   const row = (results[decide.length].results as { submitted_at: string | null }[])[0];
-  if (!row) return (results.at(-1)?.results as { same: number }[])[0]?.same ? { ok: false, status: 404, error: NOT_THIS_ACCOUNT } : { ok: false, status: 409, error: VIDEO_CHANGED };
+  if (!row) {
+    const now = (results.at(-1)?.results as { mine: number; same: number; current: number }[])[0];
+    return !now?.mine ? { ok: false, status: 404, error: NOT_THIS_ACCOUNT } : !now.same ? { ok: false, status: 409, error: VIDEO_CHANGED } : { ok: false, status: 409, error: PLAYER_CHANGED };
+  }
   const youtubeSynced = !!link && !!results[decide.length + 1 + link.upsert].meta.changes;
   return { ok: true, submittedAt: row.submitted_at ?? at, kind: who.admin ? "admin_edited" : results[1].meta.changes ? "submitted" : "edited", youtubeSynced };
 }

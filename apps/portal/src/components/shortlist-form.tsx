@@ -94,7 +94,7 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
     setBusy(true); draft.saver?.hold();
     let sent = false;
     try {
-      const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parsed.answers, formKey: view.formKey }) });
+      const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parsed.answers, formKey: view.formKey, version: view.version }) });
       if (!response.ok) {
         const body = await response.clone().json().catch(() => null) as { errors?: ShortlistErrors } | null;
         if (body?.errors) { setErrors(body.errors); setNotice({ tone: "error", text: fixText(Object.keys(body.errors).length) }); return; }

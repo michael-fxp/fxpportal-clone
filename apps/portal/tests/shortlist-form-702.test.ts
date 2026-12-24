@@ -45,6 +45,13 @@ const request = (path: string, method: string, body?: unknown, origin = ORIGIN) 
 /** Issue #769: a save carries its page's key (account, contact, shown video), as the browser sends it; a body with its own `formKey` is sent as it is. */
 const keyed = async (database: D1Database, body: unknown, accountId: string, contactId: string) => (body && typeof body === "object" && !("formKey" in body)
   ? { ...body, formKey: await formKeyOf(accountId, contactId, await shownVideo(database, contactId)) } : body);
+/** An admin's save carries the key and version of the Edit window, opened just before it. */
+const adminKeyed = async (database: D1Database, body: unknown, contactId: string) => {
+  const accountId = await accountForContact(database, contactId);
+  if (!accountId || !body || typeof body !== "object" || "formKey" in body) return body;
+  const { edit } = await adminShortlistForm(database, contactId, accountId);
+  return { ...body, formKey: edit.formKey, version: edit.version };
+};
 const count = async (database: D1Database, sql: string, ...values: unknown[]) => (await database.prepare(sql).bind(...values).first<{ n: number }>())?.n ?? 0;
 
 /** A complete, valid set of answers. */
@@ -213,7 +220,7 @@ async function world(input: { flag?: boolean; paid?: boolean; live?: boolean; yo
   const route = async (method: string, body?: unknown, user: Parameters<typeof playerShortlistRoute>[2] = player, origin = ORIGIN) =>
     playerShortlistRoute(request("/api/player/shortlist", method, method === "PUT" ? await keyed(database, body, user?.id ?? "", CONTACT) : body, origin), deps, user);
   const admin = async (body: unknown, user: Parameters<typeof adminShortlistFormRoute>[2] = ADMIN, contactId = CONTACT, origin = ORIGIN) =>
-    adminShortlistFormRoute(request(`/api/players/${contactId}/shortlist`, "PUT", await keyed(database, body, await accountForContact(database, contactId) ?? "", contactId), origin), deps, user, contactId);
+    adminShortlistFormRoute(request(`/api/players/${contactId}/shortlist`, "PUT", await adminKeyed(database, body, contactId), origin), deps, user, contactId);
   return { ...opened, deps, player, route, admin, tick: (ms: number) => { clock += ms; } };
 }
 
@@ -832,7 +839,7 @@ test("save: a replacement video that arrives between the save's read and its bat
     assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1], "no form, event, notice or #701 event; only v1's link");
     assert.equal(await readYoutubeOf(db, "v1"), STEP_LINK, "the old video's link is unchanged");
     assert.equal(await count(db, "SELECT COUNT(*) n FROM player_video_youtube WHERE video_id = 'v2'"), 0);
-    const admin = await adminShortlistFormRoute(request(`/api/players/${CONTACT}/shortlist`, "PUT", await keyed(db, VALID, ACCOUNT, CONTACT)), { ...s.deps, database: changeBeforeBatch(db, () => db.prepare("UPDATE player_videos SET created_at = ? WHERE id = 'v1'").bind(new Date(NOW + 120_000).toISOString()).run()) }, ADMIN, CONTACT);
+    const admin = await adminShortlistFormRoute(request(`/api/players/${CONTACT}/shortlist`, "PUT", await adminKeyed(db, VALID, CONTACT)), { ...s.deps, database: changeBeforeBatch(db, () => db.prepare("UPDATE player_videos SET created_at = ? WHERE id = 'v1'").bind(new Date(NOW + 120_000).toISOString()).run()) }, ADMIN, CONTACT);
     assert.equal(admin.status, 409, "the admin's edit too, when the shown video changes under it");
     assert.deepEqual(await changedRows(db), [0, 0, 0, 0, 1]);
   } finally { await s.proxy.dispose(); }

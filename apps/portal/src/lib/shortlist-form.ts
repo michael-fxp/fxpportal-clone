@@ -219,7 +219,10 @@ export type ShortlistProfile = { firstName: string; lastName: string; email: str
 export type ShortlistView = {
   profile: ShortlistProfile; answers: ShortlistAnswers; saved: boolean; submittedAt: string | null; grandfatheredAt: string | null; updatedAt: string | null;
   formKey?: string; newVideo?: { previousLink: string };
+  /** Issue #769, staff only: the stored form and draft the Edit window opened with, sent back with its save. */
+  version?: ShortlistVersion;
 };
+export type ShortlistVersion = { form: string | null; draft: string | null };
 /** The form's state on the cards: not stored yet (null) or its two dates. */
 export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: string | null } | null;
 /** The form counts for the Shortlist once it was submitted, or when the player was grandfathered. */

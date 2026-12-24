@@ -25,7 +25,7 @@ import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from 
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, shownVideo, youtubeLinksFor } from "../src/server/shortlist";
 import {
-  ALREADY_SUBMITTED, DRAFT_MAX_BYTES, DRAFT_RATE_LIMIT, VIDEO_CHANGED, adminShortlistForm, adminShortlistFormRoute, formKeyOf, ownShortlistCard, playerShortlistDraftRoute, playerShortlistRoute, readShortlistDraft,
+  ALREADY_SUBMITTED, DRAFT_MAX_BYTES, DRAFT_RATE_LIMIT, PLAYER_CHANGED, VIDEO_CHANGED, adminShortlistForm, adminShortlistFormRoute, formKeyOf, ownShortlistCard, playerShortlistDraftRoute, playerShortlistRoute, readShortlistDraft,
   readShortlistForm, saveShortlistDraft, shortlistCard,
 } from "../src/server/shortlist-form";
 import { decidePlayerVideo, seedVideoSql } from "../src/server/videos";
@@ -78,7 +78,12 @@ async function world(input: { video?: "player_review" | "done"; youtube?: string
     ? { ...body, formKey: await formKeyOf(accountId, CONTACT, await shownVideo(database, CONTACT)) } : body);
   const form = async (method: string, body?: unknown, user = PLAYER) =>
     playerShortlistRoute(request("/api/player/shortlist", method, method === "PUT" ? await keyed(body, user.id) : body), { ...deps, own: async () => own }, user);
-  const admin = async (body: unknown) => adminShortlistFormRoute(request(`/api/players/${CONTACT}/shortlist`, "PUT", await keyed(body, ACCOUNT)), deps, ADMIN, CONTACT);
+  /** An admin's save from the Edit window, with the key and version that window was opened with (`edit`: one opened earlier). */
+  const admin = async (body: unknown, edit?: ShortlistView) => {
+    const opened = edit ?? (await adminShortlistForm(database, CONTACT, ACCOUNT)).edit;
+    const sent = body && typeof body === "object" && !("formKey" in body) ? { ...body, formKey: opened.formKey, version: opened.version } : body;
+    return adminShortlistFormRoute(request(`/api/players/${CONTACT}/shortlist`, "PUT", sent), deps, ADMIN, CONTACT);
+  };
   const draft = (body: unknown, options: { user?: Parameters<typeof playerShortlistDraftRoute>[2]; contactId?: string; origin?: string; database?: D1Database } = {}) =>
     playerShortlistDraftRoute(request("/api/player/shortlist/draft", "PUT", body, options.origin), { ...deps, database: options.database ?? database, own: async () => options.contactId ?? CONTACT }, options.user === undefined ? PLAYER : options.user);
   const view = async () => ((await (await form("GET")).json()) as { view: ShortlistView }).view;
@@ -361,6 +366,32 @@ test("one key names the account, the contact and the video: a save that carries 
       assert.equal((await s.form("PUT", { ...VALID, formKey })).status, 409);
     }
     assert.equal(await count(s.database, "SELECT (SELECT COUNT(*) FROM shortlist_forms) + (SELECT COUNT(*) FROM shortlist_drafts) n"), 0);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a staff edit opened before the player's newer draft or save cannot overwrite it: 409, nothing written, and the player's first submit still sends the notice", async () => {
+  const s = await world({ youtube: OLD_LINK });
+  try {
+    assert.equal((await s.type({ ...VALID, currentClub: "FC Draft" })).status, 200);
+    const opened = (await s.staff()).edit;
+    assert.equal(opened.answers.currentClub, "FC Draft");
+    assert.equal((await s.type({ ...VALID, currentClub: "FC Newer" })).status, 200);
+    const refused = await s.admin({ ...opened.answers, formKey: opened.formKey, version: opened.version });
+    assert.deepEqual([refused.status, await errorOf(refused)], [409, PLAYER_CHANGED]);
+    assert.equal(await count(s.database, "SELECT (SELECT COUNT(*) FROM shortlist_forms) + (SELECT COUNT(*) FROM shortlist_form_events) n"), 0);
+    assert.equal((await readShortlistDraft(s.database, CONTACT, ACCOUNT))?.answers.currentClub, "FC Newer", "the newer draft stays");
+    assert.equal((await s.form("PUT", VALID)).status, 200);
+    assert.equal(await count(s.database, "SELECT COUNT(*) n FROM notifications WHERE kind = 'shortlist_submitted'"), 1, "the first submit is the player's");
+
+    const stale = (await s.staff()).edit;
+    s.tick(60_000);
+    assert.equal((await s.form("PUT", { ...VALID, videoHighlight: OLD_LINK })).status, 200, "the player saves another link");
+    const again = await s.admin({ ...stale.answers, formKey: stale.formKey, version: stale.version });
+    assert.deepEqual([again.status, await errorOf(again)], [409, PLAYER_CHANGED]);
+    assert.equal((await readShortlistForm(s.database, CONTACT, ACCOUNT))?.answers.videoHighlight, OLD_LINK);
+    assert.equal(await contactYoutube(s.database, CONTACT), OLD_LINK, "the staff edit does not restore the older link");
+    assert.equal((await s.admin({ ...stale.answers, formKey: stale.formKey })).status, 409, "no version: refused too");
+    assert.equal((await s.admin({ ...VALID, currentClub: "FC Staff" })).status, 200, "a window opened now saves");
   } finally { await s.proxy.dispose(); }
 });
 

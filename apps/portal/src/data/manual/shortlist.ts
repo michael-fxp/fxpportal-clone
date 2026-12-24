@@ -85,6 +85,7 @@ export const shortlistManual: Manual = {
       lines: [
         "On the Shortlist card, click Edit answers.",
         "The same form opens in a window. For a player with a draft, it starts from the draft. Change the answers. Click Save answers.",
+        "If the player saves or changes a draft while the window is open, your save stops. Reload the page and make the edit again.",
         "The log shows your edit as Edited by staff. The player gets no notice.",
         "An edit by an admin counts as a submitted form.",
         "The answers stay in the portal. The portal does not write them to GHL.",
