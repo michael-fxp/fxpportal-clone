@@ -72,8 +72,8 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const bell = player && canUseNotifications(player) ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined;
   // Issue #761: the welcome video on whichever Home this is, closed or not for the person signed in (a guardian has their own).
   const welcomeVideo = player ? await readWelcomeVideo(await db(), actorIdOf(player)) : null;
-  // The step list is the Home of an old-flow player who is not live yet (on every step: the address carries `?step=`); otherwise a step is not Home.
-  const stepListHome = !!welcomeVideo && !!player && !readiness && !paid && !await playerLiveNow(player.id);
+  // The step list is Home on plain Home, and on every step for an old-flow player who is not live yet: the step list writes `?step=` into the address as it loads.
+  const stepListHome = !!welcomeVideo && !!player && !readiness && (!query.step || !await playerLiveNow(player.id));
   const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
     ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} />
     : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={steps} welcomeVideo={stepListHome ? welcomeVideo : null} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;

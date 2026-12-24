@@ -140,7 +140,7 @@ export function PaymentSettingsCard({ initial, approver = false, sectionValue, i
         <FormField label="Welcome video link" help="A YouTube or Vimeo video link. Every player's Home shows the video until they close it. Without a link, no Home shows it." error={video.trim() && !videoPreview ? WELCOME_VIDEO_LINK_ERROR : undefined}>
           <Input name="welcomeVideoUrl" className="fxp-figure" type="url" value={video} maxLength={500} placeholder="https://www.youtube.com/watch?v=…" autoComplete="off" onChange={event => setVideo(event.target.value)} />
         </FormField>
-        {videoPreview && <WelcomePlayer url={videoPreview} />}
+        {videoPreview && <div style={{ maxWidth: 480 }}><WelcomePlayer url={videoPreview} /></div>}
         <FormField label="First week video link" help="The embed link of the 'Your first week, from Jay' video (https). Paid players see it on Home; until it is set they see a placeholder.">
           <Input name="firstWeekVideoUrl" className="fxp-figure" type="url" value={firstWeek} maxLength={500} placeholder="https://player.vimeo.com/video/…" autoComplete="off" onChange={event => setFirstWeek(event.target.value)} />
         </FormField>

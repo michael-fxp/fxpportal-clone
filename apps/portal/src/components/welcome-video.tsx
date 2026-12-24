@@ -17,7 +17,7 @@ const autoPlaying = (url: string) => { const next = new URL(url); next.searchPar
 
 /** The player itself. Nothing plays by itself: `autoPlay` is only for the player the person asked for with "Watch the welcome video". */
 export function WelcomePlayer({ url, autoPlay = false }: { url: string; autoPlay?: boolean }) {
-  return <div className="welcome-video"><iframe src={autoPlay ? autoPlaying(url) : url} title="Welcome to FUTXPERFORM" allow={`${autoPlay ? "autoplay; " : ""}fullscreen; picture-in-picture`} allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} /></div>;
+  return <div className="welcome-video"><iframe src={autoPlay ? autoPlaying(url) : url} title="Welcome to FUTXPERFORM" allow={`${autoPlay ? "autoplay; " : ""}encrypted-media; fullscreen; picture-in-picture`} allowFullScreen loading="lazy" referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} /></div>;
 }
 
 /** The welcome step's video: until the link is set, a placeholder takes its place. */
@@ -45,7 +45,7 @@ function HomeWelcome({ video }: { video: HomeWelcomeVideo }) {
   }
   if (video.closed || justClosed) return (
     <div className="home-welcome-video">
-      <Button type="button" variant="clear" icon="play-circle" onClick={() => setWatching(true)}>{WATCH_LABEL}</Button>
+      <Button type="button" variant="clear" size="small" icon="play-circle" onClick={() => setWatching(true)}>{WATCH_LABEL}</Button>
       {watching && <Modal open onClose={() => setWatching(false)} title={VIDEO_TITLE} footer={<Button type="button" variant="secondary" onClick={() => setWatching(false)}>Close</Button>}>
         <WelcomePlayer url={video.url} autoPlay />
       </Modal>}

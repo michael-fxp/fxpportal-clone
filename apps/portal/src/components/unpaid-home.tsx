@@ -138,7 +138,7 @@ export function LikeYouItem({ card, onPlay }: { card: ResultCard; onPlay: () => 
   return <Item variant="outline" icon={card.videoUrl ? "play" : "trophy"} title={`${card.label} · ${card.outcome}`} description={[card.route, card.country, card.level, card.month].filter(Boolean).join(" · ")}
     actions={card.videoUrl ? <Button type="button" variant="secondary" size="small" icon="play" onClick={onPlay} aria-label={`Watch ${card.label}'s video`}>Watch</Button> : undefined} />;
 }
-/** Issue #362: a result's video, played in the portal from its embed address (lib/results.ts `videoEmbedUrl`). */
+/** Issue #362: a result's video, played in the portal from its embed address (lib/video-link.ts `videoEmbedUrl`). */
 export function ResultVideo({ url, title }: { url: string; title: string }) {
   return <iframe src={url} title={title} allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" style={{ width: "100%", aspectRatio: "16 / 9", border: 0 }} />;
 }

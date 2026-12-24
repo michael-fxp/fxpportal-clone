@@ -9,6 +9,7 @@ import { WATCH_LABEL, WelcomeVideoCard } from "../src/components/welcome-video";
 import { playerEmbedUrl, videoEmbedUrl } from "../src/lib/video-link";
 import { paymentSettingsRoute, readPaymentSettings } from "../src/server/payment-flow";
 import type { PaymentSettings } from "../src/server/payment-flow";
+import { unpaidHome } from "../src/server/unpaid-home";
 import { closeWelcomeVideo, readWelcomeVideo } from "../src/server/welcome-video";
 import { openPortalDb } from "./portal-db";
 
@@ -65,6 +66,9 @@ test("AC2 AC3 AC4 closing is saved for the person who is signed in: a parent and
     assert.deepEqual(await readWelcomeVideo(s.database, "player-alex"), { url: EMBED, closed: false });
 
     assert.equal((await s.close(PAT_FOR_ALEX)).status, 200);
+    // The unpaid Home is read for the person signed in too, not for the child it shows.
+    const unpaid = async (account: { id: string; name: string; actorId?: string }) => (await unpaidHome({ database: s.database, zone: "UTC" }, account, { positions: [], passports: [], passportRegion: "" })).welcomeVideo?.closed;
+    assert.deepEqual([await unpaid({ id: "player-alex", name: "Alex", actorId: "parent-pat" }), await unpaid({ id: "player-alex", name: "Alex" })], [true, false]);
     assert.deepEqual([(await readWelcomeVideo(s.database, "parent-pat"))?.closed, (await readWelcomeVideo(s.database, "player-alex"))?.closed], [true, false]);
     const first = await s.database.prepare("SELECT closed_at AS at FROM welcome_video_closures WHERE account_id = 'parent-pat'").first<{ at: string }>();
     // Twice, and from two devices at once: still closed, the first time kept.
