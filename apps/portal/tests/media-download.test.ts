@@ -26,7 +26,7 @@ const asks = (answer: () => Response | Promise<Response>) => (async () => answer
 test("the check comes first; the ZIP is opened only after it, and its own refusal is reported too", async () => {
   const opened: string[] = [], open = (outcome: true | string) => async (path: string) => { opened.push(path); return outcome; };
   assert.deepEqual(await downloadMedia("v 1", asks(() => json({ missing: ["Clip 2.mp4"] })), open(true)), { state: "started", missing: ["Clip 2.mp4"] });
-  assert.deepEqual(opened.splice(0), ["/api/videos/v%201/media.zip"]);
+  assert.deepEqual(opened.splice(0), ["/api/videos/v%201/media.zip?missing=1"]);
 
   const failed = (message: string, signIn = false): DownloadResult => ({ state: "failed", message, signIn });
   for (const [answer, result] of [
@@ -46,7 +46,7 @@ test("the check comes first; the ZIP is opened only after it, and its own refusa
 function fakePage() {
   const frame = Object.assign(new EventTarget(), { hidden: false, src: "", removed: false, contentDocument: null as unknown, remove() { this.removed = true; } });
   const page = { cookie: "theme=dark", createElement: () => frame, body: { appendChild: () => undefined } };
-  return { frame, page, open: () => openDownload("/api/videos/v1/media.zip", page as unknown as Document) };
+  return { frame, page, open: () => openDownload("/api/videos/v1/media.zip?missing=0", page as unknown as Document) };
 }
 
 test("the hidden frame: the ticket's cookie means the browser has the ZIP, and the frame stays for the browser to take it; a loaded answer is the refusal", async () => {

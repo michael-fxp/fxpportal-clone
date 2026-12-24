@@ -1,5 +1,5 @@
 import { contentDisposition } from "./video-files";
-import { DOWNLOAD_FAILED, startedCookie } from "@/lib/media-download";
+import { DOWNLOAD_FAILED, FILES_CHANGED, startedCookie } from "@/lib/media-download";
 import type { MediaCheck } from "@/lib/media-download";
 import { footageIdOf } from "@/lib/video-files";
 import type { VideoActor } from "@/lib/video";
@@ -68,14 +68,18 @@ export async function mediaCheck(database: D1Database, files: MediaFiles | undef
   return { missing: (await mediaPlan(database, files, videoId, actor)).missing };
 }
 
-export async function mediaZip(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor, ticket: string | null = null): Promise<Response> {
-  const { player, entries } = await mediaPlan(database, files, videoId, actor);
+export async function mediaZip(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor, asked: { ticket: string | null; missing: string | null } = { ticket: null, missing: null }): Promise<Response> {
+  const { player, entries, missing } = await mediaPlan(database, files, videoId, actor), { ticket } = asked;
+  if (asked.missing !== null && asked.missing !== String(missing.length)) throw new VideoError(FILES_CHANGED, 409);
   // The length is known before the first byte; worker.ts (src/server/stated-length.ts) sends it past OpenNext, so the browser shows the total size (issue #716).
   const headers = new Headers({ ...HEADERS, "content-type": "application/zip", "content-length": String(zipLength(entries)), "content-disposition": contentDisposition("attachment", mediaZipName(player)) });
   // A download raises no event in the page, so the answer leaves a short-lived cookie the page is waiting for.
   if (ticket && TICKET.test(ticket)) headers.set("set-cookie", `${startedCookie(ticket)}; Path=/; Max-Age=60; SameSite=Strict`);
   return new Response(zipStream(entries, { onBroken: () => console.warn(JSON.stringify({ event: "video_download_broken" })) }), { headers });
 }
+
+/** Anyone can send this header, so only the browser's own values reach the log. */
+const fetchDest = (value: string | null) => (value === null ? "none" : ["empty", "iframe", "document"].includes(value) ? value : "other");
 
 /**
  * The answer of a Download all request, with one log line when it is refused or fails (issue #759): the status, the reason and how the browser asked, with no ids, names or cookie values.
@@ -84,7 +88,7 @@ export async function mediaZip(database: D1Database, files: MediaFiles | undefin
 export async function loggedDownload(request: Request, step: "check" | "file", answer: Promise<Response>): Promise<Response> {
   const response = await answer, { status } = response;
   if (response.ok) return response;
-  const reason = status === 401 ? (hasSessionCookie(request.headers) ? "session_ended" : "no_session_cookie") : status === 403 ? "no_editor_access" : status === 404 ? "not_their_video" : "failed";
-  console.warn(JSON.stringify({ event: "video_download_refused", step, status, reason, dest: request.headers.get("sec-fetch-dest") ?? "none" }));
+  const reason = status === 401 ? (hasSessionCookie(request.headers) ? "session_ended" : "no_session_cookie") : status === 403 ? "no_editor_access" : status === 404 ? "not_their_video" : status === 409 ? "files_changed" : "failed";
+  console.warn(JSON.stringify({ event: "video_download_refused", step, status, reason, dest: fetchDest(request.headers.get("sec-fetch-dest")) }));
   return status >= 500 ? Response.json({ error: DOWNLOAD_FAILED }, { status, headers: { "cache-control": "no-store" } }) : response;
 }

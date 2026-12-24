@@ -198,6 +198,10 @@ test("media.zip: a withdrawn file (issue #163) and one gone from the bucket are 
     const { entries } = readZip(await archive(await download(carla, id)));
     assert.deepEqual(entries.map(entry => entry.name), ["keep.png", "clip.mp4"], "withdrawn and missing files are not in the archive");
     assert.deepEqual(await (await check(carla, id)).json(), { missing: ["withdrawn.png", "lost.png"] }, "and the check names them (issue #759)");
+    const zipAfter = (missing: string) => mediaZipRoute(request(`/api/videos/${id}/media.zip?missing=${missing}&ticket=0b7e1f5a-1111-4111-8111-111111111111`, { cookie: carla }), { params: Promise.resolve({ id }) });
+    assert.equal((await zipAfter("2")).status, 200, "the same files as at the check");
+    const changed = await zipAfter("1");
+    assert.deepEqual([changed.status, await changed.json(), changed.headers.get("set-cookie")], [409, { error: "The files changed just now. Try again." }, null], "a file that went after the check is never left out in silence");
     await database.prepare("UPDATE player_video_files SET file_name = NULL WHERE file_name = 'lost.png'").run();
     assert.deepEqual(await (await check(carla, id)).json(), { missing: ["withdrawn.png", "Photo 3"] }, "a file with no name is named as its tile");
 
@@ -223,6 +227,9 @@ test("issue #759: a refused or failed download logs its status and reason, with 
     assert.deepEqual(await refusals(async () => { await download("", id); await download(dan, id); await download(pia, id); await check("", id); }), [
       line("file", 401, "no_session_cookie"), line("file", 404, "not_their_video"), line("file", 403, "no_editor_access"), line("check", 401, "no_session_cookie"),
     ]);
+    const spoofed = request(`/api/videos/${id}/media`, {});
+    spoofed.headers.set("sec-fetch-dest", "someone@example.test");
+    assert.deepEqual(await refusals(() => mediaCheckRoute(spoofed, { params: Promise.resolve({ id }) })), [{ ...line("check", 401, "no_session_cookie"), dest: "other" }], "a header's own text never reaches the log");
     await database.prepare("DELETE FROM session WHERE userId = 'dan'").run();
     assert.deepEqual(await refusals(() => download(dan, id)), [line("file", 401, "session_ended")], "the browser sent a cookie, but its session is over");
 

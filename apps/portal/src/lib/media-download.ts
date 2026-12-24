@@ -14,12 +14,15 @@ export const DOWNLOAD_FAILED = "The files could not be downloaded.";
 export const SESSION_ENDED = "Your session has ended. Sign in again, then come back here and try again.";
 export const missingFilesText = (missing: readonly string[]) => `Not in the ZIP, because ${missing.length === 1 ? "this file is" : "these files are"} no longer stored: ${missing.join(", ")}.`;
 
+/** A file went between the check and the ZIP: without this refusal the ZIP would leave it out and the card could not say so. */
+export const FILES_CHANGED = "The files changed just now. Try again.";
+
 /** The cookie the ZIP's answer sets for one download's ticket, so two tabs never read each other's. */
 export const startedCookie = (ticket: string) => `fxp_zip_${ticket}=1`;
 
 const START_TIMEOUT_MS = 60_000, POLL_MS = 200, FRAME_LIFE_MS = 10_000;
 
-/** Opens the ZIP in a hidden frame. True once the browser has it as a download; otherwise the refusal's JSON, or "" when there is none to read. */
+/** Opens the ZIP (`path` with its query) in a hidden frame. True once the browser has it as a download; otherwise the refusal's JSON, or "" when there is none to read. */
 export function openDownload(path: string, page: Document = document): Promise<true | string> {
   return new Promise(resolve => {
     const ticket = crypto.randomUUID(), frame = page.createElement("iframe"), deadline = Date.now() + START_TIMEOUT_MS;
@@ -34,7 +37,7 @@ export function openDownload(path: string, page: Document = document): Promise<t
     // A download never loads in the frame, so a load is a refusal, or the browser's own error page, which the page may not read.
     frame.addEventListener("load", () => settle(frame.contentDocument?.contentType === "application/json" ? frame.contentDocument.body.textContent ?? "" : ""));
     frame.hidden = true;
-    frame.src = `${path}?ticket=${ticket}`;
+    frame.src = `${path}&ticket=${ticket}`;
     page.body.appendChild(frame);
   });
 }
@@ -49,7 +52,7 @@ export async function downloadMedia(videoId: string, ask: typeof fetch = fetch, 
   try {
     const check = await ask(`${path}/media`, { cache: "no-store" });
     if (!check.ok) return await refused(check);
-    const { missing } = await check.json() as MediaCheck, outcome = await open(`${path}/media.zip`);
+    const { missing } = await check.json() as MediaCheck, outcome = await open(`${path}/media.zip?missing=${missing.length}`);
     return outcome === true ? { state: "started", missing } : await refused(new Response(outcome));
   } catch { return { state: "failed", message: DOWNLOAD_FAILED, signIn: false }; }
 }
