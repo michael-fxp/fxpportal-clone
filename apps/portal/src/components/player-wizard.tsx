@@ -296,10 +296,14 @@ export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Det
   // Only what the view draws takes the confirm before the server does; the address and the sidebar stay on the server's steps.
   const shownDetail = tasks ? { ...detail, journey: { ...detail.journey!, tasks: { ...tasks, details: confirm.at } } } : detail;
   const shownSteps = confirm.at ? steps.map(step => step.id === "details" && step.phase === "action" ? { ...step, phase: "done" as const, state: "done" as const } : step) : steps;
-  // The CV step's answers are asked for while the player is still on Check your details, so the form is there when they press Continue.
-  const cvAnswers = useRef<EarlyCvAnswersRef["current"]>(null);
+  // The CV step's answers are asked for while the player is still on Check your details, so the form is there when they press Continue. Not after the CV step
+  // has been open: its autosave can still be running, and answers read before it lands are old. Then the form asks for them itself when it opens.
+  const cvAnswers = useRef<EarlyCvAnswersRef["current"]>(null), cvOpened = useRef(false);
   const cvNext = selected === "details" && steps.some(step => step.id === "cv" && step.phase === "action") && cvFormOpen(detail?.cv ?? null);
-  useEffect(() => { if (cvNext) cvAnswers.current = requestCvAnswers(); }, [cvNext]);
+  useEffect(() => {
+    if (selected === "cv") cvOpened.current = true;
+    else if (cvNext && !cvOpened.current) cvAnswers.current = requestCvAnswers();
+  }, [cvNext, selected]);
   return (
     <EarlyCvAnswers.Provider value={cvAnswers}>
       <PlayerWizardView detail={shownDetail} failure={failure} steps={shownSteps} selected={selected} onSelect={select} onChanged={() => router.refresh()} confirm={confirm} payment={payment} extraClips={params.get("extra")} />

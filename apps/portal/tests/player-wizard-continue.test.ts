@@ -197,3 +197,15 @@ test("after the save the server's data is reloaded, again at each step until it 
   assert.equal(reloads, 2, "the server has it: no more reloads");
   await page.unmount();
 });
+
+test("after the CV step has been open, Back asks for nothing early: an autosave may still be running, so the form asks when it opens again", async () => {
+  const page = await mount();
+  await page.press(CONFIRM);
+  await page.press("Continue");
+  await sent(ANSWERS)[0].answer(answers());
+  await page.back();
+  assert.equal(sent(ANSWERS).length, 1, "answers read now could be older than the save");
+  await page.press("Continue");
+  assert.equal(sent(ANSWERS).length, 2);
+  await page.unmount();
+});
