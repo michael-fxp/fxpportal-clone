@@ -16,7 +16,7 @@ import type { AppEnvironment } from "@/lib/version";
 import {
   BANK_CURRENCIES, EUR_SWIFT, PAYMENT_ONLY, PLAN_STATUSES, TERMS_PATH, isBankKey, bankDetailsSchema, cardReasonLabel, PLAN_STATUS_LABEL, PLAYER_STATUS_TEXT, TERMS_VERSION, amountDueMinor, bankBlocks, euro,
   fullPriceMinor, fxCurrencyFor, invertRate, isPlanStatus, lockRates, lockedRatesOf, methodLabel, moneyMinor, receivedInLabel, nextPlanStatus, offerCurrencyOf, packageLabel, payableCurrencies, paymentReference, planActionSchema, playerGate, priceLine,
-  publicCode, quoteMinor, quoteTotalMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, videoDue, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PICK_WHEN,
+  publicCode, quoteMinor, quoteTotalMinor, rateOk, fixedQuotesOf, letterPriceProblem, LETTER_PRICE_PROBLEM_TEXT, receivedEurMinor, scheduleText, secondDueOn, todayIn, secondDueText, videoDue, dueDateRequestSchema, pickBounds, pickOk, secondPaymentOverdue, addDays, PICK_WHEN, VIDEO_WHEN,
 } from "@/lib/payment-plan";
 import type { BankBlock, BankCurrency, BankDetails, BankKey, LetterPriceProblem, PlanActionBody, PlanStatus, Setup } from "@/lib/payment-plan";
 import { SETUP_INVITE_INTRO, cardDeclinedMail, cardLinkMail, cardReturnedMail, fullToSplitTotals, letterMail, planChangedNote, proofRejectedMail, reviewerAlertMail, youreInMail } from "@/lib/payment-flow-mail";
@@ -1285,18 +1285,21 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
   const lastRejected = payments.results.find(row => row.seq === 1 && row.rejected_at), lastFirst = payments.results.find(row => row.seq === 1);
   const status = plan.status as PlanStatus, expired = deadlinePassed(plan, deps.zone, nowMs);
   const schedule = plan.paid_in_full_card !== 1 ? scheduleOf(plan) : null;
+  const second = await secondPayment(database, plan), secondState = second && await secondNow(database, plan, second, { zone: deps.zone, nowMs });
+  // Issue #777: the date picker comes with the first proof, so once the first payment is in, a plan with no date no longer promises it.
+  const pickWhen = !secondState ? PICK_WHEN : secondState.videoDone ? "on a date our team agrees with you" : VIDEO_WHEN;
   // Issue #174: a Custom plan lists its later instalments with their dates.
   const split = plan.payment_option === "split" && plan.split_first_minor && plan.split_second_minor && plan.paid_in_full_card !== 1 && !plan.paid_in_full_at
-    ? { first: euro(plan.split_first_minor), secondText: schedule ? scheduleText(schedule.slice(1), playerDate) : secondDueText({ splitSecondMinor: plan.split_second_minor, ...dueInput(plan) }, playerDate, euro, PICK_WHEN) } : null;
+    ? { first: euro(plan.split_first_minor), secondText: schedule ? scheduleText(schedule.slice(1), playerDate) : secondDueText({ splitSecondMinor: plan.split_second_minor, ...dueInput(plan) }, playerDate, euro, pickWhen) } : null;
   // Issue #594: the balance is what is short of the amount due in the currency shown (money in another currency counts at the locked rate, `judgedPartOf`); `received` keys the balance emails.
   const due = dueOf(plan, 1), received = recordedMinor(payments.results, 1), judgedFirst = judgedMinor(payments.results, 1, plan);
   // Review round 3, item 5: after a short recorded part the instructions ask for the remaining balance (EUR, and each other currency at the locked rate, rounded up), not the full instalment.
   const firstLeft = Math.max(due - judgedFirst, 0);
   // In Proof uploaded the block is only for the rest of the first payment (round 4, item 4).
   const amounts = split && plan.status !== "proof_uploaded" ? [firstLeft, ...(schedule ? schedule.slice(1).map(item => item.amountMinor) : [plan.split_second_minor!])] : [firstLeft];
-  const second = await secondPayment(database, plan), today = offerToday(plan, deps.zone, nowMs), secondDay = todayIn(secondZone(plan, plan.offer_zone ?? deps.zone), nowMs);
+  const today = offerToday(plan, deps.zone, nowMs), secondDay = todayIn(secondZone(plan, plan.offer_zone ?? deps.zone), nowMs);
   // Issue #758: a plain Split's card waits for the video, unless there is something to finish or money is asked for.
-  const card = !!second && (await secondNow(database, plan, second, { zone: deps.zone, nowMs })).card;
+  const card = !!secondState?.card;
   // Issue #344, #594: the balances asked of the player ("<seq>:<recorded EUR total>"): a short payment over the tolerance has its email 28 sent at once, so its open task counts (and a task closed by the old Request balance).
   const requested = new Set((await database.prepare("SELECT seq, eur_minor FROM payment_tasks WHERE submission_id = ? AND kind = 'short_payment' AND (status = 'open' OR outcome = 'balance_requested')").bind(plan.submission_id)
     .all<{ seq: number; eur_minor: number }>().catch(() => ({ results: [] as { seq: number; eur_minor: number }[] }))).results.map(row => `${row.seq}:${row.eur_minor}`));
@@ -1342,7 +1345,7 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
     },
     termsPath: TERMS_PATH,
     second: second && card ? {
-      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate, euro, PICK_WHEN),
+      amount: euro(second.amountMinor), dueText: second.dueOn ? `${euro(second.amountMinor)} due on ${playerDate(second.dueOn)}` : secondDueText({ splitSecondMinor: second.amountMinor, ...dueInput(plan) }, playerDate, euro, pickWhen),
       banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: [Math.max(second.amountMinor - second.recordedMinor, 0)], fixed, country: plan.country }),
       canUpload: second.canUpload, uploaded: !!second.uploadedAt, recorded: !!second.recordedAt, rejection: second.rejection,
       balance: second.seq === second.of && second.canUpload ? euro(Math.max(second.amountMinor - second.recordedMinor, 0)) : null,

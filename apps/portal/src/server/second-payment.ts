@@ -74,7 +74,7 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
     sql: `${latest.sql} IS ? AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND NOT ${HELD_SQL})`,
     binds: [...latest.binds, sent?.latest ?? null, id, holdDay, holdDay],
   } : ALWAYS;
-  return { ...now, asRead, seriesFrom: sent?.first ?? null };
+  return { ...now, asRead, seriesFrom: sent?.first ?? null, videoDone: facts?.video_done === 1 };
 }
 export type SecondState = Awaited<ReturnType<typeof secondNow>>;
 
