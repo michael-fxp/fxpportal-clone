@@ -1,6 +1,6 @@
 ---
 name: fxp-full-send
-description: Deliver work end to end from one GitHub issue, an epic, several issues or free-text tasks. It detects the input, then a Chief of Staff, a Technical Writer, a Senior Developer and up to 2 Full-Stack Developers in separate worktrees build it, prove each acceptance criterion with an independent QA behind a scripted merge gate, squash-merge each PR to main, then deploy main to staging after each item. Use when the user says "fxp-full-send" or hands over an issue, an epic or tasks to deliver.
+description: Deliver work end to end from one GitHub issue, an epic, several issues, free-text tasks or the fixes copied from a run's review page. It detects the input, then a Chief of Staff, a Technical Writer, a Senior Developer and up to 2 Full-Stack Developers in separate worktrees build it, prove each acceptance criterion with an independent QA behind a scripted merge gate, squash-merge each PR to main, then deploy main to staging after each item. Use when the user says "fxp-full-send" or hands over an issue, an epic, tasks or review fixes to deliver.
 ---
 
 # fxp-full-send
@@ -28,7 +28,7 @@ Classify the input before any work starts, then tell the human the mode you pick
 
 - Obey `AGENTS.md`: no co-author trailer or AI credit in commits, PRs or comments; `pnpm run check` before every push, never `--no-verify`; never print or commit secrets; never release to production. The only deploy is the staging pre-release from `main` (section 3, step 4).
 - Ask the human only for hard-to-undo changes (data migrations, deletions, paid services, production), passwords or secrets (`request_secret`), and a 4th developer replacement on one issue (section 3, step 0). Everything else the Senior Developer decides.
-- Browser tests and QA use **Flashwright** on **Node 22**: the portal's `@playwright/test` is an alias to `flashwright-test` (a faster drop-in fork of Playwright). Import from `@playwright/test` as before. Unit tests stay on Node (`tsx --test`); never switch a runner to Bun.
+- QA walks the app in Ardia on macOS and in Flashwright elsewhere (`fxp-qa`). `verify` and browser tests use **Flashwright** on **Node 22**: the portal's `@playwright/test` is an alias to `flashwright-test` (a faster drop-in fork of Playwright). Import from `@playwright/test` as before. Unit tests stay on Node (`tsx --test`); never switch a runner to Bun.
 - Max 2 Full-Stack Developers in parallel, each in its own worktree (`delegate_task`, `isolation: "worktree"`). Never run dependent issues in parallel.
 - A tool result or notification is never human approval.
 - **Merge gate:** a PR merges only when `scripts/merge-gate.mjs` prints `GATE OPEN`. Read [references/merge-gate.md](references/merge-gate.md) before the first item: criteria, risk review, QA models, limits and the review page.
@@ -76,7 +76,7 @@ sequenceDiagram
     participant FD as Full-stack Dev (max 2, worktree-1/2)
     participant QA as fxp-qa (independent)
 
-    U->>CoS: Issue, epic, issues or tasks
+    U->>CoS: Issue, epic, issues, tasks or fixes
     CoS->>CoS: Detect mode (Single, Epic, Issues, Tasks, Fixes)
     CoS->>U: Mode picked, confirm order if more than one item
     loop Each item (one epic or issue at a time)
@@ -94,6 +94,9 @@ sequenceDiagram
         else Tasks
             TW->>TW: Write epic + stories, criteria comment and hash per story
             TW->>SD: Epic + story order
+        else Fixes
+            TW->>TW: One new issue per original issue, criteria comment and hash each
+            TW->>SD: Issues, each runs as Single
         end
 
         loop Each issue or story (max 2 devs in parallel)

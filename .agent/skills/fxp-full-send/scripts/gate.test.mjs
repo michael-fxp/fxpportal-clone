@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evaluate, familyOf, readCriteria, risksOf, tableOf } from "./gate.mjs";
 
-const HEAD = "a".repeat(40), TESTED = "b".repeat(40), OTHER = "c".repeat(40);
+const HEAD = "a".repeat(40), TESTED = "b".repeat(40), OTHER = "c".repeat(40), EARLY = "d".repeat(40), MAIN = "e".repeat(40);
+/** The branch, oldest first. MAIN was already on origin/main; EARLY, TESTED and HEAD are the PR's own; OTHER is on another branch. */
+const BRANCH = [MAIN, EARLY, TESTED, HEAD];
+const isAncestor = (sha, of = HEAD) => BRANCH.includes(sha) && BRANCH.indexOf(sha) <= BRANCH.indexOf(of);
 const criteria = `### Acceptance criteria
 | ID | Criterion | Check |
 |---|---|---|
@@ -13,8 +16,8 @@ const report = ({ sha = HEAD, ac1 = "PASS | `saves the form` (portal tests)", ac
   `### fxp-qa report\nTested SHA: \`${sha}\`\nQA model: ${model}\n${extra}\n\n| ID | Result | Evidence |\n|---|---|---|\n| AC1 | ${ac1} |\n| AC2 | ${ac2} |`;
 const review = ({ sha = HEAD, model = "gpt-6.2-sol", rest = "Blockers: none" } = {}) => `### Risk review\nReviewed SHA: ${sha}\nReviewer model: ${model}\n\n${rest}`;
 const comments = (...bodies) => bodies.map((body, at) => ({ body, createdAt: `2026-12-24T00:0${at}:00Z` }));
-const gate = (over = {}) => evaluate({ head: HEAD, criteria, criteriaHash: hash, files: ["apps/portal/src/components/button.tsx"], comments: comments(report()), developerModel: "claude-opus-5-6",
-  isAncestor: sha => sha !== OTHER, carried: null, mainMerged: true, ...over });
+const gate = ({ files = ["apps/portal/src/components/button.tsx"], ...over } = {}) => evaluate({ head: HEAD, criteria, criteriaHash: hash, files, comments: comments(report()), developerModel: "claude-opus-5-6",
+  isAncestor, prFilesAt: sha => isAncestor(sha) && sha !== MAIN ? files : null, carried: null, mainMerged: true, ...over });
 const blocked = (over, pattern) => { const result = gate(over); assert.equal(result.ok, false); assert.match(result.blockers.join("\n"), pattern); return result; };
 
 test("opens when every criterion has proof, and lists the external gap for the final report", () => {
@@ -65,6 +68,10 @@ test("a fallback QA model needs its tool failure, and never follows a FAIL on th
   assert.equal(gate({ comments: comments(report({ model: "gpt-6.2-sol", extra })) }).ok, true);
   blocked({ comments: comments(report({ ac1: "FAIL | 1-a.png" }), report({ model: "gpt-6.2-sol", extra })) }, /said FAIL on aaaaaaaa/);
 });
+test("the first QA model is read from the start of the line, not from anywhere in it", () => {
+  for (const model of ["gemini-4-neon", "gemini-4-neon, medium", "antigravity/gemini-4-neon (medium)", "model:antigravity/gemini-4-neon"]) assert.equal(gate({ comments: comments(report({ model })) }).ok, true, model);
+  for (const model of ["gpt-6.2-sol (instead of gemini-4-neon)", "gemini-4-neon-lite", "claude-opus-5-6, not gemini-4-neon"]) blocked({ comments: comments(report({ model })) }, /Model switch/);
+});
 test("risky deployed code needs a review by another model family, before QA", () => {
   const files = ["apps/portal/src/server/payment-flow.ts", "apps/portal/migrations/0120_x.sql"], qa = report();
   assert.deepEqual(risksOf(files), ["migrations", "money"]);
@@ -75,15 +82,24 @@ test("risky deployed code needs a review by another model family, before QA", ()
   blocked({ files, comments: comments(review({ model: "someone" }), qa) }, /names no known/);
   blocked({ files, comments: comments(review({ sha: OTHER }), qa) }, /no "Reviewed SHA:"/);
   blocked({ files, comments: comments(qa, review()) }, /came after QA/);
-  blocked({ files, comments: comments(review({ rest: "Looks fine." }), qa) }, /neither "Blockers: none"/);
+  for (const rest of ["Looks fine.", "Blockers: none of them are fixed", "| File | Failing scenario | Resolution |\n|---|---|---|"])
+    blocked({ files, comments: comments(review({ rest }), qa) }, /neither "Blockers: none"/);
+});
+test("a risk review counts only when the reviewed commit is this PR's own and had its kinds of risk", () => {
+  const files = ["apps/portal/src/server/payment-flow.ts", "apps/portal/migrations/0120_x.sql"], qa = report();
+  blocked({ files, comments: comments(review({ sha: MAIN }), qa) }, /this PR's own commits/);
+  assert.equal(gate({ files, comments: comments(review({ sha: EARLY }), qa) }).ok, true);
+  blocked({ files, comments: comments(review({ sha: EARLY }), qa), prFilesAt: () => ["apps/portal/src/server/payment-flow.ts"] }, /had no migrations change/);
 });
 test("a review blocker stays closed until it is fixed on this branch or refuted by a test", () => {
   const files = ["apps/portal/src/server/payment-flow.ts"];
-  const table = (file, scenario, resolution) => review({ rest: `| File | Failing scenario | Resolution |\n|---|---|---|\n| ${file} | ${scenario} | ${resolution} |` });
+  const table = (file, scenario, resolution) => review({ sha: EARLY, rest: `| File | Failing scenario | Resolution |\n|---|---|---|\n| ${file} | ${scenario} | ${resolution} |` });
   const run = (...row) => gate({ files, comments: comments(table(...row), report()) });
   assert.equal(run("a.ts:10", "two clicks pay twice", "").ok, false);
   assert.equal(run("a.ts:10", "two clicks pay twice", "will do later").ok, false);
   assert.equal(run("a.ts:10", "two clicks pay twice", `fixed in ${OTHER}`).ok, false);
+  assert.equal(run("a.ts:10", "two clicks pay twice", `fixed in ${EARLY}`).ok, false);
+  assert.equal(run("a.ts:10", "two clicks pay twice", `fixed in ${MAIN}`).ok, false);
   assert.equal(run("a.ts:10", "two clicks pay twice", `fixed in ${TESTED}`).ok, true);
   assert.equal(run("a.ts:10", "two clicks pay twice", "refuted by `pays once on a double click`").ok, true);
   assert.equal(run("a.ts", "", "").ok, true);
