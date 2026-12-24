@@ -17,7 +17,7 @@ import type { JourneyPlan } from "./unpaid-home";
 import { accountForContact } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
-import { instalmentTitle, offerToday, playerPlan, secondPayment } from "./payment-flow";
+import { instalmentTitle, playerPlan, secondPayment, secondZone } from "./payment-flow";
 import { secondPaymentOverdue } from "@/lib/payment-plan";
 import { ONBOARDING_HREF, ONBOARDING_LOCK_MESSAGE, ONBOARDING_OVERDUE, STAFF_ONBOARDING_LOCK_LINE } from "@/lib/onboard-by";
 import { onboardState } from "./onboard-by";
@@ -120,7 +120,7 @@ export async function requestLock(deps: { database: D1Database; zone?: string; n
     return lockOf([...membership, ...owed, ...migrated.filter(item => !membership.includes(item))]);
   }
   const second = await secondPayment(database, plan);
-  const today = offerToday(plan, zone, nowMs);
+  const today = todayIn(secondZone(plan, plan.offer_zone ?? zone), nowMs);
   if (!second || !secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today)) {
     const onboarding = await onboardState(database, accountId, zone, nowMs);
     // Issue #598: a paid split or Custom plan that is not fully paid is locked too; the onboarding reason (or the balance) stays first, so its tests and Home read as before.

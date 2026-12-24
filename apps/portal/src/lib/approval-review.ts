@@ -25,7 +25,7 @@ export const FORMS = {
 /** The status pill of each plan status. */
 export const STATUS_TONE: Record<string, StatusTone> = { awaiting_payment: "neutral", proof_uploaded: "warning", card_requested: "info", card_link_sent: "info", funds_received: "success", rejected: "neutral" };
 /** Where an action's result shows: under the button group that caused it. */
-export type Spot = "adjustDue" | "planChange" | "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invite" | "planApproval" | "invoice" | "dueDate" | "ghl";
+export type Spot = "adjustDue" | "planChange" | "welcomePack" | "goalsReview" | "activation" | "welcome" | "expiry" | "second" | "split" | "card" | "cardLink" | "proof" | "record" | "funds" | "login" | "invite" | "planApproval" | "invoice" | "dueDate" | "secondDate" | "reminders" | "ghl";
 /** The result of an action, as the page keeps it until the next one: its tone, its words, the button group it shows under (`at`) and, for a list row, the row. */
 export type ReviewMessage = { tone: "success" | "warning" | "error"; text: string; at: Spot; row?: string };
 

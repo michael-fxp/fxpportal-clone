@@ -1,5 +1,6 @@
 import { SETTING_NOT_FOUND } from "@/lib/shortlist";
 import { withinRateLimit } from "@/server/onboarding";
+import { secondPaymentWaiting } from "@/server/second-payment";
 import { SETTING_UP, withOwnVideo } from "@/server/player-video-route";
 import { ShortlistError, saveYoutube, shortlistEnabled } from "@/server/shortlist";
 import { videoAnswer } from "@/server/videos-route";
@@ -13,8 +14,11 @@ const YOUTUBE_RATE_LIMIT = 30;
 export async function PUT(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     if (own.status !== "ready") return videoAnswer({ error: SETTING_UP }, 409);
-    try { return videoAnswer({ url: await saveYoutube(database, own.contactId, actor, await request.json().catch(() => undefined)) }); }
-    catch (error) {
+    try {
+      const url = await saveYoutube(database, own.contactId, actor, await request.json().catch(() => undefined));
+      // Issue #758: with a second payment to make, the page opens the payment step next. The link is saved either way.
+      return videoAnswer({ url, ...(await secondPaymentWaiting(database, actor.id).catch(() => false) ? { payment: true } : {}) });
+    } catch (error) {
       if (error instanceof ShortlistError) return videoAnswer({ error: error.message }, error.status);
       throw error;
     }

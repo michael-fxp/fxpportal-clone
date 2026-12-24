@@ -19,7 +19,8 @@ import { CvCard, cvFormOpen } from "./cv-card";
 import { EarlyCvAnswers, requestCvAnswers } from "./cv-answers-form";
 import type { EarlyCvAnswersRef } from "./cv-answers-form";
 import { useCrumbTitle } from "./crumb-title";
-import { WelcomeVideo } from "./welcome-video";
+import { WelcomeVideo, WelcomeVideoCard } from "./welcome-video";
+import type { HomeWelcomeVideo } from "@/lib/player-tasks";
 import { ExtraClipsForm, PlayerVideoStep } from "./player-video-board";
 import { FOCUS_STEP_KEY, STEPS_PENDING, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
 
@@ -197,10 +198,11 @@ export const HEADLINES: Record<WizardStepId, string> = {
  * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
  * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). Continue shows only on a done step with an open step after it (Q6).
  */
-export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, confirm = NO_CONFIRM, payment, extraClips }: {
+export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, confirm = NO_CONFIRM, payment, extraClips, welcomeVideo = null }: {
   detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void; confirm?: DetailsConfirm;
   /** The new flow's step 1 (UI refresh): the payment receipt, "You're in" or the second payment, rendered by the page. */ payment?: ReactNode;
   /** Issue #230: the club feedback card (`?extra=`) whose "Upload extra clips" opened the video step. */ extraClips?: string | null;
+  /** Issue #761: set only where the step list is the player's Home; the card then shows above the step. */ welcomeVideo?: HomeWelcomeVideo | null;
 }) {
   const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
   // Screens 05 and 06: the step bar, the eyebrow, the display title and the line are visible again (the journey tracker is gone from Home); the heading takes focus after a step change.
@@ -228,6 +230,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
         action={next && <Button type="button" icon="arrow-circle-right" motion="nudge" onClick={() => onSelect(next)}>Continue</Button>}>
         {/* The save can fail after the player moved on: it says so on the step they are on. On its own step the notice is under the button. */}
         {confirm.error && step.id !== "details" && <ConfirmFailed confirm={confirm} />}
+        <WelcomeVideoCard video={welcomeVideo} />
         {body}
       </WizardPanel>
     </WizardLayout>
@@ -249,7 +252,7 @@ function useStepAddress() {
 }
 
 /** The page's client part: keeps the step in `?step=` (the browser's back button returns to the previous step) and reloads the server's data after a CV or video action. */
-export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; payment?: ReactNode }) {
+export function PlayerWizard({ detail, failure, steps, payment, welcomeVideo }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; payment?: ReactNode; welcomeVideo?: HomeWelcomeVideo | null }) {
   const address = useStepAddress(), params = new URLSearchParams(address.search), router = useRouter();
   const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps), inAddress = params.get("step");
   // No valid ?step= (none, an old ?tab= or an unknown value): write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
@@ -306,7 +309,7 @@ export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Det
   }, [cvNext, selected]);
   return (
     <EarlyCvAnswers.Provider value={cvAnswers}>
-      <PlayerWizardView detail={shownDetail} failure={failure} steps={shownSteps} selected={selected} onSelect={select} onChanged={() => router.refresh()} confirm={confirm} payment={payment} extraClips={params.get("extra")} />
+      <PlayerWizardView detail={shownDetail} failure={failure} steps={shownSteps} selected={selected} onSelect={select} onChanged={() => router.refresh()} confirm={confirm} payment={payment} extraClips={params.get("extra")} welcomeVideo={welcomeVideo} />
     </EarlyCvAnswers.Provider>
   );
 }

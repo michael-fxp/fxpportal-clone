@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ActionStack, Alert, Button, Checkbox, ChoiceGroup, DatePicker, FormActions, FormField, TextareaField, UploadDropzone } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
@@ -85,6 +85,12 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
       </ActionStack>
     </form>
   );
+}
+
+export function ScrollIfTargeted({ id }: { id: string }) {
+  // Issue #758: the browser does not scroll to `#<id>` for content that renders after the page load.
+  useEffect(() => { if (window.location.hash === `#${id}`) document.getElementById(id)?.scrollIntoView(); }, [id]);
+  return null;
 }
 
 /** Sign out, since this page has no portal shell. */

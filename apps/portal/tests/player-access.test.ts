@@ -44,7 +44,9 @@ const OWN_ACCOUNT = [/^player\/check-in\//, /^player\/letter\//, /^player\/marke
   // Issue #536: every signed-in role on the 10 PRD #535 pages (four are player pages) reports its page load's web-vitals; the row holds no user id: tested in web-vitals.
   /^web-vitals\//,
   // Issue #702: the player's own Shortlist form (their account's contact only; 404 with shortlist_v1 off): tested in shortlist-form-702.
-  /^player\/shortlist\//];
+  /^player\/shortlist\//,
+  // Issue #761: the signed-in person closes the welcome video for their own account only; the request names no record: tested in welcome-video-761.
+  /^player\/welcome-video\/close\//];
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {
