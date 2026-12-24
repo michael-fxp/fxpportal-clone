@@ -459,3 +459,25 @@ test("a call task for a date that moved another way closes at the next run", asy
     assert.deepEqual(await s.taskStates(), [["call_payer", "done", "date_set"]]);
   } finally { await s.proxy.dispose(); }
 });
+
+/*
+ * The risk re-check of PR #770: a hold judged on the wrong day, a delivered reminder sent again, 8.2 after the switch, and a stale call task from an overlapping job.
+ */
+for (const way of ["in the read", "in the claim"] as const) {
+  test(`a hold ${way} is judged on the business day Check-ins dated it on, not the player's`, async () => {
+    const s = await world({ newPlan: true, video: "player_review", zone: "Asia/Manila", offerZone: "America/Los_Angeles" });
+    const hold = () => s.database.prepare("INSERT INTO checkin_holds(id, account_id, starts_on, ends_on, reason, created_by, created_at) VALUES ('h', ?, '2026-12-05', '2026-12-06', 'Injury', 'ad', '2026-12-04T15:59:00Z') ON CONFLICT DO NOTHING").bind(ACCOUNT).run();
+    const run = async (iso: string, database = s.database) => { s.setClock(iso); return s.payerGot(() => quietly(() => runPaymentJobs({ ...s.flow, database }))); };
+    try {
+      s.setClock("2026-12-02T07:50:00Z");
+      await s.approve();
+      // 00:00 on 5 December in Manila, still 4 December in Los Angeles: the hold has begun.
+      if (way === "in the claim") assert.deepEqual(await run("2026-12-04T16:00:00Z", atClaim(s.database, 1, hold)), []);
+      else { await hold(); assert.deepEqual(await run("2026-12-04T16:00:00Z"), []); }
+      // 23:59 on 6 December in Manila: still held.
+      assert.deepEqual(await run("2026-12-06T15:59:00Z"), []);
+      // 00:00 on 7 December in Manila, still 6 December in Los Angeles: the hold is over.
+      assert.equal((await run("2026-12-06T16:00:00Z")).length, 1);
+    } finally { await s.proxy.dispose(); }
+  });
+}

@@ -27,7 +27,7 @@ function latestMessage(submissionId: string, options: { overdueEmail: boolean } 
   };
 }
 
-/** An agreed hold on the day, or a paused player, of the registration `s`. Binds: the day, twice. */
+/** An agreed hold on the day, or a paused player, of the registration `s`. Binds: the business day, twice (the day Check-ins dates a hold on). */
 const HELD_SQL = `(EXISTS (SELECT 1 FROM checkin_holds h WHERE h.account_id = s.player_account_id AND h.ended_at IS NULL AND h.starts_on <= ? AND h.ends_on >= ?)
   OR EXISTS (SELECT 1 FROM player_pause p WHERE p.contact_id = s.ghl_contact_id AND p.resumed_at IS NULL)
   OR EXISTS (SELECT 1 FROM player_contacts c WHERE c.contact_id = s.ghl_contact_id AND c.status = 'paused'))`;
@@ -45,11 +45,11 @@ const ALWAYS: MailGuard = { sql: "1", binds: [] };
  * task belongs to, so a new date starts a new one.
  */
 export async function secondNow(database: D1Database, plan: PlanRow, second: SecondPayment, clock: BusinessClock) {
-  const zone = secondZone(plan, clock.zone), today = todayIn(zone, clock.nowMs), due = dueInput(plan), id = plan.submission_id, plain = plainSplit(plan);
+  const zone = secondZone(plan, clock.zone), today = todayIn(zone, clock.nowMs), holdDay = todayIn(clock.zone, clock.nowMs), due = dueInput(plan), id = plan.submission_id, plain = plainSplit(plan);
   const facts = await database.prepare(`SELECT
       EXISTS (SELECT 1 FROM player_videos v WHERE v.ghl_contact_id = s.ghl_contact_id AND (v.status = 'done' OR v.is_update = 1)) AS video_done,
       ${HELD_SQL} AS held
-    FROM onboarding_submissions s WHERE s.id = ?`).bind(today, today, id).first<{ video_done: number; held: number }>();
+    FROM onboarding_submissions s WHERE s.id = ?`).bind(holdDay, holdDay, id).first<{ video_done: number; held: number }>();
   const latest = latestMessage(id), series = sendRows([`reminder:second_3d:${id}:${secondDueOn(due) ?? "none"}:`]);
   const sent = await database.prepare(`SELECT MIN(substr(key, -10)) AS first, MAX(substr(key, -10)) AS last, ${latest.sql} AS latest ${series.sql} AND (completed_at IS NOT NULL OR sent_at > ?)`)
     .bind(...latest.binds, ...series.binds, new Date(clock.nowMs - SEND_LEASE_MS).toISOString()).first<{ first: string | null; last: string | null; latest: string | null }>();
@@ -61,7 +61,7 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
   });
   const asRead: MailGuard = plain ? {
     sql: `${latest.sql} IS ? AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND NOT ${HELD_SQL})`,
-    binds: [...latest.binds, sent?.latest ?? null, id, today, today],
+    binds: [...latest.binds, sent?.latest ?? null, id, holdDay, holdDay],
   } : ALWAYS;
   return { ...now, asRead, seriesFrom: sent?.first ?? null };
 }

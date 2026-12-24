@@ -1296,7 +1296,7 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
   const amounts = split && plan.status !== "proof_uploaded" ? [firstLeft, ...(schedule ? schedule.slice(1).map(item => item.amountMinor) : [plan.split_second_minor!])] : [firstLeft];
   const second = await secondPayment(database, plan), today = offerToday(plan, deps.zone, nowMs), secondDay = todayIn(secondZone(plan, plan.offer_zone ?? deps.zone), nowMs);
   // Issue #758: a plain Split's card waits for the video, unless there is something to finish or money is asked for.
-  const card = !!second && (await secondNow(database, plan, second, { zone: plan.offer_zone ?? deps.zone, nowMs })).card;
+  const card = !!second && (await secondNow(database, plan, second, { zone: deps.zone, nowMs })).card;
   // Issue #344, #594: the balances asked of the player ("<seq>:<recorded EUR total>"): a short payment over the tolerance has its email 28 sent at once, so its open task counts (and a task closed by the old Request balance).
   const requested = new Set((await database.prepare("SELECT seq, eur_minor FROM payment_tasks WHERE submission_id = ? AND kind = 'short_payment' AND (status = 'open' OR outcome = 'balance_requested')").bind(plan.submission_id)
     .all<{ seq: number; eur_minor: number }>().catch(() => ({ results: [] as { seq: number; eur_minor: number }[] }))).results.map(row => `${row.seq}:${row.eur_minor}`));
