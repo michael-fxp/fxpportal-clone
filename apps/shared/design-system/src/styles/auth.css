@@ -14,7 +14,7 @@
 .auth-password-toggle.btn:hover,.auth-password-copy.btn:hover{background:var(--soft);color:var(--ink)}
 
 /* --font is the :root stack with "Geist Auth" for "Geist" (font-display: optional, see base.css), so a late Geist never moves the card (#735). */
-.auth-shell{--font:"Geist Auth","Geist Fallback",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;container:auth-shell/inline-size;position:relative;min-height:100dvh;overflow-x:clip;background:var(--ink-0);color:var(--ink);font-family:var(--font);font-size:14px;line-height:20px}
+.auth-shell{container:auth-shell/inline-size;position:relative;min-height:100dvh;overflow-x:clip;background:var(--ink-0);color:var(--ink);--font:"Geist Auth","Geist Fallback",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-family:var(--font);font-size:14px;line-height:20px}
 .auth-shell__grid{--auth-control-h:48px;--auth-gap:12px;--auth-card-pad:16px;--auth-field-gap:4px;--auth-input-bg:var(--ink-2);position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto;min-height:100dvh}
 /* The film grain of the stacked design: the noise of the mobile mockup at 6%. Not drawn from 1000px, nor under reduced motion or reduced transparency. */
 .auth-shell__grain{position:absolute;inset:0;z-index:0;pointer-events:none;opacity:.06;background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");background-size:160px 160px}
