@@ -18,7 +18,9 @@ import { cardPosition, eligibleCountries, nationalityOf } from "@/lib/player-det
 import { regionCountdown, windowTile } from "@/lib/window-dates";
 import type { WindowMessage } from "@/lib/window-dates";
 import { countryRegions, listWindows, permittedResults, recentOpportunities } from "./journey-admin";
-import { readWelcomeVideoUrl } from "./player-tasks";
+import { actorIdOf } from "@/lib/portal-context";
+import type { HomeWelcomeVideo } from "@/lib/player-tasks";
+import { readWelcomeVideo } from "./welcome-video";
 
 /**
  * The unpaid Home (issue #179): what a new-flow player who has not paid sees in place of the gated pages. Blocks (issue #234 reorders them to the pack): the spot held, the welcome video, the locked
@@ -40,7 +42,7 @@ export type SpotHeld = { deadlineMs: number | null; expiresText: string; timed: 
  */
 export type HomeMarket = { count: number; regionsText: string | null; cards: OpportunityCard[] };
 export type HomePathway = { label: string; windows: string; steps: LetterStep[] };
-export type UnpaidHome = { videoUrl: string | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; market: HomeMarket; likeYou: ResultCard[]; pathway: HomePathway | null;
+export type UnpaidHome = { welcomeVideo: HomeWelcomeVideo | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; market: HomeMarket; likeYou: ResultCard[]; pathway: HomePathway | null;
   spotHeld: SpotHeld | null; marketLine: string | null; daysToWindow: { days: number; label: string } | null; program: string | null;
   /** Issue #272: the player's own values the portal preview's Me card shows, from the same reads (the position code, the first passport's flag, the passports). */
   own?: { positionCode: string | null; nationalityCode: string; passport: { region: "EU" | "Non-EU" | ""; countries: { code: string; name: string }[] } } };
@@ -91,7 +93,7 @@ export const JOURNEY_PLAN_SQL = `SELECT s.answers_json, p.playing_level, p.offer
   JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN player_goals g ON g.submission_id = s.id
   WHERE s.player_account_id = ? AND s.flow_version = 2 ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
 
-export async function unpaidHome(deps: { database: D1Database; zone: string; now?: () => number }, account: { id: string; name: string },
+export async function unpaidHome(deps: { database: D1Database; zone: string; now?: () => number }, account: { id: string; name: string; actorId?: string },
   profile: { positions: readonly string[]; passports: readonly string[]; passportRegion: "EU" | "Non-EU" | "" }, offer: UnpaidOffer | null = null): Promise<UnpaidHome> {
   const database = deps.database, plan = await database.prepare(JOURNEY_PLAN_SQL).bind(account.id).first<JourneyPlan>().catch(() => null);
   // "Today" in the plan's own time zone (the offer's), else the business one.
@@ -100,8 +102,8 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   const tier = await accountTier(database, account.id, plan?.playing_level), country = targetCountryOf(plan);
   const regions = savedRegions(plan?.regions_json);
   // Issue #362: the Opportunities card counts the target regions' rows whatever the tier, so the rows are read for every player (the profile match still needs a tier).
-  const [videoUrl, windows, recent, results, mapping, pathwayRow] = await Promise.all([
-    readWelcomeVideoUrl(database),
+  const [welcomeVideo, windows, recent, results, mapping, pathwayRow] = await Promise.all([
+    readWelcomeVideo(database, actorIdOf(account)),
     listWindows(database).catch(() => []),
     recentOpportunities(database, addDays(today, -OPPORTUNITY_DAYS)).catch(() => []),
     permittedResults(database).catch(() => []),
@@ -122,7 +124,7 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
   const countdown = regionCountdown({ today, rows: windows, regions, mapping, targetCountry: country });
   const inMarket = regionOpportunities(recent, resultRegions, today, mapping);
   return {
-    videoUrl,
+    welcomeVideo,
     countdown,
     cv: { name, position: position?.name ?? null, nationality: nationality?.name ?? null, level: tier ?? (plan?.playing_level?.trim() || null) },
     opportunities: matchOpportunities(recent, { positions, passport: passportRegion, tier }, today, regions, mapping).map(opportunityCard),

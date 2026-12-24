@@ -288,3 +288,34 @@ test("part B item 5: second payment: a retry shows the absolute due date; a part
     } finally { resetFieldCache(); await ctx.proxy.dispose(); }
   }
 });
+
+/*
+ * Issue #758: a retried second-payment copy is checked with the same facts as the email. A 3-day reminder goes on 18 November, its copy fails at the tag add, then something
+ * stops the reminders before the retry.
+ */
+const STOPS = [
+  { name: "an agreed hold", dueOn: "2026-11-10", stop: "INSERT INTO checkin_holds(id, account_id, starts_on, ends_on, reason, created_by, created_at) VALUES ('h', 'seed-pay-funds_received_split', '2026-11-01', '2026-11-30', 'Injury', 'lore', '2026-11-18T02:05:00Z')" },
+  { name: "a paused player", dueOn: "2026-11-10", stop: "INSERT INTO player_pause(id, contact_id, reason, actor_user_id) VALUES ('pause', 'ghl-1', 'Injury', 'lore')" },
+  { name: "reminders turned off", dueOn: "2026-11-10", stop: "UPDATE payment_plan_extras SET second_reminders_off_at = '2026-11-18T02:05:00Z'" },
+  // 27 days late on the day of the reminder; the program pauses the next day, before the retry.
+  { name: "the program pause", dueOn: "2026-10-22", stop: null },
+] as const;
+for (const { name, dueOn, stop } of STOPS) {
+  test(`a second-payment WhatsApp copy is not retried after ${name}`, async () => {
+    const ghl = fakeGhl("funds_received_split"); resetFieldCache();
+    const s = await seeded("funds_received_split", ghl);
+    try {
+      await s.database.prepare("INSERT INTO payment_plan_extras(submission_id, video_approved_at) VALUES (?, '2026-10-01T02:00:00Z')").bind(s.id).run();
+      await s.database.prepare("UPDATE payment_plans SET split_due_date = ?, overdue_flag_at = CASE WHEN ? THEN '2026-10-23T02:00:00Z' END WHERE submission_id = ?").bind(dueOn, dueOn < "2026-11-18" ? 1 : 0, s.id).run();
+      ghl.state.tagAdd = false;
+      assert.equal((await s.jobs()).secondReminders, 1);
+      assert.equal(ghl.tagAdds("second_reminder_2d").length, 1);
+      ghl.state.tagAdd = true;
+      if (stop) await s.database.prepare(stop).run();
+      s.setClock(NOW + 23 * HOUR);
+      await s.jobs();
+      assert.equal(ghl.tagAdds("second_reminder_2d").length, 1, "no second tag add");
+      assert.equal((await s.events("whatsapp_skipped")).length, 1);
+    } finally { await s.proxy.dispose(); }
+  });
+}

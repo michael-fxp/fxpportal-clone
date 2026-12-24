@@ -95,8 +95,8 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, OTHER_ADMIN, customId)).status, 403);
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, REVIEWER, customId)).status, 200);
     assert.deepEqual(sent.slice(1).map(mail => mail.subject), [playerLetterSubject("Test"), namedLetterSubject("Test")]);
-    // Issue #186: a new Split offer says the player picks the second date in the portal (no 28-day default).
-    assert.match(sent[1].text, /First payment: €1,600.00 now\nSecond payment: €900.00 due on a date you choose in your portal, within 6 weeks/);
+    // Issue #758: a new Split offer says the second payment follows the highlight video.
+    assert.match(sent[1].text, /First payment: €1,600.00 now\nSecond payment: €900.00 due 7 days after you approve your highlight video/);
 
     // Issue #180: no separate Terms step. The payment screen opens at once; the old Terms route is gone (410, nothing stored).
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account!.id).run();
@@ -188,8 +188,9 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const saraScreen = await paymentScreen(flow, saraUser);
     assert.deepEqual(saraScreen?.banks.map(block => [block.currency, block.primary, block.amounts]), [["EUR", true, ["€1,600.00", "€900.00"]], ["GBP", false, ["£1,360.00", "£765.00"]], ["USD", false, ["$1,735.00", "$980.00"]]],
       "NZ has no NZD account: EUR is the offer currency; the others at the locked rates");
-    assert.equal(saraScreen?.split?.secondText, "€900.00 due on a date you choose in your portal, within 6 weeks");
-    assert.equal((await uploadProof(await proofRequest(receiptFile(), { terms: TERMS_VERSION, secondDueOn: saraScreen!.secondPick!.highlight }), flow, saraUser)).status, 200);
+    assert.equal(saraScreen?.split?.secondText, "€900.00 due 7 days after you approve your highlight video");
+    assert.equal(saraScreen?.secondPick, null, "no date to pick");
+    assert.equal((await uploadProof(await proofRequest(receiptFile(), { terms: TERMS_VERSION }), flow, saraUser)).status, 200);
     const saraPayment = (await database.prepare("SELECT id FROM plan_payments WHERE submission_id = ?").bind(customId).first<{ id: string }>())!;
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "reject_proof", paymentId: saraPayment.id, reason: "No transfer with this reference" }), flow, REVIEWER, customId)).status, 200);
     assert.equal((await database.prepare("SELECT status FROM onboarding_submissions WHERE id = ?").bind(customId).first<{ status: string }>())?.status, "awaiting_payment");

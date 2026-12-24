@@ -3,7 +3,10 @@ import { useState } from "react";
 import { ActionStack, Alert, AttachedTabPanel, Button, Card, FormField, Input, MoneyInput, SectionCard, Switch, ToneChip } from "@fxp/design-system";
 import { BANK_FIELDS, BANK_KEYS, EUR_SWIFT, INTERMEDIARY_FIELDS } from "@/lib/payment-plan";
 import type { BankDetails, BankKey } from "@/lib/payment-plan";
+import { WELCOME_VIDEO_LINK_ERROR } from "@/lib/player-tasks";
+import { welcomeLinkUrl } from "@/lib/video-link";
 import type { PaymentSettings } from "@/server/payment-flow";
+import { WelcomePlayer } from "./welcome-video";
 
 const blank = (): BankDetails => ({ accountName: "", bankName: "", accountNumber: "", routing: "", address: "", intermediaryBank: "", intermediaryBic: "" });
 const MONO_BANK_FIELDS = new Set<keyof BankDetails>(["accountNumber", "routing", "intermediaryBic"]);
@@ -79,6 +82,7 @@ export function PaymentSettingsCard({ initial, approver = false, sectionValue, i
     finally { setBusy(false); }
   }
 
+  const videoPreview = welcomeLinkUrl(video, initial.welcomeVideoUrl);
   const tabs = BANK_KEYS.map(key => {
     const configured = isBankConfigured(key, banks[key]);
     return { value: key, label: bankTabLabel(key), indicated: configured, indicatorLabel: configured ? "configured" : undefined };
@@ -133,9 +137,10 @@ export function PaymentSettingsCard({ initial, approver = false, sectionValue, i
       </AttachedTabPanel>
 
       <div className="settings-video-links">
-        <FormField label="Welcome video link" help="The embed link of the welcome video (https). Players see it before and after payment; until it is set they see a placeholder.">
-          <Input name="welcomeVideoUrl" className="fxp-figure" type="url" value={video} maxLength={500} placeholder="https://player.vimeo.com/video/…" autoComplete="off" onChange={event => setVideo(event.target.value)} />
+        <FormField label="Welcome video link" help="A YouTube or Vimeo video link. Every player's Home shows the video until they close it. Without a link, no Home shows it." error={video.trim() && !videoPreview ? WELCOME_VIDEO_LINK_ERROR : undefined}>
+          <Input name="welcomeVideoUrl" className="fxp-figure" type="url" value={video} maxLength={500} placeholder="https://www.youtube.com/watch?v=…" autoComplete="off" onChange={event => setVideo(event.target.value)} />
         </FormField>
+        {videoPreview && <div style={{ maxWidth: 480 }}><WelcomePlayer url={videoPreview} /></div>}
         <FormField label="First week video link" help="The embed link of the 'Your first week, from Jay' video (https). Paid players see it on Home; until it is set they see a placeholder.">
           <Input name="firstWeekVideoUrl" className="fxp-figure" type="url" value={firstWeek} maxLength={500} placeholder="https://player.vimeo.com/video/…" autoComplete="off" onChange={event => setFirstWeek(event.target.value)} />
         </FormField>

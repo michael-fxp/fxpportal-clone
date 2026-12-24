@@ -143,21 +143,22 @@ test("AC2: a default split (default amounts) sends the letter and the set-passwo
       ["dana.default@example.test", playerLetterSubject("Test")], ["parent@example.test", namedLetterSubject("Test")],
     ], "no reviewer alert, nothing waits; one setup email carries the letter and the login (plan 0109)");
     assert.match(sent[0].text, /Open your portal: /);
-    // Issue #186: the player picks the second date in the portal.
+    // Issue #758: the second payment is due after the highlight video is approved.
     // Issue #359: in the agreed currency, as the payment screen shows it (USD at the locked 1.08).
     const usd = moneyMinor(quoteMinor(125000, "USD", { USD: "1.08" })!, "USD");
-    assert.ok(sent[0].text.includes(`First payment: ${usd} now\nSecond payment: ${usd} due on a date you choose in your portal, within 6 weeks`), sent[0].text);
+    assert.ok(sent[0].text.includes(`First payment: ${usd} now\nSecond payment: ${usd} due 7 days after you approve your highlight video`), sent[0].text);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE kind = 'payment_split'").first<{ n: number }>())?.n, 0);
   } finally { await proxy.dispose(); }
 });
 
-test("AC5 (issue #186): the closer's old due date is ignored (no approval wait); the date the player picks with the first proof shows on the payment screen as the date", async () => {
+test("AC5 (issue #186, a player registered before #758): the closer's old due date is ignored (no approval wait); the date the player picks with the first proof shows on the payment screen as the date", async () => {
   const { proxy, database, flow, onboard } = await viaApi();
   try {
     const id = await onboard("dora.date@example.test", { splitDueDate: "2027-01-15" });
-    const plan = await database.prepare("SELECT p.split_custom, p.split_due_date, p.activated_at, x.second_due_pick_required FROM payment_plans p JOIN payment_plan_extras x ON x.submission_id = p.submission_id WHERE p.submission_id = ?").bind(id)
-      .first<{ split_custom: number; split_due_date: string | null; activated_at: string | null; second_due_pick_required: number }>();
-    assert.deepEqual({ ...plan, activated_at: !!plan?.activated_at }, { split_custom: 0, split_due_date: null, activated_at: true, second_due_pick_required: 1 });
+    const plan = await database.prepare("SELECT p.split_custom, p.split_due_date, p.activated_at, x.second_due_after_video FROM payment_plans p JOIN payment_plan_extras x ON x.submission_id = p.submission_id WHERE p.submission_id = ?").bind(id)
+      .first<{ split_custom: number; split_due_date: string | null; activated_at: string | null; second_due_after_video: number }>();
+    assert.deepEqual({ ...plan, activated_at: !!plan?.activated_at }, { split_custom: 0, split_due_date: null, activated_at: true, second_due_after_video: 1 });
+    await database.prepare("UPDATE payment_plan_extras SET second_due_after_video = 0, second_due_pick_required = 1 WHERE submission_id = ?").bind(id).run();
     const account = (await database.prepare("SELECT id FROM account WHERE email = 'dora.date@example.test'").first<{ id: string }>())!;
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account.id).run();
     const user = { id: account.id, role: "player", status: "active" };

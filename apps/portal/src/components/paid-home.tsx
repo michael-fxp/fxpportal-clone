@@ -2,9 +2,11 @@ import { ActionCard, HomeGreeting, HomeHeader, HomeResultRow, HomeSection, Sampl
 import { UNLOCK_TITLE } from "@/lib/migrated-access";
 import type { ReactNode } from "react";
 import { PLAYER_OPPORTUNITIES, STAGE_TOTAL } from "@/lib/player-stage";
+import type { HomeWelcomeVideo } from "@/lib/player-tasks";
 import type { PaidHome } from "@/server/paid-home";
 import { SettleDateCard } from "./settle-date-card";
 import { ShortlistFormCard } from "./shortlist-form-card";
+import { WelcomeVideoCard } from "./welcome-video";
 
 /**
  * The live player's Home (issue #229, Premium Directions screen 08): "Good morning JORDAN", YOUR STATUS (stage, "Stage x of 5 · updated today", dots), the gold ONE THING TODAY card,
@@ -12,7 +14,7 @@ import { ShortlistFormCard } from "./shortlist-form-card";
  * Issue #272: in the portal preview (`preview`) the blocks that hold made-up content (`sample`) carry the "Sample" tag, and the opportunities tile links to `href` (the payment step).
  */
 export type PaidHomeBlock = "status" | "oneThing" | "result";
-export function PaidHomeView({ home, preview, header }: { home: PaidHome; preview?: { sample: readonly PaidHomeBlock[]; href: string };
+export function PaidHomeView({ home, preview, header, welcomeVideo = null }: { home: PaidHome; welcomeVideo?: HomeWelcomeVideo | null; preview?: { sample: readonly PaidHomeBlock[]; href: string };
   /** Screen 08 on a live screen (the shell has no top bar there): the one header row (logo, greeting and name, the bell in `actions`) in place of the greeting. */
   header?: { actions?: ReactNode; brand?: (logo: ReactNode) => ReactNode } }) {
   const mark = (block: PaidHomeBlock, node: ReactNode) => (preview?.sample.includes(block) ? <SampleBlock>{node}</SampleBlock> : node);
@@ -21,6 +23,7 @@ export function PaidHomeView({ home, preview, header }: { home: PaidHome; previe
       {header ? <HomeHeader greeting={home.greeting} name={home.name} actions={header.actions} brand={header.brand} /> : <HomeGreeting greeting={home.greeting} name={home.name} />}
       {home.status && mark("status", <StatusCard dot="positive" eyebrow="Your status" title={home.status.title} meta={home.status.meta} stage={home.status.stage} total={STAGE_TOTAL} />)}
       {home.unpaidLine && <p className="ds-home-greeting__line">{home.unpaidLine}</p>}
+      <WelcomeVideoCard video={welcomeVideo} />
       {/* Issue #297: while the settle-date question is open it is the one thing today (one gold Save); an agreed due date shows under the card. */}
       {home.oneThing && mark("oneThing", home.settle?.canSet
         ? <SettleDateCard card={home.settle} eyebrow="One thing today" title={home.oneThing.title} />
