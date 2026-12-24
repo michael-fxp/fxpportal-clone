@@ -174,6 +174,33 @@ test("AC 8: Match to player is refused below the minimum and with no level, with
   } finally { await s.proxy.dispose(); }
 });
 
+test("AC 4, 8: a role raised, closed or archived while a match or a request is being saved writes nothing and asks to try again", async () => {
+  const s = await seeded();
+  try {
+    await s.levels(null, "Semi pro");
+    await s.database.prepare("INSERT INTO account(id, email, name, status, role) VALUES ('admin-2','admin2@example.test','Test Admin','active','admin')").run();
+    const written = async () => Promise.all(["opportunity_requests", "opportunity_responses", "opportunity_presentations", "notifications", "plan_events"].map(s.count));
+    const before = await written();
+    /** The staff change lands after the role is judged and before the batch that writes. */
+    const racing = (change: string) => ({ prepare: (sql: string) => s.database.prepare(sql),
+      batch: async (statements: D1PreparedStatement[]) => { await s.database.prepare(change).run(); return s.database.batch(statements); } }) as unknown as D1Database;
+    const changes = { raised: "level_tier = 'Mid pro'", closed: "status = 'closed'", archived: "archived_at = '2026-11-25T10:00:00Z'" };
+    for (const [name, change] of Object.entries(changes)) {
+      for (const path of ["match", "request"]) {
+        const id = `${name}-${path}`, database = racing(`UPDATE opportunities SET ${change} WHERE id = '${id}'`);
+        await s.role(id, "Semi pro");
+        const response = await quietly(async () => path === "match"
+          ? matchRoute(request(`/api/players/${s.contactId}/opportunity-match`, "POST", { opportunityId: id }), { ...s.flow, database }, ADMIN, s.contactId)
+          : playerRequestRoute(request("/api/player/opportunities/requests", "POST", { opportunityId: id, confirmed: true }), { database, zone: ZONE, now: () => NOW },
+            { id: s.accountId, role: "player", status: "active" }, async () => true, s.context));
+        assert.deepEqual([response.status, await response.json()], [409, { error: "This opportunity changed while it was being saved. Try again." }], id);
+        assert.deepEqual(await written(), before, id);
+      }
+    }
+    assert.equal(s.sent.length, 0);
+  } finally { await s.proxy.dispose(); }
+});
+
 test("AC 8: admins get a link to the player's level; Recruitment staff get none", () => {
   const href = (user: typeof ADMIN | typeof RECRUITER, shortlist: boolean, portalOnly = false) => {
     const { slots } = playerAdminSlots({ user, contactId: "c-1", playerName: "Test Player", today: "2026-11-25", stage: { accountId: "a1", stage: { stage: 1, at: null }, blocked: null },

@@ -10,7 +10,7 @@ import { fitContext, lockMessage, requestLock } from "./opportunity-requests";
 import { levelBlock } from "@/lib/levels";
 import type { LevelBlock } from "@/lib/levels";
 import { can } from "@/lib/permissions";
-import { playerZone, presentationStatement } from "./opportunity-record";
+import { OPPORTUNITY_CHANGED, playerZone, presentationStatement, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
 import { NOT_LIVE_LINE, accountForContact, readLiveState } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import type { Mail } from "@/lib/approval-notice";
@@ -70,15 +70,18 @@ export async function matchOpportunity(deps: Partial<ResponseDeps> & { database:
   const deadlineMs = responseDeadline(nowMs, settings.opportunity_reply_hours), deadlineAt = iso(deadlineMs), requestId = (deps.newId ?? (() => crypto.randomUUID()))();
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();
   try {
-    await database.batch([
-      database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) VALUES (?,?,?,'sent_to_club',?,?,?)").bind(requestId, opportunityId, accountId, at, at, actor.id),
-      database.prepare("INSERT INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) VALUES (?,?,?,?)").bind(requestId, at, actor.id, deadlineAt),
-      presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "portal", at, by: actor.id, shown: opportunityLine(row) }),
-      database.prepare("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
-        .bind(`opportunity-matched:${requestId}`, accountId, "opportunity_request", MATCHED_NOTICE_TITLE, `${MATCHED_TAG}: ${opportunityLine(row)}. ${respondLine(settings.opportunity_reply_hours)}`, REQUESTED_HREF, at),
-      ...(submission ? [database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(), submission.id, at, "opportunity_matched", actor.id, JSON.stringify({ requestId, opportunityId, country: row.country, deadlineAt }))] : []),
+    const [written] = await database.batch([
+      // Issue #764: the level is judged above; the row is written only while the role still has it, and the rest only with the row.
+      database.prepare(`INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) SELECT ?,?,?,'sent_to_club',?,?,? ${STILL_AS_JUDGED}`)
+        .bind(requestId, opportunityId, accountId, at, at, actor.id, opportunityId, row.levelTier),
+      database.prepare(`INSERT INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) SELECT ?,?,?,? ${WITH_REQUEST}`).bind(requestId, at, actor.id, deadlineAt, requestId),
+      presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "portal", at, by: actor.id, shown: opportunityLine(row) }, requestId),
+      database.prepare(`INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?,?,?,?,?,?,? ${WITH_REQUEST}`)
+        .bind(`opportunity-matched:${requestId}`, accountId, "opportunity_request", MATCHED_NOTICE_TITLE, `${MATCHED_TAG}: ${opportunityLine(row)}. ${respondLine(settings.opportunity_reply_hours)}`, REQUESTED_HREF, at, requestId),
+      ...(submission ? [database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? ${WITH_REQUEST}`)
+        .bind(crypto.randomUUID(), submission.id, at, "opportunity_matched", actor.id, JSON.stringify({ requestId, opportunityId, country: row.country, deadlineAt }), requestId)] : []),
     ]);
+    if (written!.meta.changes !== 1) return { ok: false, status: 409, error: OPPORTUNITY_CHANGED };
   } catch (error) {
     if (String(error).includes("UNIQUE")) return { ok: false, status: 409, error: MATCH_ERRORS.duplicate };
     log("opportunity_match_failed");
