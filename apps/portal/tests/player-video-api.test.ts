@@ -7,10 +7,6 @@ import { clearLocalPlayerSql, listAdminVideos, listEditingVideos, localPlayerSql
 import { resolveOwnContact } from "../src/server/own-contact";
 import { GET as card, POST as submit } from "../src/app/api/player/video/route";
 import { POST as decide } from "../src/app/api/player/video/decision/route";
-import { PUT as saveYoutubeLink } from "../src/app/api/player/video/youtube/route";
-import { postEntries } from "../src/server/payments-ledger";
-import type { NewEntry } from "../src/server/payments-ledger";
-import { adminShortlist, contactYoutube } from "../src/server/shortlist";
 import { POST as watchGuide } from "../src/app/api/player/video/filming-guide/route";
 import { GUIDE_REQUIRED } from "../src/lib/filming-guide";
 import { POST as assign } from "../src/app/api/videos/[id]/assign/route";
@@ -648,56 +644,22 @@ test("issue #228: clip links are YouTube only on the server; photo links keep an
 });
 
 /**
- * Issue #701: the YouTube step after the player approves the video. It is on the card only once the video is Done and `shortlist_v1` is on; the link is the confirmation (the route refuses anything
- * that is not a YouTube video link); once it is saved the card says where the player goes by payment: the settle date for a balance, the Shortlist form's coming-soon card for paid in full.
+ * Issue #769: the approval opens the Shortlist form. The answer says so only with `shortlist_v1` on, and the Done card then carries the form's card, with no YouTube step.
  */
-test("issue #701: the YouTube step shows only once the video is approved and shortlist_v1 is on; the saved link opens the step that follows by payment", async () => {
-  await run(async database => {
+test("issue #769: with shortlist_v1 on, Approve answers that the form is next and the Done card carries its card; off, neither", async () => {
+  for (const flag of ["on", "off"]) await run(async database => {
     const { admin, carla } = await staffSide(database), pia = await player(database, "pia");
-    const setting = (value: string) => database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(value, "2026-12-01T00:00:00.000Z").run();
-    const youtubeOf = async () => { const seen = await read(pia); assert.equal(seen.state, "video"); return seen.state === "video" ? seen.youtube : undefined; };
-    const link = (url: unknown) => saveYoutubeLink(request("/api/player/video/youtube", { method: "PUT", cookie: pia, body: { url } }));
-    await setting("on");
+    await database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', ?, '2026-12-01T00:00:00.000Z') ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(flag).run();
+    const cardOf = async () => { const seen = await read(pia); assert.equal(seen.state, "video"); return seen.state === "video" ? seen.shortlist : undefined; };
     assert.equal((await send(pia)).status, 200);
-    const row = (await rowOf(database, "c-pia"))!;
-    assert.equal(await youtubeOf(), undefined, "submitted: no step yet");
-    await toPlayerReview(row.id, admin, carla);
-    assert.equal(await youtubeOf(), undefined, "in Player Review, not approved: no step yet");
-    assert.equal((await link("https://youtu.be/dQw4w9WgXcQ")).status, 409, "and no link can be saved yet");
-    assert.equal((await decision(pia, { decision: "approve" })).status, 200);
-
-    await setting("off");
-    assert.equal(await youtubeOf(), undefined, "approved with the setting off: today's card");
-    assert.equal((await link("https://youtu.be/dQw4w9WgXcQ")).status, 404);
-    await setting("on");
-    assert.deepEqual(await youtubeOf(), { url: "" }, "approved with the setting on: the step, with no link and nothing after it");
-    const seen = await read(pia);
-    assert.ok(seen.state === "video" && seen.video.deliverables?.map(item => item.item).sort().join() === "capcut,final,ig_reel,ig_thumbnail,yt_cover", "the files for YouTube are on the card");
-
-    for (const bad of ["", "not a link", "https://vimeo.com/123", "https://www.youtube.com/channel/UCabcdefghijklmnopqrstu", "http://www.youtube.com/watch?v=dQw4w9WgXcQ", 42]) {
-      const refused = await link(bad);
-      assert.equal(refused.status, 400, String(bad));
-      assert.equal(await errorOf(refused), "Use the link of your highlights video on YouTube");
-    }
-    assert.equal(await count(database, "player_video_youtube"), 0, "nothing saved by a refused link");
-    for (const good of ["https://youtu.be/dQw4w9WgXcQ?si=abc", "https://www.youtube.com/shorts/dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5s"]) {
-      assert.equal((await link(good)).status, 200, good);
-      assert.deepEqual(await youtubeOf(), { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }, "paid status unknown (no price): saved, nothing follows");
-    }
-    assert.equal(await count(database, "plan_events WHERE kind = 'youtube_link_set'"), 3, "each save is logged on the registration");
-    assert.equal(await contactYoutube(database, "c-pia"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "staff read it where issue #297 shows it: the Players table");
-    assert.equal((await adminShortlist({ database }, "c-pia"))?.youtubeUrl, "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "and Player Detail's Shortlist card");
-
-    // A balance: the settle date follows, with the amount left.
-    const entry = (entryId: string, type: NewEntry["type"], amountMinor: number, relatedEntryId?: string): NewEntry => ({
-      entryId, type, submissionId: "s-pia", currency: "EUR", amountMinor, actorUserId: "boss", at: "2026-12-02T10:00:00.000Z", ...(relatedEntryId ? { relatedEntryId } : {}), ...(type === "price" ? {} : { paidOn: "2026-12-02" }),
-    });
-    await postEntries(database, [entry("price", "price", 120000), entry("pay1", "payment_reported", 40000), entry("ver1", "payment_verified", 40000, "pay1")]);
-    const owing = await youtubeOf();
-    assert.ok(owing?.next?.kind === "settle" && owing.next.owingMinor === 80000 && owing.next.card.canSet, "a balance of 800: the settle date is asked");
-    // Paid in full: the Shortlist form is coming.
-    await postEntries(database, [entry("pay2", "payment_reported", 80000), entry("ver2", "payment_verified", 80000, "pay2")]);
-    assert.deepEqual((await youtubeOf())?.next, { kind: "shortlist", form: null });
+    await toPlayerReview((await rowOf(database, "c-pia"))!.id, admin, carla);
+    assert.equal(await cardOf(), undefined, "in Player Review: no card yet");
+    const approved = await decision(pia, { decision: "approve" });
+    assert.equal(approved.status, 200);
+    const answer = await approved.json() as { form?: boolean; payment?: boolean };
+    assert.deepEqual([answer.form, answer.payment], flag === "on" ? [true, undefined] : [undefined, undefined], flag);
+    assert.deepEqual(await cardOf(), flag === "on" ? { form: null } : undefined, flag);
+    assert.equal(await count(database, "player_video_youtube"), 0, "no link was asked for");
     assertOnlyGhlReads();
   });
 });
