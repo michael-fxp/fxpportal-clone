@@ -41,7 +41,8 @@ const ALWAYS: MailGuard = { sql: "1", binds: [] };
  * ones (`completed_at`) and one that another run is sending now; a failed or skipped one is not of the series, so a later day tries again.
  *
  * `asRead` is what a reminder's claim re-checks in its own statement, so nothing that happened after this read gets past it: no other second-payment email since (two runs either
- * side of midnight claim different keys), and no hold or pause agreed since.
+ * side of midnight claim different keys), and no hold or pause agreed since. `seriesFrom` is the day of the first 3-day reminder of this due date (null before it): what a call
+ * task belongs to, so a new date starts a new one.
  */
 export async function secondNow(database: D1Database, plan: PlanRow, second: SecondPayment, clock: BusinessClock) {
   const zone = secondZone(plan, clock.zone), today = todayIn(zone, clock.nowMs), due = dueInput(plan), id = plan.submission_id, plain = plainSplit(plan);
@@ -62,8 +63,9 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
     sql: `${latest.sql} IS ? AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND NOT ${HELD_SQL})`,
     binds: [...latest.binds, sent?.latest ?? null, id, today, today],
   } : ALWAYS;
-  return { ...now, asRead };
+  return { ...now, asRead, seriesFrom: sent?.first ?? null };
 }
+export type SecondState = Awaited<ReturnType<typeof secondNow>>;
 
 /**
  * Issue #758: whether email 8.2 may go now, as the guard of its claim, or null to leave it to a later run: a plain Split's payer gets one second-payment email a day. The guard

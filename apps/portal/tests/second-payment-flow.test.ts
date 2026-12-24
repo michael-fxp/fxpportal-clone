@@ -414,3 +414,34 @@ test("Set date closes the player's open date request as replaced: it can no long
     assert.deepEqual(notices.map(row => row.title), ["Your second payment date is set"]);
   } finally { await s.proxy.dispose(); }
 });
+
+for (const route of ["set_second_date", "approve_due_date"] as const) {
+  test(`${route}: the open call task closes at once, the new date gets a series and a task of its own, and the old one never joins the new overdue flag`, async () => {
+    const s = await world({ newPlan: true, video: "player_review" });
+    try {
+      await s.approve();
+      await s.daily("2026-11-19", "2026-12-19");
+      assert.deepEqual(await s.taskStates(), [["call_payer", "open", null]]);
+      if (route === "set_second_date") assert.equal((await s.act({ action: route, date: "2027-01-10", reason: "Agreed with the payer on the phone" })).status, 200);
+      else {
+        assert.equal((await s.askDate("2027-01-10")).status, 200);
+        assert.equal((await s.act({ action: route, requestId: (await s.dateRequests())[0].id })).status, 200);
+      }
+      assert.deepEqual(await s.taskStates(), [["call_payer", "done", "date_set"]], "closed with the change, before any job run");
+      await s.daily("2026-12-20", "2027-02-08");
+      assert.deepEqual(await s.taskStates(), [["call_payer", "done", "date_set"], ["call_payer", "done", "flagged"]]);
+      assert.match((await s.flagDetails())!, /"next_step":"Call the payer"/);
+    } finally { await s.proxy.dispose(); }
+  });
+}
+
+test("a call task for a date that moved another way closes at the next run", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    await s.daily("2026-11-19", "2026-12-19");
+    await s.database.prepare("UPDATE payment_plans SET split_due_date = '2027-01-10' WHERE submission_id = ?").bind(SUB).run();
+    await s.daily("2026-12-20", "2026-12-20");
+    assert.deepEqual(await s.taskStates(), [["call_payer", "done", "date_set"]]);
+  } finally { await s.proxy.dispose(); }
+});

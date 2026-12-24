@@ -1,6 +1,6 @@
 import { addDays, euro, longDate, packageLabel, secondDueOn, todayIn } from "@/lib/payment-plan";
-import type { SecondNow } from "@/lib/second-payment";
 import { overdueMailGuard, secondNow } from "./second-payment";
+import type { SecondState } from "./second-payment";
 import { deadlinePassed, effectiveDeadlineMs, timedDeadlineDate } from "@/lib/letter-fields";
 import { payerReminderMail, secondPaymentOverdueMail } from "@/lib/payment-flow-mail";
 import { PROGRAM_PAUSE_DAYS } from "@/lib/opportunities";
@@ -293,7 +293,7 @@ async function secondOverdueEmail(deps: FlowDeps, plan: PlanRow, input: { seq: n
  * Issue #758: the staff task the rule asks for, once per plan and instalment however often the job runs (a task staff closed is not made again). The call to the payer
  * extends an open 28-day overdue flag instead of adding a task next to it; the "agree a date" task closes once there is a video or a date.
  */
-async function secondTasks(deps: FlowDeps, plan: PlanRow, seq: number, now: SecondNow, at: string) {
+async function secondTasks(deps: FlowDeps, plan: PlanRow, seq: number, now: SecondState, at: string) {
   const database = deps.database, id = plan.submission_id, task = now.task;
   const close = (kind: string, outcome: string) => database.prepare("UPDATE payment_tasks SET status = 'done', outcome = ?, done_at = ? WHERE kind = ? AND submission_id = ? AND status = 'open'").bind(outcome, at, kind, id).run();
   /** At most one open task of a kind, and none when one was already made at or after `since`. */
@@ -306,13 +306,17 @@ async function secondTasks(deps: FlowDeps, plan: PlanRow, seq: number, now: Seco
   // The date task stays until there is a date (or the balance is paid: the sweep in the job). One for the plan, and one more at the approval: a video with no date is a new reason.
   if (now.dueOn) await close("second_date", "date_set");
   if (task === "second_date") await open("second_date", "open", plan.video_approved_at ?? "");
+  // A call is for one due date. One opened before this date's reminders began (or with none yet) is from a date that has moved: it closes, and never joins this date's flag.
+  await database.prepare("UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_at = ?1 WHERE kind = 'call_payer' AND submission_id = ?2 AND status = 'open' AND (?3 IS NULL OR created_at < ?3)")
+    .bind(at, id, now.seriesFrom).run();
+  const since = now.seriesFrom ?? "";
   const flag = await database.prepare("SELECT id FROM admin_flags WHERE kind = 'payment_28_days_overdue' AND submission_id = ? AND resolved_at IS NULL").bind(id).first<{ id: string }>();
   const waiting = await database.prepare("SELECT 1 FROM payment_tasks WHERE kind = 'call_payer' AND submission_id = ? AND status = 'open'").bind(id).first();
   if (flag && (task === "call_payer" || waiting)) {
     await database.prepare("UPDATE admin_flags SET details_json = json_set(details_json, '$.next_step', 'Call the payer') WHERE id = ?").bind(flag.id).run();
-    await open("call_payer", "done");
+    await open("call_payer", "done", since);
     await close("call_payer", "flagged");
-  } else if (task === "call_payer") await open("call_payer", "open");
+  } else if (task === "call_payer") await open("call_payer", "open", since);
 }
 
 /** Round 8, item 4: a reminder's WhatsApp copy is retried for this long after the reminder; then it is given up (`whatsapp_given_up` event). */

@@ -2470,6 +2470,7 @@ async function dueDateAction(deps: FlowDeps, plan: PlanRow, body: DueDateBody, c
     database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'instalment_due_set',?,? WHERE ${claimed}`)
       .bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ seq: 2, of: 2, amount: euro(second.amountMinor), dueOn: request.requested_on, source: "change_approved" }), eventId),
     dateSetStatement(database, id, at, claimed, eventId),
+    dateTasksStatement(database, id, actor, at, claimed, eventId),
     // Issue #599: the date moved, so the late-payment flags of the old date (day after, 28 days) are stale; the new date raises its own.
     database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = 'system' WHERE submission_id = ? AND resolved_at IS NULL AND kind IN ('second_payment_overdue', 'payment_28_days_overdue')
       AND (${startsWithSql("once_key")} OR ${startsWithSql("once_key")}) AND ${claimed}`).bind(at, id, `second_payment_overdue:${id}:`, `payment_28_days_overdue:${id}:`, eventId),
@@ -2479,6 +2480,9 @@ async function dueDateAction(deps: FlowDeps, plan: PlanRow, body: DueDateBody, c
   return ctx.done();
 }
 
+/** Issue #758: a new date ends the follow-up tasks of the old one: the date to agree, and the call about reminders that ran out. */
+const dateTasksStatement = (database: D1Database, id: string, actor: string, at: string, claimed: string, eventId: string) => database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_by = ?, done_at = ?
+  WHERE submission_id = ? AND kind IN ('second_date', 'call_payer') AND status = 'open' AND ${claimed}`).bind(actor, at, id, eventId);
 /** Issue #758: a date a funds reviewer set (`set_second_date`, or an approved date change) opens the payment card at once. */
 const dateSetStatement = (database: D1Database, id: string, at: string, claimed: string, eventId: string) => database.prepare(`INSERT INTO payment_plan_extras(submission_id, second_date_set_at) SELECT ?, ? WHERE ${claimed}
   ON CONFLICT(submission_id) DO UPDATE SET second_date_set_at = excluded.second_date_set_at`).bind(id, at, eventId);
@@ -2507,8 +2511,7 @@ async function setSecondDate(deps: FlowDeps, plan: PlanRow, body: Extract<PlanAc
       .bind(crypto.randomUUID(), id, at, actor, JSON.stringify({ seq: 2, of: 2, amount: euro(second.amountMinor), dueOn: body.date, source: "staff_set" }), eventId),
     database.prepare(`UPDATE admin_flags SET resolved_at = ?, resolved_by = 'system' WHERE submission_id = ? AND resolved_at IS NULL AND kind IN ('second_payment_overdue', 'payment_28_days_overdue')
       AND (${startsWithSql("once_key")} OR ${startsWithSql("once_key")}) AND ${claimed}`).bind(at, id, `second_payment_overdue:${id}:`, `payment_28_days_overdue:${id}:`, eventId),
-    database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_by = ?, done_at = ? WHERE submission_id = ? AND kind = 'second_date' AND status = 'open' AND ${claimed}`)
-      .bind(actor, at, id, eventId),
+    dateTasksStatement(database, id, actor, at, claimed, eventId),
     ...(plan.player_account_id ? [database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?,?,?,?,?,?,? WHERE ${claimed}`)
       .bind(crypto.randomUUID(), plan.player_account_id, "payment_due_date", "Your second payment date is set", `Your second payment is due on ${playerDate(body.date)}.`, "/player/payment", at, eventId)] : []),
   ]);
