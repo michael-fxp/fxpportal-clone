@@ -5,8 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {
-  FREE_AGENT_CLUB, SHORTLIST_CARD, SHORTLIST_ERRORS, changedFields, fullMatchUrl, formCounts, formStatusLine, parseShortlistAnswers, shortlistDraft, shortlistPrefill, transfermarktUrl,
-} from "../src/lib/shortlist-form";
+  FREE_AGENT_CLUB, SHORTLIST_CARD, SHORTLIST_ERRORS, changedFields, fullMatchUrl, formCounts, formStatusLine, parseShortlistAnswers, shortlistDraft, shortlistPrefill, transfermarktUrl, shortlistNoticeHref } from "../src/lib/shortlist-form";
 import type { ShortlistAnswers, ShortlistSources, ShortlistView } from "../src/lib/shortlist-form";
 import { shortlistCleanupSql } from "../src/lib/shortlist-cleanup";
 import { ShortlistFormCard } from "../src/components/shortlist-form-card";
@@ -20,7 +19,7 @@ import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, shownVideo, youtubeNext } from "../src/server/shortlist";
 import {
   CONTACT_QUERY_RESERVE, FORM_RATE_LIMIT, GRANDFATHER_CRON, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, VIDEO_CHANGED, YOUTUBE_FIRST, adminShortlistForm,
-  adminShortlistFormRoute, playerShortlistRoute, readShortlistForm, runShortlistGrandfather, shortlistFormAccess, shortlistNoticeHref,
+  adminShortlistFormRoute, playerShortlistRoute, readShortlistForm, runShortlistGrandfather, shortlistFormAccess,
 } from "../src/server/shortlist-form";
 import type { OwnContact } from "../src/server/own-contact";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";

@@ -1,6 +1,6 @@
 import { actorIdOf } from "@/lib/portal-context";
 import {
-  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
+  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus, levelHint,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
 import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
@@ -22,7 +22,7 @@ import { secondPaymentOverdue } from "@/lib/payment-plan";
 import { ONBOARDING_HREF, ONBOARDING_LOCK_MESSAGE, ONBOARDING_OVERDUE, STAFF_ONBOARDING_LOCK_LINE } from "@/lib/onboard-by";
 import { onboardState } from "./onboard-by";
 import { MATCHED_WAITING_LABEL, MATCHED_WAITING_STAFF_LABEL, requestStage, stageLabel } from "@/lib/opportunity-responses";
-import { matchedOpportunityIds, playerDeclines, playerPresentations, readGuarantee } from "./opportunity-record";
+import { matchedOpportunityIds, OPPORTUNITY_CHANGED, playerDeclines, playerPresentations, readGuarantee, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
 import type { AdminDecline } from "./opportunity-record";
 import type { PresentationRow } from "@/lib/opportunity-presentations";
 import type { GuaranteeState } from "@/lib/opportunity-decline";
@@ -39,6 +39,7 @@ import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import { migratedLocks } from "./migrated-access";
 import { accountTier } from "./player-tier";
+import { LEVEL_BLOCK_MESSAGE } from "@/lib/levels";
 import type { SettleCard } from "./shortlist";
 
 /**
@@ -197,8 +198,10 @@ export async function playerOpportunities(database: D1Database, accountId: strin
 
 const newestSubmission = (database: D1Database, accountId: string) =>
   database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();
-const planEvent = (database: D1Database, submissionId: string, at: string, kind: string, actorId: string, detail: Record<string, unknown>) =>
-  database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), submissionId, at, kind, actorId, JSON.stringify(detail));
+/** `requestId`: write the event only when that request row was written. */
+const planEvent = (database: D1Database, submissionId: string, at: string, kind: string, actorId: string, detail: Record<string, unknown>, requestId?: string) =>
+  database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? ${requestId ? WITH_REQUEST : ""}`)
+    .bind(crypto.randomUUID(), submissionId, at, kind, actorId, JSON.stringify(detail), ...(requestId ? [requestId] : []));
 const notice = (database: D1Database, accountId: string, title: string, body: string | null, at: string) =>
   database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), accountId, "opportunity_request", title, body, "/player/opportunities?tab=requested", at);
@@ -212,7 +215,7 @@ export const requestAdminHref = (requestId: string) => `/opportunities?request=$
 const adminRequestNotice = (database: D1Database, requestId: string, title: string, at: string) => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
   SELECT lower(hex(randomblob(16))), a.id, ?1, 'New opportunity request from ' || coalesce(nullif(p.name, ''), 'a player'), ?2, ?3, ?4
   FROM account a LEFT JOIN account p ON p.id = (SELECT account_id FROM opportunity_requests WHERE id = ?5)
-  WHERE a.role = 'admin' AND a.status = 'active'`).bind(REQUEST_ADMIN_NOTICE_KIND, title, requestAdminHref(requestId), at, requestId);
+  WHERE a.role = 'admin' AND a.status = 'active' AND EXISTS (SELECT 1 FROM opportunity_requests WHERE id = ?5)`).bind(REQUEST_ADMIN_NOTICE_KIND, title, requestAdminHref(requestId), at, requestId);
 
 export const REQUEST_MESSAGES = {
   paused: "Your requests are paused. Contact the FXP team to talk it through.",
@@ -238,15 +241,19 @@ export async function requestOpportunity(deps: { database: D1Database; zone?: st
   const id = typeof input.opportunityId === "string" && ID.test(input.opportunityId) ? input.opportunityId : null;
   const row = id ? (await openOpportunityRows(database)).find(item => item.id === id) : undefined;
   if (!row) return { ok: false, status: 404, error: REQUEST_MESSAGES.missing };
+  const block = levelHint(row, context.player);
+  if (block) return { ok: false, status: 409, error: LEVEL_BLOCK_MESSAGE[block] };
   if (!fitsOpportunity(row, context.player)) return { ok: false, status: 409, error: REQUEST_MESSAGES.notFit };
   if (await database.prepare("SELECT 1 FROM opportunity_requests WHERE opportunity_id = ? AND account_id = ?").bind(row.id, accountId).first()) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };
   const requestId = crypto.randomUUID(), at = new Date((deps.now ?? Date.now)()).toISOString(), submission = await newestSubmission(database, accountId);
   try {
-    await database.batch([
-      database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by, requested_by) VALUES (?,?,?,'requested',?,?,?,?)").bind(requestId, row.id, accountId, at, at, actorId, actorId),
-      ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", actorId, { requestId, opportunityId: row.id, country: row.country })] : []),
+    const [written] = await database.batch([
+      database.prepare(`INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by, requested_by) SELECT ?,?,?,'requested',?,?,?,? ${STILL_AS_JUDGED}`)
+        .bind(requestId, row.id, accountId, at, at, actorId, actorId, row.id, row.levelTier),
+      ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", actorId, { requestId, opportunityId: row.id, country: row.country }, requestId)] : []),
       adminRequestNotice(database, requestId, titleOf(row), at),
     ]);
+    if (written!.meta.changes !== 1) return { ok: false, status: 409, error: OPPORTUNITY_CHANGED };
   } catch (error) {
     if (String(error).includes("UNIQUE")) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };
     throw error;

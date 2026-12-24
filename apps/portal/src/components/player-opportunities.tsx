@@ -12,6 +12,7 @@ import type { ResponseAnswer } from "@/lib/opportunity-responses";
 import { DECLINE_NOTE_MAX, DECLINE_REASONS, DECLINE_STEP } from "@/lib/opportunity-decline";
 import type { DeclineAction, DeclineReason } from "@/lib/opportunity-decline";
 import { MATCHED_TAG } from "@/lib/opportunity-presentations";
+import { LEVEL_BLOCK_MESSAGE } from "@/lib/levels";
 
 type Tab = "fits" | "all" | "requested";
 const TABS = [{ value: "fits", label: "Fits me" }, { value: "all", label: "All" }, { value: "requested", label: "Requested" }] as const;
@@ -28,7 +29,8 @@ function RequestAction({ card, paused, preview = false }: { card: LiveOpportunit
   const [confirming, setConfirming] = useState(false), [ticked, setTicked] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   if (card.matched) return <p className="ds-opportunities__note"><Icon name="info" size={16} /> {MATCHED_TAG}. Answer it in Requested.</p>;
   if (card.request) return <button type="button" className={opportunityActionClass} disabled>Requested</button>;
-  if (!card.fits) return <p className="ds-opportunities__note">View only. This role does not match your profile.</p>;
+  // Issue #764: the level message only when the level is what blocks; position, age and passport keep the profile line.
+  if (!card.fits) return <p className="ds-opportunities__note">{card.levelBlock ? LEVEL_BLOCK_MESSAGE[card.levelBlock] : "View only. This role does not match your profile."}</p>;
   if (preview) return <button type="button" className={opportunityActionClass} disabled><Icon name="lock-simple" size={18} />Request this opportunity</button>;
   if (paused) return <button type="button" className={opportunityActionClass} disabled>Request this opportunity</button>;
   async function send() {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LEVEL_TIERS } from "./levels";
-import { KIND_LABEL, OPPORTUNITY_POSITIONS_MAX, PASSPORT_CHIP, positionsText } from "./opportunities";
+import { KIND_LABEL, MINIMUM_LEVEL_HELP, MINIMUM_LEVEL_LABEL, OPPORTUNITY_POSITIONS_MAX, PASSPORT_CHIP, positionsText } from "./opportunities";
 import { countryName } from "./payment-plan";
 import type { OpportunityKind, PassportRequirement } from "./opportunities";
 import { positionCode, positionName } from "./player-detail";
@@ -39,7 +39,7 @@ export function partnerOpportunitySchema(allowed: readonly string[]) {
       .min(1, "Choose at least one position.").max(OPPORTUNITY_POSITIONS_MAX, `Choose at most ${OPPORTUNITY_POSITIONS_MAX} positions.`).transform(values => [...new Set(values)]),
     passport: z.enum(["any", "eu", "non_eu"], { message: "Choose the passport requirement." }),
     kind: z.enum(["trial", "signing"], { message: "Choose trial or direct signing." }),
-    levelTier: z.enum(LEVEL_TIERS, { message: "Choose the level tier." }),
+    levelTier: z.enum(LEVEL_TIERS, { message: "Choose the minimum level." }),
     offer: optional(PARTNER_OFFER_MAX, "offer"),
     notes: optional(PARTNER_NOTES_MAX, "notes"),
   });
@@ -88,7 +88,8 @@ export const PARTNER_OPPORTUNITY_COPY = {
   positions: `Positions (up to ${OPPORTUNITY_POSITIONS_MAX})`,
   passport: "Passport requirement",
   kind: "Trial or signing",
-  levelTier: "Level tier",
+  levelTier: MINIMUM_LEVEL_LABEL,
+  levelTierHelp: MINIMUM_LEVEL_HELP,
   offer: "Offer",
   offerHelp: `The salary or what the club offers. Only the FUTXPERFORM team sees it. Up to ${PARTNER_OFFER_MAX} characters.`,
   notes: "Notes",

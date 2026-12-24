@@ -110,7 +110,7 @@ export const countryLabel = (code: string) => phoneCountries.find(country => cou
 export const bankPassport = (group: BankPassportGroup): PassportRequirement => (group === "eu_required" ? "eu" : "any");
 /**
  * The Opportunities log form's draft for "Publish to players": country, league as the division, the first 4 positions (owner decision 5 of 8 Dec 2026: the cap of 4 stays;
- * an Any position row opens with none ticked, so staff pick), the passport (decision 9), timing, perks and requirements, dated today. Level tier, age range, trial or signing
+ * an Any position row opens with none ticked, so staff pick), the passport (decision 9), timing, perks and requirements, dated today. Minimum level, age range, trial or signing
  * and salary are left for staff. Pay is never copied (decision 2): the draft has no field for it.
  */
 export function draftFromBank(row: BankRow, today: string): OpportunityDraft {

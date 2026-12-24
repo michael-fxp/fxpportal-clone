@@ -1,8 +1,7 @@
 import { SETTING_NOT_FOUND } from "@/lib/shortlist";
 import type { YoutubeNext } from "@/lib/shortlist";
 import {
-  SHORTLIST_FIELDS, SHORTLIST_NOT_OPEN, changedFields, parseShortlistAnswers, shortlistPrefill, storedAnswers,
-} from "@/lib/shortlist-form";
+  SHORTLIST_FIELDS, SHORTLIST_NOT_OPEN, changedFields, parseShortlistAnswers, shortlistPrefill, storedAnswers, shortlistNoticeHref } from "@/lib/shortlist-form";
 import type { ShortlistAnswers, ShortlistErrors, ShortlistFormState, ShortlistProfile, ShortlistSources, ShortlistView } from "@/lib/shortlist-form";
 import { intakeSections, shortlistGhlValues } from "@/lib/intake-fields";
 import type { IntakeSection } from "@/lib/intake-fields";
@@ -41,8 +40,6 @@ export type ContactProfile = { player: GhlPlayerDetail; contact: GhlContact; fie
 
 export const FORM_RATE_LIMIT = 30;
 export const SHORTLIST_NOTICE_KIND = "shortlist_submitted";
-/** Where the bell notice opens: Player Detail with its Shortlist card open and in view. */
-export const shortlistNoticeHref = (contactId: string) => `/players/${encodeURIComponent(contactId)}?open=shortlist#shortlist`;
 
 /* ---------- Who can open the form ---------- */
 

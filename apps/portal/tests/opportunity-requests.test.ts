@@ -98,7 +98,7 @@ test("a request: tick required, saved once, refused when it does not fit; status
     const page = await playerOpportunities(database, accountId, context);
     assert.deepEqual(page.fits.map(card => [card.id, card.strong]), [["se", true], ["dk", true], ["pl", false], ["cz", false]], "regions first, then newest");
     assert.deepEqual(page.all.map(card => card.id).sort(), ["cm", "cz", "dk", "old", "pl", "se"]);
-    assert.deepEqual(page.fits[0].chips, ["Any passport", "Semi pro"]);
+    assert.deepEqual(page.fits[0].chips, ["Any passport", "Minimum level: Semi pro"]);
 
     const ask = async (body: unknown, user: { id: string; role: string; status: string } = { id: accountId, role: "player", status: "active" }) => {
       const response = await playerRequestRoute(request("/api/player/opportunities/requests", "POST", body), deps(database), user, async () => true, async () => context);

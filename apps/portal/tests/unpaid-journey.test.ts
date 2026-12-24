@@ -38,7 +38,9 @@ test("opportunity matching: not archived, last 90 days (issue #362; was 60), the
   // No tier or no position: nothing.
   assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: null }), []);
   assert.deepEqual(ids({ positions: [], passport: "EU", tier: "Semi pro" }), []);
-  assert.deepEqual(ids({ positions: ["ST", "CM"], passport: "Non-EU", tier: "Mid pro" }), ["other-tier"]);
+  // Issue #764: a row's level is its minimum. A higher player sees the lower rows; a lower one sees none of them.
+  assert.deepEqual(ids({ positions: ["CM"], passport: "Non-EU", tier: "Mid pro" }), ["today", "non-eu", "a"]);
+  assert.deepEqual(ids({ positions: ["CM"], passport: "Non-EU", tier: "Low semi pro" }), []);
 });
 
 test("opportunities, issue #202: the ticked regions rank first (before the cut to 3), newest first in each group; a country with no region goes second", () => {
