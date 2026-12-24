@@ -30,7 +30,7 @@ import { cvPrefillFor } from "./cv-prefill";
 import { loadLedger } from "./payments-ledger";
 import { contactBalance } from "./migrated-access";
 import { contactPlanTier } from "./player-list-extras";
-import { playerTier } from "@/lib/levels";
+import { levelTier, playerTier } from "@/lib/levels";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
@@ -86,9 +86,10 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const balance = portalOnly ? null : await contactBalance(database, contactId);
   // Issue #635: the summary's Level is `playerTier`, as the Players list and matching read it: the GHL tier first, then the newest linked plan's.
   const planTier = await contactPlanTier(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_tier_failed" })); return null; });
-  detail.player = { ...detail.player, balance: balance ?? undefined, level: playerTier(detail.player.level, planTier) ?? "" };
+  const levels = { set: levelTier(detail.player.level), plan: planTier };
+  detail.player = { ...detail.player, balance: balance ?? undefined, level: playerTier(levels.set, levels.plan) ?? "" };
   if (!balance) delete detail.player.balance;
-  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : {}), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
+  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.
     filmingGuide: await filmingGuideForContact(database, contactId, linked) };
 }
