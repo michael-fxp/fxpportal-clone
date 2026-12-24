@@ -214,8 +214,11 @@ test("AC6, AC10: a balance paid closes the staff task and ends the reminders; a 
  */
 const OVERDUE_SUBJECT = /second payment is overdue$/, REMINDER_SUBJECT = /second FUTXPERFORM payment (is|was) due/, REJECTED_SUBJECT = /new proof of payment$/;
 
-/** The same database, but each reminder claim waits until `runs` runs have reached theirs, so all of them have read the history before any writes to it. `before` runs just ahead of a claim. */
-function atClaim(database: D1Database, runs: number, before?: () => Promise<unknown>): D1Database {
+/**
+ * The same database, but each claim of a key starting `prefix` waits until `runs` of them have been reached, so all of those runs have read the history before any writes to it.
+ * `before` runs just ahead of a claim.
+ */
+function atClaim(database: D1Database, runs: number, before?: () => Promise<unknown>, prefix = "reminder:second_"): D1Database {
   let arrived = 0, release = () => undefined as void;
   const all = new Promise<void>(resolve => { release = resolve; }), timeout = () => new Promise<void>(resolve => setTimeout(resolve, 2_000).unref());
   const gate = async () => { if (++arrived >= runs) release(); await Promise.race([all, timeout()]); await before?.(); };
@@ -225,7 +228,7 @@ function atClaim(database: D1Database, runs: number, before?: () => Promise<unkn
       if (!sql.startsWith("INSERT INTO scheduled_sends(key, sent_at) SELECT")) return statement;
       return { bind: (...args: unknown[]) => {
         const bound = statement.bind(...args);
-        return String(args[0]).startsWith("reminder:second_") ? { run: async () => { await gate(); return bound.run(); } } : bound;
+        return String(args[0]).startsWith(prefix) ? { run: async () => { await gate(); return bound.run(); } } : bound;
       } };
     };
     const value = Reflect.get(target, property);
@@ -314,6 +317,17 @@ test("a hold agreed between the job's read and its claim stops the reminder", as
     const hold = () => s.database.prepare("INSERT INTO checkin_holds(id, account_id, starts_on, ends_on, reason, created_by, created_at) VALUES ('h', ?, '2026-11-20', '2026-11-30', 'Injury', 'ad', '2026-11-21T09:59:59Z') ON CONFLICT DO NOTHING").bind(ACCOUNT).run();
     s.setDay("2026-11-21");
     const got = await s.payerGot(() => quietly(() => runPaymentJobs({ ...s.flow, database: atClaim(s.database, 1, hold) })));
+    assert.deepEqual(got, []);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("an email about the second payment sent between the job's read and the claim of email 8.2 holds 8.2 back", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    const rejection = () => s.database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, detail_json) VALUES ('rej', ?, '2026-11-26T09:59:59.000Z', 'proof_rejected', '{\"seq\":2}') ON CONFLICT DO NOTHING").bind(SUB).run();
+    s.setDay("2026-11-26");
+    const got = await s.payerGot(() => quietly(() => runPaymentJobs({ ...s.flow, database: atClaim(s.database, 1, rejection, "mail:8.2:") })));
     assert.deepEqual(got, []);
   } finally { await s.proxy.dispose(); }
 });

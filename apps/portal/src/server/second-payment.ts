@@ -18,8 +18,8 @@ const sendRows = (prefixes: string[]) => ({
  * When the latest second-payment email to this plan's payer was claimed or asked for, as one SQL value: a reminder, email 8.2, the small-balance email of the second payment, or
  * the email about a rejected proof of it. A plain Split's payer gets one of these a day.
  */
-function latestMessage(submissionId: string): MailGuard {
-  const rows = sendRows([...reminderPrefixes(submissionId), `mail:8.2:${submissionId}:`, `mail:28:${submissionId}:2:`]);
+function latestMessage(submissionId: string, options: { overdueEmail: boolean } = { overdueEmail: true }): MailGuard {
+  const rows = sendRows([...reminderPrefixes(submissionId), ...(options.overdueEmail ? [`mail:8.2:${submissionId}:`] : []), `mail:28:${submissionId}:2:`]);
   return {
     sql: `(SELECT MAX(at) FROM (SELECT sent_at AS at ${rows.sql}
       UNION ALL SELECT at FROM plan_events WHERE submission_id = ? AND kind = 'proof_rejected' AND json_extract(detail_json, '$.seq') >= 2))`,
@@ -69,15 +69,16 @@ export type SecondState = Awaited<ReturnType<typeof secondNow>>;
 
 /**
  * Issue #758: whether email 8.2 may go now, as the guard of its claim, or null to leave it to a later run: a plain Split's payer gets one second-payment email a day. The guard
- * refuses it when a reminder was claimed meanwhile (not 8.2's own rows: the player's copy and the payer's are claimed one after the other). A Custom plan's 8.2 always goes.
+ * refuses it when another such email was claimed or asked for meanwhile; 8.2's own rows are left out of it, since the player's copy and the payer's are claimed one after the
+ * other. A Custom plan's 8.2 always goes.
  */
 export async function overdueMailGuard(database: D1Database, plan: PlanRow, nowMs: number): Promise<MailGuard | null> {
   if (!plainSplit(plan)) return ALWAYS;
-  const id = plan.submission_id, latest = latestMessage(id), reminders = sendRows(reminderPrefixes(id)), zone = playerZone(plan);
-  const read = await database.prepare(`SELECT ${latest.sql} AS latest, (SELECT MAX(sent_at) ${reminders.sql}) AS reminder`)
-    .bind(...latest.binds, ...reminders.binds).first<{ latest: string | null; reminder: string | null }>();
+  const id = plan.submission_id, latest = latestMessage(id), others = latestMessage(id, { overdueEmail: false }), zone = playerZone(plan);
+  const read = await database.prepare(`SELECT ${latest.sql} AS latest, ${others.sql} AS others`)
+    .bind(...latest.binds, ...others.binds).first<{ latest: string | null; others: string | null }>();
   if (read?.latest && todayIn(zone, Date.parse(read.latest)) === todayIn(zone, nowMs)) return null;
-  return { sql: `(SELECT MAX(sent_at) ${reminders.sql}) IS ?`, binds: [...reminders.binds, read?.reminder ?? null] };
+  return { sql: `${others.sql} IS ?`, binds: [...others.binds, read?.others ?? null] };
 }
 
 /**
