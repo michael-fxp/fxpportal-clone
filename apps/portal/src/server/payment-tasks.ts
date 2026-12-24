@@ -73,7 +73,7 @@ const instalment = (seq: number | null) => !seq || seq === 1 ? "the first paymen
 /** What to do, in one line, from the task's numbers and the tolerance. */
 function todoOf(row: TaskRow, tolerance: ToleranceRule): string {
   const due = row.due_minor ?? 0, eur = row.eur_minor ?? 0, money = row.amount_minor !== null && row.currency ? moneyMinor(row.amount_minor, row.currency) : "The deposit";
-  if (row.kind === "second_date") return "The second payment has no date: the highlight video is 6 weeks late, or it is approved and no date was agreed. Agree one with the payer and set it on the registration (Set date closes this task).";
+  if (row.kind === "second_date") return "The second payment has no date and the highlight video is 6 weeks late. Agree one with the payer and set it on the registration (Set date closes this task).";
   if (row.kind === "call_payer") return "The second payment reminders have ended and it is not paid. Call the payer, then mark this handled with a note.";
   if (row.kind === "plan_change_request") return "The player asked to change their plan. Contact them, then change the plan on the registration (Change plan closes this task), or mark it handled with a note.";
   if (row.kind === "unmatched") return `${money} arrived with an FXP reference that matches no player with a payment due, or several. It is not converted. Match it to a player's payment reference, or mark it handled.`;
