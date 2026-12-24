@@ -8,6 +8,8 @@ import type { ReadinessPlan } from "@/server/readiness";
 import type { OnboardCountdown } from "@/server/onboard-by";
 import { ONBOARDING_OVERDUE, ONBOARDING_PAUSED_LINE } from "@/lib/onboard-by";
 import { WelcomeVideoCard } from "./welcome-video";
+import { PayRestCard } from "./pay-rest-card";
+import type { PayRest } from "@/server/pay-early";
 
 const HOME = "/player/home";
 
@@ -24,7 +26,7 @@ export function readinessItems(readiness: Readiness): ReadinessRowItem[] {
  * the profile is live. Screens 01 to 06 have no journey tracker (the lean frame), so the rows are the screen's one step list again. Once overdue, a notice says opportunities
  * are paused until onboarding is complete.
  */
-export function ReadinessHomeView({ readiness, plan, countdown, welcomeVideo = null, shortlist }: { readiness: Readiness; plan: ReadinessPlan | null; countdown?: OnboardCountdown | null; welcomeVideo?: HomeWelcomeVideo | null; /** Issue #769: the Shortlist cards. */ shortlist?: ReactNode }) {
+export function ReadinessHomeView({ readiness, plan, countdown, welcomeVideo = null, shortlist, payRest = null }: { readiness: Readiness; plan: ReadinessPlan | null; countdown?: OnboardCountdown | null; welcomeVideo?: HomeWelcomeVideo | null; /** Issue #769: the Shortlist cards. */ shortlist?: ReactNode; payRest?: PayRest | null }) {
   const next = readiness.next, live = readiness.score >= READINESS_TOTAL;
   const by = plan?.onboardBy ? `Onboard by ${plan.onboardBy}` : "";
   const meta = !live && countdown ? [by, countdown.text].filter(Boolean).join(" · ") : by || undefined;
@@ -32,6 +34,7 @@ export function ReadinessHomeView({ readiness, plan, countdown, welcomeVideo = n
     <div className="readiness-home">
       <DeadlineRow deadline={meta} tone={!live && (countdown || by) ? "urgent" : "quiet"} />
       <WelcomeVideoCard video={welcomeVideo} />
+      <PayRestCard pay={payRest} />
       {shortlist}
       <ReadinessPanel score={readiness.score} total={READINESS_TOTAL} caption="Window ready" ringSize={220}
         line={live ? "Your profile is live to clubs." : "Hit 100 and your profile goes live to clubs."} items={readinessItems(readiness)}

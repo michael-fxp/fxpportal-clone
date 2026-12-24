@@ -4,7 +4,7 @@ import type { KanbanColumnData } from "@fxp/design-system";
 import { CV_OWN_FILE } from "./cv";
 import { ONE_MINUTE, editKindsOfId, footageIdOf, kindOfId } from "./video-files";
 import { DELIVERABLE_ITEMS, DELIVERABLE_SPECS, deliverableLabel } from "./video-deliverables";
-import type { Deliverable, DeliverableItem } from "./video-deliverables";
+import type { Deliverable, DeliverableItem, PlayerDeliverableItem } from "./video-deliverables";
 import type { PlayerCv } from "./cv";
 import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
@@ -162,8 +162,8 @@ export const PLAYER_EDITABLE: readonly VideoStatus[] = ["uploaded", "files_missi
 export type PlayerRevisionState = "with_editor" | "returned" | "approved";
 export type PlayerRevision = { number: number; requestedAt: string; note: string; clips: { title: string; url: string }[]; state: PlayerRevisionState };
 export const PLAYER_REVISION_STATE_LABEL: Record<PlayerRevisionState, string> = { approved: "Approved", returned: "Sent back to you", with_editor: "With the editor" };
-export type PlayerDeliverable = Pick<Deliverable, "item" | "url" | "fileName">;
-export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; /** Issue #367: the player's own suggestion and where it stands; no staff name. */ labelSuggestion?: LabelSuggestion | null; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string; /** Issue #699: the editor's items (final video, CapCut, IG Reel, IG Thumbnail, YouTube Cover), only from Player Review on. */ deliverables?: PlayerDeliverable[]; revisions: PlayerRevision[]; /** Issue #163: only while the player may still withdraw it; the video's ID is not sent otherwise. */ id?: string; canWithdraw?: boolean };
+export type PlayerDeliverable = Pick<Deliverable, "url" | "fileName"> & { item: PlayerDeliverableItem };
+export type PlayerVideo = { status: VideoStatus; onScreenLabel: string; /** Issue #367: the player's own suggestion and where it stands; no staff name. */ labelSuggestion?: LabelSuggestion | null; clipNote: string; missingFilesNote: string | null; revisionsLeft: number; photos: string[]; clips: VideoClip[]; finalUrl: string; /** Issue #699: the editor's items (final video, IG Reel, IG Thumbnail, YouTube Cover; never CapCut, issue #760), only from Player Review on. */ deliverables?: PlayerDeliverable[]; revisions: PlayerRevision[]; /** Issue #163: only while the player may still withdraw it; the video's ID is not sent otherwise. */ id?: string; canWithdraw?: boolean };
 /** The player's card: the submit form, a video in the workflow, a video link already in GHL (decision 5), or no usable contact yet. `support` is only there when the player has to contact an admin. */
 export type PlayerVideoCardData =
   | { state: "not_ready" }

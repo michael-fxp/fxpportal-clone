@@ -9,7 +9,7 @@ const FUNDS = "2027-01-01";
 type Overrides = Partial<Omit<SecondFacts, "due" | "sent">> & { due?: Partial<SecondFacts["due"]>; sent?: Partial<SecondFacts["sent"]> };
 /** A plain Split registered under the video rule, nothing paid beyond the first payment, no video yet. */
 const facts = (today: string, over: Overrides = {}): SecondFacts => ({
-  plain: true, paid: false, partPaid: false, proof: "none", videoDone: false, dateSet: false, remindersOff: false, held: false, ...over, today,
+  plain: true, paid: false, partPaid: false, proof: "none", videoDone: false, dateSet: false, remindersOff: false, payEarly: false, held: false, ...over, today,
   due: { splitDueDate: null, firstFundsOn: FUNDS, followsVideo: true, videoApprovedOn: null, ...over.due },
   sent: { first: null, last: null, any: null, ...over.sent },
 });

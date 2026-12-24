@@ -12,6 +12,7 @@ import { playerWizardSteps } from "@/lib/player-wizard";
 import { formatPlayerId } from "@/lib/player-id";
 import { loadInstallments, loadLedger } from "./payments-ledger";
 import { playerPlan, scheduleOf as planSchedule, secondPayment } from "./payment-flow";
+import { depositWaitingSql } from "./payment-flow-jobs";
 import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
 import { readPlayerNumber, setSheetRow } from "./player-numbers";
 import type { PlayerNumber } from "./player-numbers";
@@ -235,7 +236,8 @@ export async function shortlistBalance(deps: Deps, accountId: string): Promise<S
   if (info.state !== "partial" && info.state !== "unpaid") return null;
   const minor = await owingMinor(database, info).catch(() => null), owing = owingText(minor, info.currency);
   const second = info.newFlow && info.plan ? await secondPayment(database, info.plan) : null;
-  const checking = !!second?.uploadedAt;
+  // A proof, or a bank deposit that has arrived and is not handled yet (as #762's pay card reads it).
+  const checking = !!second?.uploadedAt || (!!second && !await database.prepare(`SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND ${depositWaitingSql("s")}`).bind(info.plan!.submission_id).first());
   if (info.plan && second && !second.recordedAt && !planSchedule(info.plan)) return { kind: "second", owing, dueOn: second.dueOn, checking };
   const settle = view.canSet && info.submissionId ? { card: settleOf(view, info.submissionId), question: settleRemainingQuestion(minor, info.currency) } : null;
   return { kind: "other", owing, agreedOn: view.agreedOn, checking, settle };

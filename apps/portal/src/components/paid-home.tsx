@@ -7,6 +7,7 @@ import type { PaidHome } from "@/server/paid-home";
 import { SettleDateCard } from "./settle-date-card";
 import { ShortlistHomeCards } from "./shortlist-form-card";
 import { WelcomeVideoCard } from "./welcome-video";
+import { PayRestCard } from "./pay-rest-card";
 
 /**
  * The live player's Home (issue #229, Premium Directions screen 08): "Good morning JORDAN", YOUR STATUS (stage, "Stage x of 5 · updated today", dots), the gold ONE THING TODAY card,
@@ -24,13 +25,15 @@ export function PaidHomeView({ home, preview, header, welcomeVideo = null }: { h
       {home.status && mark("status", <StatusCard dot="positive" eyebrow="Your status" title={home.status.title} meta={home.status.meta} stage={home.status.stage} total={STAGE_TOTAL} />)}
       {home.unpaidLine && <p className="ds-home-greeting__line">{home.unpaidLine}</p>}
       <WelcomeVideoCard video={welcomeVideo} />
+      {/* Issue #762: not in the portal preview, which shows made-up data. */}
+      {!preview && <PayRestCard pay={home.payRest ?? null} />}
       {/* Issue #297: while the settle-date question is open it is the one thing today (one gold Save); an agreed due date shows under the card. */}
       {home.oneThing && mark("oneThing", home.settle?.canSet
         ? <SettleDateCard card={home.settle} eyebrow="One thing today" title={home.oneThing.title} />
         : <ActionCard eyebrow="One thing today" title={home.oneThing.title} alert={home.oneThing.alert} action={<a className={actionCardButtonClass} href={home.oneThing.action.href}>{home.oneThing.action.label}</a>} />)}
       {home.settle && !home.settle.canSet && <SettleDateCard card={home.settle} />}
       {/* Issues #702 and #769: the Shortlist form and, once submitted with something owed, the balance. */}
-      {home.shortlist && <ShortlistHomeCards data={home.shortlist} noPay={home.shortlist.noPay} />}
+      {home.shortlist && <ShortlistHomeCards data={home.shortlist} />}
       {/* Issue #502: a migrated player's "To unlock Apply" card: only the missing items (approved CV, linked video), each with its link. */}
       {home.unlock && home.unlock.length > 0 && <UnlockCard eyebrow={UNLOCK_TITLE} items={home.unlock} note={home.unlockNote} />}
       {(home.window || home.opportunities !== null) && (

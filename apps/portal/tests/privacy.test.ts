@@ -134,6 +134,17 @@ test("export: player A's file holds A's data and nothing of player B, no staff n
   } finally { await proxy.dispose(); }
 });
 
+test("issue #760: the export lists the player's video files but never the CapCut one", async () => {
+  const { proxy, database } = await seeded();
+  try {
+    for (const kind of ["final", "capcut", "ig_reel"]) await database.prepare("INSERT INTO player_video_files(id, video_id, kind, url, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(`vf-${kind}`, `video-${A}`, kind, `https://drive.example.test/${kind}`, AT).run();
+    const data = await exportPlayerData(database, `seed-pay-${A}`, NOW);
+    assert.ok(!JSON.stringify(data).toLowerCase().includes("capcut"));
+    assert.deepEqual(data!.files.filter(file => file.kind.startsWith("video ")).map(file => file.kind).sort(), ["video clip", "video final", "video ig_reel"]);
+  } finally { await proxy.dispose(); }
+});
+
 test("export: signed out 401; admin, closer and a must-change-password player 403; another site or no same-origin signal 403; rate limited per player per hour", async () => {
   const { proxy, database } = await seeded();
   try {

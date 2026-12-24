@@ -18,6 +18,7 @@ import { ShortlistAdminCard, notShortlistedWhy } from "../src/components/shortli
 import { BALANCE_CHECKING, BALANCE_PAY, ShortlistBalanceCard } from "../src/components/shortlist-balance-card";
 import { ShortlistForm, ShortlistFormPage } from "../src/components/shortlist-form";
 import { ShortlistFormCard, ShortlistHomeCards } from "../src/components/shortlist-form-card";
+import { PaidHomeView } from "../src/components/paid-home";
 import { copiedProfile } from "../src/server/ghl-copy";
 import type { OwnContact } from "../src/server/own-contact";
 import { paidHome } from "../src/server/paid-home";
@@ -248,8 +249,27 @@ test("AC18: Home has one pay button for the second payment: an overdue instalmen
     const late = await home();
     assert.equal(late.oneThing?.action.label, "Pay now");
     assert.equal(late.shortlist?.noPay, true);
-    const html = render(createElement(ShortlistHomeCards, { data: late.shortlist!, noPay: late.shortlist!.noPay }));
+    const html = render(createElement(ShortlistHomeCards, { data: late.shortlist! }));
     assert.ok(html.includes("€1,250 left to pay") && !html.includes(BALANCE_PAY));
+  } finally { await s.proxy.dispose(); }
+});
+
+test("#762 and AC18: Home names the second payment on one card with one button, before and after the submit, and asks for nothing while a deposit is being checked", async () => {
+  const s = await world();
+  const home = () => quietly(() => paidHome(s.deps, { id: ACCOUNT, name: "Made Up" }, { positions: [], passports: [] }, undefined));
+  const buttons = async () => {
+    const html = render(createElement(PaidHomeView, { home: await home() }));
+    return { rest: html.split("Pay the rest now").length - 1, now: html.split(BALANCE_PAY).length - 1, amounts: html.split(/€1,250(?:\.00)? left/).length - 1 };
+  };
+  try {
+    assert.deepEqual(await buttons(), { rest: 1, now: 0, amounts: 1 }, "before the submit: the pay card");
+    await s.database.prepare("UPDATE payment_plan_extras SET video_approved_at = ? WHERE submission_id = ?").bind(new Date(NOW).toISOString(), SUBMISSION).run();
+    await s.form("PUT", VALID);
+    assert.deepEqual(await buttons(), { rest: 0, now: 1, amounts: 1 }, "submitted and asked for: the balance card");
+    await s.database.prepare("INSERT INTO airwallex_deposits(deposit_id, event_id, state, submission_id, seq, amount_minor, currency, reference_text, received_at, updated_at) VALUES ('dep', 'evt', 'received', ?, 2, 125000, 'EUR', 'x', ?, ?)")
+      .bind(SUBMISSION, new Date(NOW).toISOString(), new Date(NOW).toISOString()).run();
+    assert.deepEqual(await buttons(), { rest: 0, now: 0, amounts: 1 });
+    assert.equal((await home()).shortlist?.balance?.checking, true);
   } finally { await s.proxy.dispose(); }
 });
 

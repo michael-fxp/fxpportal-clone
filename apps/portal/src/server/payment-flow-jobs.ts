@@ -64,9 +64,10 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 const UNPAID = "('awaiting_payment', 'card_requested', 'card_link_sent')";
 /**
  * Issue #344 (PR B): money from Airwallex that is waiting for a person (an open deposit task) or for its conversion stops the payer's reminders, flags and offer-ended handling,
- * as a proof upload does. A short payment already recorded keeps its reminders, as for a short payment recorded by hand.
+ * as a proof upload does. A short payment already recorded keeps its reminders, as for a short payment recorded by hand. Home reads it too, so it never asks for money that has
+ * arrived (issue #762).
  */
-const depositWaitingSql = (alias: string) => `NOT EXISTS (SELECT 1 FROM payment_tasks t WHERE t.submission_id = ${alias}.id AND t.status = 'open' AND t.deposit_id IS NOT NULL)
+export const depositWaitingSql = (alias: string) => `NOT EXISTS (SELECT 1 FROM payment_tasks t WHERE t.submission_id = ${alias}.id AND t.status = 'open' AND t.deposit_id IS NOT NULL)
   AND NOT EXISTS (SELECT 1 FROM airwallex_deposits d WHERE d.submission_id = ${alias}.id AND d.state IN ('received', 'converting'))`;
 const log = (event: string) => console.error(JSON.stringify({ event }));
 
@@ -304,9 +305,8 @@ async function secondTasks(deps: FlowDeps, plan: PlanRow, seq: number, now: Seco
       .bind(crypto.randomUUID(), kind, id, seq, plan.next_due_minor ?? plan.split_second_minor, status, status === "done" ? "flagged" : null, at, status === "done" ? at : null, kind, id, seq, since, ...asRead.binds).run();
     if (added.meta.changes === 1) await record(deps, id, "payment_task_opened", { task: kind, seq });
   };
-  // The date task stays until there is a date (or the balance is paid: the sweep in the job). One for the plan, and one more at the approval: a video with no date is a new reason.
-  if (now.dueOn) await close("second_date", "date_set");
-  if (task === "second_date") await open("second_date", "open", plan.video_approved_at ?? "");
+  // One for the plan. It stays until there is a date or the balance is paid: the sweeps in the job.
+  if (task === "second_date") await open("second_date", "open");
   // A call is for one due date. One opened before this date's reminders began (or with none yet) is from a date that has moved: it closes, and never joins this date's flag.
   await database.prepare("UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_at = ?1 WHERE kind = 'call_payer' AND submission_id = ?2 AND status = 'open' AND (?3 IS NULL OR created_at < ?3)")
     .bind(at, id, now.seriesFrom).run();
@@ -570,6 +570,10 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
       // Last, so a 28-day overdue flag raised just above takes the call to the payer with it.
       await secondTasks(deps, plan, seq, now, at, sameState(row.id, row.state));
     }
+    // Issue #777: a date (set, or from the approval) answers "agree a date". Here and not per plan above, which waits while a deposit is open.
+    await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_at = ? WHERE status = 'open' AND kind = 'second_date'
+      AND EXISTS (SELECT 1 FROM payment_plans p LEFT JOIN payment_plan_extras x ON x.submission_id = p.submission_id
+        WHERE p.submission_id = payment_tasks.submission_id AND (p.split_due_date IS NOT NULL OR x.video_approved_at IS NOT NULL))`).bind(at).run();
     // Issue #758: a balance paid by any route leaves nothing to follow up.
     await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'balance_paid', done_at = ? WHERE status = 'open' AND kind IN ('second_date', 'call_payer')
       AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = payment_tasks.submission_id AND s.status = 'funds_received')

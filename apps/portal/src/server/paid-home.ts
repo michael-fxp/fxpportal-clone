@@ -23,6 +23,8 @@ import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readMigratedLiveAt, readPlayerStage, stageSince } from "./player-stage";
+import { onePayButton, readPayRest } from "./pay-early";
+import type { PayRest } from "./pay-early";
 import { accountTier } from "./player-tier";
 import { MIGRATED_LOCKS, UNLOCK_REASONS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
@@ -44,9 +46,11 @@ export type PaidHome = {
   /** Issue #502 QA fix: why the unlock rows have no links (the read-only membership line); missing otherwise. */ unlockNote?: string;
   /**
    * Issue #702: the Shortlist form's card while the form is open to the player (`shortlistFormAccess`: `shortlist_v1` on and, issue #769, the portal video approved; with no
-   * portal video, paid in full). Missing: no card. `noPay`: the one thing today already has the button for the payment its balance card names.
+   * portal video, paid in full). Missing: no card.
    */
-  shortlist?: ShortlistCardData & { noPay?: true };
+  shortlist?: ShortlistCardData;
+  /** Issue #762: "Pay the rest now" on a split or Custom plan with money left (`readPayRest`); missing: no card. */
+  payRest?: PayRest;
   oneThing: OneThing | null;
   window: { days: number; label: string } | null;
   opportunities: number | null;
@@ -78,6 +82,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
   const tier = await accountTier(database, account.id, plan?.playing_level);
 
+  const payRest = readPayRest(database, account.id, { zone: deps.zone, nowMs });
   const [status, window, opportunities, result, feedback, lock, checkin, shortlist] = await Promise.all([
     guard("paid_home_status_failed", async () => {
       const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, stageSince(live));
@@ -109,8 +114,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const first = reasons.find(item => !unlock.includes(item) && item.reason !== "plan_not_paid"), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
   // Issue #769: one ask per payment. A balance the lock or the settle-date card already shows gets no second card, and an overdue instalment keeps its one button.
   const balanceShown = !!settle || reasons.some(item => item.reason === "balance_outstanding");
-  const payShown = first?.reason === "payment_overdue" || first?.reason === "program_paused";
-  const card = shortlist && (shortlist.balance?.kind === "other" && balanceShown ? { ...shortlist, balance: undefined } : payShown ? { ...shortlist, noPay: true as const } : shortlist);
+  const shown = onePayButton(await payRest, shortlist && (shortlist.balance?.kind === "other" && balanceShown ? { ...shortlist, balance: undefined } : shortlist), first?.reason);
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }
   return {
@@ -127,7 +131,8 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     unlock: unlock.map(item => ({ title: item.title, description: item.message, icon: UNLOCK_ICON[item.reason as keyof typeof UNLOCK_ICON],
       ...(readOnly ? {} : { href: item.href, action: item.reason === "balance_outstanding" ? BALANCE_UNLOCK_ACTION : MIGRATED_LOCKS[item.reason as MigratedLockReason].action }) })),
     ...(readOnly && unlock.length ? { unlockNote: readOnly.message } : {}),
-    ...(card ? { shortlist: card } : {}),
+    ...(shown.shortlist ? { shortlist: shown.shortlist } : {}),
+    ...(shown.payRest ? { payRest: shown.payRest } : {}),
     window, opportunities, result,
   };
 }

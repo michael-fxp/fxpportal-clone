@@ -5,7 +5,7 @@ import { PROGRAM_PAUSE_DAYS } from "./opportunities";
 export const REMINDER_EVERY_DAYS = 3;
 /** The 3-day reminders end this many days after the first one; then a person calls the payer. */
 export const REMINDERS_LAST_DAYS = 28;
-/** With no finished video and no date, staff are asked to agree one this many days after the first funds; with an approved video and still no date, at once. */
+/** With no finished video and no date, staff are asked to agree one this many days after the first funds. */
 export const SECOND_DATE_TASK_DAYS = 42;
 /** The card also shows from this many days before the due date: the reminder that goes out then links to it. */
 const ASK_DAYS_BEFORE = 7;
@@ -24,6 +24,8 @@ export type SecondFacts = {
   /** A funds reviewer set the date. */
   dateSet: boolean;
   remindersOff: boolean;
+  /** Issue #762: the player chose to pay early ("Pay the rest now" on Home). It shows the card; reminders and tasks do not read it. */
+  payEarly: boolean;
   /** An agreed hold or a paused player. */
   held: boolean;
   /**
@@ -61,7 +63,7 @@ export function secondPaymentNow(facts: SecondFacts): SecondNow {
   const agreed = !due.followsVideo || !!due.splitDueDate;
   // A plan that follows the video has its video once that approval is recorded: an older video of the same player is not it.
   const videoDone = !!approved || (!due.followsVideo && facts.videoDone);
-  const card = !plain || paid || videoDone || facts.dateSet || facts.partPaid || proof !== "none" || (!!dueOn && today >= addDays(dueOn, -ASK_DAYS_BEFORE));
+  const card = !plain || paid || videoDone || facts.dateSet || facts.payEarly || facts.partPaid || proof !== "none" || (!!dueOn && today >= addDays(dueOn, -ASK_DAYS_BEFORE));
   if (paid) return { dueOn, card, reminder: null, task: null, stopped: true };
 
   const programPaused = !!dueOn && today >= addDays(dueOn, PROGRAM_PAUSE_DAYS);
@@ -79,8 +81,7 @@ export function secondPaymentNow(facts: SecondFacts): SecondNow {
   }
 
   let task: SecondNow["task"] = null;
-  // Approved with no date: an older plan whose payer was to pick one. The terms are the owner's, so no date is made up: a person agrees it.
-  if (plain && !dueOn && due.firstFundsOn && (approved || (!videoDone && today >= addDays(due.firstFundsOn, SECOND_DATE_TASK_DAYS)))) task = "second_date";
+  if (plain && !dueOn && due.firstFundsOn && !videoDone && today >= addDays(due.firstFundsOn, SECOND_DATE_TASK_DAYS)) task = "second_date";
   if (plain && sent.first && proof !== "waiting" && !facts.remindersOff && !facts.held && (today >= addDays(sent.first, REMINDERS_LAST_DAYS) || programPaused)) task = "call_payer";
   return { dueOn, card, reminder, task, stopped };
 }

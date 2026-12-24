@@ -1,6 +1,7 @@
 import { secondDueOn, todayIn } from "@/lib/payment-plan";
 import { secondPaymentNow } from "@/lib/second-payment";
-import { dueInput, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
+import type { SecondFacts } from "@/lib/second-payment";
+import { dueInput, payEarlyChosenAt, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
 import type { BusinessClock, PlanRow, SecondPayment } from "./payment-flow";
 import type { MailGuard } from "./mail-once";
 
@@ -64,17 +65,19 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
     .bind(...latest.binds, id, ...series.binds).first<{ first: string | null; last: string | null; latest: string | null; delivered: string | null }>();
   const dayOf = (at: string | null | undefined) => at ? todayIn(zone, Date.parse(at)) : null;
   const delivered = dayOf(sent?.delivered), lastClaimed = sent?.last ?? null;
-  const now = secondPaymentNow({
+  const read: Omit<SecondFacts, "payEarly"> = {
     due, plain, paid: !!second.recordedAt, partPaid: !second.recordedAt && second.recordedMinor > 0,
     proof: second.uploadedAt ? "waiting" as const : second.rejection ? "rejected" as const : "none" as const,
     videoDone: facts?.video_done === 1, dateSet: !!plan.second_date_set_at, remindersOff: !!plan.second_reminders_off_at, held: facts?.held === 1, today,
     sent: { first: sent?.first ?? null, last: lastClaimed && delivered && delivered > lastClaimed ? delivered : lastClaimed, any: dayOf(sent?.latest) },
-  });
+  };
+  const now = secondPaymentNow({ ...read, payEarly: !!await payEarlyChosenAt(database, plan) });
   const asRead: MailGuard = plain ? {
     sql: `${latest.sql} IS ? AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND NOT ${HELD_SQL})`,
     binds: [...latest.binds, sent?.latest ?? null, id, holdDay, holdDay],
   } : ALWAYS;
-  return { ...now, asRead, seriesFrom: sent?.first ?? null };
+  // `asked`: the card shows without the player's own choice to pay early (issue #762), so the payment is really asked for.
+  return { ...now, asked: secondPaymentNow({ ...read, payEarly: false }).card, asRead, seriesFrom: sent?.first ?? null, videoDone: facts?.video_done === 1 };
 }
 export type SecondState = Awaited<ReturnType<typeof secondNow>>;
 
@@ -98,7 +101,7 @@ export async function overdueMailGuard(database: D1Database, plan: PlanRow, nowM
 
 /**
  * Issue #758: the player has a split's second payment to make now, so the screen after the approved video (and its YouTube link) is the payment step: there is a date for it, or
- * the video is approved (an older plan may still have no date; it is agreed with staff).
+ * the video is approved (a plan with no first-funds day on record may still have no date).
  */
 export async function secondPaymentWaiting(database: D1Database, accountId: string): Promise<boolean> {
   const plan = await playerPlan(database, accountId), second = plan && await secondPayment(database, plan);

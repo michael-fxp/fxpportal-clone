@@ -21,10 +21,10 @@ export function ShortlistFormCard({ form, linkOnly, newVideo, owing }: Shortlist
     actions={primary(linkOnly ? SHORTLIST_CARD.continueAction : SHORTLIST_CARD.action)} />;
 }
 
-/** Home's pair: the form's card and, once submitted with something owed, the balance card. `noPay`: Home already has the button for that payment. */
-export function ShortlistHomeCards({ data, noPay }: { data: ShortlistCardData; noPay?: boolean }) {
+/** Home's pair: the form's card and, once submitted with something owed, the balance card. */
+export function ShortlistHomeCards({ data }: { data: ShortlistCardData }) {
   return <>
     <ShortlistFormCard {...data} />
-    {data.balance && <ShortlistBalanceCard balance={data.balance} pay={!noPay} />}
+    {data.balance && <ShortlistBalanceCard balance={data.balance} pay={!data.noPay} />}
   </>;
 }

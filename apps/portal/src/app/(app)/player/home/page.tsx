@@ -13,6 +13,7 @@ import { claimYoureIn, paymentScreen } from "@/server/payment-flow";
 import { flowDeps } from "@/server/payment-flow-runtime";
 import { PaidHomeView } from "@/components/paid-home";
 import { paidHome } from "@/server/paid-home";
+import { onePayButton, readPayRest } from "@/server/pay-early";
 import { ownShortlistCard } from "@/server/shortlist-form";
 import { ShortlistHomeCards } from "@/components/shortlist-form-card";
 import { playerIsLive, readLiveState } from "@/server/player-stage";
@@ -79,9 +80,12 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   // Issue #769: the Shortlist card is on every Home, so an approved video leads back to the form before the profile is live too.
   const shortlist = !paid && player && (showsReadiness(query, readiness) || stepListHome)
     ? await ownShortlistCard(flow ?? await flowDeps(), player.id).catch(() => { console.error(JSON.stringify({ event: "home_shortlist_failed" })); return null; }) : null;
-  const shortlistCards = shortlist ? <ShortlistHomeCards data={shortlist} /> : null;
+  // Issue #762: the getting-ready Home offers to pay the rest of a split plan; the live Home reads it with its other blocks (`paidHome`).
+  const rest = !paid && showsReadiness(query, readiness) ? await readPayRest(flow!.database, player!.id, { zone: flow!.zone, nowMs: Date.now() }) : null;
+  const { payRest, shortlist: shown } = onePayButton(rest, shortlist);
+  const shortlistCards = shown ? <ShortlistHomeCards data={shown} /> : null;
   const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
-    ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} shortlist={shortlistCards} />
+    ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} shortlist={shortlistCards} payRest={payRest} />
     : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={steps} welcomeVideo={stepListHome ? welcomeVideo : null} shortlist={shortlistCards} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
   const windows = player ? await safePlayerWindowAlert(await db(), player.id, Date.now()) : null;
   const home = windows ? <DoubleWindowAlert alert={windows}>{body}</DoubleWindowAlert> : body;

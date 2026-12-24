@@ -190,7 +190,7 @@ export function DeliveredRows({ items, label, statusLabel }: { items: readonly P
   );
 }
 
-/** The player's card, from Player Review on (issue #699): every file the editor delivered, each with Open or Download. */
+/** The player's card, from Player Review on (issue #699): every file the editor delivered for the player (no CapCut, issue #760), each with Open or Download. */
 export function DeliveredFiles({ items }: { items: readonly PlayerDeliverable[] }) {
   if (!items.length) return null;
   return (
