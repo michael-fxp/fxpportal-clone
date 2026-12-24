@@ -79,17 +79,21 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
 export type SecondState = Awaited<ReturnType<typeof secondNow>>;
 
 /**
- * Issue #758: whether email 8.2 may go now, as the guard of its claim, or null to leave it to a later run: a plain Split's payer gets one second-payment email a day. The guard
- * refuses it when another such email was claimed or asked for meanwhile; 8.2's own rows are left out of it, since the player's copy and the payer's are claimed one after the
- * other. A Custom plan's 8.2 always goes.
+ * Issue #758: whether email 8.2 may go now, as the guard of its claim, or null to leave it to a later run: a plain Split's payer gets one second-payment email a day, and none
+ * of these while the reminders are switched off. The guard refuses it when another such email was claimed or asked for, or the switch was used, meanwhile; 8.2's own rows are
+ * left out of it, since the player's copy and the payer's are claimed one after the other. A hold or a pause does not stop 8.2. A Custom plan's 8.2 always goes.
  */
 export async function overdueMailGuard(database: D1Database, plan: PlanRow, nowMs: number): Promise<MailGuard | null> {
   if (!plainSplit(plan)) return ALWAYS;
+  if (plan.second_reminders_off_at) return null;
   const id = plan.submission_id, latest = latestMessage(id), others = latestMessage(id, { overdueEmail: false }), zone = playerZone(plan);
   const read = await database.prepare(`SELECT ${latest.sql} AS latest, ${others.sql} AS others`)
     .bind(...latest.binds, ...others.binds).first<{ latest: string | null; others: string | null }>();
   if (read?.latest && todayIn(zone, Date.parse(read.latest)) === todayIn(zone, nowMs)) return null;
-  return { sql: `${others.sql} IS ?`, binds: [...others.binds, read?.others ?? null] };
+  return {
+    sql: `${others.sql} IS ? AND NOT EXISTS (SELECT 1 FROM payment_plan_extras WHERE submission_id = ? AND second_reminders_off_at IS NOT NULL)`,
+    binds: [...others.binds, read?.others ?? null, id],
+  };
 }
 
 /**

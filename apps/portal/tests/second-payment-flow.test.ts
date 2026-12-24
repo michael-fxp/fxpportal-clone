@@ -523,3 +523,31 @@ test("a reminder delivered after midnight is that day's message: a new date the 
     assert.equal((await run("2026-11-23T10:00:00Z")).length, 1);
   } finally { await s.proxy.dispose(); }
 });
+
+test("reminders switched off stop a deferred email 8.2 too; the team's flag stays", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    await s.daily("2026-11-19", "2026-11-24");
+    await s.uploadProof("p2", "2026-11-25T08:00:00Z");
+    await s.daily("2026-11-25", "2026-11-26");
+    s.setDay("2026-11-27");
+    assert.equal((await s.act({ action: "reject_proof", paymentId: "p2", reason: "The image cannot be read." })).status, 200);
+    s.setDay("2026-11-28");
+    assert.equal((await s.act({ action: "second_reminders", on: false })).status, 200);
+    await s.daily("2026-11-28", "2026-12-01");
+    assert.deepEqual(s.sent.filter(mail => OVERDUE_SUBJECT.test(mail.subject)).map(mail => mail.to), []);
+    assert.ok(await s.database.prepare("SELECT 1 FROM admin_flags WHERE submission_id = ? AND kind = 'second_payment_overdue'").bind(SUB).first());
+  } finally { await s.proxy.dispose(); }
+});
+
+test("reminders switched off between the job's read and the claim of email 8.2 stop it", async () => {
+  const s = await world({ newPlan: true, video: "player_review" });
+  try {
+    await s.approve();
+    const off = async () => { await s.act({ action: "second_reminders", on: false }); };
+    s.setDay("2026-11-26");
+    await quietly(() => runPaymentJobs({ ...s.flow, database: atClaim(s.database, 1, off, "mail:8.2:") }));
+    assert.deepEqual(s.sent.filter(mail => OVERDUE_SUBJECT.test(mail.subject)).map(mail => mail.to), []);
+  } finally { await s.proxy.dispose(); }
+});

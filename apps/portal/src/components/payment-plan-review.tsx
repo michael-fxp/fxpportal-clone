@@ -345,7 +345,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
         <FactGrid columns={2} aria-label={review.second.title} fields={[
           { label: "Amount", value: review.second.amount, figure: true },
           { label: "Due", value: `${review.second.dueOn ? longDate(review.second.dueOn) : review.second.followsVideo ? "7 days after the video is approved" : "28 days after the first funds"}${review.second.recorded ? " · recorded" : ""}` },
-          ...(review.second.split && !review.second.recorded ? [{ label: "Reminders", value: review.second.remindersOff ? "Off for this player" : "On" }] : []),
+          ...(review.second.split && !review.second.recorded ? [{ label: "Reminders", value: review.second.remindersOff ? "Off for this player, overdue email too" : "On" }] : []),
         ]} />
         {/* Issue #186: overdue from the day after the due date until recorded in full (the 4-day flag below is separate). Opportunity requests lock while this is true (#264). */}
         {review.secondOverdue && <Alert tone="error" title="Second payment overdue">The due date has passed and the second payment is not recorded in full.</Alert>}
@@ -380,7 +380,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             </form>
           </Disclosure>
           <ActionStack notice={notice("reminders")}>
-            <Button type="button" variant="secondary" size="small" disabled={busy} onClick={() => void act({ action: "second_reminders", on: review.second!.remindersOff }, review.second!.remindersOff ? "Reminders are on again." : "Reminders are off for this player.", "reminders")}>{review.second.remindersOff ? "Turn reminders on" : "Turn reminders off"}</Button>
+            <Button type="button" variant="secondary" size="small" disabled={busy} onClick={() => void act({ action: "second_reminders", on: review.second!.remindersOff }, review.second!.remindersOff ? "Reminders are on again." : "Reminders and the overdue email are off for this player.", "reminders")}>{review.second.remindersOff ? "Turn reminders on" : "Turn reminders off"}</Button>
           </ActionStack>
         </>}
         {review.second.stillDue && <Alert tone="warning" title="Short transfer">{review.second.stillDue} of the second payment is still due. Reminders and flags go on until it is recorded in full.</Alert>}
