@@ -59,7 +59,8 @@ async function ownership(database: D1Database, accountId: string) {
 
 /**
  * Everything the portal holds about the signed-in player, as JSON: profile, registrations (without the closer's payment notes and decision reasons), plans, payments,
- * invoices, plan and CV/video events (kind, status and time only: no staff notes), CV answers, the Shortlist form (issue #702: answers and dates), guardian, consents, deletion
+ * invoices, plan and CV/video events (kind, status and time only: no staff notes), CV answers, the Shortlist form (issue #702: answers and dates) and its unsent draft (issue #769),
+ * guardian, consents, deletion
  * requests and a list of their files, with links to
  * the player's own file routes. Never another player's rows: every query is keyed by this account or by ids read from this account's own rows.
  */
@@ -105,6 +106,9 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   const { results: shortlistForms } = await database.prepare(`SELECT answers_json, submitted_at, grandfathered_at, updated_at FROM shortlist_forms
     WHERE account_id = ? ORDER BY updated_at`).bind(accountId)
     .all<{ answers_json: string; submitted_at: string | null; grandfathered_at: string | null; updated_at: string }>();
+  // Issue #769: the account's own unsent drafts, by the same rule.
+  const { results: shortlistDrafts } = await database.prepare("SELECT answers_json, updated_at FROM shortlist_drafts WHERE account_id = ? ORDER BY updated_at").bind(accountId)
+    .all<{ answers_json: string; updated_at: string }>();
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
@@ -129,6 +133,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     videos, events: { plan: planEvents, cv: cvEvents, video: videoEvents },
     extraClips: clips, opportunityRequests, opportunitiesShown: presentations, opportunityDeclines: declines, guarantee: guarantee ?? { status: "active" }, consents, deletionRequests: deletions, files,
     shortlistForm: shortlistForms.map(row => ({ answers: parsed(row.answers_json), submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at, updatedAt: row.updated_at })),
+    shortlistDraft: shortlistDrafts.map(row => ({ answers: parsed(row.answers_json), updatedAt: row.updated_at })),
     groupMessages: groupMessages.map(row => ({ group: row.group_name, body: row.deleted_at ? null : row.body, sentAt: row.created_at, deletedAt: row.deleted_at })),
   };
 }

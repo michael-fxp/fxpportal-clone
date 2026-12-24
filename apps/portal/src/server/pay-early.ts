@@ -3,6 +3,7 @@ import { euro, todayIn } from "@/lib/payment-plan";
 import { can } from "@/lib/permissions";
 import { actorIdOf, actsAsGuardian } from "@/lib/portal-context";
 import { holdOf } from "./airwallex-deposits";
+import type { ShortlistCardData } from "@/lib/shortlist-form";
 import type { LockReason } from "./opportunity-requests";
 import { instalmentTitle, nextAmountSql, payEarlyChosenAt, playerPlan, recordedSql, scheduleOf, secondPayment, secondZone } from "./payment-flow";
 import type { BusinessClock, FlowDeps, PlayerSession, SecondPayment } from "./payment-flow";
@@ -59,10 +60,13 @@ export async function readPayRest(database: D1Database, accountId: string, clock
   } catch { log("pay_rest_read_failed"); return null; }
 }
 
-/** The live Home's `payRest` block: left out when an overdue payment is already the one thing today, with its own "Pay now". */
-export function payRestBlock(pay: PayRest | null, oneThing: LockReason | undefined): { payRest?: PayRest } {
-  const payNow = oneThing === "payment_overdue" || oneThing === "program_paused";
-  return pay && !(payNow && pay.button) ? { payRest: pay } : {};
+/**
+ * One button per payment on Home (issues #762 and #769). An overdue payment that is the one thing today has its own "Pay now", so neither card repeats it. Once the Shortlist form is
+ * submitted, its balance card names the same payment and replaces the pay card: the video is approved by then, so the payment is asked for and no choice to pay early is needed.
+ */
+export function onePayButton(pay: PayRest | null, shortlist: ShortlistCardData | null, oneThing?: LockReason): { payRest: PayRest | null; shortlist: ShortlistCardData | null } {
+  const payNow = oneThing === "payment_overdue" || oneThing === "program_paused", payRest = payNow && pay?.button ? null : pay, balance = shortlist?.balance;
+  return { payRest: balance && (balance.kind === "second" || balance.checking) ? null : payRest, shortlist: payNow && shortlist ? { ...shortlist, noPay: true } : shortlist };
 }
 
 /**

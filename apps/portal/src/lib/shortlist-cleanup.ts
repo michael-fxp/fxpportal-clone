@@ -6,5 +6,6 @@ export function shortlistCleanupSql(list: string): string[] {
   const contacts = `SELECT ghl_contact_id FROM onboarding_submissions WHERE id IN (${list}) AND ghl_contact_id IS NOT NULL`;
   const accounts = `SELECT player_account_id FROM onboarding_submissions WHERE id IN (${list}) AND player_account_id IS NOT NULL`;
   const forms = `SELECT contact_id FROM shortlist_forms WHERE contact_id IN (${contacts}) OR account_id IN (${accounts})`;
-  return [`DELETE FROM shortlist_form_events WHERE contact_id IN (${contacts}) OR contact_id IN (${forms})`, `DELETE FROM shortlist_forms WHERE contact_id IN (${contacts}) OR account_id IN (${accounts})`];
+  return [`DELETE FROM shortlist_form_events WHERE contact_id IN (${contacts}) OR contact_id IN (${forms})`, `DELETE FROM shortlist_drafts WHERE contact_id IN (${contacts}) OR account_id IN (${accounts})`,
+    `DELETE FROM shortlist_forms WHERE contact_id IN (${contacts}) OR account_id IN (${accounts})`];
 }
