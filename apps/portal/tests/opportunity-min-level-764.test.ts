@@ -208,6 +208,30 @@ test("AC 11: a new role alerts every live player who qualifies, once, however of
   } finally { await s.proxy.dispose(); }
 });
 
+test("AC 11: Open on a role that is open already alerts nobody; reopening a closed one alerts a player who qualifies now and was never alerted, once", async () => {
+  const s = await seeded();
+  try {
+    await s.levels(null, "Mid pro");
+    await s.role("semi", "Semi pro"); // open already, and this player was never alerted
+    const alerts: number[] = [];
+    const patch = async (status: "open" | "closed", id = "semi") => {
+      const response = await quietly(() => opportunityRoute(request(`/api/opportunities/${id}`, "PATCH", { status }), { database: s.database, now: () => NOW,
+        onOpened: async opened => { alerts.push((await alertNewOpportunity(s.flow, opened)).alerts); } }, ADMIN, id));
+      return { status: response.status, body: await response.json() as unknown };
+    };
+    assert.deepEqual(await patch("open"), { status: 200, body: { ok: true } });
+    assert.deepEqual([alerts, s.sent.length], [[], 0]);
+    assert.equal((await patch("open", "missing")).status, 404);
+
+    assert.deepEqual(await patch("closed"), { status: 200, body: { ok: true } });
+    assert.deepEqual(await patch("open"), { status: 200, body: { ok: true } });
+    await patch("open");
+    await patch("closed");
+    await patch("open");
+    assert.deepEqual([alerts, s.sent.length], [[1, 0], 1], "one alert check for each real reopening, one email for each player");
+  } finally { await s.proxy.dispose(); }
+});
+
 test("the Players list has a No level filter: URL, count, Clear and the rows", async () => {
   const s = await seeded();
   try {
