@@ -175,15 +175,16 @@ test("AC 8: Match to player is refused below the minimum and with no level, with
 });
 
 test("AC 8: admins get a link to the player's level; Recruitment staff get none", () => {
-  const href = (user: typeof ADMIN | typeof RECRUITER, shortlist: boolean) => {
+  const href = (user: typeof ADMIN | typeof RECRUITER, shortlist: boolean, portalOnly = false) => {
     const { slots } = playerAdminSlots({ user, contactId: "c-1", playerName: "Test Player", today: "2026-11-25", stage: { accountId: "a1", stage: { stage: 1, at: null }, blocked: null },
       market: null, requests: { requests: [], pause: { paused: false }, mismatches: 0, locked: null, lockReason: null } as never, shortlist: shortlist ? {} as never : null,
-      checkins: null, windows: [], managed: null, level: { set: null, plan: null } });
+      checkins: null, windows: [], managed: null, level: portalOnly ? undefined : { set: null, plan: null } });
     return (slots.requests as React.ReactElement<{ levelHref?: string }>).props.levelHref;
   };
   assert.equal(href(ADMIN, true), "/players/c-1?open=shortlist#shortlist", "the Shortlist card's Level dropdown");
   assert.equal(href(ADMIN, false), "/players/c-1?edit=1", "no Shortlist card: Edit player");
   assert.equal(href(RECRUITER, true), undefined);
+  assert.equal(href(ADMIN, true, true), undefined, "a portal-only player has no level to set");
 });
 
 test("AC 11: a new role alerts every live player who qualifies, once, however often it is saved and reopened", async () => {

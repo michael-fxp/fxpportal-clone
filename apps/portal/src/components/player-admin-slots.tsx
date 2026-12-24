@@ -57,8 +57,8 @@ export function playerAdminSlots(input: {
   const readiness = full ? input.readiness ?? null : null;
   // Issue #487: a migrated existing player's flag and date, on the status card and its summary (staff pages only).
   const migrated = stage?.migratedLiveAt ? migratedLiveLine(stage.migratedLiveAt, input.zone ?? "Asia/Manila") : null;
-  // Issue #764: where an admin sets the level after a match refused for it: the Shortlist card's dropdown (#763), else Edit player.
-  const levelHref = !full ? undefined : shortlist && input.level ? shortlistNoticeHref(contactId) : `/players/${encodeURIComponent(contactId)}?edit=1`;
+  // Issue #764: where an admin sets the level after a match refused for it: the Shortlist card's dropdown (#763), else Edit player. A portal-only player has no level to set.
+  const levelHref = !full || !input.level ? undefined : shortlist ? shortlistNoticeHref(contactId) : `/players/${encodeURIComponent(contactId)}?edit=1`;
   const slots: PlayerSlots = {
     ...(stage && can(user, "players.stage") ? { stage: <PlayerStageCard contactId={contactId} stage={stage.stage} blocked={stage.blocked} migrated={migrated} /> } : {}),
     ...(market ? { market: <MarketAdminCard contactId={contactId} market={market} /> } : {}),
