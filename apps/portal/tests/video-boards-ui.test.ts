@@ -133,7 +133,7 @@ test("admin modal: the sections in order, every fact and link, CV or No CV, and 
   assert.ok(links.indexOf("Photo 1") < links.indexOf("Clip 1"), "photos, then clips, in one strip");
   assert.equal(links.split('class="ds-media-strip"').length - 1, 1, "one strip");
   assert.ok(!links.includes("Final video") && !links.includes("CapCut"), "the editor's items are in Deliverables (issue #699)");
-  assert.ok(links.includes('href="/api/videos/v-revision/media.zip" download=""') && links.includes("Download all"), "Download all in the Media heading (issue #697)");
+  assert.ok(links.includes("Download all") && !links.includes("media.zip"), "Download all in the Media heading (issue #697), a button and not a link to the ZIP (issue #759)");
   const items = section(html, "Deliverables (2/5 required)");
   assert.ok(items.includes('href="https://example.com/f.mp4" target="_blank" rel="noopener noreferrer" aria-label="Open Final video"') && items.includes('aria-label="Open CapCut"'), "a link opens in a new tab");
   assert.ok(!items.includes('type="file"') && !items.includes("Remove") && !items.includes("Replace"), "the admin's list is read only");

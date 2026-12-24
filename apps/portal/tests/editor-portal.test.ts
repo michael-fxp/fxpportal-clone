@@ -92,7 +92,7 @@ test("Media (issue #700, #697): a carousel titled with the image and video count
   const html = view(video("editing")), media = section(html, "Media (2 images · 2 videos)");
   assert.ok(media, "the heading counts the images and the videos");
   assert.ok(media.indexOf("Download all") < media.indexOf('aria-label="Previous media"') && media.indexOf('aria-label="Previous media"') < media.indexOf('aria-label="Next media"'), "Download all left of the arrows");
-  assert.ok(media.includes('href="/api/videos/v-editing/media.zip" download=""'), "Download all is the ZIP route");
+  assert.ok(!media.includes("media.zip"), "a button, not a link to the ZIP: the browser hides why a link was refused (issue #759)");
   assert.ok(media.includes('class="ds-carousel" role="group" aria-roledescription="carousel" aria-label="Photos and clips"'));
   for (const name of ["warmup-01.jpg", "matchday-02.png", "goal-angle-1.mp4"]) assert.ok(media.includes(`title="${name}">${name}</span>`), `${name} under its tile`);
   assert.ok(media.includes(">Clip 2</span>"), "a link has no file name: it is captioned by its number");
