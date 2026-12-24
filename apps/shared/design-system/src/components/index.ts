@@ -28,6 +28,7 @@ export * from "./progress-steps-popover";
 export * from "./progress-disclosure";
 export * from "./step-list";
 export * from "./action-steps";
+export * from "./answer-card";
 export * from "./wizard-layout";
 export * from "./form-section";
 export * from "./surfaces";

@@ -19,10 +19,11 @@ import { cx } from "./utils";
  * answers and effects stay. A collapsible section is always a card.
  * Issue #705: `action` is a control at the end of the header row (an "Edit" button that opens a modal for the section's less used fields); `errorCount` shows a red chip
  * ("2 errors") after the title when the section holds fields with a problem, also when the problem is in a field that is not on the page.
+ * `compact` is the card for a form read mostly on a phone: a 16px title, tighter padding, and the description under the whole header row, so `action` never narrows it.
  */
-export function FormSection({ title, description, id, className, children, card = false, number, tag, action, errorCount = 0, collapsible = false, defaultOpen = true, open, onOpenChange }: {
+export function FormSection({ title, description, id, className, children, card = false, compact = false, number, tag, action, errorCount = 0, collapsible = false, defaultOpen = true, open, onOpenChange }: {
   title: string; description?: string; id?: string; className?: string; children: ReactNode;
-  card?: boolean; number?: number; tag?: ReactNode; action?: ReactNode; errorCount?: number; collapsible?: boolean; defaultOpen?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void;
+  card?: boolean; compact?: boolean; number?: number; tag?: ReactNode; action?: ReactNode; errorCount?: number; collapsible?: boolean; defaultOpen?: boolean; open?: boolean; onOpenChange?: (open: boolean) => void;
 }) {
   const generated = "form-section-" + useId().replaceAll(":", ""), base = id ?? generated, headingId = base + "-title", panelId = base + "-panel", descriptionId = base + "-description";
   const [ownOpen, setOwnOpen] = useState(defaultOpen);
@@ -52,7 +53,7 @@ export function FormSection({ title, description, id, className, children, card 
     </div>
   );
   return (
-    <section className={cx("form-section", (card || collapsible) && "form-section--card", collapsible && "form-section--collapsible", collapsible && !shown && "form-section--closed", className)} id={id} aria-labelledby={headingId}
+    <section className={cx("form-section", (card || collapsible) && "form-section--card", compact && "form-section--compact", collapsible && "form-section--collapsible", collapsible && !shown && "form-section--closed", className)} id={id} aria-labelledby={headingId}
       data-open={collapsible ? String(shown) : undefined}>
       {heading}
       <div className="form-fields" id={collapsible ? panelId : undefined} hidden={!shown || undefined}>{children}</div>

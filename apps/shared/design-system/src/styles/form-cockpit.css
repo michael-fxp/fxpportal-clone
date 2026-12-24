@@ -118,4 +118,29 @@
   .modal--narrow-full .modal__body{flex:1 1 auto;min-height:0}
   .modal--narrow-full .modal__footer{position:sticky;bottom:0;z-index:1;margin:var(--space-4) calc(var(--space-4) * -1) 0;padding:var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:var(--surface)}
 }
+
+/* SummaryGrid without its panel, in a card of its own: 2 columns at every width. `facts`: the card's main facts, larger, with a rule between the rows. */
+.ds-summary-grid--flat,.ds-summary-grid--facts{border:0;border-radius:0;background:transparent;overflow:visible}
+:is(.ds-summary-grid--flat,.ds-summary-grid--facts)>.ds-summary-grid__list{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-2) var(--space-3);padding:0}
+:is(.ds-summary-grid--flat,.ds-summary-grid--facts) .ds-summary-grid__item dt{color:var(--muted)}
+.ds-summary-grid__item--wide{grid-column:1/-1}
+.ds-summary-grid--flat .ds-summary-grid__item dd{font-weight:400}
+.ds-summary-grid--facts>.ds-summary-grid__list{gap:var(--space-3) var(--space-4)}
+.ds-summary-grid--facts .ds-summary-grid__item:nth-child(n+3){padding-top:var(--space-2);border-top:1px solid var(--line)}
+.ds-summary-grid--facts .ds-summary-grid__item dd{font-size:16px;font-weight:600;line-height:24px}
+
+/* Checkbox tile: one bordered row, the text first, the tick at its end. */
+.fxp-checkbox.fxp-checkbox--tile{flex-direction:row-reverse;justify-content:space-between;align-items:center;min-height:44px;margin:0;padding:var(--space-2) var(--space-3);gap:var(--space-2);border:1px solid var(--line);border-radius:8px;background:var(--surface-subtle);color:var(--ink);font-size:14px}
+.fxp-checkbox--tile:hover:not(:has(>input:disabled)){border-color:var(--muted)}
+.fxp-checkbox--tile:has(>input:focus-visible){outline:2px solid var(--focus);outline-offset:2px}
+.fxp-checkbox--tile>input[type=checkbox]:focus-visible{outline:none}
+.fxp-checkbox--tile .fxp-checkbox__copy{padding-top:0}
+.fxp-checkbox--tile .fxp-checkbox__description{margin-top:0}
+
+/* Short codes in an even grid: 12 positions make 3 rows of 4 on a phone and 2 rows of 6 from 640px. */
+.ds-chip-toggles--cols-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.ds-chip-toggles--cols-4 .ds-chip-toggle{display:inline-flex;align-items:center;justify-content:center;gap:var(--space-1);width:100%;min-height:44px;padding-inline:var(--space-1)}
+.ds-chip-toggles--cols-4 .ds-chip-toggle[aria-pressed=false]{background:var(--surface-subtle)}
+.ds-chip-toggles--cols-4>.ds-tooltip-wrap{display:flex;min-width:0}
+@media(min-width:640px){.ds-chip-toggles--cols-4{grid-template-columns:repeat(6,minmax(0,1fr))}}
 /* ds-allow-hardcode:end */
