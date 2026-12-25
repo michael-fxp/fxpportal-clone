@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { ActionStack, Alert, Button, Card, Item, Modal, ReasonModal, StatusBadge } from "@fxp/design-system";
+import { ActionStack, Alert, Button, ButtonGroup, ButtonGroupLink, Card, Item, Modal, ReasonModal, StatusBadge } from "@fxp/design-system";
 import { CV_UPDATE_HELP, CV_UPDATE_LABEL, CV_UPDATE_NOTE_MAX, CV_UPDATE_SENT, CV_UPDATE_TITLE, NEW_FOOTAGE_SENT, NEW_FOOTAGE_TITLE } from "@/lib/live-self-service";
 import type { SelfService } from "@/lib/live-self-service";
 import { PLAYER_VIDEO_LABEL } from "@/lib/video";
@@ -17,12 +17,17 @@ const REQUEST_PATH = "/api/player/cv/update-request", FOOTAGE_PATH = "/api/playe
  * (the filming guide gate included). While a request or new footage is with the team the row says so instead. The page renders this only for a live player.
  * Each notice sits under its button (`ActionStack`). Built from the design system.
  */
-export function LiveSelfService({ actions }: { actions: SelfService }) {
+export function LiveSelfService({ actions, files }: { actions: SelfService; /** Issue #793: what a completed player has on file; each opens its view-only page. */ files?: { cv: boolean; video: boolean } }) {
   const router = useRouter();
   const [dialog, setDialog] = useState<"cv" | "footage" | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [sent, setSent] = useState<{ cv?: string; footage?: string }>({}), [cvError, setCvError] = useState("");
   // Issue #502 decision 4: a Paused or Completed membership shows why the actions are closed, and the way to the team (Messages stays open).
-  if (actions.readOnly) return <ReadOnlyNotice className="live-self-service" title="Keep your profile up to date" line={actions.readOnly} />;
+  if (actions.readOnly) return <ReadOnlyNotice className="live-self-service" title="Keep your profile up to date" line={actions.readOnly}>
+    {files && (files.cv || files.video) && <ButtonGroup label="Your files">
+      {files.cv && <ButtonGroupLink href="/player/home?step=cv">Your CV</ButtonGroupLink>}
+      {files.video && <ButtonGroupLink href="/player/home?step=video">Your video</ButtonGroupLink>}
+    </ButtonGroup>}
+  </ReadOnlyNotice>;
   if (!actions.cvUpdate && !actions.newFootage) return null;
   const close = () => { setDialog(null); setError(""); };
   async function request(note: string) {

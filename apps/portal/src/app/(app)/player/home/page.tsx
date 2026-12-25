@@ -24,6 +24,9 @@ import { DoubleWindowAlert } from "@/components/double-window-alert";
 import { NotificationsBell } from "@/components/notifications";
 import { canUseNotifications } from "@/server/notifications";
 import { ReadOnlyNotice } from "@/components/read-only-notice";
+import { CompletedCv } from "@/components/completed-files";
+import { CompletedVideo } from "@/components/player-video-board";
+import { readPlayerVideo } from "@/server/videos";
 import { accountCompleted, readOnlyAccount } from "@/server/migrated-access";
 import { readOnlyLine } from "@/lib/migrated-access";
 import { pageHeld, playerLiveNow } from "@/server/app-gate";
@@ -54,7 +57,17 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const player = await portalPlayer(), completed = !!player && await accountCompleted(await db(), player.id);
   const paying = completed && query.step === "onboarding" && !(await readMigratedLiveAt(await db(), player.id));
   const readOnly = query.step && player && !paying ? await readOnlyAccount(await db(), player.id) : null;
-  if (readOnly) return <ReadOnlyNotice title={query.step === "video" ? "Your highlight video" : query.step === "cv" ? "Your CV" : "Your profile"} line={readOnlyLine(readOnly)} />;
+  if (readOnly) {
+    // Issue #793: a completed player still opens their own CV and video here, at whatever step they stopped, view and download only.
+    const own = completed && (query.step === "cv" || query.step === "video") ? await ownPlayerPage() : null;
+    return (
+      <ReadOnlyNotice title={query.step === "video" ? "Your highlight video" : query.step === "cv" ? "Your CV" : "Your profile"} line={readOnlyLine(readOnly)}>
+        {own && (!own.detail ? <Alert tone="error">{own.failure || "Your files could not be loaded. Try again."}</Alert>
+          : query.step === "cv" ? <CompletedCv cv={own.detail.cv} oldLink={own.detail.player.cvUrl} />
+          : <CompletedVideo video={await readPlayerVideo(await db(), own.detail.player.id, player!.id)} oldLink={own.detail.player.videoUrl} />)}
+      </ReadOnlyNotice>
+    );
+  }
   const { detail, failure } = await ownPlayerPage();
   // The same steps as the sidebar's step list (getOwnPlayerSteps uses the same gate and statuses).
   const steps = playerWizardSteps(detail);

@@ -45,9 +45,10 @@ export async function migratedLocks(database: D1Database, accountId: string): Pr
 }
 
 /**
- * Issue #793: the account's current contact, as `accountTier` finds it: the newest registration's contact, else the login's link. `account` is an SQL expression for the account ID.
+ * Issue #793: the account's current contact, by the precedence of `ownContactId` (the contact its profile, CV and footage use): the newest registration's contact, or the login's
+ * link while that registration has none; never an older registration's. `account` is an SQL expression for the account ID.
  */
-const accountContactSql = (account: string) => `COALESCE((SELECT cs.ghl_contact_id FROM onboarding_submissions cs WHERE cs.player_account_id = ${account} AND cs.ghl_contact_id IS NOT NULL
+const accountContactSql = (account: string) => `COALESCE((SELECT cs.ghl_contact_id FROM onboarding_submissions cs WHERE cs.player_account_id = ${account}
     ORDER BY cs.submitted_at DESC, cs.rowid DESC LIMIT 1), (SELECT cl.contact_id FROM player_account_contacts cl WHERE cl.account_id = ${account}))`;
 /** Issue #793: THE rule for "a completed player", however they were onboarded: an admin marked their contact Completed. Renewing them (Active) ends it. */
 export const completedAccountSql = (account: string) => `EXISTS (SELECT 1 FROM player_contacts cc WHERE cc.contact_id = ${accountContactSql(account)} AND cc.status = 'completed')`;
@@ -55,10 +56,10 @@ export const completedAccountSql = (account: string) => `EXISTS (SELECT 1 FROM p
 export async function accountCompleted(database: D1Database, accountId: string): Promise<boolean> {
   return (await readMembership(database, accountId)) === "completed";
 }
-/** Completed for every player (issue #793); Paused only for a migrated one (issue #502 decision 4). */
+/** Completed for every player, by the one rule above (issue #793); Paused only for a migrated one (issue #502 decision 4). */
 async function readMembership(database: D1Database, accountId: string): Promise<ReadOnlyMembership | null> {
   const row = await database.prepare(`SELECT CASE WHEN ${completedAccountSql("?1")} THEN 'completed' ELSE (SELECT c.status FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
-      WHERE l.account_id = ?1 AND ${migratedContactSql("c")}) END AS status`).bind(accountId).first<{ status: string | null }>();
+      WHERE l.account_id = ?1 AND c.status = 'paused' AND ${migratedContactSql("c")}) END AS status`).bind(accountId).first<{ status: string | null }>();
   return isReadOnlyMembership(row?.status) ? row.status : null;
 }
 

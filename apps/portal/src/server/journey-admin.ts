@@ -84,10 +84,10 @@ export async function openOpportunityRows(database: D1Database): Promise<LiveOpp
   return results.map(toOpportunity);
 }
 
-/** Issue #793: the open roles added in the last 30 days, newest first, for a completed player's locked preview. Only the columns the match and its words need leave the database. */
+/** Issue #793: the open roles added in the last 30 days, newest first, for a completed player's locked preview. No row limit: the match comes after, so a limit could drop the roles that fit. Only the columns the match and its words need leave the database. */
 export async function previewRoles(database: D1Database, nowMs: number): Promise<PreviewRole[]> {
   const { results } = await database.prepare(`SELECT country, level_tier, position, passport, positions_json FROM opportunities WHERE archived_at IS NULL AND status = 'open' AND created_at >= ?
-    ORDER BY created_at DESC, id LIMIT 500`).bind(new Date(nowMs - PREVIEW_MS).toISOString())
+    ORDER BY created_at DESC, id`).bind(new Date(nowMs - PREVIEW_MS).toISOString())
     .all<Pick<OpportunityRecord, "country" | "level_tier" | "position" | "passport" | "positions_json">>();
   return results.map(row => ({ country: row.country, levelTier: row.level_tier, positions: storedPositions(row.positions_json, row.position), passport: row.passport as PassportRequirement }));
 }

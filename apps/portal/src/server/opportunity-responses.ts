@@ -233,14 +233,14 @@ type OpenResponse = { request_id: string; deadline_at: string; account_id: strin
  * - from the reminder's hours before the deadline (6 by default: `opportunity_reminder_hours` 42 of `opportunity_reply_hours` 48) until it, one reminder (claimed by `reminded_at` first,
  *   so two runs send once): an in-app notice and an email, logged;
  * - at the deadline, `opportunity_response_expired` is logged once (`expired_at`): staff see "No response" and can close it.
- * A missed reminder (the cron did not run in the window) is not sent late. Issue #793: a completed player gets none (and none is claimed, so a renewal in time still reminds them).
+ * An expired response is done (its reminder window is over), so it leaves the query. A missed reminder (the cron did not run in the window) is not sent late. Issue #793: a completed player gets none (and none is claimed, so a renewal in time still reminds them).
  */
 export async function runOpportunityJobs(deps: ResponseDeps): Promise<OpportunityJobCounts> {
   const counts: OpportunityJobCounts = { responseReminders: 0, responseExpiries: 0 };
   const database = deps.database, nowMs = nowOf(deps), at = iso(nowMs), hoursLeft = reminderHoursLeft(await readR3Settings(database));
   const { results } = await database.prepare(`SELECT x.request_id, x.deadline_at, r.account_id, a.email, a.name, ${completedAccountSql("r.account_id")} AS completed FROM opportunity_responses x JOIN opportunity_requests r ON r.id = x.request_id
     LEFT JOIN account a ON a.id = r.account_id
-    WHERE x.answer IS NULL AND x.closed_at IS NULL AND r.status = 'sent_to_club' AND (x.reminded_at IS NULL OR x.expired_at IS NULL) LIMIT 500`).all<OpenResponse>();
+    WHERE x.answer IS NULL AND x.closed_at IS NULL AND r.status = 'sent_to_club' AND x.expired_at IS NULL ORDER BY x.deadline_at LIMIT 500`).all<OpenResponse>();
   for (const row of results) {
     try {
       const deadlineMs = Date.parse(row.deadline_at);

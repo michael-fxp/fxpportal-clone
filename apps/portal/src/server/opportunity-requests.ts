@@ -116,8 +116,8 @@ type LockDeps = { database: D1Database; zone?: string; now?: () => number };
 /** Issue #793: a completed player is locked however they were onboarded, with or without a payment plan; the membership leads, any other reason follows. */
 export async function requestLock(deps: LockDeps, accountId: string): Promise<RequestLock> {
   const [lock, completed] = await Promise.all([planLock(deps, accountId), accountCompleted(deps.database, accountId)]);
-  const reasons = lock.locked ? lock.reasons : [];
-  if (!completed || reasons.some(item => item.reason === "membership_completed")) return lock;
+  const reasons = lock.locked ? lock.reasons.filter(item => completed || item.reason !== "membership_completed") : [];
+  if (!completed || reasons.some(item => item.reason === "membership_completed")) return lockOf(reasons);
   const { title, message, href } = MIGRATED_LOCKS.membership_completed;
   return lockOf([{ reason: "membership_completed", title, message, href }, ...reasons]);
 }
@@ -216,15 +216,19 @@ export type PastRequest = Pick<RequestedCard, "id" | "title" | "detail" | "match
 export type CompletedOpportunities = RolePreview & { requests: PastRequest[] };
 /**
  * Issue #793: what a completed player's Opportunities page holds in place of the live roles: the locked preview (country and level of the matching roles of the last 30 days)
- * and their own requests, read only. No live role row leaves this function.
+ * and their own requests, read only. No live role row leaves this function: a request reads as the role was when the player was shown it (`opportunity_presentations.shown`), so a
+ * later edit by staff stays out; one from before that log names the country only.
  */
 export async function completedOpportunities(database: D1Database, accountId: string, player: OpportunityPlayer, nowMs: number): Promise<CompletedOpportunities> {
-  const [roles, requests, matched] = await Promise.all([previewRoles(database, nowMs), playerRequests(database, accountId), matchedOpportunityIds(database, accountId)]);
+  const [roles, requests, matched, shown] = await Promise.all([previewRoles(database, nowMs), playerRequests(database, accountId), matchedOpportunityIds(database, accountId),
+    database.prepare("SELECT opportunity_id, shown FROM opportunity_presentations WHERE account_id = ?").bind(accountId).all<{ opportunity_id: string; shown: string }>()
+      .then(({ results }) => new Map(results.map(row => [row.opportunity_id, row.shown])))]);
   const cards = await requestedCards(database, requests, matched, nowMs);
+  const words = (card: RequestedCard) => { const [title, ...detail] = (shown.get(card.opportunityId) ?? card.title.split(" · ")[0]).split(": "); return { title, detail: detail.join(": ") }; };
   return {
     ...rolePreview(roles, player),
     // "Club responded" for a match no club has answered would be wrong, and "Waiting for your answer" asks for an answer the player can no longer give.
-    requests: cards.map(card => ({ id: card.id, title: card.title, detail: card.detail, matched: card.matched, sent: card.status === "sent_to_club",
+    requests: cards.map(card => ({ id: card.id, ...words(card), matched: card.matched, sent: card.status === "sent_to_club",
       statusLabel: card.stage === "club_responded" ? stageLabel(card.matched ? "sent_to_club" : "club_responded") : card.statusLabel })),
   };
 }
