@@ -18,6 +18,7 @@ import { changeRequestStatus, completedOpportunities, fitContext, playerRequestR
 import { alertNewOpportunity, markClubResponded, runOpportunityJobs } from "../src/server/opportunity-responses";
 import { paidHome } from "../src/server/paid-home";
 import type { FlowDeps } from "../src/server/payment-flow";
+import { runOnboardByJobs } from "../src/server/payment-flow-jobs";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { runPlayerWorkflow } from "../src/server/player-workflow";
 import { seedTestPriceList } from "./onboarding-fixtures";
@@ -203,3 +204,19 @@ test("tabs: a completed player has Opportunities live or not, and Market only on
   assert.deepEqual(tabs(false, true), ["Opportunities", "Messages", "Me"]);
   assert.deepEqual(tabs(false, false), ["Messages", "Me"]);
 });
+
+test("onboarding: a completed player who never went live gets no onboarding reminder and no overdue lock; both come back with the renewal", () => quietly(async () => {
+  const world = await winger("completed", { live: false });
+  try {
+    for (const day of ["2027-01-20T10:00:00Z", "2027-01-28T10:00:00Z"]) {
+      world.setClock(Date.parse(day));
+      assert.deepEqual(await runOnboardByJobs(world.flow), { onboardReminders: 0, onboardLocks: 0, onboardLifts: 0 });
+    }
+    assert.deepEqual([await world.notices(), world.sent], [[], []]);
+    await world.setStatus("active");
+    world.setClock(Date.parse("2027-01-20T10:00:00Z"));
+    assert.equal((await runOnboardByJobs(world.flow)).onboardReminders, 1);
+    world.setClock(Date.parse("2027-01-28T10:00:00Z"));
+    assert.equal((await runOnboardByJobs(world.flow)).onboardLocks, 1);
+  } finally { await world.proxy.dispose(); }
+}));
