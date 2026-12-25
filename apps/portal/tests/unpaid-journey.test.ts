@@ -38,7 +38,9 @@ test("opportunity matching: not archived, last 90 days (issue #362; was 60), the
   // No tier or no position: nothing.
   assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: null }), []);
   assert.deepEqual(ids({ positions: [], passport: "EU", tier: "Semi pro" }), []);
-  assert.deepEqual(ids({ positions: ["ST", "CM"], passport: "Non-EU", tier: "Mid pro" }), ["other-tier"]);
+  // Issue #764: a row's level is its minimum. A higher player sees the lower rows; a lower one sees none of them.
+  assert.deepEqual(ids({ positions: ["CM"], passport: "Non-EU", tier: "Mid pro" }), ["today", "non-eu", "a"]);
+  assert.deepEqual(ids({ positions: ["CM"], passport: "Non-EU", tier: "Low semi pro" }), []);
 });
 
 test("opportunities, issue #202: the ticked regions rank first (before the cut to 3), newest first in each group; a country with no region goes second", () => {
@@ -139,7 +141,7 @@ test("no club name and no salary rendered: an opportunity card shows only countr
   const card = opportunityCard(stored);
   assert.deepEqual(card, { id: "o1", country: "Sweden", level: "Semi pro", position: "Central Midfielder", kind: "Signing", month: "November 2026" });
   const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: {
-    videoUrl: null, countdown: windowMessage({ today: TODAY, country: null, rows: [] }),
+    welcomeVideo: null, countdown: windowMessage({ today: TODAY, country: null, rows: [] }),
     cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [card], market: { count: 1, regionsText: "Scandinavia", cards: [card] },
     likeYou: [], pathway: null, spotHeld: null, marketLine: null, daysToWindow: null, program: null,
   } }));
@@ -170,18 +172,19 @@ const opportunity = (id: string) => opportunityCard(row(id, { opportunityOn: "20
 const result = (id: string, videoUrl: string | null = null) => ({ id, label: `Player ${id}`, outcome: "Signed", country: "Sweden", level: "Semi pro", month: "October 2026", route: "North America to Scandinavia", videoUrl });
 const PATHWAY = { label: "Two Window Pathway", windows: "January 2027 and Summer 2027", steps: [{ label: "Window 1 · January 2027", level: "SEMI PRO", why: "" }, { label: "Window 2 · 6 months later", level: "LOW PRO", why: "" }] };
 const fullHome = (patch: Partial<UnpaidHome> = {}): UnpaidHome => ({
-  videoUrl: "https://player.example.test/jay", countdown: { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
+  welcomeVideo: { url: "https://player.example.test/jay", closed: false }, countdown: { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
   cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [opportunity("o1"), opportunity("o2")],
   market: { count: 23, regionsText: "Central Europe and Scandinavia", cards: [opportunity("o1"), opportunity("o2")] }, likeYou: [result("r1", "https://www.youtube-nocookie.com/embed/abc123def"), result("r2")], pathway: PATHWAY,
   spotHeld: { deadlineMs: NOW_MS + 2 * 86_400_000, expiresText: "25/11/2026", timed: false, nowMs: NOW_MS }, marketLine: "Your market: Scandinavia and Central Europe",
   daysToWindow: { days: 69, label: "Days until the January window closes" }, program: "Two Window", ...patch,
 });
-const render = (home: UnpaidHome) => renderToStaticMarkup(createElement(UnpaidHomeView, { home }));
+// Issue #761: the welcome video card holds a router (its Close button refreshes the Home).
+const render = (home: UnpaidHome) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(UnpaidHomeView, { home })));
 
 test("#234 block order, screen 01 Accepted: the spot held strip, the welcome, the message from Jay, Waiting for you inside (#362: the CV tile inside it), the market line; Secure my spot is the main button", () => {
   const html = render(fullHome());
   const at = (needle: string) => { const index = html.indexOf(needle); assert.ok(index >= 0, needle); return index; };
-  const order = [at("unpaid-home__strip"), at("unpaid-home__lead"), at("unpaid-home__video"), at("ds-lock-grid"), at("unpaid-home__cv"), at("unpaid-home__market-line"), at("ds-primary-action")];
+  const order = [at("unpaid-home__strip"), at("unpaid-home__lead"), at("home-welcome-video"), at("ds-lock-grid"), at("unpaid-home__cv"), at("unpaid-home__market-line"), at("ds-primary-action")];
   assert.ok(!html.includes("unpaid-home__lists") && !html.includes("Your CV draft"), "issue #362: no separate CV draft card and no lists card");
   assert.deepEqual([...order].sort((a, b) => a - b), order, "blocks in the screen's order");
   assert.ok(at("Spot held") < at("A message from Jay"));
@@ -269,9 +272,9 @@ test("#234 spot held: from the payment screen's offer; none once the offer has e
   const html = render(fullHome({ spotHeld: null }));
   assert.ok(!html.includes("Spot held") && !html.includes("unpaid-home__strip") && !html.includes("ds-countdown-strip"));
   assert.ok(html.indexOf("A message from Jay") >= 0 && html.includes(SECURE_LABEL));
-  // No video URL: the coming soon line under the same title.
-  const soon = render(fullHome({ videoUrl: null }));
-  assert.ok(soon.includes("A message from Jay") && soon.includes("will appear here soon"));
+  // Issue #761: no video link, no card and no placeholder.
+  const none = render(fullHome({ welcomeVideo: null }));
+  assert.ok(!none.includes("A message from Jay") && !none.includes("will appear here soon") && !none.includes("home-welcome-video"));
 });
 
 test("#272 the Preview your portal links: after Waiting for you inside and the market line, before Secure my spot; the 5 areas in order, each opening /player/home?preview=<area>", () => {

@@ -21,7 +21,7 @@ export type StandardSource = { origin: "standard"; field: "firstName" | "lastNam
 export type PrefillSource = GhlSource | StandardSource;
 /**
  * `legacy`: the old closer form, opened only to correct a sent-back registration (#455 decision 13: Parent Name and Parent Email Address only).
- * `invoice`: the player's invoice details screen; `guardian`: the guardian card in Settings (#455 PR 4). `footage` also covers the YouTube link of an approved video.
+ * `invoice`: the player's invoice details screen; `guardian`: the guardian card in Settings (#455 PR 4).
  */
 export type PrefillForm = "closer" | "cv" | "footage" | "legacy" | "invoice" | "guardian";
 export type PrefillEntry = { forms: readonly PrefillForm[]; sources: readonly PrefillSource[]; transform: string; note?: string };
@@ -98,8 +98,6 @@ export const PREFILL_SOURCES = {
   invoiceCity: { forms: ["invoice", "closer"], sources: [standard("city")], transform: "invoice.invoiceFill (after the closer's entry, one line, within 120); registration.addressLine (closer, hint only)" },
   invoicePostcode: { forms: ["invoice", "closer"], sources: [standard("postalCode")], transform: "invoice.invoiceFill (after the closer's entry, one line, within 30); registration.addressLine (closer, hint only)" },
   parentCountry: { forms: ["invoice"], sources: [application("Parent Country of Residence", "parent_country_of_residence")], transform: "invoice.invoiceFill (parent payer only, after the closer's billing country, field-lists.countryCode)" },
-  // Issue #455 PR 4: the YouTube link of an approved video (behind the Shortlist switch); never over a saved link.
-  youtubeLink: { forms: ["footage"], sources: [application("Youtube Link", "youtube_link")], transform: "shortlist.youtubePrefill (normalizeYoutubeUrl)" },
 } as const satisfies Record<string, PrefillEntry>;
 export type PrefillSlot = keyof typeof PREFILL_SOURCES;
 

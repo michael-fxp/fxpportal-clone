@@ -6,8 +6,11 @@ import { readR3Settings } from "@/lib/r3-settings";
 import { openOpportunityRows } from "./journey-admin";
 import { mailPlayer, opportunityLine } from "./opportunity-responses";
 import type { ResponseDeps } from "./opportunity-responses";
-import { lockMessage, requestLock } from "./opportunity-requests";
-import { playerZone, presentationStatement } from "./opportunity-record";
+import { fitContext, lockMessage, requestLock } from "./opportunity-requests";
+import { levelBlock } from "@/lib/levels";
+import type { LevelBlock } from "@/lib/levels";
+import { can } from "@/lib/permissions";
+import { OPPORTUNITY_CHANGED, playerZone, presentationStatement, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
 import { NOT_LIVE_LINE, accountForContact, readLiveState } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import type { Mail } from "@/lib/approval-notice";
@@ -22,6 +25,7 @@ import { requireSameOrigin } from "./security";
  *   MATCHED) then adds the channel email, so the log reads `both`.
  * - Refused: a player with no account, a profile not live, requests locked (payment, onboarding, balance, a migrated membership), an opportunity that is not open, or one the player
  *   already has a request for. A paused player can still be matched: the pause is about requests the player makes, and the team chose this one.
+ * - Issue #764: also refused below the opportunity's minimum level or with no level. Position, age and passport stay the team's judgement.
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -33,10 +37,14 @@ export const MATCH_ERRORS = {
   missing: "This opportunity is not open.",
   duplicate: "This player already has a request for this opportunity.",
   inactive: "This player's account is not active.",
+  below_level: "This player is below the minimum level for this opportunity.",
+  level_missing: "This player has no playing level yet.",
 } as const;
+/** Added for a viewer who cannot set a level (Recruitment staff); admins get a link to it instead. */
+export const ASK_ADMIN = "Ask an admin to check the level.";
 export const MATCHED_NOTICE_TITLE = "We've matched you to an opportunity";
 
-export type MatchResult = { ok: true; requestId: string; deadlineAt: string; emailed: boolean } | { ok: false; status: 400 | 404 | 409; error: string };
+export type MatchResult = { ok: true; requestId: string; deadlineAt: string; emailed: boolean } | { ok: false; status: 400 | 404 | 409; error: string; levelBlock?: LevelBlock };
 
 export async function matchOpportunity(deps: Partial<ResponseDeps> & { database: D1Database }, actor: { id: string }, contactId: string, body: unknown): Promise<MatchResult> {
   const database = deps.database, input = (body && typeof body === "object" ? body : {}) as { opportunityId?: unknown };
@@ -56,18 +64,24 @@ export async function matchOpportunity(deps: Partial<ResponseDeps> & { database:
   if (await database.prepare("SELECT 1 FROM opportunity_requests WHERE opportunity_id = ? AND account_id = ?").bind(opportunityId, accountId).first()) return { ok: false, status: 409, error: MATCH_ERRORS.duplicate };
 
   const nowMs = (deps.now ?? Date.now)(), at = iso(nowMs), settings = await readR3Settings(database);
+  const { player: { tier } } = await fitContext(database, accountId, { positions: [], passports: [] }, deps.zone || "Asia/Manila", nowMs);
+  const block = levelBlock(tier, row.levelTier);
+  if (block) return { ok: false, status: 409, error: MATCH_ERRORS[block], levelBlock: block };
   const deadlineMs = responseDeadline(nowMs, settings.opportunity_reply_hours), deadlineAt = iso(deadlineMs), requestId = (deps.newId ?? (() => crypto.randomUUID()))();
   const submission = await database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();
   try {
-    await database.batch([
-      database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) VALUES (?,?,?,'sent_to_club',?,?,?)").bind(requestId, opportunityId, accountId, at, at, actor.id),
-      database.prepare("INSERT INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) VALUES (?,?,?,?)").bind(requestId, at, actor.id, deadlineAt),
-      presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "portal", at, by: actor.id, shown: opportunityLine(row) }),
-      database.prepare("INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
-        .bind(`opportunity-matched:${requestId}`, accountId, "opportunity_request", MATCHED_NOTICE_TITLE, `${MATCHED_TAG}: ${opportunityLine(row)}. ${respondLine(settings.opportunity_reply_hours)}`, REQUESTED_HREF, at),
-      ...(submission ? [database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)")
-        .bind(crypto.randomUUID(), submission.id, at, "opportunity_matched", actor.id, JSON.stringify({ requestId, opportunityId, country: row.country, deadlineAt }))] : []),
+    const [written] = await database.batch([
+      // Issue #764: the level is judged above; the row is written only while the role still has it, and the rest only with the row.
+      database.prepare(`INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) SELECT ?,?,?,'sent_to_club',?,?,? ${STILL_AS_JUDGED}`)
+        .bind(requestId, opportunityId, accountId, at, at, actor.id, opportunityId, row.levelTier),
+      database.prepare(`INSERT INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) SELECT ?,?,?,? ${WITH_REQUEST}`).bind(requestId, at, actor.id, deadlineAt, requestId),
+      presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "portal", at, by: actor.id, shown: opportunityLine(row) }, requestId),
+      database.prepare(`INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?,?,?,?,?,?,? ${WITH_REQUEST}`)
+        .bind(`opportunity-matched:${requestId}`, accountId, "opportunity_request", MATCHED_NOTICE_TITLE, `${MATCHED_TAG}: ${opportunityLine(row)}. ${respondLine(settings.opportunity_reply_hours)}`, REQUESTED_HREF, at, requestId),
+      ...(submission ? [database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? ${WITH_REQUEST}`)
+        .bind(crypto.randomUUID(), submission.id, at, "opportunity_matched", actor.id, JSON.stringify({ requestId, opportunityId, country: row.country, deadlineAt }), requestId)] : []),
     ]);
+    if (written!.meta.changes !== 1) return { ok: false, status: 409, error: OPPORTUNITY_CHANGED };
   } catch (error) {
     if (String(error).includes("UNIQUE")) return { ok: false, status: 409, error: MATCH_ERRORS.duplicate };
     log("opportunity_match_failed");
@@ -94,6 +108,8 @@ export async function matchRoute(request: Request, deps: Partial<ResponseDeps> &
   const body = await request.json().catch(() => undefined);
   try {
     const result = await matchOpportunity(deps, user!, contactId, body);
-    return result.ok ? answer({ ok: true, requestId: result.requestId, deadlineAt: result.deadlineAt, emailed: result.emailed }) : answer({ error: result.error }, result.status);
+    if (result.ok) return answer({ ok: true, requestId: result.requestId, deadlineAt: result.deadlineAt, emailed: result.emailed });
+    const error = result.levelBlock && !can(user, "players.list") ? `${result.error} ${ASK_ADMIN}` : result.error;
+    return answer({ error, ...(result.levelBlock ? { levelBlock: result.levelBlock } : {}) }, result.status);
   } catch { return answer({ error: "The match could not be saved. Try again." }, 500); }
 }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { Window } from "happy-dom";
 import * as React from "react";
@@ -73,6 +74,15 @@ test("every screen is one shell: brand, photo, the card as the main landmark, st
     for (const text of ["Match Reels", "Edited for scouts", "Club Opportunities", "Researched openings", "Team Support", "1-on-1 guidance"]) assert.ok(html.includes(text), text);
     assert.match(html, new RegExp(`<footer class="auth-shell__footer"><a href="/privacy">Privacy Policy</a><span>© ${new Date().getFullYear()} FUTXPERFORM\\. All rights reserved\\.</span></footer>`));
   }
+});
+
+test("every page of the shell says whether it is behind a session: only /change-password is, so only it keeps the portal's own Geist (#735)", () => {
+  const dir = new URL("../src/app/(auth)/", import.meta.url);
+  const pages = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(file => file.endsWith("page.tsx")).map(file => [file, readFileSync(new URL(file, dir), "utf8")] as const).filter(([, source]) => source.includes("<PortalAuthLayout "));
+  assert.deepEqual(pages.map(([file, source]) => `${file}${/<PortalAuthLayout [^>]*\bsignedIn\b/.test(source) ? " signed in" : ""}`).sort(),
+    ["accept-invite/page.tsx", "change-password/page.tsx signed in", "launch/page.tsx", "login/page.tsx", "reset-password/link/page.tsx", "reset-password/page.tsx"]);
+  const shell = (signedIn?: boolean) => /<div class="(auth-shell [^"]*)"/.exec(renderToStaticMarkup(h(PortalAuthLayout, { page: "Set password", signedIn }, null)))?.[1];
+  assert.deepEqual([shell(), shell(true)], ["auth-shell ds-player-theme", "auth-shell ds-player-theme auth-shell--signed-in"]);
 });
 
 test("the hero loads first and costs no layout shift: AVIF then WebP at 400, 600 and 798 px, its own width and height, preloaded", () => {

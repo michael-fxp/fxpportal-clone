@@ -19,6 +19,12 @@ const FILE_ROUTE = CV_OWN_FILE;
 
 type Step = "start" | "choose";
 
+/** The statuses in which the card shows the CV form (issue #653: the CV lifecycle table). */
+export function cvFormOpen(cv: PlayerCv | null): boolean {
+  const status: CvStatus = cv?.status ?? "not_started", flow = cvFlow(cv?.portalFlow);
+  return cvCan("player", status, flow, "start_form") || cvCan("player", status, flow, "send_to_team");
+}
+
 /** A button-styled link that opens the player's own CV in the PDF modal (plan 0104); a modifier click or middle click still opens a new tab. */
 function PdfLink({ onOpen, children, variant = "secondary", className, href = FILE_ROUTE }: { onOpen: () => void; children: React.ReactNode; variant?: "primary" | "secondary"; className?: string; href?: string }) {
   return <a className={buttonClass({ variant, className })} href={href} {...pdfModalLinkProps(onOpen)}><Icon name="file-pdf" size={16} /> {children}</a>;
@@ -59,7 +65,7 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
   const decision = (body: Record<string, unknown>, setFailure?: (message: string) => void) => send("/api/player/cv/decision", { headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, pdfRef: cv?.pdfRef }) }, "Your answer could not be saved.", setFailure);
 
   // Issue #653: which buttons and which form the card shows come from the CV lifecycle table (`CV_RULES`); the words stay with the status.
-  const can = (action: CvAction) => cvCan("player", status, cvFlow(cv?.portalFlow), action), formOpen = can("start_form") || can("send_to_team");
+  const can = (action: CvAction) => cvCan("player", status, cvFlow(cv?.portalFlow), action), formOpen = cvFormOpen(cv);
   return (
     // Issue #171 (owner): one card, full width and left aligned, the work for the player. Issue #368: no CV progress here; the journey tracker shows where the CV is.
     <div className="cv-card--player">
@@ -144,8 +150,17 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
 }
 
 /** What an admin sees on the Assets tab: where the CV stands, and the way to CV Review, where the actions are. */
-/** `contactId` (issue #488): with no CV record, a link to CV Review's Attach approved CV for this player. */
-export function CvAdminSummary({ cv, contactId }: { cv: PlayerCv | null; contactId?: string }) {
+/** `contactId` (issue #488): with no CV record, a link to CV Review's Attach approved CV for this player. `removed` (issue #727): the player was anonymised, so there is nothing to do. */
+export function CvAdminSummary({ cv, contactId, removed }: { cv: PlayerCv | null; contactId?: string; removed?: boolean }) {
+  if (removed) return (
+    <section className="cv-card cv-card--flat" aria-labelledby="cv-admin-title">
+      <div className="cv-card__head">
+        <h3 id="cv-admin-title">CV workflow</h3>
+        <StatusBadge tone="neutral">Removed</StatusBadge>
+      </div>
+      <p className="cv-card__text">The CV was removed when this player was anonymised.</p>
+    </section>
+  );
   return (
     <section className="cv-card cv-card--flat" aria-labelledby="cv-admin-title">
       <div className="cv-card__head">

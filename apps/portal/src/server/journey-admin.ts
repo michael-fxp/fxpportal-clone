@@ -113,9 +113,14 @@ export async function opportunityRoute(request: Request, deps: JourneyDeps, user
       result = await deps.database.prepare("UPDATE opportunities SET archived_at = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.archived ? at : null, at, user!.id, id).run();
     } else if (body && Object.keys(body).length === 1 && "status" in body) {
       if (body.status !== "open" && body.status !== "closed") return json({ error: "Choose open or closed." }, 400);
-      result = await deps.database.prepare("UPDATE opportunities SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.status, at, user!.id, id).run();
+      // Issue #764: the first write counts a real closed-to-open change in the same batch, so Open on an open row alerts nobody.
+      const [opened, saved] = await deps.database.batch([
+        deps.database.prepare("UPDATE opportunities SET status = 'open' WHERE id = ? AND status = 'closed' AND ? = 'open'").bind(id, body.status),
+        deps.database.prepare("UPDATE opportunities SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.status, at, user!.id, id),
+      ]);
+      result = saved!;
       // Issue #267: opening a row alerts the live players it fits (once each; `alertNewOpportunity`).
-      if (body.status === "open" && result.meta.changes === 1 && deps.onOpened) await deps.onOpened(id).catch(() => log("opportunity_alert_unhandled"));
+      if (opened!.meta.changes === 1 && deps.onOpened) await deps.onOpened(id).catch(() => log("opportunity_alert_unhandled"));
     } else {
       const parsed = opportunitySchema.safeParse(body);
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);

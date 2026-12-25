@@ -9,6 +9,11 @@ export type DeliverableItem = EditKind;
 export const DELIVERABLE_ITEMS = EDIT_KINDS;
 export const REQUIRED_DELIVERABLES = DELIVERABLE_ITEMS.length;
 
+/** The items a player, or a parent acting for one, gets (issue #760): all but CapCut, the editor's working file, which only admins and the video's assigned editor see. */
+export type PlayerDeliverableItem = Exclude<DeliverableItem, "capcut">;
+export const isPlayerItem = (item: DeliverableItem): item is PlayerDeliverableItem => item !== "capcut";
+export const PLAYER_DELIVERABLE_ITEMS = DELIVERABLE_ITEMS.filter(isPlayerItem);
+
 type DeliverableSpec = {
   label: string;
   /** The short formats on the row. The limits are not printed there: they are in `limitHint` (a tooltip) and in the refusal. */
@@ -72,7 +77,7 @@ export function deliverableFileName(player: string, item: DeliverableItem, round
  * The files a YouTube upload needs (issue #701): the final video, then the YouTube Cover. A video approved before the five items has no row for its final video, so its approved link stands in.
  * Each of the two is left out when the player has none.
  */
-export function youtubeFiles(items: readonly Pick<Deliverable, "item" | "url" | "fileName">[] | undefined, finalUrl: string): Pick<Deliverable, "item" | "url" | "fileName">[] {
+export function youtubeFiles(items: readonly (Pick<Deliverable, "url" | "fileName"> & { item: PlayerDeliverableItem })[] | undefined, finalUrl: string) {
   const final = items?.find(row => row.item === "final") ?? (finalUrl ? { item: "final" as const, url: finalUrl, fileName: "" } : undefined);
   const cover = items?.find(row => row.item === "yt_cover");
   return [final, cover].flatMap(row => (row ? [row] : []));

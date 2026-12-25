@@ -1,5 +1,5 @@
 "use client";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { WORK_LOCKED_MESSAGE } from "@/lib/invoice";
 import type { ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
@@ -12,13 +12,15 @@ import { approvalStatusLabel } from "@/lib/player-approvals";
 import type { PlayerDetail as Detail } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
 import { playerDateTime } from "@/lib/dates";
-import type { PlayerTask } from "@/lib/player-tasks";
 import { nextOpenStep, stepFromQuery, stepSearch, wizardStepTitle } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
 import type { VideoStatus } from "@/lib/video";
-import { CvCard } from "./cv-card";
+import { CvCard, cvFormOpen } from "./cv-card";
+import { EarlyCvAnswers, requestCvAnswers } from "./cv-answers-form";
+import type { EarlyCvAnswersRef } from "./cv-answers-form";
 import { useCrumbTitle } from "./crumb-title";
-import { WelcomeVideo } from "./welcome-video";
+import { WelcomeVideo, WelcomeVideoCard } from "./welcome-video";
+import type { HomeWelcomeVideo } from "@/lib/player-tasks";
 import { ExtraClipsForm, PlayerVideoStep } from "./player-video-board";
 import { FOCUS_STEP_KEY, STEPS_PENDING, SidebarStepsContext, focusHeading, stepsDiffer } from "./player-sidebar-steps";
 
@@ -110,19 +112,42 @@ function VideoStep({ detail, step, onChanged, extraClips }: { detail?: Detail; s
   );
 }
 
-/** Saves one of the new flow's stored tasks (plan 0108, review item 10), then reloads the server's data. */
-function useTask(onChanged: () => void) {
-  const [busy, setBusy] = useState(false), [error, setError] = useState("");
-  async function save(task: PlayerTask, extra: Record<string, unknown> = {}) {
-    setBusy(true); setError("");
+type DetailsSave = { status: "idle" } | { status: "saving" | "saved"; at: string } | { status: "failed"; message: string };
+const SAVE_FAILED = "This step could not be saved. Try again.";
+
+/**
+ * "My details are correct" (issue #757): confirmed on screen at the press, saved behind it. The server stays the authority: its time wins once the page has it, and a failed
+ * save takes the mark back. The state lives above the steps, so it survives Continue and Back.
+ */
+function useConfirmDetails(serverAt: string | null, step: WizardStepId) {
+  const router = useRouter(), running = useRef(false);
+  const [save, setSave] = useState<DetailsSave>({ status: "idle" });
+  async function send() {
+    if (running.current) return;
+    running.current = true;
+    const at = new Date().toISOString();
+    setSave({ status: "saving", at });
     try {
-      const response = await fetch("/api/player/tasks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ task, ...extra }) });
-      if (!response.ok) setError(await failureMessage(response, "This step could not be saved. Try again."));
-      else onChanged();
-    } catch { setError("This step could not be saved. Try again."); }
-    setBusy(false);
+      // keepalive: the save still arrives when the player closes the page right after the press.
+      const response = await fetch("/api/player/tasks", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ task: "confirm_details" }) });
+      setSave(response.ok ? { status: "saved", at } : { status: "failed", message: await failureMessage(response, SAVE_FAILED) });
+    } catch { setSave({ status: "failed", message: SAVE_FAILED }); }
+    running.current = false;
   }
-  return { busy, error, save };
+  // Reloads the server's data after the save. Continue and Back drop a reload that is still running (Next.js), so ask again at each step until the page has it.
+  const stale = save.status === "saved" && !serverAt;
+  useEffect(() => { if (stale) router.refresh(); }, [stale, step, router]);
+  return {
+    at: serverAt ?? (save.status === "saving" || save.status === "saved" ? save.at : null),
+    error: !serverAt && save.status === "failed" ? save.message : "",
+    run: () => void send(),
+  };
+}
+type DetailsConfirm = Pick<ReturnType<typeof useConfirmDetails>, "error" | "run">;
+const NO_CONFIRM: DetailsConfirm = { error: "", run: () => undefined };
+
+function ConfirmFailed({ confirm }: { confirm: DetailsConfirm }) {
+  return <Alert tone="error" title="Your details were not saved">{confirm.error} <Button type="button" variant="secondary" size="small" onClick={confirm.run}>Try again</Button></Alert>;
 }
 // Issue #171: DD/MM/YYYY on player screens.
 const doneText = (iso: string) => playerDateTime(iso);
@@ -135,17 +160,17 @@ export function WelcomeStep({ detail }: { detail?: Detail }) {
 }
 
 /** Step 2 of the new flow: the player confirms the details the closer entered. A wrong detail goes to the team (contact line), not into this form. */
-export function DetailsStep({ detail, onChanged }: { detail?: Detail; onChanged: () => void }) {
-  const tasks = detail?.journey?.tasks, { busy, error, save } = useTask(onChanged);
+export function DetailsStep({ detail, confirm = NO_CONFIRM }: { detail?: Detail; confirm?: DetailsConfirm }) {
+  const tasks = detail?.journey?.tasks;
   if (!tasks) return null;
   return (
     <Card className="fxp-stack">
       <dl className="player-info">{tasks.confirm.map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value || "Not given"}</dd></div>)}</dl>
       {tasks.details ? <Alert tone="success" title="Details confirmed">Confirmed on {doneText(tasks.details)}.</Alert> : <>
         <p className="muted">Something wrong? Contact the FUTXPERFORM team using the details in your Welcome guide before you confirm.</p>
-        <PrimaryAction><Button type="button" disabled={busy} onClick={() => void save("confirm_details")}>My details are correct</Button></PrimaryAction>
+        <PrimaryAction><Button type="button" onClick={confirm.run}>My details are correct</Button></PrimaryAction>
       </>}
-      {error && <Alert tone="error">{error}</Alert>}
+      {confirm.error && <ConfirmFailed confirm={confirm} />}
     </Card>
   );
 }
@@ -173,10 +198,12 @@ export const HEADLINES: Record<WizardStepId, string> = {
  * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
  * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). Continue shows only on a done step with an open step after it (Q6).
  */
-export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, payment, extraClips }: {
-  detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void;
+export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, confirm = NO_CONFIRM, payment, extraClips, welcomeVideo = null, shortlist }: {
+  detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void; confirm?: DetailsConfirm;
   /** The new flow's step 1 (UI refresh): the payment receipt, "You're in" or the second payment, rendered by the page. */ payment?: ReactNode;
   /** Issue #230: the club feedback card (`?extra=`) whose "Upload extra clips" opened the video step. */ extraClips?: string | null;
+  /** Issue #761: set only where the step list is the player's Home; the card then shows above the step. */ welcomeVideo?: HomeWelcomeVideo | null;
+  /** Issue #769: Home's Shortlist cards, above the step. The video step has its own. */ shortlist?: ReactNode;
 }) {
   const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
   // Screens 05 and 06: the step bar, the eyebrow, the display title and the line are visible again (the journey tracker is gone from Home); the heading takes focus after a step change.
@@ -193,7 +220,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   else if (step.id === "onboarding" && payment) body = payment;
   else if (step.id === "onboarding") body = <Card className="onboarding-step__main"><OnboardingStep detail={detail} step={step} /></Card>;
   else if (step.id === "welcome") body = <WelcomeStep detail={detail} />;
-  else if (step.id === "details") body = <DetailsStep detail={detail} onChanged={onChanged} />;
+  else if (step.id === "details") body = <DetailsStep detail={detail} confirm={confirm} />;
   else if (step.id === "cv") body = <CvStep detail={detail} step={step} onChanged={onChanged} />;
   else body = <VideoStep detail={detail} step={step} onChanged={onChanged} extraClips={extraClips} />;
   return (
@@ -202,20 +229,38 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
       <WizardPanel key={step.id} title={HEADLINES[step.id]} description={DESCRIPTIONS[step.id]} wide={wide}
         eyebrow={<StepEyebrow current={steps.indexOf(step) + 1} total={steps.length} step={step.title} />}
         action={next && <Button type="button" icon="arrow-circle-right" motion="nudge" onClick={() => onSelect(next)}>Continue</Button>}>
+        {/* The save can fail after the player moved on: it says so on the step they are on. On its own step the notice is under the button. */}
+        {confirm.error && step.id !== "details" && <ConfirmFailed confirm={confirm} />}
+        <WelcomeVideoCard video={welcomeVideo} />
+        {step.id !== "video" && shortlist}
         {body}
       </WizardPanel>
     </WizardLayout>
   );
 }
 
+/**
+ * The address the wizard draws (issue #757). Next holds a history change back from `useSearchParams` until a running reload (`router.refresh`) has answered, so Continue
+ * and Back also read the browser's address here: the step shows at once. `read` is for after our own pushState.
+ */
+function useStepAddress() {
+  const committed = useSearchParams().toString();
+  const [drawn, setDrawn] = useState({ committed, search: committed });
+  // Next's own change wins as soon as it arrives.
+  if (drawn.committed !== committed) setDrawn({ committed, search: committed });
+  const read = useCallback(() => setDrawn(current => ({ ...current, search: window.location.search })), []);
+  useEffect(() => { window.addEventListener("popstate", read); return () => window.removeEventListener("popstate", read); }, [read]);
+  return { search: drawn.committed === committed ? drawn.search : committed, read };
+}
+
 /** The page's client part: keeps the step in `?step=` (the browser's back button returns to the previous step) and reloads the server's data after a CV or video action. */
-export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; payment?: ReactNode }) {
-  const params = useSearchParams(), router = useRouter();
-  const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps);
+export function PlayerWizard({ detail, failure, steps, payment, welcomeVideo, shortlist }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; payment?: ReactNode; welcomeVideo?: HomeWelcomeVideo | null; shortlist?: ReactNode }) {
+  const address = useStepAddress(), params = new URLSearchParams(address.search), router = useRouter();
+  const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps), inAddress = params.get("step");
   // No valid ?step= (none, an old ?tab= or an unknown value): write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
   useEffect(() => {
-    if (params.get("step") !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
-  }, [params, selected]);
+    if (inAddress !== selected) window.history.replaceState(null, "", stepSearch(window.location.search, selected));
+  }, [inAddress, selected]);
   // After a step change (Continue, the sidebar's step list, Back or Forward), focus goes to the new step's heading; not on first load or a refresh.
   // Opened from a step in the sidebar on another page: focus the heading once on mount. The flag is removed inside the frame, so React's second dev run schedules it again.
   const shown = useRef<WizardStepId | null>(null);
@@ -248,7 +293,25 @@ export function PlayerWizard({ detail, failure, steps, payment }: { detail?: Det
     router.refresh();
   }, [sidebarSteps, steps, failure, router]);
   function select(id: WizardStepId) {
-    if (id !== selected) window.history.pushState(null, "", stepSearch(window.location.search, id));
+    if (id === selected) return;
+    window.history.pushState(null, "", stepSearch(window.location.search, id));
+    address.read();
   }
-  return <PlayerWizardView detail={detail} failure={failure} steps={steps} selected={selected} onSelect={select} onChanged={() => router.refresh()} payment={payment} extraClips={params.get("extra")} />;
+  const tasks = detail?.journey?.tasks, confirm = useConfirmDetails(tasks?.details ?? null, selected);
+  // Only what the view draws takes the confirm before the server does; the address and the sidebar stay on the server's steps.
+  const shownDetail = tasks ? { ...detail, journey: { ...detail.journey!, tasks: { ...tasks, details: confirm.at } } } : detail;
+  const shownSteps = confirm.at ? steps.map(step => step.id === "details" && step.phase === "action" ? { ...step, phase: "done" as const, state: "done" as const } : step) : steps;
+  // The CV step's answers are asked for while the player is still on Check your details, so the form is there when they press Continue. Not after the CV step
+  // has been open: its autosave can still be running, and answers read before it lands are old. Then the form asks for them itself when it opens.
+  const cvAnswers = useRef<EarlyCvAnswersRef["current"]>(null), cvOpened = useRef(false);
+  const cvNext = selected === "details" && steps.some(step => step.id === "cv" && step.phase === "action") && cvFormOpen(detail?.cv ?? null);
+  useEffect(() => {
+    if (selected === "cv") cvOpened.current = true;
+    else if (cvNext && !cvOpened.current) cvAnswers.current = requestCvAnswers();
+  }, [cvNext, selected]);
+  return (
+    <EarlyCvAnswers.Provider value={cvAnswers}>
+      <PlayerWizardView detail={shownDetail} failure={failure} steps={shownSteps} selected={selected} onSelect={select} onChanged={() => router.refresh()} confirm={confirm} payment={payment} extraClips={params.get("extra")} welcomeVideo={welcomeVideo} shortlist={shortlist} />
+    </EarlyCvAnswers.Provider>
+  );
 }

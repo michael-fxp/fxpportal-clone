@@ -30,10 +30,11 @@ export const AUTH_FEATURES: readonly AuthFeature[] = [
 /**
  * The portal's signed-out screen: sign in, password reset, set password, the invitation and /launch. Issue #310: always in the player theme, for staff and players alike (a route can't tell them
  * apart before sign-in); staff get their own theme back after sign-in. `page` is the name of the page for screen readers; the card's own title is the page's heading.
+ * `signedIn`: the page needs a session (only /change-password).
  */
-export function PortalAuthLayout({ page, children }: { page: string; children: ReactNode }) {
+export function PortalAuthLayout({ page, signedIn, children }: { page: string; signedIn?: boolean; children: ReactNode }) {
   return (
-    <AuthLayout brand="FUTXPERFORM" brandHref="/login" media={AUTH_HERO} statement={AUTH_STATEMENT} features={AUTH_FEATURES} label={page}
+    <AuthLayout brand="FUTXPERFORM" brandHref="/login" media={AUTH_HERO} statement={AUTH_STATEMENT} features={AUTH_FEATURES} label={page} signedIn={signedIn}
       // Issue #279: the Privacy Policy, readable before signing in.
       footer={<><a href="/privacy">Privacy Policy</a><span>© {new Date().getFullYear()} FUTXPERFORM. All rights reserved.</span></>}>
       {children}

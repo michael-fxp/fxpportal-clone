@@ -18,6 +18,7 @@ export const RECORD_COPY = {
   matchButton: "Match to player",
   matchDone: "Matched. The player was told in the portal and by email.",
   matchDonePortal: "Matched. The player was told in the portal. The email was not sent.",
+  levelLink: "Check the player's level",
   logTitle: "Shown to the player",
   logHelp: "Every opportunity put in front of this player, matched or open, with the opportunity as it was shown, the first time, how they were told and who by, and when it was matched. This record is kept permanently.",
   matchedOn: "Matched",
@@ -28,15 +29,19 @@ export const RECORD_COPY = {
  * Issue #593 (R3.1 spec 7.1 and 7.2): on the player's page (`opportunities.manage`): the guarantee status, Match to player, the declines of matched opportunities (the team's decision
  * on a reason when the viewer has `flags.manage`) and the permanent presentation log. Dates are in the business zone.
  */
-export function OpportunityRecordCard({ contactId, record, canDecide, zone }: { contactId: string; record: AdminOpportunityRecord; canDecide: boolean; zone?: string }) {
+export function OpportunityRecordCard({ contactId, record, canDecide, zone, levelHref }: { contactId: string; record: AdminOpportunityRecord; canDecide: boolean; zone?: string;
+  /** Issue #764: where an admin sets this player's level, linked under a match refused for the level. Missing for other staff. */ levelHref?: string }) {
   const router = useRouter();
-  const [opportunityId, setOpportunityId] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const [opportunityId, setOpportunityId] = useState(""), [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "error" | "success"; text: string; level?: boolean } | null>(null);
   const { guarantee } = record, ended = guaranteeEnded(guarantee.status);
   async function match() {
     setBusy(true); setNotice(null);
     try {
       const response = await fetch(`/api/players/${encodeURIComponent(contactId)}/opportunity-match`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opportunityId }) });
-      if (!response.ok) { setNotice({ tone: "error", text: await failureMessage(response, "The match could not be saved. Try again.") }); return; }
+      if (!response.ok) {
+        const level = await response.clone().json().then(body => !!(body as { levelBlock?: unknown }).levelBlock, () => false);
+        setNotice({ tone: "error", text: await failureMessage(response, "The match could not be saved. Try again."), level }); return;
+      }
       const body = await response.json().catch(() => ({})) as { emailed?: boolean };
       setNotice({ tone: "success", text: body.emailed ? RECORD_COPY.matchDone : RECORD_COPY.matchDonePortal }); setOpportunityId(""); router.refresh();
     } catch { setNotice({ tone: "error", text: "We could not reach the server. Try again." }); }
@@ -63,7 +68,7 @@ export function OpportunityRecordCard({ contactId, record, canDecide, zone }: { 
           <div className="fxp-row"><Button type="button" icon="paper-plane" loading={busy} disabled={!opportunityId || busy} onClick={() => void match()}>{RECORD_COPY.matchButton}</Button></div>
         </div>
       )}
-      {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      {notice && <Alert tone={notice.tone}>{notice.text}{notice.level && levelHref && <> <a className="link" href={levelHref}>{RECORD_COPY.levelLink}</a></>}</Alert>}
 
       <h3>{DECLINE_STAFF.title}</h3>
       {record.declines.length === 0 ? <p className="muted">{DECLINE_STAFF.empty}</p> : (

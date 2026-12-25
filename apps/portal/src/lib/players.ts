@@ -2,8 +2,8 @@
 import { findLinks, linkHost } from "@fxp/design-system/links";
 import type { PlayerIssues } from "./player-issues";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
-import { asTier } from "./levels";
-import type { LevelTier } from "./levels";
+import { NO_LEVEL, asTier } from "./levels";
+import type { LevelFilter, LevelTier } from "./levels";
 import { firstMeasure } from "./body-measures";
 import { ghlBalance } from "./ghl-balance";
 import type { GhlBalance } from "./ghl-balance";
@@ -315,8 +315,8 @@ export type AdvancedFilters = {
   countries?: string[]; partners?: string[]; preferred?: string[]; positions?: string[];
   /** With `positions`: match secondary positions too. Without it a position matches the main positions only, except on a row whose split is unknown (any position). */
   secondary?: boolean;
-  /** One level tier. A row with no level is left out. */
-  level?: LevelTier;
+  /** One level tier (a row with no level is left out), or "none" for the rows with no level (issue #764). */
+  level?: Exclude<LevelFilter, "">;
   ageMin?: number; ageMax?: number;
   /** Issue #622: inclusive ranges in cm and kg. A row with no value (and every registration) is left out while one is set, as with age. */
   heightMin?: number; heightMax?: number; weightMin?: number; weightMax?: number;
@@ -353,7 +353,7 @@ export function matchesAdvanced(player: Player, filters: AdvancedFilters): boole
   if (filters.partners?.length && !anyPartner(filters.partners, player.partners)) return false;
   if (filters.preferred?.length && !anyMatch(filters.preferred, player.preferredCountries, true)) return false;
   if (filters.positions?.length && !anyMatch(filters.positions, filters.secondary || !player.primaryPositions ? player.positions : player.primaryPositions, false)) return false;
-  if (filters.level && player.level !== filters.level) return false;
+  if (filters.level && (filters.level === NO_LEVEL ? !!player.level : player.level !== filters.level)) return false;
   if (filters.ageMin !== undefined || filters.ageMax !== undefined) {
     if (player.age === null || player.age < (filters.ageMin ?? 0) || player.age > (filters.ageMax ?? 120)) return false;
   }

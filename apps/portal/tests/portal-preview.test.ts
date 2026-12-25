@@ -27,7 +27,7 @@ Object.assign(globalThis, { React });
 
 const NOW_MS = Date.parse("2026-11-27T09:00:00Z");
 const HOME: UnpaidHome = {
-  videoUrl: null, countdown: { rule: 1, text: "35 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
+  welcomeVideo: null, countdown: { rule: 1, text: "35 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
   cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" },
   opportunities: [{ id: "o1", country: "Sweden", level: "Semi pro", position: "CM", kind: "Trial", month: "November 2026" }, { id: "o2", country: "Norway", level: "Semi pro", position: "CM", kind: "Trial", month: "November 2026" }],
   results: [{ id: "real-result", label: "Real Result Label", country: "Iceland", level: "Low pro", outcome: "Signed", month: "September 2026" }],
@@ -165,8 +165,9 @@ test("no other player's data: building the unpaid Home and the five previews rea
     assert.equal(statements.length, before, "the previews read nothing");
     const tables = new Set(statements.flatMap(sql => [...sql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)/gi)].map(match => match[1]!.toLowerCase())));
     // Issue #362: plan_pathway is the player's own plan's pathway (Your pathway card), read by the plan's id.
+    // Issue #761: welcome_video_closures is read by the signed-in account's own id (the welcome video card).
     // Issue #635: the tier reads the player's own contact copy (the GHL level, before the plan's), found by this account's link or submission.
-    const allowed = ["onboarding_submissions", "payment_plans", "player_goals", "plan_pathway", "portal_settings", "window_dates", "opportunities", "results", "country_regions", "player_contacts", "player_account_contacts"];
+    const allowed = ["onboarding_submissions", "payment_plans", "player_goals", "plan_pathway", "portal_settings", "window_dates", "opportunities", "results", "country_regions", "player_contacts", "player_account_contacts", "welcome_video_closures"];
     for (const table of tables) assert.ok(allowed.includes(table), `unexpected read: ${table}`);
     assert.ok(!tables.has("account") && !tables.has("opportunity_requests") && !tables.has("club_feedback"));
   } finally { await proxy.dispose(); }
