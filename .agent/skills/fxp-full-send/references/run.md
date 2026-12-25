@@ -43,7 +43,7 @@ A completion, a question or the 30-minute check wakes you. Handle everything tha
 
 `t3_thread_send` to a finished developer starts a new task and returns a new `taskId`. Record it; cancel only the latest.
 
-**At the 30-minute check, for each running developer,** read only, never write to its worktree:
+**At the 30-minute check, for each running developer,** read only, never write to its worktree (on Debian: [debian.md](debian.md), step 2):
 - `t3_thread_read` with `view: "activity"`;
 - `git -C <worktree> log --oneline -3` and `git --no-optional-locks -C <worktree> status --short` (names only). Never open or print secret files (`.env*`, `.dev.vars*`, `*.pem`, `*.key`);
 - the PR of its branch.
@@ -58,7 +58,7 @@ Progress is a new commit, a change in the list of changed files, new concrete wo
 
 > First: `git fetch origin main && git switch --no-track -c <branch> origin/main`. Push only with `git push origin HEAD:refs/heads/<branch>`. Never force-push. Do not set the version or a final migration number: the coordinator does that at landing. Stay inside the issue: report other faults, do not fix them. Prove each criterion with `verify`. Then run `pnpm run check`, push and open the PR. If you need a decision, end your turn with 4 options and 1 recommended.
 
-Start it with `delegate_task`: `mode: "async"`, `isolation: "worktree"`, model `claude-opus-5-6`, effort `high`. Before the first one, `orchestrator_capabilities` gives the provider and option names.
+Start it with `delegate_task`: `mode: "async"`, `isolation: "worktree"`, model `claude-opus-5-6`, effort `high`. Before the first one, `orchestrator_capabilities` gives the provider and option names. On Debian: [debian.md](debian.md).
 
 **Model failure** (quota, not available, crash; not a wrong result): retry once. Then a `gpt-6.2-sol` developer, `reasoningEffort: high`, continues the same branch. Tell the gate the model that wrote most of the change; the risk reviewer must be of a family that wrote none of it.
 
