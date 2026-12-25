@@ -205,3 +205,20 @@ test("video card, not anonymised: the name Deleted player, a missing file, an op
     await keeps(database, `registered again, ${matched ? "matched to the contact" : "known by email"}`);
   });
 });
+
+// A footage submission in flight during the anonymise can add its card afterwards, with GHL's CV link copied on it. The board must not offer that link either.
+for (const status of ["approved", "for_review", null] as const) test(`video card added after the anonymise, ${status ?? "a CV in GHL only"}: the copied GHL link is not offered`, async () => {
+  await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await link(database, "old"); if (status) await seedCv(portal, status); await anonymise(portal); await addVideo(database);
+    assert.equal(await cardCv(database), "");
+  });
+});
+
+test("video card of a player who was not anonymised, with no approved CV in the portal: GHL's link stays", async () => {
+  await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await link(database, "old"); await addVideo(database);
+    assert.equal(await cardCv(database), LINK);
+  });
+});
