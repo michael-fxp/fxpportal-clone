@@ -75,6 +75,13 @@ test("the Pathway tag follows the letter version live: Committed Two Window or a
   assert.equal(pathwayTag("full"), "Letter: Full");
 });
 
+test("window 1 offers four labelled windows with the dates line under them (#788)", () => {
+  const html = renderToStaticMarkup(createElement(PathwaySetupSection, { setup: emptySetup(), errors: {}, onChange: () => undefined, today: "2026-12-26" }));
+  const field = html.slice(html.indexOf("Window 1 (required)"), html.indexOf("Window 1 level"));
+  assert.deepEqual([...field.matchAll(/(?:Early|Mid) \d{4} \([^)]+\)/g)].map(match => match[0]), ["Early 2027 (Jan to Mar)", "Mid 2027 (Jun to Sep)", "Early 2028 (Jan to Mar)", "Mid 2028 (Jun to Sep)"]);
+  assert.match(field, /class="field-help">Exact dates depend on the country\.<\/p>/);
+});
+
 test("layout: segmented trays fill the row, tiles and checkbox tiles, label-row counters in the letter modal, horizontal stepper and split Consent footer", () => {
   const html = form();
   // Segmented pill trays that fill the row: Payment option, Onboard by, EU home, Verbal commitment, Window 1, Window 1 level, Window 2 timing, Window 2 level (Program joins when the account has a price list).

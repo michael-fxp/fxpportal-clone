@@ -68,7 +68,7 @@ export function parseAudience(value: unknown): Audience | null {
   return null;
 }
 export const audienceValue = (audience: Audience) => audience.kind === "window" ? audience.window : audience.kind === "stage" ? String(audience.stage) : null;
-/** "All live players", "Players for January 2027", "Players at stage 2: Actively being presented". */
+/** "All live players", "Players for Early 2027 (Jan to Mar)", "Players at stage 2: Actively being presented". */
 export function audienceLabel(kind: string, value: string | null): string {
   if (kind === "window" && value) return `Players for ${windowLabel(value)}`;
   const stage = Number(value);

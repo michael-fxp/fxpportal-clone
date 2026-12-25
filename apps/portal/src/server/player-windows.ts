@@ -2,7 +2,7 @@ import { actorIdOf } from "@/lib/portal-context";
 import { GATE_SQL, playerGate } from "@/lib/payment-plan";
 import {
   DATES_SAVE_FAILED, NOT_ELIGIBLE_ERROR, WINDOW_OPTION_ERROR, WINDOW_REFUSED, WINDOW_SEND_FAILED, adminWindowBlock, datesInput, isDoubleWindow, plannedWindow2, programOf, utcDay,
-  windowAlert, windowOptionOk,
+  windowAlert,
 } from "@/lib/player-windows";
 import type { AdminWindowBlock, WindowAlert, WindowRow } from "@/lib/player-windows";
 import { workflowDenied } from "./player-workflow";
@@ -47,7 +47,7 @@ const gated = (row: Joined) => !!playerGate({ flowVersion: row.flow_version, sta
 export async function playerWindowAlert(database: D1Database, accountId: string, nowMs: number): Promise<WindowAlert | null> {
   const row = await newestRegistration(database, accountId);
   if (!row || !eligible(row) || gated(row)) return null;
-  return windowAlert(row.id, windowRow(row), planned(row), utcDay(nowMs));
+  return windowAlert(row.id, windowRow(row), planned(row), utcDay(nowMs), row.window1);
 }
 
 /** Home: the alert, or null on a failed read (logged; Home still renders). */
@@ -60,15 +60,15 @@ export type WindowDeps = { database: D1Database; now?: () => number };
 
 /**
  * The player's answer: `{ submissionId, window }`. The registration is the session's newest; `submissionId` (rendered into the form) must be it, the alert must be asking or
- * answered (days remain) and the window one of today's options. One conditional UPDATE re-checks all of it; 0 rows changed is 400.
+ * answered (days remain) and the window one of the options it shows. One conditional UPDATE re-checks all of it; 0 rows changed is 400.
  */
 export async function answerWindow(deps: WindowDeps, user: Viewer, body: unknown): Promise<{ ok: true; window: string } | { ok: false; status: 400; error: string }> {
   const { submissionId, window } = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { submissionId?: unknown; window?: unknown };
   const nowMs = (deps.now ?? Date.now)(), today = utcDay(nowMs), at = new Date(nowMs).toISOString(), database = deps.database;
   if (typeof submissionId !== "string" || !submissionId) return { ok: false, status: 400, error: WINDOW_REFUSED };
-  if (!windowOptionOk(window, today)) return { ok: false, status: 400, error: WINDOW_OPTION_ERROR };
   const alert = await playerWindowAlert(database, user.id, nowMs);
   if (!alert || alert.submissionId !== submissionId || alert.state === "closed") return { ok: false, status: 400, error: WINDOW_REFUSED };
+  if (typeof window !== "string" || !alert.options.some(option => option.value === window)) return { ok: false, status: 400, error: WINDOW_OPTION_ERROR };
   // ?1 registration, ?2 window, ?3 today, ?4 account, ?5 now; the event also ?6 (its id).
   const where = `w.submission_id = ?1 AND w.first_window_ends_on IS NOT NULL AND w.first_window_ends_on < ?3 AND w.program_ends_on IS NOT NULL AND w.program_ends_on > ?3
     AND ?1 = (SELECT n.id FROM onboarding_submissions n WHERE n.player_account_id = ?4 ORDER BY n.submitted_at DESC, n.rowid DESC LIMIT 1)
