@@ -1,6 +1,7 @@
 import { guardianActorLabel, isGuardianRole } from "@/lib/portal-context";
 import { cvReviewFile } from "@/lib/cv";
 import { filmingGuideByContact } from "./filming-guide";
+import { contactAnonymisedSql } from "./anonymised-contact";
 import { cvVersionSql } from "./cv";
 import { editKey, editTooLarge, footageIdOf, maxEditBytes } from "@/lib/video-files";
 import type { EditKind } from "@/lib/video-files";
@@ -73,13 +74,16 @@ const FILE_COLUMNS = "kind, url, title, timestamps, duration_seconds";
 const BOARD_FILE_COLUMNS = `${FILE_COLUMNS}, file_name, created_at`;
 const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url, title: file.title ?? "", timestamps: file.timestamps ?? "", durationSeconds: file.duration_seconds ?? null });
 
+/** Issue #749: Player Detail's rule (#727). The contact's email comes from the D1 copy: the board reads nothing from GHL. */
+const CONTACT_ANONYMISED = contactAnonymisedSql("v.ghl_contact_id", "(SELECT lower(pc.email) FROM player_contacts pc WHERE pc.contact_id = v.ghl_contact_id)");
 /**
  * The note of the last real move into the current status: why it was returned or missing. A CapCut save has the same from and to status, so it does not count.
  * An approved CV in `player_cvs` (plan 0075) wins over `cv_url`, the copy of GHL's link: that workflow writes nothing to GHL, so its CV would otherwise read "No CV". Editors never get either.
+ * Anonymise keeps the approved status but deletes the file (and blanks `cv_url`), so such a CV is not approved here and the card reads "No CV".
  */
 const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assigned_editor_id, v.assigned_at, v.clip_note, v.missing_files_note, v.revision_count, v.is_update, v.cv_url, e.name AS editor_name,
   ${LABEL_COLUMNS("v")}, d.name AS label_decided_name,
-  EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved') AS cv_approved, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
+  EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved' AND (c.file_key <> '' OR NOT ${CONTACT_ANONYMISED})) AS cv_approved, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
   ${waitingForFundsSql("v.ghl_contact_id")} AS waiting_funds,
   (SELECT MAX(s.created_at) FROM player_video_events s WHERE s.video_id = v.id AND s.to_status = 'final_review' AND s.from_status IS NOT s.to_status) AS sent_at,
   (SELECT e.email FROM video_ghl_writes w WHERE w.video_id = v.id AND w.editor_id = v.assigned_editor_id AND w.owner_done_at IS NULL AND instr(w.last_error, '${OWNER_UNMATCHED}') > 0) AS owner_unmatched_email,

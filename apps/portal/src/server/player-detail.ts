@@ -14,6 +14,7 @@ import { fieldsFor } from "@/lib/prefill-sources";
 import { editForm, editSpecs } from "@/lib/player-edit";
 import type { EditForm } from "@/lib/player-edit";
 import type { GuardianDetails } from "@/lib/guardian";
+import { contactAnonymisedSql, contactRegistrationsSql } from "./anonymised-contact";
 import { cvSummary } from "./cv";
 import { isHeld } from "./held-players";
 import type { GhlConfig } from "./ghl";
@@ -48,24 +49,6 @@ type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string;
 // `has_receipt`: the receipt is the only file a registration stores (`files_json`, written by the payment link upload); a fully paid registration can be sent for review without one.
 const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, s.submitted_by_email, s.player_account_id, c.name AS closer_name, json_array_length(COALESCE(s.files_json, '[]')) > 0 AS has_receipt";
 
-/**
- * Issue #727: the player the page describes was anonymised, and this contact with them: the account of the newest registration that has one, else the login link's. Not when
- * somebody registered on the contact after that (the page is theirs). A registration can be matched to a sibling's contact by guardian details, so the record must prove the
- * contact was the account's own; without proof the page is as for anybody else. Proof is the login link, or the anonymise's own list of the contacts it left alone (`keptContacts`,
- * issue #722). An older event has no list: then, when no other login owns the contact, a new-flow registration (setup links only the picked lead or the player's own email) or a
- * CV record the player started (their CV writes check the contact's email; one staff attached, the only move from no CV to approved, does not count).
- */
-const wasAnonymised = async (database: D1Database, contactId: string, accountId: string | undefined, registeredAt: string | undefined): Promise<boolean> =>
-  !!accountId && !!(await database.prepare(`SELECT 1 FROM deletion_requests r JOIN deletion_request_events e ON e.request_id = r.id AND e.kind = 'anonymised'
-      WHERE r.account_id = ?1 AND r.status = 'anonymised' AND r.handled_at >= ?2 AND (
-        EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = ?3 AND l.account_id = ?1)
-        OR CASE WHEN json_type(e.detail_json, '$.keptContacts') = 'array' THEN NOT EXISTS (SELECT 1 FROM json_each(e.detail_json, '$.keptContacts') k WHERE k.value = ?3)
-          ELSE NOT EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = ?3) AND (
-            EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = ?3 AND s.player_account_id = ?1 AND s.flow_version = 2)
-            OR EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?3 AND c.player_account_id = ?1
-              AND NOT EXISTS (SELECT 1 FROM player_cv_events v WHERE v.contact_id = ?3 AND v.from_status = 'not_started' AND v.to_status = 'approved'))) END)`)
-    .bind(accountId, registeredAt ?? "", contactId).first());
-
 /** Issue #727: Anonymise leaves GHL alone, so its CV Link and pre-call CV are taken out of what the page sends about an anonymised player. */
 function withoutCvLinks<T extends { player: GhlPlayerDetail; contact: GhlContact; fields: GhlField[] }>(profile: T): T {
   const { player, contact, fields } = profile, links = new Set([...matchFieldDefs(fields).cvUrl, ...fieldsFor(fields, ["intakeCv"]).intakeCv].map(field => field.id));
@@ -95,12 +78,12 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const email = found.player.email.toLowerCase();
   const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
-      WHERE s.ghl_contact_id = ? OR (s.ghl_contact_id IS NULL AND ? <> '' AND lower(s.player_email) = ?) ORDER BY s.submitted_at DESC, s.rowid DESC`)
-    .bind(contactId, email, email).all<SubmissionRow>();
+      WHERE ${contactRegistrationsSql("?1", "?2")} ORDER BY s.submitted_at DESC, s.rowid DESC`)
+    .bind(contactId, email).all<SubmissionRow>();
   // The player account behind the page: the newest registration linked to one, else the contact's login link.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id
     ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
-  const anonymised = await wasAnonymised(database, contactId, linked, submissions[0]?.submitted_at);
+  const anonymised = !!(await database.prepare(`SELECT 1 WHERE ${contactAnonymisedSql("?1", "?2")}`).bind(contactId, email).first());
   const { player, copiedAt, contact, fields } = anonymised ? withoutCvLinks(found) : found;
   const [{ detail, activityInput, partners }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions, anonymised), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
   // The player progress stepper (staff): the newest registration's status and its latest payment link's state, as the player's own view reads them.
