@@ -7,6 +7,7 @@ import { hashPassword } from "../src/server/password";
 import { getOwnPlayerDetail, getPlayerDetail, getPlayerEditState } from "../src/server/player-detail";
 import { anonymisePlayer } from "../src/server/privacy";
 import { adminShortlistForm } from "../src/server/shortlist-form";
+import { listAdminVideos } from "../src/server/videos";
 import { openPortalDb, carryOverPasswords, TEST_SECRET } from "./portal-db";
 
 /*
@@ -144,5 +145,80 @@ test("anonymised before #722 on a contact nothing proves was the player's own (a
     await account(database, "old"); await register(database, "old", BEFORE); await owner(portal);
     await anonymise(portal); await before722(database);
     asBefore(await read(database), name);
+  });
+});
+
+/*
+ * Issue #749: the "Open CV" link of the admin's video card (`cvUrl`; "" is "No CV") follows the same rule as Player Detail.
+ */
+const REVIEW_FILE = `/api/cv-review/${CONTACT}/file`;
+const addVideo = (database: D1Database) =>
+  database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, on_screen_label, clip_note, cv_url, created_at, updated_at) VALUES ('v-one', ?, 'Sam Player', 'admin_review', 'Sam', '', ?, ?, ?)").bind(CONTACT, LINK, BEFORE, BEFORE).run();
+const cardCv = async (database: D1Database) => {
+  const cards = await listAdminVideos(database);
+  assert.equal(cards.length, 1, "the card is on the board");
+  return cards[0].cvUrl;
+};
+
+for (const { linked, old } of SHAPES.filter(shape => shape.status === "approved")) test(`video card, anonymised ${old ? "before" : "since"} #722, known by ${linked}: no CV link, until a file is attached again`, async () => {
+  await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await KNOWN_BY[linked](portal); await seedCv(portal, "approved"); await addVideo(database);
+    assert.equal(await cardCv(database), REVIEW_FILE, "before the anonymise");
+    await anonymise(portal);
+    if (old) await before722(database);
+    assert.equal((await read(database)).cvRemoved, true, "Player Detail");
+    assert.equal(await cardCv(database), "", "the video card");
+    await database.prepare("UPDATE player_cvs SET file_key = ? WHERE contact_id = ?").bind(FILE, CONTACT).run();
+    assert.equal(await cardCv(database), REVIEW_FILE, "a file attached after the anonymise is a real file");
+  });
+});
+
+test("video card, not anonymised: the name Deleted player, a missing file, an open request, a contact left alone and a player who registered again keep the CV link", async () => {
+  const keeps = async (database: D1Database, message: string) => {
+    assert.equal((await read(database)).cvRemoved, undefined, `Player Detail: ${message}`);
+    assert.equal(await cardCv(database), REVIEW_FILE, message);
+  };
+  await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await register(database, "old", BEFORE); await seedCv(portal, "approved", "Deleted player", null); await addVideo(database);
+    await keeps(database, "the name alone means nothing, also with no file");
+    await database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('open', 'old', 'open', ?)").bind(BEFORE).run();
+    await keeps(database, "asked, not handled");
+  });
+  await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await account(database, "guardian", "player", "guardian@example.test"); await link(database, "guardian");
+    await register(database, "old", BEFORE); await seedCv(portal, "approved", "Sam Player", null); await addVideo(database);
+    assert.deepEqual((await anonymise(portal)).keptContacts, [CONTACT]);
+    await keeps(database, "kept contact");
+  });
+  for (const matched of [true, false]) await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await link(database, "old"); await register(database, "old", BEFORE); await seedCv(portal, "approved"); await addVideo(database); await anonymise(portal);
+    await register(database, null, AFTER);
+    // A registration not matched to the contact yet is found by the contact's email, which the next GHL sync writes back to the copy.
+    if (!matched) await database.batch([
+      database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = NULL, status = 'awaiting_payment' WHERE submitted_at = ?").bind(AFTER),
+      database.prepare("INSERT INTO player_contacts(contact_id, email, status, added_by, created_at, updated_at) VALUES (?1, 'Sam@example.test', 'active', 'test', ?2, ?2)").bind(CONTACT, AFTER),
+    ]);
+    await keeps(database, `registered again, ${matched ? "matched to the contact" : "known by email"}`);
+  });
+});
+
+// A footage submission in flight during the anonymise can add its card afterwards, with GHL's CV link copied on it. The board must not offer that link either.
+for (const status of ["approved", "for_review", null] as const) test(`video card added after the anonymise, ${status ?? "a CV in GHL only"}: the copied GHL link is not offered`, async () => {
+  await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await link(database, "old"); if (status) await seedCv(portal, status); await anonymise(portal); await addVideo(database);
+    assert.equal(await cardCv(database), "");
+  });
+});
+
+test("video card of a player who was not anonymised, with no approved CV in the portal: GHL's link stays", async () => {
+  await withPortal(async portal => {
+    const { database } = portal;
+    await account(database, "old"); await link(database, "old"); await addVideo(database);
+    assert.equal(await cardCv(database), LINK);
   });
 });
