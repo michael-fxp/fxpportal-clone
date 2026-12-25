@@ -9,7 +9,7 @@ import { bookEuro, bookMoney } from "@/lib/price-book";
 import type { FormFixedPrice, PriceRow } from "@/lib/price-book";
 import {
   COMMITMENTS, MISSING_PRICE_ERROR, WINDOW1_WHY, WINDOW2_LEVEL_ERROR, WINDOW2_TIMINGS, WINDOW2_WHY, WINDOW_LEVEL_OPTIONS, laterWindow, letterVersion, listPrices, priceMaths, stripPrices, upcomingWindows,
-  whyText, window2Above, window2WhyOptions, windowLabel,
+  WINDOW_DATES_NOTE, whyText, window2Above, window2WhyOptions, windowLabel,
 } from "@/lib/pathway";
 
 export const PATHWAY_SECTION = { title: "Pathway", description: "What the player committed to on the call: it picks the letter version and builds the window staircase." } as const;
@@ -69,7 +69,7 @@ export function PathwaySetupSection({ setup, errors, onChange, today, book = [],
       </div>
       <div className="wizard-grid">
         <FormGroup card>
-          <ChoiceGroup variant="segmented" fill label="Window 1" name="window1" required aside={<ToneChip>Step 1</ToneChip>} options={windows} value={setup.window1} error={err("window1")} onChange={chooseWindow1} />
+          <ChoiceGroup variant="segmented" fill label="Window 1" name="window1" required aside={<ToneChip>Step 1</ToneChip>} options={windows} helper={WINDOW_DATES_NOTE} value={setup.window1} error={err("window1")} onChange={chooseWindow1} />
           <ChoiceGroup variant="segmented" fill label="Window 1 level" name="window1Level" required options={WINDOW_LEVEL_OPTIONS} value={setup.window1Level} error={err("window1Level")} onChange={value => onChange({ window1Level: value })} />
           <CardNote label="Why window 1" error={err("window1Why")}>{whyText(WINDOW1_WHY, setup.window1Why) || <span className="muted">Choose the window first.</span>}</CardNote>
         </FormGroup>
