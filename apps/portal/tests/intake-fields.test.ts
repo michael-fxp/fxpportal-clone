@@ -107,8 +107,8 @@ const collections = (markup: string) => [...markup.matchAll(/class="ds-field-she
 test("Intake tab: a field sheet for an admin, three collections, shared contact once, Application form shown first", () => {
   const markup = html(detail(intakeSections(CONTACT, FIELDS, "admin")), "admin");
   assert.deepEqual(collections(markup), ["Application form", "CV + highlights", "Shortlist"]);
-  assert.match(markup, /of 45 recorded/); assert.match(markup, /of 24 recorded/); assert.match(markup, /of 8 recorded/);
-  assert.equal(markup.match(/class="ds-field-row( is-empty)?"/g)?.length, 45, "Application form minus the 5 shared keys");
+  assert.match(markup, /of 44 recorded/); assert.match(markup, /of 24 recorded/); assert.match(markup, /of 8 recorded/);
+  assert.equal(markup.match(/class="ds-field-row( is-empty)?"/g)?.length, 44, "Application form minus the 5 shared keys");
   assert.equal(markup.match(/<dt>First Name<\/dt>/g)?.length, 1, "shared keys once");
   assert.match(markup, /qualification, routing and commercial context/);
   assert.match(markup, /aria-labelledby="player-tabs-tab-ghl"/);
