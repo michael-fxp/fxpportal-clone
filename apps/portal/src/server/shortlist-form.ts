@@ -433,15 +433,15 @@ export type ShortlistFormEvent = { at: string; kind: string; actorName: string; 
 /**
  * The Player Detail Shortlist card's form part: the state, the portal answers (null: none stored), GHL's Shortlist answers for the fallback (from the D1 copy), the view the admin's
  * Edit opens (the draft, the saved answers or the prefill) and the newest events. Issue #769: `draft` says an unsubmitted draft exists and what a submit of it would refuse; its
- * values never show as the player's answers. D1 only.
+ * values never show as the player's answers. D1 only. `cvRemoved` (issue #727): an anonymised player's CV is not linked.
  */
 export type AdminShortlistForm = {
   state: ShortlistFormState; updatedAt: string | null; answers: ShortlistAnswers | null; ghl: IntakeSection[]; edit: ShortlistView; events: ShortlistFormEvent[];
   draft?: { updatedAt: string; missing: ShortlistField[] };
 };
-export async function adminShortlistForm(database: D1Database, contactId: string, accountId: string, fallback?: ProfileFallback & { cvUrl?: string }): Promise<AdminShortlistForm> {
+export async function adminShortlistForm(database: D1Database, contactId: string, accountId: string, fallback?: ProfileFallback & { cvUrl?: string }, cvRemoved = false): Promise<AdminShortlistForm> {
   const [profile, cv, video] = await Promise.all([copiedProfile(database, contactId).catch(() => undefined), readCv(database, contactId).catch(() => null), shownVideo(database, contactId)]);
-  const edit = await shortlistView(database, contactId, accountId, video, profile, cv?.status === "approved" ? cvReviewFile(contactId) : profile?.player.cvUrl ?? fallback?.cvUrl ?? "", fallback);
+  const edit = await shortlistView(database, contactId, accountId, video, profile, cvRemoved ? "" : cv?.status === "approved" ? cvReviewFile(contactId) : profile?.player.cvUrl ?? fallback?.cvUrl ?? "", fallback);
   const [stored, draft, links] = await Promise.all([readShortlistForm(database, contactId, accountId), readShortlistDraft(database, contactId, accountId), youtubeLinksFor(database, [contactId])]);
   const { results } = await database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name FROM shortlist_form_events e LEFT JOIN account a ON a.id = e.actor_user_id
     WHERE e.contact_id = ? ORDER BY e.at DESC, e.rowid DESC LIMIT 10`).bind(contactId).all<{ at: string; kind: string; detail_json: string; name: string | null }>();

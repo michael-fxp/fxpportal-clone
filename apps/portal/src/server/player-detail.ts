@@ -8,7 +8,9 @@ import { playerActivity } from "./activity-log";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus, RegistrationStatus } from "@/lib/player-approvals";
 import { intakeSections } from "@/lib/intake-fields";
-import type { GhlPlayerDetail } from "@/lib/players";
+import { matchFieldDefs } from "@/lib/players";
+import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
+import { fieldsFor } from "@/lib/prefill-sources";
 import { editForm, editSpecs } from "@/lib/player-edit";
 import type { EditForm } from "@/lib/player-edit";
 import type { GuardianDetails } from "@/lib/guardian";
@@ -47,6 +49,31 @@ type SubmissionRow = { id: string; status: ApprovalStatus; submitted_at: string;
 const SUBMISSION_COLUMNS = "s.id, s.status, s.submitted_at, s.resubmitted_from, s.submitted_by_email, s.player_account_id, c.name AS closer_name, json_array_length(COALESCE(s.files_json, '[]')) > 0 AS has_receipt";
 
 /**
+ * Issue #727: the player the page describes was anonymised, and this contact with them: the account of the newest registration that has one, else the login link's. Not when
+ * somebody registered on the contact after that (the page is theirs). A registration can be matched to a sibling's contact by guardian details, so the record must prove the
+ * contact was the account's own; without proof the page is as for anybody else. Proof is the login link, or the anonymise's own list of the contacts it left alone (`keptContacts`,
+ * issue #722). An older event has no list: then, when no other login owns the contact, a new-flow registration (setup links only the picked lead or the player's own email) or a
+ * CV record the player started (their CV writes check the contact's email; one staff attached, the only move from no CV to approved, does not count).
+ */
+const wasAnonymised = async (database: D1Database, contactId: string, accountId: string | undefined, registeredAt: string | undefined): Promise<boolean> =>
+  !!accountId && !!(await database.prepare(`SELECT 1 FROM deletion_requests r JOIN deletion_request_events e ON e.request_id = r.id AND e.kind = 'anonymised'
+      WHERE r.account_id = ?1 AND r.status = 'anonymised' AND r.handled_at >= ?2 AND (
+        EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = ?3 AND l.account_id = ?1)
+        OR CASE WHEN json_type(e.detail_json, '$.keptContacts') = 'array' THEN NOT EXISTS (SELECT 1 FROM json_each(e.detail_json, '$.keptContacts') k WHERE k.value = ?3)
+          ELSE NOT EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = ?3) AND (
+            EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = ?3 AND s.player_account_id = ?1 AND s.flow_version = 2)
+            OR EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = ?3 AND c.player_account_id = ?1
+              AND NOT EXISTS (SELECT 1 FROM player_cv_events v WHERE v.contact_id = ?3 AND v.from_status = 'not_started' AND v.to_status = 'approved'))) END)`)
+    .bind(accountId, registeredAt ?? "", contactId).first());
+
+/** Issue #727: Anonymise leaves GHL alone, so its CV Link and pre-call CV are taken out of what the page sends about an anonymised player. */
+function withoutCvLinks<T extends { player: GhlPlayerDetail; contact: GhlContact; fields: GhlField[] }>(profile: T): T {
+  const { player, contact, fields } = profile, links = new Set([...matchFieldDefs(fields).cvUrl, ...fieldsFor(fields, ["intakeCv"]).intakeCv].map(field => field.id));
+  return { ...profile, player: { ...player, cvUrl: "", ...(player.assetText ? { assetText: { ...player.assetText, cv: "" } } : {}) },
+    contact: { ...contact, customFields: contact.customFields?.filter(entry => !entry.id || !links.has(entry.id)) } };
+}
+
+/**
  * One player for the Player Detail page (plan 0068), keyed by GHL contact ID, or undefined when GHL has no such player of the required type.
  * The profile comes from the D1 copy of the GHL contact (plan 0084), with no GHL call; a player with no `player_contacts` row or no copy yet is read from GHL live
  * (two reads: the cached field list and the contact) and nothing is stored (decision 5). `copiedAt` says when the copy was taken (null: read live). D1 gives the player's status (`player.list`; no `player_contacts` row is "not in a list", plan 0083) and the registrations made in the portal for this contact: the ones linked to it
@@ -63,18 +90,19 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   if (!CONTACT_ID.test(contactId)) return undefined;
   // A contact approved while GHL was read-only was never in GHL: its profile comes from the approved registration, and it cannot be edited or synced.
   const portalOnly = isPortalOnly(contactId), withActivity = options.activity ?? true;
-  const profile = portalOnly ? await portalProfile(database, contactId) : await playerProfileCopyFirst(config, database, contactId, options.defer ?? afterResponse);
-  if (!profile) return undefined;
-  const { player, copiedAt, contact, fields } = profile;
-  const email = player.email.toLowerCase();
+  const found = portalOnly ? await portalProfile(database, contactId) : await playerProfileCopyFirst(config, database, contactId, options.defer ?? afterResponse);
+  if (!found) return undefined;
+  const email = found.player.email.toLowerCase();
   const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}
       FROM onboarding_submissions s LEFT JOIN account c ON c.id = s.submitted_by_user_id
       WHERE s.ghl_contact_id = ? OR (s.ghl_contact_id IS NULL AND ? <> '' AND lower(s.player_email) = ?) ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(contactId, email, email).all<SubmissionRow>();
-  const [{ detail, activityInput, partners }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
-  // The guardian a player saved in Settings (plan 0073), through the newest registration linked to a player account. Read only here.
+  // The player account behind the page: the newest registration linked to one, else the contact's login link.
   const linked = submissions.find(row => row.player_account_id)?.player_account_id
     ?? (await database.prepare("SELECT account_id FROM player_account_contacts WHERE contact_id = ?").bind(contactId).first<{ account_id: string }>())?.account_id;
+  const anonymised = await wasAnonymised(database, contactId, linked, submissions[0]?.submitted_at);
+  const { player, copiedAt, contact, fields } = anonymised ? withoutCvLinks(found) : found;
+  const [{ detail, activityInput, partners }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions, anonymised), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
   // The player progress stepper (staff): the newest registration's status and its latest payment link's state, as the player's own view reads them.
   const newest = submissions[0];
   const link = newest?.status === "awaiting_payment"
@@ -89,7 +117,9 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const levels = { set: levelTier(detail.player.level), plan: planTier };
   detail.player = { ...detail.player, balance: balance ?? undefined, level: playerTier(levels.set, levels.plan) ?? "" };
   if (!balance) delete detail.player.balance;
-  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"), guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
+  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"),
+    // The guardian a player saved in Settings (plan 0073). Read only here.
+    guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId),
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.
     filmingGuide: await filmingGuideForContact(database, contactId, linked) };
 }
@@ -177,8 +207,8 @@ export async function getOwnPlayerJourney(config: GhlConfig, database: D1Databas
   return { steps: wizardSteps(input), input, cvSections: answers ? cvSectionsDone(answers) : null };
 }
 
-/** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). */
-async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[]): Promise<{ detail: PlayerDetail; activityInput: ActivityInput; partners: PartnerRef[] }> {
+/** The page's data from one player's GHL fields, the player's D1 status and the given registrations (newest first). `anonymised` (issue #727) is staff only. */
+async function compose(database: D1Database, profile: GhlPlayerDetail, contactId: string, submissions: readonly SubmissionRow[], anonymised = false): Promise<{ detail: PlayerDetail; activityInput: ActivityInput; partners: PartnerRef[] }> {
   const ids = submissions.map(row => row.id), marks = ids.map(() => "?").join(",");
   const many = async <T,>(sql: string) => (ids.length ? (await database.prepare(sql).bind(...ids).all<T>()).results : []);
   const [decisions, links, payments, pauses, cv, list, uploads, withdrawals, partners] = await Promise.all([
@@ -217,6 +247,8 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
     uploads,
     withdrawals,
   };
+  // A CV file attached again after the anonymise is a real file, so it is not called removed.
+  const cvRemoved = anonymised && !cv?.hasFile;
   const detail: PlayerDetail = {
     player, submission,
     closer: current && (current.closer_name ?? current.submitted_by_email) ? { name: (current.closer_name ?? current.submitted_by_email)! } : null,
@@ -224,9 +256,9 @@ async function compose(database: D1Database, profile: GhlPlayerDetail, contactId
     pause: open ? { reason: open.reason, startedAt: open.started_at } : null,
     guardian: null,
     doneVideoUrl: await doneVideoLink(database, contactId),
-    cv,
+    cv, ...(cvRemoved ? { cvRemoved } : {}),
     activity: activityFrom(activityInput),
-    nextAction: nextActionFor({ submission, payment: label, player, cv }),
+    nextAction: nextActionFor({ submission, payment: label, player, cv, cvRemoved }),
   };
   return { detail, activityInput, partners };
 }
