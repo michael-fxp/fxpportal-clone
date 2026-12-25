@@ -1,4 +1,4 @@
-import { WINDOW_KEY } from "./pathway";
+import { WINDOW_KEY, windowLabel } from "./pathway";
 import { cvPhase, videoPhase } from "./player-wizard";
 import type { WizardInput, WizardPhase, WizardStepId } from "./player-wizard";
 
@@ -48,11 +48,11 @@ export function readinessScore(input: WizardInput): Readiness | null {
 export const showsReadiness = (query: { step?: string | null; tab?: string | null }, readiness: Readiness | null): readiness is Readiness => !!readiness && !query.step && !query.tab;
 
 /**
- * The window the live screen names ("the January window"), never hard-coded: the season of the plan's first pathway window (`YYYY-01` or `YYYY-07`), else the first season named in
- * the plan's windows text ("January 2027"), else null (the screen says "the next transfer window").
+ * The window the live screen names ("the Early 2027 (Jan to Mar) window"), never hard-coded: the plan's first pathway window (`YYYY-01` or `YYYY-07`), else (a plan made before
+ * the pathway) the first season named in its frozen windows text ("Winter 2027"), else null (the screen says "the next transfer window").
  */
 export function liveWindowName(window1: string | null | undefined, windows: string | null | undefined): string | null {
-  if (window1 && WINDOW_KEY.test(window1)) return window1.endsWith("-01") ? "January" : "Summer";
+  if (window1 && WINDOW_KEY.test(window1)) return windowLabel(window1);
   return /\b(January|Summer|Winter)\b/i.exec(windows ?? "")?.[1].replace(/^./, letter => letter.toUpperCase()) ?? null;
 }
 /** The live screen's line: what clubs see and for which window. */

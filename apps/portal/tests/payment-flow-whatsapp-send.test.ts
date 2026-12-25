@@ -14,6 +14,7 @@ import { WHATSAPP_FIELDS, WHATSAPP_TEMPLATES, whatsappFieldName, whatsappTag } f
 import type { Mail } from "../src/lib/approval-notice";
 import { openPortalDb } from "./portal-db";
 import { SEED_PAYER_PHONE, SEED_PHONE, WA_FIELDS } from "./whatsapp-ghl-fake";
+import { windowsText } from "../src/lib/pathway";
 
 /*
  * Issue #155, part A: the WhatsApp send path (one GHL field per template, the pre-send check right before a one-try tag add, the recipient check), the setup set-password
@@ -270,7 +271,7 @@ test("issue #155 item 7: the letter copy waits for the player letter and sends i
   try {
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(`seed-pay-awaiting_payment`).run();
     // A timed deadline, so the snapshot has a player wording and a parent wording that differ.
-    await database.prepare("UPDATE payment_plans SET offer_deadline_at = '2026-12-01T10:00:00.000Z', offer_zone = 'Europe/Lisbon' WHERE submission_id = ?").bind(id).run();
+    await database.prepare("UPDATE payment_plans SET offer_deadline_at = '2026-12-01T10:00:00.000Z', offer_zone = 'Europe/Lisbon', windows = ? WHERE submission_id = ?").bind(windowsText("one_window", "2027-01", ""), id).run();
     // The letter fails: the copy is not requested.
     const mailer = flow.mailer!;
     flow.mailer = async () => { throw new Error("mail down"); };
@@ -293,6 +294,7 @@ test("issue #155 item 7: the letter copy waits for the player letter and sends i
     const [body] = ghl.fieldWrites("acceptance_letter");
     const values = JSON.parse(body!) as Record<string, string>;
     assert.equal(values.price, snapshot.priceLine); assert.equal(values.offerOpenUntil, snapshot.heldUntil);
+    assert.equal(values.windows, "Early 2027 (Jan to Mar)", "issue #788: the window label");
     assert.match(values.offerOpenUntil!, /10:00 your time$/, "the player reads their own time, not a parent's wording");
     assert.notEqual(values.offerOpenUntil, snapshot.copyHeldUntil);
     // An expired offer: skipped.

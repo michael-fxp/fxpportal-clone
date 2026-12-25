@@ -241,7 +241,7 @@ test("one invoice per receipt: the first and a later instalment, in the currency
     assert.deepEqual(rows.map(row => [row.seq, row.status, row.currency, row.amount_minor]), [[1, "issued", "EUR", 125000], [2, "issued", "GBP", 106250]]);
     assert.notEqual(rows[0].payment_id, rows[1].payment_id);
     assert.deepEqual(zoho.state.invoices.map(line => line.reference), rows.map(row => row.payment_id), "one invoice per payment record, keyed by its ID");
-    assert.match(zoho.state.invoices[1].description, /second payment/);
+    assert.match(zoho.state.invoices[1].description, /^FUTXPERFORM One Window Program: Winter 2027, second payment\. Reference /, "the windows as frozen on the plan");
 
     // Q11: the second payment voided after its invoice was issued: void_pending, the funds reviewers are told.
     assert.equal((await act("funds_received_split", { action: "void_payment", paymentId: rows[1].payment_id, reason: "Mistyped amount" })).status, 200);

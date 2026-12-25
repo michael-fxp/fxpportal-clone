@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readinessScore } from "../src/lib/readiness";
+import { liveLine, liveWindowName, readinessScore } from "../src/lib/readiness";
 import type { WizardInput } from "../src/lib/player-wizard";
 import { claimLive, readinessPlan } from "../src/server/readiness";
 import { completePlayerTask, playerTasks } from "../src/server/player-tasks";
@@ -91,6 +91,13 @@ test("You are live: nothing under 100; at 100 the claim is true once (two loads 
     assert.equal(await claimLive(deps, accountId, { score: 100 }), false, "never again");
     assert.deepEqual(await live(), { profile_live_at: "2026-11-24T09:00:00.000Z", live_seen_at: "2026-11-24T09:00:00.000Z" });
   } finally { await proxy.dispose(); }
+});
+
+test("the live screen names window 1 by its label; a plan made before the pathway keeps the season of its frozen text", () => {
+  assert.equal(liveLine(liveWindowName("2027-01", "January 2027")), "Your CV and highlights are in front of clubs for the Early 2027 (Jan to Mar) window.");
+  assert.equal(liveWindowName("2027-07", null), "Mid 2027 (Jun to Sep)");
+  assert.equal(liveWindowName(null, "Winter 2027"), "Winter");
+  assert.equal(liveLine(liveWindowName(null, null)), "Your CV and highlights are in front of clubs for the next transfer window.");
 });
 
 test("the plan facts: onboard-by date, the window, and a split not fully paid", async () => {

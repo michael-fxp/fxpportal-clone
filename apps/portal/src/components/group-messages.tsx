@@ -370,7 +370,7 @@ export function NewGroupModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal open onClose={() => { if (!busy) onClose(); }} title="New group" size="lg" description="Players are added at once, see the whole history and get one notice. You can add a window or stage from Members later.">
       <form className="fxp-stack" onSubmit={event => { event.preventDefault(); if (name.trim() && !busy) void create(); }}>
-        <FormField label="Group name" help={`Up to ${GROUP_NAME_MAX} characters, for example “January 2027 intake”.`}>
+        <FormField label="Group name" help={`Up to ${GROUP_NAME_MAX} characters, for example “Early 2027 intake”.`}>
           <Input type="text" value={name} maxLength={GROUP_NAME_MAX} autoComplete="off" autoFocus onChange={event => setName(event.target.value)} />
         </FormField>
         <FormField label="Players">
