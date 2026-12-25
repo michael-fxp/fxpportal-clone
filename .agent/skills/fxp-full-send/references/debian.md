@@ -18,7 +18,7 @@ The linked Debian machine adds capacity for developers and QA. The Mac still coo
 - Start with `delegate_task`: `mode: "async"`, `isolation: "worktree"`, and in `target` the Debian `environmentId`, the `projectId` there (`t3_project_list`), model `claude-opus-5-6`, effort `high`. `orchestrator_capabilities` with that `environmentId` gives the provider names. The fallback model runs on the Mac (run.md, step 4).
 - **Brief:** the one of run.md, step 4, plus:
 
-  > You run on Debian in no-key mode (the `verify` skill starts it). Use Node 22 through mise; the shell default is older. First check by name only for `.env.keys` in your worktree and its parent folders; never open or copy a secret file. If one is in your worktree, stop. Report what you found.
+  > You run on Debian in no-key mode (the `verify` skill starts it). Use Node 22 through mise; the shell default is older. First check by name only for a `.env.keys` in your worktree, its parent folders and every checkout that `git worktree list` names (their `apps/*` too); never open or copy a secret file. If one is in your worktree, stop. Report every path you found, also when there is none.
 
 - **Full check there:** it takes about an hour. Keep the default `FXP_TEST_CONCURRENCY`: with 4 or more, a timing test fails from load alone. Count that time before you call a developer stuck.
 - **Record:** write "on Debian" after the model, and the worktree path there.
