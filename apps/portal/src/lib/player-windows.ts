@@ -57,11 +57,13 @@ export function prefillProgramEnd(activatedAt: string | null | undefined): strin
   return new Date(Date.UTC(year, month, Math.min(at.getUTCDate(), last))).toISOString().slice(0, 10);
 }
 
-/** The choices today: the next two windows that have not ended, then "Not sure yet". */
-export function windowOptions(today: string): { value: string; label: string }[] {
-  return [...openWindows(today, 2), { value: NOT_SURE, label: NOT_SURE_LABEL }];
+/**
+ * The choices today: the next two windows that have not ended, then "Not sure yet". Issue #788: a window stays open to 31 March or 30 September, but a player's first window can be
+ * done sooner; `after` (YYYY-MM) is that first window, so it is never offered as the next one.
+ */
+export function windowOptions(today: string, after = ""): { value: string; label: string }[] {
+  return [...openWindows(today, 2, after), { value: NOT_SURE, label: NOT_SURE_LABEL }];
 }
-export const windowOptionOk = (value: unknown, today: string): value is string => typeof value === "string" && windowOptions(today).some(option => option.value === value);
 /** "Mid 2027 (Jun to Sep)", "Not sure yet", or "No answer yet" without an answer. */
 export const preferredLabel = (value: string | null | undefined) => (!value ? NO_ANSWER : value === NOT_SURE ? NOT_SURE_LABEL : windowLabel(value));
 
@@ -97,16 +99,16 @@ export function plannedWindow2(pathway: { window1: string; window2Months: number
   return laterWindow(pathway.window1, pathway.window2Months) || null;
 }
 
-/** The player's alert, as the Home renders it. `selected` starts on the saved answer, else the planned window 2 when it is an option, else nothing. */
+/** The player's alert, as the Home renders it. The options start after the finished first window: the plan's window 1, or without a pathway the month it ended. `selected` starts on the saved answer, else the planned window 2 when it is an option, else nothing. */
 export type WindowAlert = {
   submissionId: string; state: Exclude<AlertState, "hidden">; days: number; daysText: string;
   preferred: string | null; preferredLabel: string; planned: string | null; plannedLabel: string | null;
   options: { value: string; label: string }[]; selected: string;
 };
-export function windowAlert(submissionId: string, row: WindowRow | null, planned: string | null, today: string): WindowAlert | null {
+export function windowAlert(submissionId: string, row: WindowRow | null, planned: string | null, today: string, window1: string | null = null): WindowAlert | null {
   const state = alertState(row, today);
-  if (state === "hidden" || !row?.programEndsOn) return null;
-  const days = windowDays(row.programEndsOn, today), options = state === "closed" ? [] : windowOptions(today);
+  if (state === "hidden" || !row?.programEndsOn || !row.firstWindowEndsOn) return null;
+  const days = windowDays(row.programEndsOn, today), options = state === "closed" ? [] : windowOptions(today, window1 ?? row.firstWindowEndsOn.slice(0, 7));
   const has = (value: string | null) => !!value && options.some(option => option.value === value);
   return {
     submissionId, state, days, daysText: daysText(days), preferred: row.preferredWindow, preferredLabel: preferredLabel(row.preferredWindow),

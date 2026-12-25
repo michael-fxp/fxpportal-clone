@@ -69,11 +69,11 @@ export function upcomingWindows(today: string, count = 4): { value: string; labe
 }
 /** Issue #141: the last day of a window (UTC date): Early ends 31 March, Mid ends 30 September. Empty for a key that is not a window. */
 export const windowEndsOn = (key: string) => (WINDOW_KEY.test(key) ? `${key.slice(0, 4)}-${windowPart(key).ends}` : "");
-/** Issue #141: the next `count` windows that have not ended on `today` (YYYY-MM-DD, UTC). A window stays open through its last day (31 March, 30 September). */
-export function openWindows(today: string, count = 2): { value: string; label: string }[] {
+/** Issue #141: the next `count` windows that have not ended on `today` (YYYY-MM-DD, UTC). A window stays open through its last day (31 March, 30 September). With `after` (YYYY-MM), only windows later than it. */
+export function openWindows(today: string, count = 2, after = ""): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = [];
   for (let year = Number(today.slice(0, 4)); out.length < count; year++) {
-    for (const part of WINDOW_MONTHS) { const key = `${year}-${part}`; if (windowEndsOn(key) >= today && out.length < count) out.push({ value: key, label: windowLabel(key) }); }
+    for (const part of WINDOW_MONTHS) { const key = `${year}-${part}`; if (windowEndsOn(key) >= today && key > after && out.length < count) out.push({ value: key, label: windowLabel(key) }); }
   }
   return out;
 }

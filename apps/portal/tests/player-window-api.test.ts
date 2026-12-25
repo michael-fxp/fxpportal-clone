@@ -102,6 +102,7 @@ test("player window API (local D1)", async t => {
       assert.equal((await post(null, { submissionId: FUNDS, window: "2027-07" })).status, 401);
       assert.equal((await post(player("funds_received"), { submissionId: FUNDS, window: "2026-07" })).status, 400, "an ended window");
       assert.equal((await post(player("funds_received"), { submissionId: FUNDS, window: "2029-07" })).status, 400, "not one of today's options");
+      assert.equal((await post(player("funds_received"), { submissionId: FUNDS, window: "2027-01" })).status, 400, "the first window that is done, although Early 2027 is open until 31 March");
       assert.equal((await post(player("funds_received"), { submissionId: "legacy-sub", window: "2027-07" })).status, 400, "another registration");
       assert.equal((await windowRow(FUNDS))!.preferred_window, null);
       const sent = await post(player("funds_received"), { submissionId: FUNDS, window: "2027-07" });

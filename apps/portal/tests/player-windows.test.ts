@@ -32,6 +32,14 @@ test("Early ends on 31 March and Mid on 30 September; the options are the next t
   assert.deepEqual(openWindows("2026-12-15", 1).map(option => option.label), ["Early 2027 (Jan to Mar)"]);
 });
 
+test("the player's finished first window is never offered as the next one, although it stays open until 31 March", () => {
+  const values = (window1: string | null, first: string, today: string) => windowAlert("sub-1", row({ firstWindowEndsOn: first, programEndsOn: "2028-06-30" }), null, today, window1)!.options.map(option => option.value);
+  assert.deepEqual(values("2027-01", "2027-01-31", "2027-02-01"), ["2027-07", "2028-01", NOT_SURE], "the plan's first window is Early 2027");
+  assert.deepEqual(values(null, "2027-01-31", "2027-02-01"), ["2027-07", "2028-01", NOT_SURE], "no pathway: the window of the end date");
+  assert.deepEqual(values("2027-07", "2027-08-31", "2027-09-01"), ["2028-01", "2028-07", NOT_SURE], "Mid 2027 is done in September");
+  assert.deepEqual(values("2026-07", "2026-12-31", "2027-02-01"), ["2027-01", "2027-07", NOT_SURE], "a later window that is still open stays an option");
+});
+
 test("days to the program end count whole UTC days and never go below 0", () => {
   assert.equal(windowDays("2027-03-17", "2027-02-01"), 44);
   assert.equal(windowDays("2027-02-02", "2027-02-01"), 1);
@@ -129,7 +137,7 @@ test("the alert asks with the planned window selected, Send last, and quiets the
   assert.match(html, /ds-urgent-text[^>]*><span class="ds-status-dot ds-status-dot--urgent"[^>]*><\/span>44 days remain<\/span> in your program\./);
   assert.match(html, new RegExp(WINDOW_QUESTION.replace("?", "\\?")));
   assert.match(html, /Planned: Mid 2027 \(Jun to Sep\)/);
-  for (const label of ["Early 2027 (Jan to Mar)", "Mid 2027 (Jun to Sep)", "Not sure yet", "Exact dates depend on the country."]) assert.ok(html.includes(label), label);
+  for (const label of ["Mid 2027 (Jun to Sep)", "Early 2028 (Jan to Mar)", "Not sure yet", "Exact dates depend on the country."]) assert.ok(html.includes(label), label);
   assert.match(html, /value="2027-07"[^>]*checked|aria-checked="true"[^>]*value="2027-07"|data-state="checked"[^>]*value="2027-07"|value="2027-07"[^>]*data-state="checked"/, "the planned window starts selected");
   // Send is the form's last control: the message area is under it (ActionStack).
   assert.match(html, /<div class="fxp-action-stack"><button[^>]*type="submit"[^>]*>.*Send<\/button><\/div><\/form>/);
