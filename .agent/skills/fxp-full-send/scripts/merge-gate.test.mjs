@@ -20,10 +20,11 @@ test("the review must be of the PR's own risky commit, and a fix must come after
   const commit = (file, text) => { mkdirSync(join(work, file, ".."), { recursive: true }); writeFileSync(join(work, file), text); git("add", "-A"); git("commit", "-qm", text); return git("rev-parse", "HEAD"); };
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", join(root, "origin.git")], { env });
   execFileSync("git", ["clone", "-q", join(root, "origin.git"), work], { env, stdio: "ignore" });
-  const onMain = commit("readme.txt", "main");
+  const onMain = commit("apps/portal/package.json", `{"version":"1.0.0"}`);
   git("push", "-q", "origin", "HEAD:refs/heads/main");
   const risky = commit("apps/portal/src/server/payment-flow.ts", "pays twice");
-  const head = commit("apps/portal/src/server/payment-flow.ts", "pays once");
+  commit("apps/portal/src/server/payment-flow.ts", "pays once");
+  const head = commit("apps/portal/package.json", `{"version":"1.0.1"}`);
   git("push", "-q", "origin", "HEAD:refs/pull/1/head");
 
   mkdirSync(bin);
