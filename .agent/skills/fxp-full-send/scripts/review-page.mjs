@@ -4,7 +4,7 @@
  *
  *   node review-page.mjs --run <name> --pr <n>=<criteria comment URL> [--pr ...] [--staging <version>] [--out <folder>]
  *
- * Reads the newest `### fxp-qa report` and every `### fxp-qa screenshots` / `### fxp-qa demo video` comment after it, downloads the images and videos and embeds them.
+ * Reads the newest `### fxp-qa report` and every `### fxp-qa screenshots` / `### fxp-qa demo video` comment after it (else captures inside the report), downloads the images and videos and embeds them.
  * Writes `~/Downloads/<run>-qa-review/index.html` and prints its path. It posts nothing. A capture that cannot be read stops it: a page with holes looks like a pass.
  */
 import { execFileSync } from "node:child_process";
@@ -21,7 +21,9 @@ export const escapeHtml = text => String(text ?? "").replace(/[&<>"']/g, char =>
 export function evidenceOf(comments) {
   const reports = comments.map((comment, at) => (hasHeading(comment.body, REPORT_HEADING) ? at : -1)).filter(at => at >= 0);
   if (!reports.length) return { report: null, evidence: [] };
-  return { report: comments[reports.at(-1)], evidence: comments.slice(reports.at(-1) + 1).filter(comment => EVIDENCE.some(heading => hasHeading(comment.body, heading))) };
+  const report = comments[reports.at(-1)], evidence = comments.slice(reports.at(-1) + 1).filter(comment => EVIDENCE.some(heading => hasHeading(comment.body, heading)));
+  // A QA that put its captures in the report itself still has them: without this the page says the change has no screen.
+  return { report, evidence: evidence.length || !/user-attachments/.test(report.body) ? evidence : [report] };
 }
 
 /** GitHub's own rendered HTML with each signed media URL replaced by embedded data. Signed URLs hold a short-lived token, so none may stay in the file. */

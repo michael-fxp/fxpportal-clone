@@ -9,6 +9,12 @@ test("takes the evidence of the newest report only", () => {
   assert.deepEqual(evidence.map(item => item.body), ["### fxp-qa screenshots\nnew", "### fxp-qa demo video"]);
   assert.deepEqual(evidenceOf([{ body: "hello" }]), { report: null, evidence: [] });
 });
+test("captures left inside the report are shown, not reported as a change with no screen", () => {
+  const report = { body: "### fxp-qa report\n![a](https://github.com/user-attachments/assets/1)" };
+  assert.deepEqual(evidenceOf([report]).evidence, [report]);
+  const shots = { body: "### fxp-qa screenshots\nnew" };
+  assert.deepEqual(evidenceOf([report, shots]).evidence, [shots]);
+});
 test("embeds each capture and leaves no signed URL behind", async () => {
   const url = "https://private-user-images.githubusercontent.com/1/2-a.png?jwt=secret&amp;x=1", loaded = [];
   const html = await embed(`<a href="${url}"><img src="${url}"></a>`, async source => { loaded.push(source); return "data:image/png;base64,AA=="; });
