@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { act } from "react";
 import { readFileSync } from "node:fs";
-import { SETUP_ADDED_SINCE_CAPTURE, completeForm, fakeServer, mount, savedBody } from "./onboard-dom";
+import { completeForm, fakeServer, mount, savedBody, setupToday } from "./onboard-dom";
 import type { Page } from "./onboard-dom";
 
 /*
@@ -236,38 +236,44 @@ const WHY1 = { first: "Clubs higher up sign players with men's minutes", game: "
 const WHY2 = { half: "Half a season of men's minutes", full: "A full season of minutes, stats and footage", higher: "You go back to market at a higher tier" };
 
 test.describe("the why lines", () => {
-  test("window 1 and the timing pick the first line that fits, and a line the closer chose stays", async () => {
+  test("window 1 picks the first line of each window, and a line the closer chose stays while it fits", async () => {
     const page = await mount();
     try {
       assert.match(pathway(page), /Choose the window first/);
+      assert.match(pathway(page), /Choose window 1 first/);
       await page.choose("window1", "2027-01");
       assert.ok(pathway(page).includes(WHY1.first), "the first window 1 line");
-      await page.choose("window2Months", "6");
-      assert.ok(pathway(page).includes(WHY2.half), "the first line that fits 6 months");
+      assert.ok(pathway(page).includes(WHY2.full), "the first window 2 line");
+      await page.choose("window1Level", "Semi pro"); await page.choose("window2Level", "Low pro");
       // The closer picks other lines in the modal.
       await page.press(page.button("Edit why lines", page.section("pathway")));
       await page.pick("window1Why", WHY1.pro + ", so clubs see you at that level.");
       await page.pick("window2Why", WHY2.higher + ", with better terms.");
       await page.press(page.button("Save changes", page.dialog()!));
       assert.ok(pathway(page).includes(WHY1.pro) && pathway(page).includes(WHY2.higher), "their picks show");
-      // Another window and another timing: the lines still fit, so they stay.
-      await page.choose("window1", "2027-07");
-      await page.choose("window2Months", "12");
+      // Another window and another higher level: the lines still fit, so they stay.
+      await page.choose("window1", "2027-07"); await page.choose("window2Level", "Mid pro");
       assert.ok(pathway(page).includes(WHY1.pro), "window 1 keeps the chosen line");
-      assert.ok(pathway(page).includes(WHY2.higher), "the line that fits both timings stays");
+      assert.ok(pathway(page).includes(WHY2.higher), "the higher tier line still fits");
     } finally { await page.unmount(); }
   });
 
-  test("a window 2 line that no longer fits the timing is replaced by the first that does", async () => {
-    const page = await mount();
-    try {
-      await page.choose("window1", "2027-01");
-      await page.choose("window2Months", "12");
-      assert.ok(pathway(page).includes(WHY2.full), "12 months starts on the full season line");
-      await page.choose("window2Months", "6");
-      assert.ok(pathway(page).includes(WHY2.half), "the full season line does not fit 6 months");
-      assert.ok(!pathway(page).includes(WHY2.full));
-    } finally { await page.unmount(); }
+  // Issue #789: "higher tier" and "move up" are said only for a level strictly above window 1.
+  test("the same level, or no level, takes the higher tier line and the move up text away", async () => {
+    for (const change of [["window2Level", "Semi pro"], ["window2Level", ""], ["window1Level", "Low pro"]] as const) {
+      const page = await mount();
+      try {
+        await page.choose("package", "two_window");
+        await page.choose("window1", "2027-01"); await page.choose("window1Level", "Semi pro"); await page.choose("window2Level", "Low pro");
+        await page.press(page.button("Edit why lines", page.section("pathway")));
+        await page.pick("window2Why", WHY2.higher + ", with better terms.");
+        await page.press(page.button("Save changes", page.dialog()!));
+        assert.ok(pathway(page).includes(WHY2.higher) && page.text(page.section("letter")).includes("to move up"), "a higher level says both");
+        await page.choose(...change); await page.settle(150);
+        assert.ok(pathway(page).includes(WHY2.full), `${change.join(" ")}: back to the first line`);
+        assert.doesNotMatch(document.body.textContent ?? "", /higher tier|move up/i, change.join(" "));
+      } finally { await page.unmount(); }
+    }
   });
 });
 
@@ -399,7 +405,7 @@ test.describe("the price strip in the offer currency", () => {
       const sent = savedBody(sending);
       assert.ok(sent, "the form posted");
       assert.deepEqual(sent.answers, golden.full.answers);
-      assert.deepEqual(sent.setup, { ...golden.full.setup, ...SETUP_ADDED_SINCE_CAPTURE }, "the setup holds euro price row ids and no strip price");
+      assert.deepEqual(sent.setup, setupToday(golden.full.setup), "the setup holds euro price row ids and no strip price");
     } finally { await page.unmount(); sending.restore(); mock.timers.reset(); localStorage.clear(); }
   });
 });

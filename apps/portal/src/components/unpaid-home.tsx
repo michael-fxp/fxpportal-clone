@@ -101,7 +101,7 @@ export function UnpaidHomeView({ home, name }: { home: UnpaidHome; /** The accou
         <LockedGridTile key="cv" title={CV_CARD.title} line={CV_LOCKED} onOpen={() => setPrompt({ title: LOCKED_TITLE, text: CV_CARD.about, cv: true })} className="unpaid-home__cv" />,
         home.market.count > 0 && <LockedGridTile key="opportunities" title={OPPORTUNITIES_CARD} line={opportunitiesLine(home.market.count, home.market.regionsText)} onOpen={() => setMarketOpen(true)} className="unpaid-home__opportunities" />,
         home.likeYou.length > 0 && <LockedGridTile key="like-you" locked={false} icon="trophy" title={LIKE_YOU_CARD.title} line={LIKE_YOU_CARD.line} onOpen={() => setOpen("like-you")} className="unpaid-home__like-you" />,
-        pathwayLine && <LockedGridTile key="pathway" locked={false} icon="calendar" title={PATHWAY_CARD} line={pathwayLine} onOpen={home.pathway ? () => setOpen("pathway") : undefined} className="unpaid-home__pathway" />,
+        pathwayLine && <LockedGridTile key="pathway" locked={false} icon="calendar" title={PATHWAY_CARD} line={[pathwayLine, home.pathway?.target].filter(Boolean).join(". ")} onOpen={home.pathway ? () => setOpen("pathway") : undefined} className="unpaid-home__pathway" />,
       ]}</LockedGrid>
       {home.marketLine && <GoldBanner className="unpaid-home__market-line">{home.marketLine}</GoldBanner>}
       <nav className="unpaid-home__preview" aria-label={PREVIEW_CARD_TITLE}>
@@ -129,9 +129,9 @@ export function LikeYouList({ cards, onPlay }: { cards: ResultCard[]; onPlay: (c
   return <ItemGroup>{cards.map(card => <LikeYouItem key={card.id} card={card} onPlay={() => onPlay(card)} />)}</ItemGroup>;
 }
 
-/** The Your pathway tile's modal body: the letter's windows, each with its level. */
+/** The Your pathway tile's modal body: the letter's windows, each with its level. Issue #789: window 2 shows its target sentence, or its why line without an ideal level. */
 export function PathwaySteps({ pathway }: { pathway: NonNullable<UnpaidHome["pathway"]> }) {
-  return <PropertyList aria-label={PATHWAY_CARD}>{pathway.steps.map(step => <PropertyRow key={step.label} label={step.label}>{step.level}</PropertyRow>)}</PropertyList>;
+  return <PropertyList aria-label={PATHWAY_CARD}>{pathway.steps.map(step => <PropertyRow key={step.label} label={step.label}>{step.target || step.level || step.why}</PropertyRow>)}</PropertyList>;
 }
 
 export function LikeYouItem({ card, onPlay }: { card: ResultCard; onPlay: () => void }) {

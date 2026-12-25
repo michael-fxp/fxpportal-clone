@@ -391,9 +391,9 @@ export type Setup = {
 /**
  * Keys a browser may send that the server ignores (it recalculates them). Issue #186: `splitDueDate` (the closer's old "Second due date" field) is ignored, not rejected: the
  * player picks the second payment date in the portal (issue #758: a new registration has none to pick). Issue #198: `goal` and `letterGoal` (the old goal dropdown and "In their words", from a form opened before the release) are
- * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored.
+ * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored. Issue #789: so is `window2Months` (the removed Window 2 timing).
  */
-export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality"];
+export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality", "window2Months"];
 /** Issue #686: the Billing details country list, with "Not given" first so a picked country can be cleared. */
 export const BILLING_COUNTRY_OPTIONS = [{ value: "", label: "Not given" }, ...COUNTRIES];
 /** Issue #686: the setup key of each Billing details field. */
@@ -442,13 +442,13 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   const money = planPrice(s, today, book), row = money.row;
   s.package = money.package;
   for (const [key, message] of Object.entries(money.errors)) errors[key] ??= message;
-  // Issue #223: the Pathway section. The letter's "Window(s)" line is derived from window 1 (and window 2 on Two Window); a typed one is ignored. Two Window only needs the Two
+  // Issue #223: the Pathway section. The letter's "Window(s)" line is derived from window 1 and the program; a typed one is ignored. Two Window only needs the Two
   // Window program, and a Full letter needs both prices on the closer's list: the server copies them from the list, never from the browser.
   const path = validatePathway(s, today, s.package);
   for (const [key, message] of Object.entries(path.errors)) errors[key] ??= message;
   const prices = row && book ? listPrices(book, row) : { oneMinor: null, twoMinor: null };
   if (row && path.pathway?.version === "full" && (prices.oneMinor === null || prices.twoMinor === null)) errors.priceRowId ??= MISSING_PRICE_ERROR;
-  if (path.pathway) s.windows = windowsText(s.package, s.window1, s.window2Months);
+  if (path.pathway) s.windows = windowsText(s.package, s.window1);
   if (!dateOk(s.offerExpiresOn)) errors.offerExpiresOn = "Enter the offer expiry date.";
   else if (s.offerExpiresOn < today) errors.offerExpiresOn = "The offer expiry date cannot be in the past.";
   if (!phoneCountries.some(country => country.iso === s.country.toLowerCase())) errors.country = "Choose the player's country.";

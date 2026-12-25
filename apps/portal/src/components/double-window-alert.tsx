@@ -9,8 +9,8 @@ import type { WindowAlert } from "@/lib/player-windows";
 
 /**
  * Issue #141: the Double Window alert at the top of every Home (the wizard, the Window ready score and the live Home), in the player frame's neutral notice.
- * "Your first window is done." with the days left to the program end in red with a dot, then the question with the next two windows and "Not sure yet" and **Send**. The
- * closer's planned window 2 starts selected when it is an option; nothing is saved until the player sends. After sending: the answer and **Change** while days remain.
+ * "Your first window is done." with the days left to the program end in red with a dot, then the question with the next two windows and "Not sure yet" and **Send**.
+ * Nothing is selected before the player's first answer, and nothing is saved until the player sends. After sending: the answer and **Change** while days remain.
  * At 0 days: the answer (or "No answer yet") read only. While the question shows, Send is the screen's one solid-gold button: the Home under it steps its primaries down.
  */
 export function DoubleWindowAlert({ alert, children }: { alert: WindowAlert; children: ReactNode }) {
@@ -35,7 +35,6 @@ export function DoubleWindowAlert({ alert, children }: { alert: WindowAlert; chi
     <>
       <Alert tone="info" title={FIRST_WINDOW_DONE}>
         <p><UrgentText>{alert.daysText}</UrgentText> in your program.</p>
-        {alert.plannedLabel && asking && <p>Planned: {alert.plannedLabel}</p>}
         {asking ? (
           <form className="fxp-stack" onSubmit={send}>
             <ChoiceGroup label={WINDOW_QUESTION} name="preferred-window" options={alert.options} helper={WINDOW_DATES_NOTE} value={value} onChange={setValue} required />

@@ -64,7 +64,7 @@ import type { EmailAlert } from "@/lib/email-alerts";
 import { goalsOfRow, goalsView, savedRegions, savedStruggles } from "@/lib/player-goals";
 import { parsePassportCountries } from "@/lib/passport-region";
 import { linesFor } from "./line-library";
-import { pathwayView } from "@/lib/pathway";
+import { pathwayView, targetSentence } from "@/lib/pathway";
 import type { PathwayView, PlanPathwayRow } from "@/lib/pathway";
 import type { GoalsView, PlayerGoals, PlayerGoalsRow } from "@/lib/player-goals";
 import { journeyAssets } from "./journey-assets";
@@ -287,11 +287,16 @@ export const goalsStatement = (database: D1Database, submissionId: string, goals
     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)`)
   .bind(submissionId, goals.move, goals.moveOther, JSON.stringify(goals.purposes), goals.purposeOther, JSON.stringify(goals.regions), JSON.stringify(goals.struggles), goals.struggleOther, at, at,
     letter?.opening || null, letter?.otherLines?.problemLine ?? null, letter?.otherLines?.fixLine ?? null, letter?.otherLines?.fixGroup ?? 2, letter?.needsReview ? 1 : 0, submissionId);
-/** Issue #223: the insert of the plan's pathway (one row per plan). Conditional on the plan row, like the goals. */
+/**
+ * Issue #789: window 2 has no timing now, but `plan_pathway.window2_months` is NOT NULL and takes 6 or 12 only (migration 0060). Every new row holds this placeholder, which means
+ * nothing: never read the column. Rows from before keep the timing their closer chose.
+ */
+const WINDOW2_MONTHS_PLACEHOLDER = 6;
+/** Issue #223: the insert of the plan's pathway (one row per plan). Conditional on the plan row, like the goals. An empty `window2_level` is no ideal level (issue #789). */
 export const pathwayStatement = (database: D1Database, submissionId: string, pathway: Setup["planPathway"], at: string) => database.prepare(`INSERT INTO plan_pathway(submission_id, commitment,
     proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, one_window_minor, two_window_minor, created_at, updated_at)
     SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM payment_plans WHERE submission_id = ?)`)
-  .bind(submissionId, pathway.commitment, pathway.provenSpender ? 1 : 0, pathway.window1, pathway.window1Level, pathway.window1Why, pathway.window2Months, pathway.window2Level, pathway.window2Why,
+  .bind(submissionId, pathway.commitment, pathway.provenSpender ? 1 : 0, pathway.window1, pathway.window1Level, pathway.window1Why, WINDOW2_MONTHS_PLACEHOLDER, pathway.window2Level, pathway.window2Why,
     pathway.version, pathway.oneWindowMinor, pathway.twoWindowMinor, at, at, submissionId);
 /**
  * Issue #334: the upsert of the plan's pre-call letter fields (one row per plan, `plan_letter_answers`). Conditional on the plan row, like the pathway. Blank fields are NULL; a
@@ -345,12 +350,12 @@ type PlanRow = {
   // Issue #224: the ticked regions and struggles (player_goals) and the closer form's lead profile (passports), read for the letter snapshot. NULL on older plans.
   goal_regions_json: string | null; goal_struggles_json: string | null; profile_json: string | null;
   // Issue #223: the pathway (plan_pathway; NULL before #223).
-  pw_commitment: string | null; pw_proven_spender: number | null; pw_window1: string | null; pw_window1_level: string | null; pw_window1_why: string | null; pw_window2_months: number | null;
+  pw_commitment: string | null; pw_proven_spender: number | null; pw_window1: string | null; pw_window1_level: string | null; pw_window1_why: string | null;
   pw_window2_level: string | null; pw_window2_why: string | null; pw_letter_version: string | null; pw_one_window_minor: number | null; pw_two_window_minor: number | null;
   // Issue #334: the pre-call letter fields (plan_letter_answers; NULL without a row).
   la_countries_tried: string | null; la_call_answer: string | null;
 };
-// D1 returns at most 100 columns and this SELECT has them all: read a new plan fact on its own (as `payEarlyChosenAt` does).
+// D1 returns at most 100 columns and this SELECT has 99: read a new plan fact on its own (as `payEarlyChosenAt` does).
 const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.player_email, s.answers_json, s.player_account_id, s.submitted_by_user_id, s.version, p.public_code, p.reference, p.package, p.windows,
   p.payment_option, p.bt_price_minor, p.standard_price_minor, p.saving_minor, p.split_first_minor, p.split_second_minor, p.split_due_date, p.split_custom, p.offer_expires_on, p.country, p.settlement_currency,
   p.payer_name, p.payer_email, p.payer_whatsapp, p.split_approved_at, p.split_declined_at, p.split_decline_reason, p.activated_at, p.letter_sent_at, p.invite_sent_at, p.terms_accepted_at, p.terms_version, x.terms_accepted_by,
@@ -363,7 +368,7 @@ const PLAN_SELECT = `SELECT s.id AS submission_id, s.status, s.flow_version, s.p
   COALESCE(x.second_due_after_video, 0) AS second_due_after_video, x.video_approved_at, x.second_date_set_at, x.second_reminders_off_at,
   g.regions_json AS goal_regions_json, g.struggles_json AS goal_struggles_json, p.profile_json,
   w.commitment AS pw_commitment, w.proven_spender AS pw_proven_spender, w.window1 AS pw_window1, w.window1_level AS pw_window1_level, w.window1_why AS pw_window1_why,
-  w.window2_months AS pw_window2_months, w.window2_level AS pw_window2_level, w.window2_why AS pw_window2_why, w.letter_version AS pw_letter_version,
+  w.window2_level AS pw_window2_level, w.window2_why AS pw_window2_why, w.letter_version AS pw_letter_version,
   w.one_window_minor AS pw_one_window_minor, w.two_window_minor AS pw_two_window_minor, la.countries_tried AS la_countries_tried, la.call_answer AS la_call_answer
   FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN payment_plan_extras x ON x.submission_id = s.id LEFT JOIN player_goals g ON g.submission_id = s.id
   LEFT JOIN plan_pathway w ON w.submission_id = s.id LEFT JOIN plan_letter_answers la ON la.submission_id = s.id`;
@@ -1106,7 +1111,7 @@ export type PaymentScreen = {
   timed?: boolean;
   /** Issue #173: the offer deadline (UTC ms) for the portal's live countdown. */
   deadlineMs?: number;
-  packageLabel: string; windows: string;
+  packageLabel: string; windows: string; /** Issue #789: the target sentence of window 2 for "You're in"; empty for One Window or without an ideal level. */ target: string;
   price: string; standardPrice: string; saving: string; priceLine: string;
   split: { first: string; secondText: string } | null;
   /**
@@ -1320,7 +1325,7 @@ export async function planPaymentScreen(deps: FlowDeps, found: PlanRow, viewerId
     deadlineMs: effectiveDeadlineMs(plan, deps.zone),
     reopen: expired && (PAYMENT_ONLY as readonly string[]).includes(status) && !plan.funds_received_at && !payments.results.some(row => !row.rejected_at) ? reopenState(plan) : null,
     expiredOn: plan.offer_deadline_at && plan.offer_zone ? playerDate(iso(Date.parse(plan.offer_deadline_at) - 60_000), plan.offer_zone) : playerDate(plan.offer_expires_on),
-    packageLabel: packageLabel(plan.package), windows: plan.windows,
+    packageLabel: packageLabel(plan.package), windows: plan.windows, target: plan.package === "two_window" ? targetSentence(plan.pw_window2_level ?? "") : "",
     price: euro(plan.bt_price_minor), standardPrice: euro(plan.standard_price_minor), saving: euro(plan.saving_minor), priceLine: priceLine(letterPlan(plan)),
     split, banks: bankBlocks(settings.banks, { settlement: plan.settlement_currency, rates, amountsMinor: amounts, fixed, country: plan.country }), reference: plan.reference,
     // Review round 4, item 4: a short first payment in Proof uploaded takes another proof (the rest) once no proof waits; the bank block shows the remaining balance.

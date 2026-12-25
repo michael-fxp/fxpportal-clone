@@ -113,16 +113,16 @@ test("admin Results: the video link, route and level tag are optional; https onl
 });
 
 test("Your pathway shows the letter's Window 1 and Window 2 steps, word for word", () => {
-  const row: PlanPathwayRow = { commitment: "undecided", proven_spender: 0, window1: "2027-01", window1_level: "Semi pro", window1_why: "game_time", window2_months: 6, window2_level: "Low pro",
+  const row: PlanPathwayRow = { commitment: "undecided", proven_spender: 0, window1: "2027-01", window1_level: "Semi pro", window1_why: "game_time", window2_level: "Low pro",
     window2_why: "half_season", letter_version: "full", one_window_minor: 250000, two_window_minor: 400000 };
-  const plan = { playing_level: "Amateur", windows: "January 2027 and Summer 2027", package: "two_window", offer_expires_on: "2026-11-30" };
+  const plan = { playing_level: "Amateur", windows: "Early 2027 (Jan to Mar) and window 2", package: "two_window", offer_expires_on: "2026-11-30" };
   const home = homePathway(row, plan)!;
   const letter = pathwaySection(pathwaySnapshot(row, plan.playing_level, plan.offer_expires_on), "Ana", "")!;
   assert.deepEqual(home.steps, letter.steps.slice(1), "the same steps as the letter's section 3, without Now");
-  assert.deepEqual(home.steps.map(step => [step.label, step.level]), [["Window 1 · Early 2027 (Jan to Mar)", "SEMI PRO"], ["Window 2 · 6 months later", "LOW PRO"]]);
+  assert.deepEqual(home.steps.map(step => [step.label, step.level]), [["Window 1 · Early 2027 (Jan to Mar)", "SEMI PRO"], ["Window 2", "LOW PRO"]]);
   assert.deepEqual(windowSteps(pathwaySnapshot(row, "", "")), home.steps);
   assert.equal(home.label, "Two Window Pathway");
-  assert.equal(home.windows, plan.windows, "the letter's Window(s) line names both dates");
+  assert.equal(home.windows, plan.windows, "the letter's Window(s) line");
   assert.equal(homePathway(null, plan), null, "a plan without a pathway: none");
 });
 

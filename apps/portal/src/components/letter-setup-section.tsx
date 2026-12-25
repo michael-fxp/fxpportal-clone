@@ -8,6 +8,7 @@ import { sectionErrorCount } from "@/lib/onboarding-sections";
 import { DEFAULT_PATHWAY, LETTER_ANSWER_LIMITS, LETTER_LIMITS, NO_CASE_STUDY, ROUTES, routeLabel, storyPreselect, weekdayDate, zoneOptions } from "@/lib/letter-fields";
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
+import { window2Above } from "@/lib/pathway";
 import { LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
 import { GOAL_MOVES, GOAL_PURPOSES, LETTER_STRUGGLES, MAX_PURPOSES, OTHER, OTHER_MAX, KNOWN_STRUGGLES, STRUGGLES, TARGET_REGIONS, keyList, toggleKey } from "@/lib/player-goals";
 import { FIX_GROUPS, LINE_MAX, struggleOptions } from "@/lib/line-library";
@@ -60,12 +61,13 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
     // Only a new country or passport list suggests again.
   }, [setup.country, setup.passports]);
 
-  // "Why this pathway" is written from the program, the route and the target while it still holds what was written last (or nothing); an edited text is kept.
+  // "Why this pathway" is written from the program, the route, the target and whether window 2 is a higher level (issue #789) while it still holds what was written last (or nothing); an edited text is kept.
+  const higher = window2Above(setup.window1Level, setup.window2Level);
   useEffect(() => {
-    const text = pathwayText(setup.package, setup.route, setup.targetCountry);
+    const text = pathwayText(setup.package, setup.route, setup.targetCountry, higher);
     if ((!setup.pathway || setup.pathway === written.current || Object.values(DEFAULT_PATHWAY).includes(setup.pathway)) && text !== setup.pathway) change.current({ pathway: text });
     written.current = text;
-  }, [setup.package, setup.route, setup.targetCountry, setup.pathway]);
+  }, [setup.package, setup.route, setup.targetCountry, setup.pathway, higher]);
 
   // Issue #200: the letter opening is written from the goal, the struggles and the Line library while it still holds what was written last (or nothing); an edited text is kept.
   const opening = useMemo(() => letterOpening(

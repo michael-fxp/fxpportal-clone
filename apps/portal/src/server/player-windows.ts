@@ -1,7 +1,7 @@
 import { actorIdOf } from "@/lib/portal-context";
 import { GATE_SQL, playerGate } from "@/lib/payment-plan";
 import {
-  DATES_SAVE_FAILED, NOT_ELIGIBLE_ERROR, WINDOW_OPTION_ERROR, WINDOW_REFUSED, WINDOW_SEND_FAILED, adminWindowBlock, datesInput, isDoubleWindow, plannedWindow2, programOf, utcDay,
+  DATES_SAVE_FAILED, NOT_ELIGIBLE_ERROR, WINDOW_OPTION_ERROR, WINDOW_REFUSED, WINDOW_SEND_FAILED, adminWindowBlock, datesInput, isDoubleWindow, programOf, utcDay,
   windowAlert,
 } from "@/lib/player-windows";
 import type { AdminWindowBlock, WindowAlert, WindowRow } from "@/lib/player-windows";
@@ -25,17 +25,16 @@ export const ELIGIBLE_SQL = `s.purged_at IS NULL AND (p.package = 'two_window'
 type Joined = {
   id: string; flow_version: number; status: string; purged_at: string | null; answers_json: string | null; package: string | null; activated_at: string | null; details: number;
   first_window_ends_on: string | null; program_ends_on: string | null; preferred_window: string | null; answered_at: string | null; has_row: number;
-  window1: string | null; window2_months: number | null;
+  window1: string | null; window2_level: string | null;
 };
 const JOINED = `SELECT s.id, s.flow_version, s.status, s.purged_at, s.answers_json, p.package, p.activated_at,
     EXISTS (SELECT 1 FROM invoice_details d WHERE d.submission_id = s.id) AS details,
-    w.first_window_ends_on, w.program_ends_on, w.preferred_window, w.answered_at, w.submission_id IS NOT NULL AS has_row, pp.window1, pp.window2_months
+    w.first_window_ends_on, w.program_ends_on, w.preferred_window, w.answered_at, w.submission_id IS NOT NULL AS has_row, pp.window1, pp.window2_level
   FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN player_windows w ON w.submission_id = s.id
   LEFT JOIN plan_pathway pp ON pp.submission_id = s.id`;
 const eligible = (row: Joined) => isDoubleWindow({ purgedAt: row.purged_at, planPackage: row.package, program: programOf(row.answers_json) });
 const windowRow = (row: Joined): WindowRow | null => row.has_row
   ? { firstWindowEndsOn: row.first_window_ends_on, programEndsOn: row.program_ends_on, preferredWindow: row.preferred_window, answeredAt: row.answered_at } : null;
-const planned = (row: Joined) => plannedWindow2(row.window1 ? { window1: row.window1, window2Months: Number(row.window2_months) } : null);
 
 /** The signed-in player's newest registration (by account, never by GHL contact or email), with its plan, window row and pathway. */
 async function newestRegistration(database: D1Database, accountId: string) {
@@ -47,7 +46,7 @@ const gated = (row: Joined) => !!playerGate({ flowVersion: row.flow_version, sta
 export async function playerWindowAlert(database: D1Database, accountId: string, nowMs: number): Promise<WindowAlert | null> {
   const row = await newestRegistration(database, accountId);
   if (!row || !eligible(row) || gated(row)) return null;
-  return windowAlert(row.id, windowRow(row), planned(row), utcDay(nowMs), row.window1);
+  return windowAlert(row.id, windowRow(row), utcDay(nowMs), row.window1);
 }
 
 /** Home: the alert, or null on a failed read (logged; Home still renders). */
@@ -101,7 +100,7 @@ export async function adminWindows(database: D1Database, contactId: string): Pro
     let name = "";
     try { const answers = JSON.parse(row.answers_json ?? "") as { firstName?: unknown; lastName?: unknown }; name = [answers.firstName, answers.lastName].filter(part => typeof part === "string" && part).join(" "); }
     catch { name = ""; }
-    return adminWindowBlock({ submissionId: row.id, name: name || "Player", row: windowRow(row), activatedAt: row.activated_at, planned: planned(row) });
+    return adminWindowBlock({ submissionId: row.id, name: name || "Player", row: windowRow(row), activatedAt: row.activated_at, window2Level: row.window2_level });
   });
 }
 

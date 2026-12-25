@@ -28,7 +28,7 @@ export const PAGE_ORDER: readonly string[] = [
   "leadContactId", "firstName", "lastName", "playerEmail", "phoneCountry", "whatsappNational", "country", "dateOfBirth", "passports", "positions",
   "package", "priceRowId", "paymentOption", "customAmount", "splitFirst", "splitSecond", "instalments", "expiryPreset", "offerExpiresOn", "offerExpiresTime", "euHome", "currency",
   "payerIsPlayer", "payerKind", "payerName", "payerEmail", "payerPhoneCountry", "payerWhatsappNational", "billingStreet", "billingCity", "billingPostcode", "billingCountry",
-  "commitment", "provenSpender", "window1", "window1Level", "window1Why", "window2Months", "window2Level", "window2Why",
+  "commitment", "provenSpender", "window1", "window1Level", "window1Why", "window2Level", "window2Why",
   "strategyCallOn", "route", "targetCountry", "caseStudy", "playingLevelDetail", "countriesTried", "callAnswer", "routeConfirmed", "letterOpening", "pathway",
   "playingLevel", "goalMove", "goalMoveOther", "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "struggleProblemLine", "struggleFixLine", "struggleFixGroup",
   "consent",
