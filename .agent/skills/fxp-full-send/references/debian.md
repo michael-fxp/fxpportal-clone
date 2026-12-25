@@ -23,6 +23,8 @@ The linked Debian machine adds capacity for developers and QA. The Mac still coo
 - **Full check there:** it takes about an hour. Keep the default `FXP_TEST_CONCURRENCY`: with 4 or more, a timing test fails from load alone. Count that time before you call a developer stuck.
 - **Record:** write "on Debian" after the model, and the worktree path there.
 - **30-minute check:** read its thread with the `environmentId`. The Mac sees only what it pushed.
+- **Take over** (replacement or model failure): start the Mac developer from the last pushed commit. The Mac cannot read what is uncommitted on Debian.
+- **Clean up** (run.md, step 7): after the merge, ask the developer's thread to delete the dependencies and build output in its own worktree.
 - **Send back a fix:** the Mac may have pushed to the branch at landing. Tell the developer: `git fetch origin <branch>` and fast-forward to it before it edits.
 
 ## 3. Landing and QA

@@ -1,6 +1,6 @@
 ---
 name: fxp-full-send
-description: Deliver work end to end, unattended, from one GitHub issue, an epic, several issues, free-text tasks or review-page fixes. The main session coordinates a Technical Writer, up to 2 Full-Stack Developers in separate worktrees, a one-shot Senior Developer and an independent QA behind a scripted merge gate, squash-merges each PR to main and deploys staging after each merge that changes deployed code. Runs on the Mac, one run at a time, can put developers on a linked Debian machine without secrets, and can pause and resume. Use when the user says "fxp-full-send" or hands over an issue, an epic or tasks to deliver.
+description: Deliver work end to end, unattended, from one GitHub issue, an epic, several issues, free-text tasks or review-page fixes. The main session coordinates a Technical Writer, up to 2 Full-Stack Developers in separate worktrees, a one-shot Senior Developer and an independent QA behind a scripted merge gate, squash-merges each PR to main and deploys staging after each merge that changes deployed code. Runs on the Mac, one run at a time, can put developers and QA on a linked Debian machine without secrets, and can pause and resume. Use when the user says "fxp-full-send" or hands over an issue, an epic or tasks to deliver.
 ---
 
 # fxp-full-send
