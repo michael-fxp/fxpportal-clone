@@ -259,8 +259,8 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
       body: cardsOr([slots.market, slots.requests, slots.shortlist, slots.windows].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>), "Nothing here yet: the player has no portal account.") },
     { value: "management", title: "Management & Operations", summary: summaries.holds, description: "Check-ins, profile holds, and assigned player manager.",
       // The Stitch container card: Check-ins and Manager side by side, Holds under them.
-      body: slots.checkins || slots.manager || slots.pilot || slots.vsl || slots.holds ? <>
-        {(slots.checkins || slots.manager || slots.pilot || slots.vsl) && <div className="player-ops">{[slots.checkins, slots.manager, slots.pilot, slots.vsl].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>)}</div>}
+      body: slots.checkins || slots.manager || slots.pilot || slots.vsl || slots.referral || slots.holds ? <>
+        {(slots.checkins || slots.manager || slots.pilot || slots.vsl || slots.referral) && <div className="player-ops">{[slots.checkins, slots.manager, slots.pilot, slots.vsl, slots.referral].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>)}</div>}
         {slots.holds && <div className="player-section__card">{slots.holds}</div>}
       </> : none("Nothing here yet: the player has no portal account.") },
     // The Stitch container card: a "Latest events" line with View all (the Activity tab) above the compact feed.

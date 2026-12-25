@@ -28,6 +28,8 @@ import { readOnlyLine } from "@/lib/migrated-access";
 import { pageHeld, playerLiveNow } from "@/server/app-gate";
 import { actorIdOf } from "@/lib/portal-context";
 import { readWelcomeVideo } from "@/server/welcome-video";
+import { ownReferralLink } from "@/server/referral-runtime";
+import { ReferralCard } from "@/components/referral-card";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Home · FUTXPERFORM" };
@@ -88,6 +90,9 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
     ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} shortlist={shortlistCards} payRest={payRest} />
     : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={steps} welcomeVideo={stepListHome ? welcomeVideo : null} shortlist={shortlistCards} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
   const windows = player ? await safePlayerWindowAlert(await db(), player.id, Date.now()) : null;
-  const home = windows ? <DoubleWindowAlert alert={windows}>{body}</DoubleWindowAlert> : body;
+  // Issue #795: the personal referral link, under whichever plain Home this is. Null for a child under 18: nothing about it reaches their page.
+  const referral = plain && player ? await ownReferralLink(player).catch(() => { console.error(JSON.stringify({ event: "home_referral_failed" })); return null; }) : null;
+  const content = <>{body}{referral && <ReferralCard link={referral} playerName={player!.name} />}</>;
+  const home = windows ? <DoubleWindowAlert alert={windows}>{content}</DoubleWindowAlert> : content;
   return live ? <>{home}<YouAreLiveView plan={plan} /></> : home;
 }

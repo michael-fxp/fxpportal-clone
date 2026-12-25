@@ -178,3 +178,8 @@ These standard/custom controls are also present beneath the custom application U
 - Required/optional notes above follow UI labels and custom validation where inspected. Native HTML `required` attributes are false, so they are not a reliable indication of the custom form's validation.
 - No guardian email, program selection, program price, payment receipt upload, or actual payment transaction fields are rendered in this lead application. The budget and commitment questions concern readiness, not a payment record.
 
+## Referral code (issue #795)
+
+The portal forwards `/r/<code>` to this form with `?referral_code=<code>`. The form needs one hidden field, **Referral Code**, a single-line contact field with the key `contact.referral_code` and the query key `referral_code`. The field replaces the typed referral name question. The values already stored in **Application Referral Name** stay in GHL.
+
+A workflow ("Form submitted", this form) sends a Custom Webhook to `POST /api/webhooks/ghl/referral-application` with the body `{ "contact_id": "{{contact.id}}" }` and the header `x-fxp-referral-secret`. The portal then reads the contact from GHL. See the portal README, "Referral links".

@@ -11,6 +11,7 @@ The periods are in one config module: `apps/portal/src/lib/retention.ts`. When t
 | On hold applications (answers, emails, receipts) | 180 days | The On hold decision | Issue #85, owner decision 12 Nov 2026. The daily sync runs `server/on-hold-purge.ts`. | Confirmed |
 | Unpaid offers (registration, plan, letter) | To confirm | The offer expiry | To confirm with the owner. | To confirm |
 | Paid players' profile, CV, photos and clips | To confirm | The end of the program | To confirm with the owner. | To confirm |
+| Applications through a referral link (email, phone, who referred them) | To confirm | The application | Issue #795. Needed for the referral rewards, friends who never join included. To confirm with the owner. | To confirm |
 | Invoices, payment ledger and amounts | To confirm | The invoice date | Tax and accounting law. The owner's accountant must confirm the period. | To confirm |
 | Privacy consent records | To confirm | The end of the relationship | Proof of consent. | To confirm |
 | Deletion requests and their log | To confirm | The request being handled | Proof that the request was handled. | To confirm |
@@ -24,6 +25,7 @@ A player can ask to delete their account from Settings ("Ask to delete my accoun
 
 - Names, emails, phone numbers and registration answers.
 - CV answers, guardian details, sign-in history, sessions and the password (the login stops working).
+- The email and phone on their applications through a referral link. The code, the referrer and the time stay for the rewards.
 - Files in R2: receipts, the Acceptance Letter, CV files, CV photos and video files.
 
 "Anonymise player" keeps:
