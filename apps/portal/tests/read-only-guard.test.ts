@@ -94,6 +94,22 @@ for (const [family, routes] of Object.entries(COVERED)) {
   });
 }
 
+test("issue #793, read-only guard: a player onboarded in the portal is refused every covered write once Completed, and none when Paused, Active or renewed", async () => {
+  const s = await paused(), restore = quiet();
+  try {
+    await s.database.prepare("UPDATE player_contacts SET migrated_live_at = NULL").run();
+    const line = MIGRATED_LOCKS.membership_completed.message, routes = Object.values(COVERED).flat();
+    await s.setStatus("completed");
+    for (const [path, method, route] of routes) assert.deepEqual(await s.call(path, method, route), { status: 409, body: { error: line, readOnly: "completed" } }, `completed: ${method} ${path}`);
+    assert.equal((await s.call("/api/player/cv/answers", "GET", cvAnswersGet)).body.readOnly, undefined, "reading stays open");
+    assert.equal((await s.call("/api/player/messages", "POST", messagesPost)).body.readOnly, undefined, "Messages stays open");
+    for (const status of ["paused", "active"]) {
+      await s.setStatus(status);
+      for (const [path, method, route] of routes) assert.equal((await s.call(path, method, route)).body.readOnly, undefined, `${status}: ${method} ${path} passes the guard`);
+    }
+  } finally { restore(); await s.proxy.dispose(); }
+});
+
 test("read-only guard: reading the CV form and sending a message stay open for a Paused player", async () => {
   const s = await paused(), restore = quiet();
   try {

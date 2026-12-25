@@ -3,14 +3,16 @@ import {
   AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus, levelHint,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
-import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
+import type { FitPlayer, LiveOpportunityCard, OpportunityPlayer, RequestStatus } from "@/lib/opportunities";
 import { ageOn } from "@/lib/registration";
 import { getPassportRegion } from "@/lib/passport-region";
 import { savedRegions } from "@/lib/player-goals";
 import { addDays, countryName, todayIn } from "@/lib/payment-plan";
 import { regionOf } from "@/lib/regions";
 import type { RegionMapping } from "@/lib/regions";
-import { countryRegions, openOpportunityRows } from "./journey-admin";
+import { rolePreview } from "@/lib/role-preview";
+import type { RolePreview } from "@/lib/role-preview";
+import { countryRegions, openOpportunityRows, previewRoles } from "./journey-admin";
 import { moveStageAfter } from "./player-stage";
 import { JOURNEY_PLAN_SQL, planProfile } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
@@ -37,7 +39,7 @@ import { clubOutreachRefusal } from "@/lib/ghl-balance";
 import { accountNotFullyPaid, submissionNotFullyPaid } from "./plan-paid";
 import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
-import { migratedLocks } from "./migrated-access";
+import { accountCompleted, migratedLocks } from "./migrated-access";
 import { accountTier } from "./player-tier";
 import { LEVEL_BLOCK_MESSAGE } from "@/lib/levels";
 import type { SettleCard } from "./shortlist";
@@ -110,7 +112,17 @@ export const lockMessage = (lock: RequestLock) => (lock.locked ? lock.reasons.ma
  * (`migratedLocks`). Every reason that holds is returned (`reasons`), so the 409, Home, Opportunities and the staff lines list them all: the membership first, then the
  * balance, then what is missing. Computed, with no event.
  */
-export async function requestLock(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string): Promise<RequestLock> {
+type LockDeps = { database: D1Database; zone?: string; now?: () => number };
+/** Issue #793: a completed player is locked however they were onboarded, with or without a payment plan; the membership leads, any other reason follows. */
+export async function requestLock(deps: LockDeps, accountId: string): Promise<RequestLock> {
+  const [lock, completed] = await Promise.all([planLock(deps, accountId), accountCompleted(deps.database, accountId)]);
+  const reasons = lock.locked ? lock.reasons : [];
+  if (!completed || reasons.some(item => item.reason === "membership_completed")) return lock;
+  const { title, message, href } = MIGRATED_LOCKS.membership_completed;
+  return lockOf([{ reason: "membership_completed", title, message, href }, ...reasons]);
+}
+/** Every other reason: the payment, the onboarding date, the balance and what a migrated player misses. */
+async function planLock(deps: LockDeps, accountId: string): Promise<RequestLock> {
   const database = deps.database, plan = await playerPlan(database, accountId);
   const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? "Asia/Manila";
   const balance = async (): Promise<LockItem[]> => { const lock = await balanceLock({ database, zone, now: () => nowMs }, accountId); return lock ? [{ reason: lock.reason, message: lock.message, title: lock.title, href: lock.href }] : []; };
@@ -171,18 +183,24 @@ const titleOf = (row: { country: string; division: string | null }) => [countryN
 export async function playerOpportunities(database: D1Database, accountId: string, context: FitContext, lockDeps: { zone?: string; now?: () => number } = {}): Promise<PlayerOpportunities> {
   const [rows, requests, pause, lock, matched] = await Promise.all([openOpportunityRows(database), playerRequests(database, accountId), readPause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
     matchedOpportunityIds(database, accountId)]);
-  const statusOf = new Map(requests.map(request => [request.opportunity_id, request.status]));
+  const nowMs = (lockDeps.now ?? Date.now)(), statusOf = new Map(requests.map(request => [request.opportunity_id, request.status]));
   const all = openOpportunities(rows, context.regions, context.mapping).map(row => liveOpportunityCard(row, context.player, context.regions, context.mapping, statusOf.get(row.id) ?? null, matched.has(row.id)));
-  // The Requested tab reads each requested row, open or not.
+  const requested = await requestedCards(database, requests, matched, nowMs);
+  const settle = lock.locked && lock.reasons.some(item => item.reason === "balance_outstanding")
+    ? await settleCard({ database, zone: lockDeps.zone, now: () => nowMs }, accountId).catch(() => { log("opportunity_settle_card_failed"); return null; }) : null;
+  return { fits: all.filter(card => card.fits), all, requested, pause, lock, settle };
+}
+
+/** The player's requests as cards, each from its own opportunity row, open or not. */
+async function requestedCards(database: D1Database, requests: readonly RequestRow[], matched: ReadonlySet<string>, nowMs: number): Promise<RequestedCard[]> {
   const ids = requests.map(request => request.opportunity_id), responses = await readResponses(database, requests.map(request => request.id));
-  const nowMs = (lockDeps.now ?? Date.now)();
   const known = new Map<string, { country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null }>();
   if (ids.length) {
     const found = await database.prepare(`SELECT id, country, division, positions_json, position, kind, timing FROM opportunities WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids)
       .all<{ id: string; country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null }>();
     for (const row of found.results) known.set(row.id, row);
   }
-  const requested = requests.flatMap(request => {
+  return requests.flatMap(request => {
     const row = known.get(request.opportunity_id);
     const response = responses.get(request.id) ?? null, stage = requestStage(request.status, response, nowMs);
     return row ? [{
@@ -191,9 +209,24 @@ export async function playerOpportunities(database: D1Database, accountId: strin
       opportunityId: request.opportunity_id, matched: matched.has(request.opportunity_id),
     }] : [];
   });
-  const settle = lock.locked && lock.reasons.some(item => item.reason === "balance_outstanding")
-    ? await settleCard({ database, zone: lockDeps.zone, now: () => nowMs }, accountId).catch(() => { log("opportunity_settle_card_failed"); return null; }) : null;
-  return { fits: all.filter(card => card.fits), all, requested, pause, lock, settle };
+}
+
+/** Issue #793: a request as a completed player's history shows it: its lines and its status, nothing to answer. */
+export type PastRequest = Pick<RequestedCard, "id" | "title" | "detail" | "matched" | "statusLabel"> & { sent: boolean };
+export type CompletedOpportunities = RolePreview & { requests: PastRequest[] };
+/**
+ * Issue #793: what a completed player's Opportunities page holds in place of the live roles: the locked preview (country and level of the matching roles of the last 30 days)
+ * and their own requests, read only. No live role row leaves this function.
+ */
+export async function completedOpportunities(database: D1Database, accountId: string, player: OpportunityPlayer, nowMs: number): Promise<CompletedOpportunities> {
+  const [roles, requests, matched] = await Promise.all([previewRoles(database, nowMs), playerRequests(database, accountId), matchedOpportunityIds(database, accountId)]);
+  const cards = await requestedCards(database, requests, matched, nowMs);
+  return {
+    ...rolePreview(roles, player),
+    // "Club responded" for a match no club has answered would be wrong, and "Waiting for your answer" asks for an answer the player can no longer give.
+    requests: cards.map(card => ({ id: card.id, title: card.title, detail: card.detail, matched: card.matched, sent: card.status === "sent_to_club",
+      statusLabel: card.stage === "club_responded" ? stageLabel(card.matched ? "sent_to_club" : "club_responded") : card.statusLabel })),
+  };
 }
 
 const newestSubmission = (database: D1Database, accountId: string) =>
