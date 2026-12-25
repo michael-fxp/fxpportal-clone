@@ -26,7 +26,7 @@ const LINES = [
 ];
 
 const baseRow: LetterPlanRow = {
-  reference: "FXP-TRGYT4", package: "two_window", windows: "Summer 2027 and January 2028", payment_option: "full", bt_price_minor: 250000, standard_price_minor: 263000, saving_minor: 13000,
+  reference: "FXP-TRGYT4", package: "two_window", windows: "Mid 2027 (Jun to Sep) and Early 2028 (Jan to Mar)", payment_option: "full", bt_price_minor: 250000, standard_price_minor: 263000, saving_minor: 13000,
   split_first_minor: null, split_second_minor: null, split_due_date: null, first_funds_on: null, schedule_json: null,
   offer_expires_on: "2026-11-30", offer_deadline_at: "2026-11-30T23:59:00.000Z", offer_zone: "Europe/Lisbon",
   strategy_call_on: "2026-11-20", letter_goal: "Play first team men's football abroad on a paid contract, then step up within two seasons.", playing_level: "Semi pro lower", playing_level_detail: "Portugal, third division",

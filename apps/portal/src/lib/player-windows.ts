@@ -62,7 +62,7 @@ export function windowOptions(today: string): { value: string; label: string }[]
   return [...openWindows(today, 2), { value: NOT_SURE, label: NOT_SURE_LABEL }];
 }
 export const windowOptionOk = (value: unknown, today: string): value is string => typeof value === "string" && windowOptions(today).some(option => option.value === value);
-/** "Summer 2027", "Not sure yet", or "No answer yet" without an answer. */
+/** "Mid 2027 (Jun to Sep)", "Not sure yet", or "No answer yet" without an answer. */
 export const preferredLabel = (value: string | null | undefined) => (!value ? NO_ANSWER : value === NOT_SURE ? NOT_SURE_LABEL : windowLabel(value));
 
 /**

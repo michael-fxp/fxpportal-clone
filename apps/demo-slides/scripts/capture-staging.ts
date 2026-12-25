@@ -337,7 +337,7 @@ async function phaseCloser({ browser, state, staffPassword }: Run): Promise<void
     await form.getByRole("radio", { name: "72 hours" }).check();
     await form.getByRole("radio", { name: "Yes", exact: true }).check();
     await form.getByRole("radio", { name: "Committed Two Window" }).check();
-    await pick("Window 1 \\*", "January 2027");
+    await pick("Window 1 \\*", "Early 2027 (Jan to Mar)");
     await pick("Window 1 level", "Semi pro");
     await pick("Why window 1", "Regular game time is the fastest way to raise your level.");
     await pick("Window 2 timing", "12 months later");

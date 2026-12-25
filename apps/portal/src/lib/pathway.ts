@@ -45,23 +45,31 @@ export const WINDOW2_TIMINGS = [{ value: "6", label: "6 months later" }, { value
 export const window2WhyOptions = (months: string) => WINDOW2_WHY.filter(item => (item.months as readonly string[]).includes(months)).map(({ value, label }) => ({ value, label }));
 export const whyText = (list: readonly { value: string; label: string }[], value: string) => list.find(item => item.value === value)?.label ?? "";
 
-/* ---------- Window 1: the next January and Summer windows ---------- */
+/* ---------- Window 1: the next Early and Mid windows ---------- */
 
-/** A window is a month key: January (`YYYY-01`) or Summer (`YYYY-07`), so window 2 is window 1 plus 6 or 12 months. */
+/**
+ * A window is a month key: Early (`YYYY-01`) or Mid (`YYYY-07`), so window 2 is window 1 plus 6 or 12 months. Issue #788: the name, the month range and the last day the closer,
+ * the player and the staff see; the stored keys did not change. The dates per country are in Window Dates (`lib/window-dates.ts`).
+ */
+const WINDOW_PARTS = { "01": { name: "Early", months: "Jan to Mar", ends: "03-31" }, "07": { name: "Mid", months: "Jun to Sep", ends: "09-30" } } as const;
 const WINDOW_MONTHS = ["01", "07"] as const;
+const windowPart = (key: string) => WINDOW_PARTS[key.slice(5) as keyof typeof WINDOW_PARTS];
+/** Issue #788: the line under each question where someone chooses a window (the closer form and the player's preferred window). */
+export const WINDOW_DATES_NOTE = "Exact dates depend on the country.";
 export const WINDOW_KEY = /^\d{4}-(01|07)$/;
-export const windowLabel = (key: string) => (WINDOW_KEY.test(key) ? `${key.endsWith("-01") ? "January" : "Summer"} ${key.slice(0, 4)}` : key);
-/** The next `count` January and Summer windows from `today` (YYYY-MM-DD, business zone). A window open this month still counts (a January sale in January). */
+/** "Early 2027 (Jan to Mar)" or "Mid 2027 (Jun to Sep)"; a text that is not a key stays as it is. */
+export const windowLabel = (key: string) => (WINDOW_KEY.test(key) ? `${windowPart(key).name} ${key.slice(0, 4)} (${windowPart(key).months})` : key);
+/** The next `count` windows from `today` (YYYY-MM-DD, business zone). A window is offered until its last month starts: Early until the end of February, Mid until the end of August. */
 export function upcomingWindows(today: string, count = 4): { value: string; label: string }[] {
   const month = today.slice(0, 7), out: { value: string; label: string }[] = [];
   for (let year = Number(today.slice(0, 4)); out.length < count; year++) {
-    for (const part of WINDOW_MONTHS) { const key = `${year}-${part}`; if (key >= month && out.length < count) out.push({ value: key, label: windowLabel(key) }); }
+    for (const part of WINDOW_MONTHS) { const key = `${year}-${part}`; if (month < windowEndsOn(key).slice(0, 7) && out.length < count) out.push({ value: key, label: windowLabel(key) }); }
   }
   return out;
 }
-/** Issue #141: the last day of a window (UTC date): January ends 31 January, Summer (June to August) ends 31 August. Empty for a key that is not a window. */
-export const windowEndsOn = (key: string) => (WINDOW_KEY.test(key) ? `${key.slice(0, 4)}-${key.endsWith("-01") ? "01" : "08"}-31` : "");
-/** Issue #141: the next `count` windows that have not ended on `today` (YYYY-MM-DD, UTC). A window stays open through its last day (31 January, 31 August). */
+/** Issue #141: the last day of a window (UTC date): Early ends 31 March, Mid ends 30 September. Empty for a key that is not a window. */
+export const windowEndsOn = (key: string) => (WINDOW_KEY.test(key) ? `${key.slice(0, 4)}-${windowPart(key).ends}` : "");
+/** Issue #141: the next `count` windows that have not ended on `today` (YYYY-MM-DD, UTC). A window stays open through its last day (31 March, 30 September). */
 export function openWindows(today: string, count = 2): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = [];
   for (let year = Number(today.slice(0, 4)); out.length < count; year++) {
@@ -75,7 +83,7 @@ export function laterWindow(window1: string, months: number): string {
   const index = Number(window1.slice(0, 4)) * 12 + Number(window1.slice(5)) - 1 + months;
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
 }
-/** The letter's "Window(s)" line, derived from window 1 (and window 2 for the Two Window program): "January 2027" or "January 2027 and Summer 2027". */
+/** The letter's "Window(s)" line, derived from window 1 (and window 2 for the Two Window program): "Early 2027 (Jan to Mar)" or "Early 2027 (Jan to Mar) and Mid 2027 (Jun to Sep)". */
 export function windowsText(pkg: string, window1: string, window2Months: string): string {
   const first = windowLabel(window1);
   return pkg === "two_window" && (window2Months === "6" || window2Months === "12") ? `${first} and ${windowLabel(laterWindow(window1, Number(window2Months)))}` : first;
@@ -188,7 +196,7 @@ export function pathwayView(row: PlanPathwayRow): PathwayView {
     version: LETTER_VERSION_LABEL[row.letter_version === "two_only" ? "two_only" : "full"], commitment: COMMITMENTS.find(item => item.value === row.commitment)?.label ?? row.commitment,
     provenSpender: row.proven_spender === 1,
     window1: `${windowLabel(row.window1)}, ${row.window1_level}. ${whyText(WINDOW1_WHY, row.window1_why)}`,
-    window2: `${windowLabel(window2)} (${row.window2_months} months later), ${row.window2_level}. ${whyText(WINDOW2_WHY, row.window2_why)}`,
+    window2: `${windowLabel(window2)}, ${row.window2_months} months later, ${row.window2_level}. ${whyText(WINDOW2_WHY, row.window2_why)}`,
     oneWindowMinor: row.one_window_minor, twoWindowMinor: row.two_window_minor,
   };
 }

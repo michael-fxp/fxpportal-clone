@@ -29,7 +29,7 @@ test("the version rule: Committed Two Window or a proven spender sends Two Windo
   const two = validateSetup(fields({ priceRowId: "pr-declan-two", provenSpender: "yes" }), TODAY, NOW, PLAYER, DECLAN);
   assert.ok(two.ok, JSON.stringify(!two.ok && two.errors));
   assert.equal(two.setup.planPathway.version, "two_only", "the server works the version out; the browser cannot send it");
-  assert.equal(two.setup.windows, "January 2027 and January 2028", "the letter's windows come from window 1 and the timing");
+  assert.equal(two.setup.windows, "Early 2027 (Jan to Mar) and Early 2028 (Jan to Mar)", "the letter's windows come from window 1 and the timing");
   assert.equal(validateSetup({ ...fields(), letterVersion: "full" }, TODAY, NOW, PLAYER, DECLAN).ok, false, "an unknown key such as a version is refused");
 });
 
@@ -62,13 +62,22 @@ test("the save is refused when the closer's list lacks a program for the Full le
   assert.equal(saved.setup.planPathway.version, "full");
 });
 
-test("window 1 offers the next 4 January and Summer windows; a window open this month still counts", () => {
-  assert.deepEqual(upcomingWindows("2026-11-18"), [
-    { value: "2027-01", label: "January 2027" }, { value: "2027-07", label: "Summer 2027" }, { value: "2028-01", label: "January 2028" }, { value: "2028-07", label: "Summer 2028" },
-  ]);
-  assert.deepEqual(upcomingWindows("2027-01-20").map(item => item.label), ["January 2027", "Summer 2027", "January 2028", "Summer 2028"]);
-  assert.deepEqual(upcomingWindows("2027-02-01").map(item => item.label), ["Summer 2027", "January 2028", "Summer 2028", "January 2029"]);
-  assert.ok(validatePathway({ ...LETTER_SETUP, provenSpender: "", window1: "2026-07" }, TODAY, "one_window").errors.window1, "a past window is refused");
+test("window 1 offers the next 4 Early and Mid windows; Early drops out in March and Mid in September", () => {
+  const labels = (today: string) => upcomingWindows(today).map(item => item.label);
+  assert.deepEqual(upcomingWindows("2026-12-26"), [
+    { value: "2027-01", label: "Early 2027 (Jan to Mar)" }, { value: "2027-07", label: "Mid 2027 (Jun to Sep)" },
+    { value: "2028-01", label: "Early 2028 (Jan to Mar)" }, { value: "2028-07", label: "Mid 2028 (Jun to Sep)" },
+  ], "the stored keys are the same as before");
+  const fromEarly = ["Early 2027 (Jan to Mar)", "Mid 2027 (Jun to Sep)", "Early 2028 (Jan to Mar)", "Mid 2028 (Jun to Sep)"];
+  const fromMid = ["Mid 2027 (Jun to Sep)", "Early 2028 (Jan to Mar)", "Mid 2028 (Jun to Sep)", "Early 2029 (Jan to Mar)"];
+  assert.deepEqual(labels("2027-02-28"), fromEarly, "February: Early is offered");
+  assert.deepEqual(labels("2027-03-01"), fromMid, "March: it is not");
+  assert.deepEqual(labels("2027-08-31"), fromMid, "August: Mid is offered");
+  assert.deepEqual(labels("2027-09-01"), ["Early 2028 (Jan to Mar)", "Mid 2028 (Jun to Sep)", "Early 2029 (Jan to Mar)", "Mid 2029 (Jun to Sep)"], "September: it is not");
+  const window1Error = (window1: string, today: string) => validatePathway({ ...LETTER_SETUP, provenSpender: "", window1 }, today, "one_window").errors.window1;
+  assert.ok(window1Error("2026-07", TODAY), "a past window is refused");
+  assert.equal(window1Error("2027-01", "2027-02-28"), undefined, "the save accepts Early in February");
+  assert.ok(window1Error("2027-01", "2027-03-01"), "the save refuses it in March");
 });
 
 /* ---------- Issue #705: the price strip in the offer currency ---------- */

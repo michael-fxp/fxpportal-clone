@@ -119,7 +119,7 @@ test("Your pathway shows the letter's Window 1 and Window 2 steps, word for word
   const home = homePathway(row, plan)!;
   const letter = pathwaySection(pathwaySnapshot(row, plan.playing_level, plan.offer_expires_on), "Ana", "")!;
   assert.deepEqual(home.steps, letter.steps.slice(1), "the same steps as the letter's section 3, without Now");
-  assert.deepEqual(home.steps.map(step => [step.label, step.level]), [["Window 1 · January 2027", "SEMI PRO"], ["Window 2 · 6 months later", "LOW PRO"]]);
+  assert.deepEqual(home.steps.map(step => [step.label, step.level]), [["Window 1 · Early 2027 (Jan to Mar)", "SEMI PRO"], ["Window 2 · 6 months later", "LOW PRO"]]);
   assert.deepEqual(windowSteps(pathwaySnapshot(row, "", "")), home.steps);
   assert.equal(home.label, "Two Window Pathway");
   assert.equal(home.windows, plan.windows, "the letter's Window(s) line names both dates");
