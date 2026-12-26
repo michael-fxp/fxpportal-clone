@@ -260,7 +260,7 @@
 .ds-message-composer__row{display:grid;grid-template-columns:minmax(0,1fr) 56px;border:1px solid var(--line);border-radius:var(--inner-radius,6px);background:var(--surface);overflow:hidden}
 .ds-message-composer__row:focus-within{border-color:var(--focus)}
 .ds-message-composer__row[data-invalid]{border-color:var(--error)}
-.ds-message-composer--player .ds-message-composer__input{min-width:0;min-height:56px;max-height:160px;margin:0;padding:var(--space-2) var(--space-3);border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:15px;line-height:1.4;resize:none;box-sizing:border-box}
+.ds-message-composer--player .ds-message-composer__input{min-width:0;min-height:56px;max-height:168px;margin:0;padding:var(--space-2) var(--space-3);border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:15px;line-height:1.4;resize:none;box-sizing:border-box}
 .ds-message-composer--player .ds-message-composer__send{display:inline-flex;align-items:center;justify-content:center;width:56px;height:100%;min-height:56px;padding:0;border:0;border-radius:0;background:var(--action);color:var(--btn-primary-ink,var(--canvas));cursor:pointer}
 .ds-message-composer--player .ds-message-composer__send:hover:not(:disabled){background:var(--pressed)}
 .ds-message-composer--player .ds-message-composer__send:focus-visible{outline:2px solid var(--focus);outline-offset:-4px}

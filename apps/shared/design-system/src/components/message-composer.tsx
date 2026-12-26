@@ -7,6 +7,8 @@ import { Icon } from "./icons";
 import { cx } from "./utils";
 
 const INLINE_MAX_HEIGHT = 140;
+/** The player composer grows with the lines of the text, so a prefilled message can be read before it is sent (issue #794); past this it scrolls. */
+const PLAYER_MAX_ROWS = 7;
 const counterThreshold = (maxLength: number) => Math.max(1, maxLength - Math.min(200, Math.ceil(maxLength * 0.15)));
 
 /**
@@ -88,7 +90,7 @@ export function MessageComposer({ value, onChange, onSend, maxLength = 2000, sen
             placeholder={placeholder}
             value={value}
             maxLength={maxLength > 0 ? maxLength : undefined}
-            rows={2}
+            rows={Math.min(PLAYER_MAX_ROWS, Math.max(2, value.split("\n").length))}
             disabled={disabled}
             aria-invalid={!!error || overLimit || undefined}
             onChange={event => onChange(event.target.value)}

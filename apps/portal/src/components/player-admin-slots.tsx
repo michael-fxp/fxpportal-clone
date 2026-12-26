@@ -21,11 +21,13 @@ import { VslOnlyCard } from "./vsl-only-card";
 import { PlayerStageCard } from "./player-stage-card";
 import { ShortlistAdminCard } from "./shortlist-admin-card";
 import { WindowsAdminCard } from "./windows-admin-card";
+import { NextWindowAdminCard } from "./next-window-admin-card";
+import type { AdminNextWindow } from "@/server/next-window";
 import { StaffReadinessSummary, staffReadinessSummary } from "./staff-readiness";
 import type { StaffReadiness } from "@/server/staff-readiness";
 
 /** Issue #394: the admin cards the server builds for the player page, each in the section card it belongs to. A missing slot is a card this user may not see, or one with no data. */
-export type PlayerSlots = { stage?: ReactNode; market?: ReactNode; requests?: ReactNode; shortlist?: ReactNode; windows?: ReactNode; checkins?: ReactNode; manager?: ReactNode; /** Issue #503: the activation Pilot tick (admins). */ pilot?: ReactNode; /** Issue #532: the VSL only mark and its Remove action (admins, a marked player). */ vsl?: ReactNode; /** Issue #250: the Window ready score (admins, a new-flow player). */ readiness?: ReactNode; /** The Check-ins card's holds, as their own card (the Stitch mockup's Management & Operations). */ holds?: ReactNode };
+export type PlayerSlots = { stage?: ReactNode; market?: ReactNode; requests?: ReactNode; shortlist?: ReactNode; windows?: ReactNode; /** Issue #794: placed and the next-window price (admins). */ nextWindow?: ReactNode; checkins?: ReactNode; manager?: ReactNode; /** Issue #503: the activation Pilot tick (admins). */ pilot?: ReactNode; /** Issue #532: the VSL only mark and its Remove action (admins, a marked player). */ vsl?: ReactNode; /** Issue #250: the Window ready score (admins, a new-flow player). */ readiness?: ReactNode; /** The Check-ins card's holds, as their own card (the Stitch mockup's Management & Operations). */ holds?: ReactNode };
 /** The section cards' status summaries, from the same reads: "Stage 1 of 5: Profile live", "Requests open", "No holds". Missing: nothing to say. */
 export type PlayerSummaries = { stage?: string; requests?: string; holds?: string; /** Issue #250: "60 of 100" or "Live". */ readiness?: string };
 
@@ -39,6 +41,7 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 export function playerAdminSlots(input: {
   user: PermissionUser; contactId: string; playerName: string; today: string;
   stage: AdminStage | null; market: AdminMarket | null; requests: AdminPlayerRequests | null; shortlist: AdminShortlist | null; checkins: AdminCheckins | null;
+  /** Issue #794: null or missing (no portal account, or a failed read): no card. Admins only. */ nextWindow?: AdminNextWindow | null;
   windows: readonly AdminWindowBlock[]; managed: { manager: PlayerManager | null } | null;
   /** Issue #503: whether the player is ticked for the activation Pilot; null or missing (a failed read): no card. Full page only. */ pilot?: { picked: boolean } | null;
   /** Issue #532: whether the player has the VSL only mark; false, null or missing: no card. Full page only. */ vslOnly?: boolean | null;
@@ -67,6 +70,7 @@ export function playerAdminSlots(input: {
     ...(shortlist ? { shortlist: <ShortlistAdminCard contactId={contactId} data={shortlist} manage={full} form={input.shortlistForm} level={full ? input.level : undefined} /> } : {}),
     ...(checkins ? { checkins: <CheckinsAdminCard data={checkins} today={input.today} part="checkins" />, holds: <CheckinsAdminCard data={checkins} today={input.today} part="holds" /> } : {}),
     ...(windows.length > 0 ? { windows: <WindowsAdminCard contactId={contactId} blocks={[...windows]} /> } : {}),
+    ...(full && can(user, "players.nextWindow") && input.nextWindow ? { nextWindow: <NextWindowAdminCard contactId={contactId} current={input.nextWindow} /> } : {}),
     ...(readiness ? { readiness: <StaffReadinessSummary view={readiness} zone={input.zone} /> } : {}),
     ...(full && input.vslOnly ? { vsl: <VslOnlyCard contactId={contactId} playerName={input.playerName} /> } : {}),
     ...(full && input.pilot ? { pilot: <LaunchPilotCard contactId={contactId} playerName={input.playerName} picked={input.pilot.picked} /> } : {}),
