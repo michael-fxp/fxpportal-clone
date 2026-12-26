@@ -9,6 +9,11 @@ export function longDate(iso: string): string {
   const [year, month, day] = iso.slice(0, 10).split("-").map(Number);
   return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-US", { ...DAY, timeZone: "UTC" });
 }
+/** "14 Mar 2007" from a YYYY-MM-DD date, for the short values of the Onboard Player form; anything else as it is. */
+export function shortDate(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  return year && month && day ? new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : iso;
+}
 /** A timestamp to its day, "November 26, 2026", in the viewer's time zone unless one is given. */
 export const longDay = (iso: string, timeZone?: string) => new Date(iso).toLocaleDateString("en-US", { ...DAY, ...(timeZone ? { timeZone } : {}) });
 /** A timestamp to "November 26, 2026 at 3:04 PM", in the viewer's time zone unless one is given. */

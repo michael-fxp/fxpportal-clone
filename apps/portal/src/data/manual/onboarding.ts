@@ -28,7 +28,7 @@ export const onboardingManual: Manual = {
   id: ID,
   title: "Onboarding",
   summary: "Register a player, send the payment link, review and approve. The manual shows each email of the flow.",
-  lastChecked: "22 Dec 2026",
+  lastChecked: "26 Dec 2026",
   sections: [
     {
       title: "Before you start",
@@ -65,6 +65,9 @@ export const onboardingManual: Manual = {
         "There are 5 windows: Edit player details, Custom amount & deadline and Edit payer details.",
         "The other 2 windows are Edit staircase rationale and Edit acceptance letter & route.",
         "Player: type a name, an email or a WhatsApp number in Find the lead. The form fills from GHL. Click Not this lead to remove the lead.",
+        "When you pick a lead, the Player part shows 2 tabs. Confirm details is open first. Do a check of the name, email, WhatsApp number, country, date of birth and passports with the player. Click Edit to correct them.",
+        "From their application shows the contact details, the football background and the answers that the lead gave. You can only read them. A question with no answer does not show. The answers are not saved with the registration.",
+        "If you pick another lead, the tabs show the details of the new lead. With no lead, there are no tabs.",
         "A player with no details shows a dash. Click Add player details to type them.",
         "Positions: click up to 3 chips. The number on each chip is its slot: 1 is the primary position. Click a chosen chip to remove it. The other numbers change.",
         "LW and RW together use 1 slot, so they show the same number. When all slots are used, or 2 positions do not go together, the other chips are grey. Point at a chip to read the reason.",
@@ -74,6 +77,7 @@ export const onboardingManual: Manual = {
         "Click Edit payer when a person other than the player pays. Untick Player is paying, or click Edit payer, then type the details of the payer.",
         "Billing details (optional): click the line under the payer to open it. If the payer gives an address on the call, type the street, city, postcode and country. If you do not know them, leave them empty.",
         "Click Save registration. If a field in a window has an error, the portal opens that window. The cursor goes to the field.",
+        "If a field in Confirm details has an error, the portal opens that tab.",
         "The header of each part shows the number of errors in the part. The value with the error is red in the summary.",
         "A field that is not in a window keeps its normal behavior. The cursor goes to the first field with an error.",
       ],
