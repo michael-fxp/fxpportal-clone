@@ -23,6 +23,11 @@ import { VideoError } from "./videos";
 type Guard = { sql: string; values: unknown[] };
 type Removal = { id: string; contactId: string; at: string };
 const now = () => new Date().toISOString();
+/**
+ * Issue #820: D1 takes at most 2,000,000 bytes in one row. A link of 2,000 characters is stored percent-encoded, up to 18,000, so 80 of them with their titles and timestamps went over it
+ * and the withdrawal failed. The snapshot keeps the first 8,000 characters of a link: every link of plain text is whole, and the largest submission is about 1.4 MB.
+ */
+const SNAPSHOT_LINK_MAX = 8000;
 
 /** The admins' notice, written only if the batch wrote the audit row `deletionId`, so a lost race or a retry tells nobody. */
 function adminNotice(database: D1Database, input: { deletionId: string; kind: string; title: string; body: string; href: string; at: string }) {
@@ -106,7 +111,7 @@ export async function withdrawPlayerVideo(database: D1Database, files: Pick<R2Bu
           'events', (SELECT json_group_array(json_object('id', e.id, 'actor_id', e.actor_id, 'from_status', e.from_status, 'to_status', e.to_status, 'note', e.note, 'created_at', e.created_at,
               'event_kind', e.event_kind, 'previous_editor_id', e.previous_editor_id, 'new_editor_id', e.new_editor_id))
             FROM (SELECT * FROM player_video_events WHERE video_id = ? ORDER BY created_at, rowid) e),
-          'files', (SELECT json_group_array(json_object('id', f.id, 'kind', f.kind, 'url', f.url, 'title', f.title, 'timestamps', f.timestamps, 'duration_seconds', f.duration_seconds,
+          'files', (SELECT json_group_array(json_object('id', f.id, 'kind', f.kind, 'url', substr(f.url, 1, ${SNAPSHOT_LINK_MAX}), 'title', f.title, 'timestamps', f.timestamps, 'duration_seconds', f.duration_seconds,
               'file_key', f.file_key, 'created_at', f.created_at))
             FROM (SELECT * FROM player_video_files WHERE video_id = ? ORDER BY created_at, rowid) f)),
         (SELECT json_group_array(file_key) FROM (SELECT file_key FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL ORDER BY created_at, rowid)), ?

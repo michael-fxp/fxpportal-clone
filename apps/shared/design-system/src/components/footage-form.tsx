@@ -25,6 +25,8 @@ export type FileSlotProps = {
   /** The one-line rule under the prompt, such as "JPG, PNG or WebP, up to 10 MB". */
   hint: string;
   onFile: (file: File) => void;
+  /** The empty box takes several files at once (issue #820): called for two or more, with the files that pass the rules and the ones that do not. */
+  onFiles?: (files: File[], refused: File[]) => void;
   /** A refused file (wrong type, too large, empty), in words. */
   onReject: (message: string) => void;
   onRemove: () => void;
@@ -44,15 +46,21 @@ export type FileSlotProps = {
  * progress runs along its bottom edge), its name, a done tick and a remove button. A failed upload says why and offers to choose again. A typed link shows
  * `link.preview` in the same frame above the field. The upload itself is the caller's: this only reports the file.
  */
-export function FileSlot({ label, state, accept, typeLabel, maxBytes, hint, onFile, onReject, onRemove, link, error: problem = "", refusal = "", flagged = false, disabled = false }: FileSlotProps) {
+export function FileSlot({ label, state, accept, typeLabel, maxBytes, hint, onFile, onFiles, onReject, onRemove, link, error: problem = "", refusal = "", flagged = false, disabled = false }: FileSlotProps) {
   const id = "slot-" + useId().replaceAll(":", ""), input = useRef<HTMLInputElement>(null), [dragging, setDragging] = useState(false);
   const error = refusal || problem, errorId = error ? id + "-error" : undefined, item = label.toLowerCase();
   const chooseButton = useRef<HTMLButtonElement>(null), removeButton = useRef<HTMLButtonElement>(null), urlInput = useRef<HTMLInputElement>(null);
   const choose = () => input.current?.click();
+  const rules = { accept, maxBytes, maxFiles: 1, typeLabel }, several = Boolean(onFiles) && state.kind === "empty";
   function take(files: File[]) {
     if (!files.length) return;
+    if (several && files.length > 1) {
+      const passes = (file: File) => !checkFiles([file], rules);
+      onFiles?.(files.filter(passes), files.filter(file => !passes(file)));
+      return;
+    }
     // One file per box: a second file is refused in words, never dropped quietly.
-    const problem = checkFiles(files, { accept, maxBytes, maxFiles: 1, typeLabel });
+    const problem = checkFiles(files, rules);
     if (problem) onReject(problem); else onFile(files[0]);
   }
   // Every change of state swaps the buttons, so the one with focus can go (Choose file when an upload starts, the × when the file is removed, the link switch).
@@ -77,7 +85,7 @@ export function FileSlot({ label, state, accept, typeLabel, maxBytes, hint, onFi
     onDragLeave: (event: DragEvent<HTMLDivElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); },
     onDrop: (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); setDragging(false); if (!disabled && view !== "link" && state.kind !== "uploading") take([...event.dataTransfer.files]); },
   };
-  const picker = <input ref={input} type="file" accept={accept} className="sr-only" tabIndex={-1} aria-hidden="true" disabled={disabled}
+  const picker = <input ref={input} type="file" accept={accept} multiple={several} className="sr-only" tabIndex={-1} aria-hidden="true" disabled={disabled}
     onChange={event => { take([...(event.target.files ?? [])]); event.target.value = ""; }} />;
 
   if (view === "link" && link) return (
@@ -97,11 +105,11 @@ export function FileSlot({ label, state, accept, typeLabel, maxBytes, hint, onFi
       {picker}
       <div className="ds-file-slot__drop" onClick={() => !disabled && choose()}>
         <Icon name="upload" size={20} className="ds-file-slot__icon" />
-        <p className="ds-file-slot__prompt">Click or drag a file</p>
+        <p className="ds-file-slot__prompt">{several ? "Click or drag files" : "Click or drag a file"}</p>
         <p className="ds-file-slot__hint">{hint}</p>
       </div>
       <div className="ds-file-slot__actions">
-        <Button ref={chooseButton} type="button" size="small" variant="secondary" disabled={disabled} aria-describedby={errorId} data-problem={flagged || undefined} aria-label={`Choose file for ${item}`} onClick={choose}>Choose file</Button>
+        <Button ref={chooseButton} type="button" size="small" variant="secondary" disabled={disabled} aria-describedby={errorId} data-problem={flagged || undefined} aria-label={`Choose ${several ? "files" : "file"} for ${item}`} onClick={choose}>{several ? "Choose files" : "Choose file"}</Button>
         {link && <button type="button" className="ds-file-slot__switch" disabled={disabled} onClick={() => link.onToggle(true)}>or paste a link</button>}
       </div>
       {message}
@@ -180,6 +188,28 @@ export function FootageRow({ title, optional = false, onRemove, removeLabel, dis
         <div className="ds-footage-row__slot">{slot}</div>
         {children && <div className="ds-footage-row__fields">{children}</div>}
       </div>
+    </div>
+  );
+}
+
+/**
+ * An item of a long list on one line (issue #820): its number, what is in it and how it stands, with Edit to open the whole row. 80 clips then stay a list a phone can scroll.
+ * `state` picks the mark in front; `note` says it in words.
+ */
+export function FootageSummaryRow({ title, name, note, state, onEdit, onRemove, disabled = false }: {
+  title: string; name: string; note: string; state: "done" | "uploading" | "needed"; onEdit: () => void; onRemove?: () => void; disabled?: boolean;
+}) {
+  const id = "row-" + useId().replaceAll(":", ""), item = title.toLowerCase();
+  return (
+    <div className="ds-footage-row ds-footage-row--summary" role="group" aria-labelledby={id}>
+      <Icon name={state === "done" ? "check-circle" : state === "needed" ? "warning-circle" : "upload"} size={18} className={`ds-footage-row__mark is-${state}`} />
+      <div className="ds-footage-row__summary">
+        <h4 id={id} className="ds-footage-row__title" tabIndex={-1}>{title}</h4>
+        <p className="ds-footage-row__name" title={name}>{name}</p>
+        <p className={cx("ds-footage-row__note", state === "needed" && "is-needed")}>{note}</p>
+      </div>
+      <Button type="button" size="small" variant="secondary" disabled={disabled} aria-label={`Edit ${item}`} onClick={onEdit}>Edit</Button>
+      {onRemove && <IconButton aria-label={`Remove ${item}`} disabled={disabled} onClick={onRemove}><Icon name="close" size={16} /></IconButton>}
     </div>
   );
 }

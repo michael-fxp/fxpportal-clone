@@ -8,6 +8,7 @@ import { POST as submit } from "../src/app/api/player/video/route";
 import { POST as upload } from "../src/app/api/player/video/upload/route";
 import { GET as mediaZipRoute } from "../src/app/api/videos/[id]/media.zip/route";
 import { GET as mediaCheckRoute } from "../src/app/api/videos/[id]/media/route";
+import { PLAN_HEADER, mediaZipGate, withoutPlanHeader } from "../src/server/media-zip-gate";
 import { MEDIA_ZIP_LINKS, linksText, mediaZipName } from "../src/server/video-media-zip";
 import { originalFileName } from "../src/server/video-files";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
@@ -181,6 +182,46 @@ test("media.zip: only the assigned editor and an admin; another editor, a missin
     await database.prepare("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,assigned_editor_id,on_screen_label,clip_note,created_at,updated_at) VALUES ('v-held','c-held','Held','editing','carla','','',?,?)").bind(at, at).run();
     assert.equal((await download(carla, "v-held")).status, 404, "held player");
     assert.equal((await download(boss, "v-held")).status, 404, "held player, even to an admin");
+  });
+});
+
+test("issue #820: what the archive holds never leaves the Worker: every form of the address, with a header from outside, answers the ZIP and no R2 key", async () => {
+  await run(async database => {
+    const carla = await signedIn(database, "carla", "staff", ["highlight_editors"]), pia = await player(database, "pia");
+    const photo = await uploaded(pia, png(5), "image/png", "a.png"), clip = await uploaded(pia, mp4(5), "video/mp4", "b.mp4");
+    assert.equal((await submit(request("/api/player/video", { method: "POST", cookie: pia, body: {
+      photos: [photo.url, "https://example.com/p.jpg"], onScreenLabel: "", clipNote: "", clips: [{ url: clip.url, title: "", timestamps: "0:05 - 0:10 Goal", durationSeconds: 130 }],
+    } }))).status, 200);
+    const id = (await database.prepare("SELECT id FROM player_videos WHERE ghl_contact_id = 'c-pia'").first<{ id: string }>("id"))!;
+    await database.prepare("UPDATE player_videos SET assigned_editor_id = 'carla', status = 'editing' WHERE id = ?").bind(id).run();
+    const route = (sent: Request) => mediaZipRoute(sent, { params: Promise.resolve({ id }) });
+    const forged = (path: string, value: string, init: { method?: string; range?: string } = {}) => {
+      const plain = request(path, { method: init.method, cookie: carla }), headers = new Headers(plain.headers);
+      headers.set(PLAN_HEADER, value);
+      if (init.range) headers.set("range", init.range);
+      return new Request(plain, { headers });
+    };
+    const isZip = async (response: Response, what: string) => {
+      const bytes = await archive(response);
+      assert.deepEqual([response.status, response.headers.get("content-type")], [200, "application/zip"], what);
+      assert.deepEqual(readZip(bytes).entries.map(entry => entry.name), ["a.png", "b.mp4", MEDIA_ZIP_LINKS], what);
+      assert.ok(!Buffer.from(bytes).includes("c-pia") && !JSON.stringify([...response.headers]).includes("c-pia"), `${what}: no contact id`);
+    };
+    const base = `/api/videos/${id}`, forms = [`${base}/media.zip`, `${base}/media.zip/`, `${base}//media.zip//`, `/api//videos/${id}/media.zip`, `${base}/media%2Ezip`, `${base}/%6Dedia.zip`, `${base}/MEDIA.ZIP`, `${base}/media.zip.rsc`];
+    for (const value of ["1", "", "0b7e1f5a-1111-4111-8111-111111111111"]) await isZip(await route(forged(forms[0], value)), `the route alone, header "${value}"`);
+    for (const path of forms) {
+      let asked = "";
+      // The Worker entry: the header from outside is taken off, then the gate asks the route.
+      const answer = await mediaZipGate(withoutPlanHeader(forged(path, "1")), bucket(), sent => { asked = sent.headers.get(PLAN_HEADER) ?? ""; return route(sent); });
+      assert.ok(answer, `${path} goes through the gate`);
+      await isZip(answer, path);
+      assert.match(asked, /^[0-9a-f-]{36}$/, "a new ticket each time");
+      await isZip(await route(forged(path, asked)), `${path}, with a ticket used before`);
+    }
+    await isZip((await mediaZipGate(forged(forms[0], "1", { range: "bytes=0-10" }), bucket(), route))!, "a Range request");
+    const head = (await mediaZipGate(forged(forms[0], "1", { method: "HEAD" }), bucket(), route))!;
+    assert.deepEqual([head.status, head.headers.get("content-type"), Number(head.headers.get("content-length")) > 0, await head.text()], [200, "application/zip", true, ""], "a HEAD has the headers alone");
+    assert.equal(withoutPlanHeader(forged(forms[0], "1")).headers.has(PLAN_HEADER), false);
   });
 });
 
