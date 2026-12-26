@@ -110,13 +110,12 @@ test("a line with no data is left out", () => {
   assert.equal(nextWindowMessage({ placed: true, priceMinor: 120_000 }, { ...nobody, name: "Wim" }), "I'd like to start my next window.\n\nName: Wim\nPrice: €1,200");
 });
 
-test("last window: the second one of a Two Window plan once it started (the player's choice first), else window 1, else the plan's own words", () => {
-  const plan: PlanWindows = { package: "two_window", windows: "Winter 2026", window1: "2026-01", window2Months: 6, preferredWindow: null };
+test("last window: the one a Two Window player chose next, once it started, else window 1, else the plan's own words", () => {
+  const plan: PlanWindows = { package: "two_window", windows: "Winter 2026", window1: "2026-01", preferredWindow: "2026-07" };
   assert.equal(lastWindow(plan, "2026-05-31"), "Early 2026 (Jan to Mar)");
   assert.equal(lastWindow(plan, "2026-06-01"), "Mid 2026 (Jun to Sep)");
-  assert.equal(lastWindow({ ...plan, preferredWindow: "2027-01" }, "2027-01-01"), "Early 2027 (Jan to Mar)");
-  assert.equal(lastWindow({ ...plan, preferredWindow: "not_sure" }, "2027-01-01"), "Mid 2026 (Jun to Sep)");
-  assert.equal(lastWindow({ ...plan, package: "one_window" }, "2027-01-01"), "Early 2026 (Jan to Mar)", "the letter's window 2 was never bought");
+  for (const preferredWindow of ["not_sure", null]) assert.equal(lastWindow({ ...plan, preferredWindow }, "2027-01-01"), "Early 2026 (Jan to Mar)", "window 2 has no date of its own");
+  assert.equal(lastWindow({ ...plan, package: "one_window" }, "2027-01-01"), "Early 2026 (Jan to Mar)", "a One Window plan has no second window");
   assert.equal(lastWindow({ ...plan, window1: null }, "2027-01-01"), "Winter 2026");
   assert.equal(lastWindow(null, "2027-01-01"), null);
 });

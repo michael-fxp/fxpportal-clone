@@ -1,7 +1,7 @@
 import { euroText } from "./ghl-balance";
 import { PLAYER_TEAM_HREF } from "./messages";
 import type { SupportContext } from "./messages";
-import { WINDOW_KEY, laterWindow, windowLabel, windowStartsOn } from "./pathway";
+import { windowLabel, windowStartsOn } from "./pathway";
 import type { StageNumber } from "./player-stage";
 
 /**
@@ -37,16 +37,16 @@ export type NextWindowCardData = { label: string; price?: string };
 export const nextWindowCard = (offer: NextWindowOffer): NextWindowCardData => ({ label: nextWindowLabel(offer.placed), ...(offer.priceMinor === null ? {} : { price: euroText(offer.priceMinor) }) });
 
 /** The windows of the player's newest paid plan. `windows` is the plan's own text, the only record on a plan saved without a pathway. */
-export type PlanWindows = { package: string; windows: string; window1: string | null; window2Months: number | null; preferredWindow: string | null };
+export type PlanWindows = { package: string; windows: string; window1: string | null; preferredWindow: string | null };
 /**
- * The last window the player had: on a Two Window plan the second one (the player's own choice, else the planned one) once it has started, else window 1. `today` is YYYY-MM-DD.
+ * The last window on record: on a Two Window plan the one the player chose next, once it has started, else window 1 (issue #789: window 2 has no planned date). `today` is YYYY-MM-DD.
  */
 export function lastWindow(plan: PlanWindows | null, today: string): string | null {
   if (!plan) return null;
   if (!plan.window1) return plan.windows.trim() || null;
-  const chosen = plan.preferredWindow && WINDOW_KEY.test(plan.preferredWindow) ? plan.preferredWindow : plan.window2Months ? laterWindow(plan.window1, plan.window2Months) : "";
-  const second = plan.package === "two_window" && chosen && windowStartsOn(chosen) <= today ? chosen : null;
-  return windowLabel(second ?? plan.window1);
+  // Empty for "Not sure yet", which is not a window.
+  const starts = plan.package === "two_window" && plan.preferredWindow ? windowStartsOn(plan.preferredWindow) : "";
+  return windowLabel(starts && starts <= today ? plan.preferredWindow! : plan.window1);
 }
 
 /** The message the button starts, for the player to read, change and send. A line with no data is left out. */

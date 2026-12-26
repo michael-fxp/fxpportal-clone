@@ -24,8 +24,8 @@ export async function playerNextWindow(database: D1Database, accountId: string):
   return nextWindowOffer(settings, stage);
 }
 
-type PlanRow = { playing_level: string | null; profile_json: string | null; package: string; windows: string; window1: string | null; window2_months: number | null; preferred_window: string | null };
-const PAID_PLAN_SQL = `SELECT p.playing_level, p.profile_json, p.package, p.windows, pp.window1, pp.window2_months, w.preferred_window
+type PlanRow = { playing_level: string | null; profile_json: string | null; package: string; windows: string; window1: string | null; preferred_window: string | null };
+const PAID_PLAN_SQL = `SELECT p.playing_level, p.profile_json, p.package, p.windows, pp.window1, w.preferred_window
   FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN plan_pathway pp ON pp.submission_id = s.id LEFT JOIN player_windows w ON w.submission_id = s.id
   WHERE s.player_account_id = ? AND s.purged_at IS NULL AND p.funds_received_at IS NOT NULL ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
 
@@ -37,7 +37,7 @@ export async function nextWindowDraft(deps: { database: D1Database; now?: () => 
   const level = await accountTier(database, player.id, plan?.playing_level);
   return nextWindowMessage(offer, {
     name: player.name, level, positions: (positions.length ? positions : planProfile(plan?.profile_json).positions).map(positionName),
-    lastWindow: lastWindow(plan && { package: plan.package, windows: plan.windows, window1: plan.window1, window2Months: plan.window2_months, preferredWindow: plan.preferred_window }, utcDay((deps.now ?? Date.now)())),
+    lastWindow: lastWindow(plan && { package: plan.package, windows: plan.windows, window1: plan.window1, preferredWindow: plan.preferred_window }, utcDay((deps.now ?? Date.now)())),
   });
 }
 
