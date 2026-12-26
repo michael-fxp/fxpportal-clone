@@ -2,13 +2,14 @@ import { playerDate } from "@/lib/dates";
 import { euroText } from "@/lib/ghl-balance";
 import { isOneWindow, membershipUpgradePrice } from "@/lib/membership";
 import { programLabel } from "@/lib/price-book";
-import { DUPLICATE_TEXT, REJECTION_TEXT, SHARED_CONTACT_TEXT, bonusStatus, payeeText, referralStatus, windowStatus } from "@/lib/referral-admin";
+import { DUPLICATE_TEXT, REJECTION_TEXT, SHARED_CONTACT_TEXT, bonusStatus, parentText, payeeText, referralStatus, windowStatus } from "@/lib/referral-admin";
 import type { PersonLink, ReferralChange, ReferralFilter, ReferralList, ReferralQuery, ReferralRow, ReferrerReferral, ReferrerView, RejectedRow } from "@/lib/referral-admin";
 import type { ReferralRejection } from "@/lib/referral";
 import { REFERRALS_FOR_BONUS, REWARD_UPGRADE_MINOR } from "@/lib/referral-rewards";
 import type { Payee, ReferralStanding, RewardFact, RewardKind } from "@/lib/referral-rewards";
 import { accountContactSql } from "./migrated-access";
 import { ASKED_UPGRADE_PRICE_SQL, LINKED_PARENTS_SQL, freeWindowPrice, paidToOf, removalOf } from "./referral-admin";
+import { playerNextWindow } from "./next-window";
 import { readReferralStanding } from "./referral-rewards";
 import type { StoredStanding } from "./referral-rewards";
 import { containsSql } from "./sql-text";
@@ -68,10 +69,13 @@ const LEDGER: Partial<Record<ReferralFilter, { find: string; shows: (standing: S
 const STORED: Partial<Record<ReferralFilter, string>> = { all: "true", unpaid: `w.application_id IS NULL AND NOT ${DUPLICATE}`, removed: "w.removed_at IS NOT NULL" };
 
 type Standings = Map<string, StoredStanding | null>;
-/** The standings of the referrers that `find` finds, those with the newest applications first, at most `limit`. Reading one writes the rewards that its payments show. */
+/**
+ * The standings of the referrers that `find` finds, at most `limit`. Reading one writes the rewards that its payments show. Of the ones `q` does not name, only those with a payment that has no reward yet:
+ * its payer has no name here before the reward is written. Who `q` names comes first, then the newest applications, so no other payment pushes them out.
+ */
 async function readCandidates(database: D1Database, find: string, q: string, now: number, limit: number): Promise<{ standings: Standings; limited?: { read: number; of: number } }> {
-  const { results } = await database.prepare(`SELECT r.referrer_account_id AS id, count(*) OVER () AS n ${FROM} WHERE r.rejected_reason IS NULL AND ${SEARCHED} AND r.referrer_account_id IN (SELECT r.referrer_account_id
-      FROM referral_applications r LEFT JOIN referral_rewards w ON w.application_id = r.id WHERE r.rejected_reason IS NULL AND (${find})) GROUP BY r.referrer_account_id ORDER BY max(r.applied_at) DESC, r.referrer_account_id LIMIT ?2`)
+  const { results } = await database.prepare(`SELECT r.referrer_account_id AS id, max(${SEARCHED}) AS named, count(*) OVER () AS n ${FROM} WHERE r.rejected_reason IS NULL AND r.referrer_account_id IN (SELECT r.referrer_account_id
+      FROM referral_applications r LEFT JOIN referral_rewards w ON w.application_id = r.id WHERE r.rejected_reason IS NULL AND (${find})) GROUP BY r.referrer_account_id HAVING named OR max(${PENDING}) ORDER BY named DESC, max(r.applied_at) DESC, r.referrer_account_id LIMIT ?2`)
     .bind(q, limit).all<{ id: string; n: number }>();
   const of = results[0]?.n ?? 0;
   return { standings: await readStandings(database, results.map(row => row.id), now), ...(of > limit ? { limited: { read: limit, of } } : {}) };
@@ -79,15 +83,15 @@ async function readCandidates(database: D1Database, find: string, q: string, now
 const readStandings = async (database: D1Database, accountIds: readonly string[], now: number): Promise<Standings> => new Map(await Promise.all([...new Set(accountIds)].map(async id => [id, await readReferralStanding(database, id, now)] as const)));
 
 type Stored = {
-  id: string; applied_at: string; code: string; rejected_reason: ReferralRejection | null; duplicate: number; referrer_id: string | null; referrer: string | null; referrer_contact: string | null; parent: string | null; parents: string;
+  id: string; applied_at: string; code: string; rejected_reason: ReferralRejection | null; duplicate: number; referrer_id: string | null; referrer: string | null; referrer_contact: string | null; /** JSON: the linked parents' names, else the guardian's on the profile. */ parent_names: string | null; /** JSON: the linked parents' account ids. */ parents: string;
   friend: string | null; email: string | null; matched: number | null; payer: string | null; payer_email: string | null; payer_contact: string | null; friend_contact: string | null; submission_id: string | null; package: string | null; upgraded: number; asked_price: number | null; one_window_minor: number | null; two_window_minor: number | null;
   rewarded: number; removed_at: string | null;
 };
 /** The rows of `where`, with names. `bind` is `?1`. */
 const readStored = async (database: D1Database, where: string, bind: string) => (await database.prepare(`SELECT r.id, r.applied_at, r.code, r.rejected_reason, ${DUPLICATE} AS duplicate, r.referrer_account_id AS referrer_id, a.name AS referrer,
     ${contactKnown(accountContactSql("a.id"))} AS referrer_contact,
-    coalesce((SELECT group_concat(n.name, ', ') FROM parent_links l JOIN account n ON n.id = l.parent_account_id WHERE l.player_account_id = a.id),
-      (SELECT g.name FROM guardian_contacts g JOIN player_profiles gp ON gp.id = g.player_profile_id WHERE gp.user_id = a.id)) AS parent, ${LINKED_PARENTS_SQL("a.id")} AS parents,
+    coalesce((SELECT nullif(json_group_array(name), '[]') FROM (SELECT n.name FROM parent_links l JOIN account n ON n.id = l.parent_account_id WHERE l.player_account_id = a.id ORDER BY n.id)),
+      (SELECT json_array(g.name) FROM guardian_contacts g JOIN player_profiles gp ON gp.id = g.player_profile_id WHERE gp.user_id = a.id)) AS parent_names, ${LINKED_PARENTS_SQL("a.id")} AS parents,
     ${FRIEND} AS friend, r.email, w.email_matched AS matched, ${nameOf("bf", "b")} AS payer, nullif(trim(b.player_email), '') AS payer_email, ${contactKnown("b.ghl_contact_id")} AS payer_contact,
     coalesce(${contactKnown("s.ghl_contact_id")}, c.contact_id) AS friend_contact, w.submission_id, p.package, ${upgradedSql("w.submission_id")} AS upgraded,
     ${ASKED_UPGRADE_PRICE_SQL("w.submission_id")} AS asked_price, pw.one_window_minor, pw.two_window_minor, w.application_id IS NOT NULL AS rewarded, w.removed_at
@@ -101,7 +105,8 @@ const pairOf = (row: Stored, payer = person(row.payer, row.payer_email)) => `App
 /** Found by a shared contact alone: the payer is maybe not the friend, also after an admin confirmed it. */
 const isPair = (row: Stored) => row.matched === 0;
 const referrerOf = (row: Stored) => ({ accountId: row.referrer_id!, name: row.referrer ?? "Deleted account", contactId: row.referrer_contact });
-const payeeName = (payee: Payee, row: Stored) => payeeText(payee, { player: referrerOf(row).name, parent: row.parent });
+const parentsOf = (row: Stored) => (JSON.parse(row.parent_names ?? "[]") as (string | null)[]).flatMap(name => name?.trim() || []);
+const payeeName = (payee: Payee, row: Stored) => payeeText(payee, { player: referrerOf(row).name, parents: parentsOf(row) });
 /** What is open for a referrer in all, bonus and free window included. */
 const openText = (standing: ReferralStanding | null) => (standing ? [
   ...(standing.cashOwedMinor ? [`${euroText(standing.cashOwedMinor)} cash to pay`] : []), ...(standing.creditMinor ? [`${euroText(standing.creditMinor)} credit`] : []),
@@ -130,13 +135,13 @@ const bonusNote = (row: ReferralRow, standing: ReferralStanding | null) => {
 
 /**
  * One page of the list. A filter of the ledger reads the standings first, at most `limit`, and counts and pages the rows they have, so the count, the rows and their status agree. Any other filter finds
- * the page's rows first and reads the standing of each referrer on it, at most one per row (`REFERRAL_PAGE_SIZES`). A standing can write a reward that a payment did not: `unpaid` and `not_counted` read
- * the pending payments before they look, and the names and dates are read last.
+ * the page's rows first and reads the standing of each referrer on it, at most one per row (`REFERRAL_PAGE_SIZES`). A standing can write a reward that a payment did not: `unpaid`, `not_counted` and a
+ * search in all referrals read the pending payments before they look, and the names and dates are read last.
  */
 export async function listReferrals(database: D1Database, query: ReferralQuery, now: number, limit = REFERRER_LIMIT): Promise<ReferralList & { page: number }> {
   const rejected = query.tab === "not_counted", ledger = rejected ? undefined : LEDGER[query.show];
   const { standings: read, limited }: Partial<Awaited<ReturnType<typeof readCandidates>>> = ledger ? await readCandidates(database, `${ledger.find} OR ${PENDING}`, query.q, now, limit)
-    : rejected || query.show === "unpaid" ? await readCandidates(database, PENDING, rejected ? "" : query.q, now, limit) : {};
+    : rejected || query.show === "unpaid" || (query.show === "all" && query.q) ? await readCandidates(database, PENDING, query.q, now, limit) : {};
   const where = `${rejected ? `(r.rejected_reason IS NOT NULL OR ${DUPLICATE})` : ledger ? "r.rejected_reason IS NULL AND r.referrer_account_id IN (SELECT value FROM json_each(?2))" : `r.rejected_reason IS NULL AND (${STORED[query.show]})`} AND ${SEARCHED}`;
   const ORDER = "ORDER BY r.applied_at DESC, r.id DESC", pageOf = (total: number) => Math.min(query.page, Math.max(1, Math.ceil(total / query.size)));
   type Found = { id: string; referrer: string | null };
@@ -157,7 +162,7 @@ export async function listReferrals(database: D1Database, query: ReferralQuery, 
   return { tab: "referrals", total, page, ...more, rows: (await stored()).map(row => { const standing = standings.get(row.referrer_id!) ?? null; return bonusNote(referralRow(row, standing).shown, standing); }) };
 }
 
-type Used = { use_id: string; kind: "cash" | "credit" | "window"; amount: number; payee: Payee | null; application_id: string; bonus: number; at: string; by: string | null; undone_at: string | null; undone_by: string | null; price: number | null; parents: string | null };
+type Used = { use_id: string; kind: "cash" | "credit" | "window"; amount: number; payee: Payee | null; application_id: string; bonus: number; at: string; by: string | null; undone_at: string | null; undone_by: string | null; price: number | null; /** JSON: who the parents of that moment are, null for a deleted account. */ parents: string };
 type Confirmed = { id: string; application_id: string; at: string; by: string | null; paid_by: string | null; payer: string | null; payer_email: string | null };
 type Removed = { application_id: string; at: string; by: string | null; reason: string };
 type Upgrade = { id: string; payer: string | null; payer_email: string | null; amount: number; paid_on: string; at: string; by: string | null; undone_at: string | null; undone_by: string | null };
@@ -172,7 +177,7 @@ async function readChanges(database: D1Database, accountId: string, rows: readon
   const [used, confirmed, removed, upgrades] = await database.batch([
     of(`SELECT t.use_id, t.kind, sum(t.amount_minor) AS amount, max(t.payee) AS payee, min(t.application_id) AS application_id, max(t.part = 'bonus') AS bonus, min(t.settled_at) AS at, ${actor("t.settled_by")} AS by, t.undone_at, ${actor("t.undone_by")} AS undone_by,
       (SELECT iif(json_valid(e.metadata_json), json_extract(e.metadata_json, '$.priceMinor'), NULL) FROM audit_events e WHERE e.id = t.use_id) AS price,
-      (SELECT group_concat(n.name, ', ') FROM audit_events e, json_each(iif(json_valid(e.metadata_json), e.metadata_json, '{}'), '$.parents') j JOIN account n ON n.id = j.value WHERE e.id = t.use_id) AS parents FROM referral_settlements t WHERE t.referrer_account_id = ? GROUP BY t.use_id`),
+      (SELECT json_group_array(nullif(trim(n.name), '')) FROM audit_events e, json_each(iif(json_valid(e.metadata_json), e.metadata_json, '{}'), '$.parents') j LEFT JOIN account n ON n.id = j.value WHERE e.id = t.use_id) AS parents FROM referral_settlements t WHERE t.referrer_account_id = ? GROUP BY t.use_id`),
     of(`SELECT e.id, json_extract(e.metadata_json, '$.applicationId') AS application_id, e.created_at AS at, ${actor("e.actor_user_id")} AS by, b.id AS paid_by, ${nameOf("bf", "b")} AS payer, nullif(trim(b.player_email), '') AS payer_email
       FROM audit_events e LEFT JOIN onboarding_submissions b ON b.id = json_extract(e.metadata_json, '$.submissionId') LEFT JOIN account bf ON bf.id = b.player_account_id WHERE e.affected_user_id = ? AND e.action = 'referral.confirmed' AND json_valid(e.metadata_json)`),
     of(`SELECT w.application_id, w.removed_at AS at, ${actor("w.removed_by")} AS by, w.removed_reason AS reason FROM referral_rewards w WHERE w.referrer_account_id = ? AND w.removed_at IS NOT NULL`),
@@ -180,8 +185,13 @@ async function readChanges(database: D1Database, accountId: string, rows: readon
       FROM membership_upgrade_payments u JOIN referral_rewards w ON w.submission_id = u.submission_id LEFT JOIN onboarding_submissions b ON b.id = u.submission_id LEFT JOIN account bf ON bf.id = b.player_account_id WHERE w.referrer_account_id = ?`),
   ]) as [D1Result<Used>, D1Result<Confirmed>, D1Result<Removed>, D1Result<Upgrade>];
   /** "Reward removed: Ann Lee.", or both people of a shared contact. `payer`: who paid then, else who paid what the reward is for now. */
-  const about = (text: string, joined: string, id: string, payer?: string) => { const row = rows.find(item => item.id === id); return row && (payer || isPair(row)) ? `${text}. ${pairOf(row, payer)}.` : `${text}${joined}${row?.friend ?? NO_DETAILS}.`; };
-  const cashTo = (row: Used) => (row.payee !== "parent" ? referrerOf(rows[0]).name : row.parents ? `${row.parents} (parent)` : `the parent or guardian of ${referrerOf(rows[0]).name}`), by = (name: string | null) => name ?? "Deleted account";
+  const about = (text: string, joined: string, id: string, payer?: string) => { const row = rows.find(item => item.id === id); return row && (payer || isPair(row)) ? `${text.replace(/,$/, "")}. ${pairOf(row, payer)}.` : `${text}${joined}${row?.friend ?? NO_DETAILS}.`; };
+  const cashTo = (row: Used) => {
+    const player = referrerOf(rows[0]).name, parents = JSON.parse(row.parents) as (string | null)[];
+    if (row.payee !== "parent") return player;
+    return parents.some(Boolean) ? parentText(parents.map(name => name ?? "Deleted account"))! : `the parent or guardian of ${player}${parents.length ? "" : ", who had no portal account,"}`;
+  };
+  const by = (name: string | null) => name ?? "Deleted account";
   /** The change, and its undoing when it was undone. */
   const both = (id: string, text: string, row: { at: string; by: string | null; undone_at: string | null; undone_by: string | null }, undo: ReferralChange["undo"]): ReferralChange[] => [
     { id, at: row.at, by: by(row.by), text, ...(row.undone_at ? {} : { undo }) }, ...(row.undone_at ? [{ id: `${id}-undone`, at: row.undone_at, by: by(row.undone_by), text: `Undone: ${text}` }] : []),
@@ -206,19 +216,19 @@ export async function readReferrer(database: D1Database, accountId: string, now:
   const standing = await readReferralStanding(database, accountId, now);
   if (!standing) return null;
   const rows = await readStored(database, "r.referrer_account_id = ?1 AND r.rejected_reason IS NULL", accountId);
-  const [changes, windows] = await Promise.all([readChanges(database, accountId, rows, zone), Promise.all(standing.windows.map(async window => ({
+  const [{ priceMinor: nextPriceMinor }, changes, windows] = await Promise.all([playerNextWindow(database, accountId), readChanges(database, accountId, rows, zone), Promise.all(standing.windows.map(async window => ({
     applicationId: window.applicationId, earnedAt: window.earnedAt, expiresAt: window.expiresAt, state: window.state, status: windowStatus(window), friends: window.replaces.length,
     priceMinor: window.state === "open" ? await freeWindowPrice(database, accountId, window) : 0,
   })))]);
   const cash = standing.lines.filter(line => line.kind === "cash" && line.openMinor > 0), cashTo = (payee: Payee) => paidToOf(payee, accountId, JSON.parse(rows[0].parents) as string[]);
   return {
-    referrer: referrerOf(rows[0]), parent: rows[0].parent, creditMinor: standing.creditMinor, heldMinor: standing.heldMinor, earnedMinor: standing.earnedMinor,
+    referrer: referrerOf(rows[0]), parent: parentsOf(rows[0]).join(", ") || null, creditMinor: standing.creditMinor, heldMinor: standing.heldMinor, earnedMinor: standing.earnedMinor,
     cash: (["player", "parent"] as const).flatMap(payee => { const openMinor = cash.filter(line => line.payee === payee).reduce((total, line) => total + line.openMinor, 0); return openMinor ? [{ payee, name: payeeName(payee, rows[0]), openMinor }] : []; }),
     period: standing.period && { paid: standing.period.paid, endsAt: standing.period.endsAt },
     referrals: rows.map((row): ReferrerReferral => {
       const { shown, lines } = referralRow(row, standing), live = row.rewarded === 1 && !row.removed_at;
       return { ...shown, actions: {
-        confirm: live && row.submission_id && lines.some(line => line.state === "to_confirm") ? { submissionId: row.submission_id } : null, removal: live ? removalOf(standing.facts, row.id, now) : null, cashTo: cashTo(lines[0]?.payee ?? "player"),
+        confirm: live && row.submission_id && lines.some(line => line.state === "to_confirm") ? { submissionId: row.submission_id } : null, remove: live && row.submission_id ? { submissionId: row.submission_id, removal: removalOf(standing.facts, row.id, now, nextPriceMinor) } : null, cashTo: cashTo(lines[0]?.payee ?? "player"),
         cashMinor: lines.filter(line => line.kind === "cash").reduce((total, line) => total + line.openMinor, 0),
         upgrade: live && row.submission_id && row.package && isOneWindow(row.package) && !row.upgraded ? { submissionId: row.submission_id, priceMinor: row.asked_price ?? membershipUpgradePrice(row.one_window_minor, row.two_window_minor) } : null,
       } };

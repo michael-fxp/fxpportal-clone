@@ -1,4 +1,5 @@
 import type { StatusTone } from "@fxp/design-system";
+import { playerDate } from "./dates";
 import { euroText } from "./ghl-balance";
 import { searchText } from "./search-term";
 import type { ReferralRejection } from "./referral";
@@ -92,12 +93,23 @@ export type ReferralRow = {
 export type RejectedRow = { applicationId: string; appliedAt: string; friend: PersonLink; /** Whose link it was; null for an unknown code. */ referrer: (PersonLink & { accountId: string }) | null; code: string; reason: string };
 export type ReferralList = ({ tab: "referrals"; rows: ReferralRow[] } | { tab: "not_counted"; rows: RejectedRow[] }) & { total: number; /** Not every referrer that can match was read. */ limited?: { read: number; of: number } };
 
-/** What a removal does, in words the server worked out: open amounts that end, what opens in their place, and what stays. */
-export type Removal = { goes: string[]; comes: string[]; stays: string[] };
+type WindowTerms = { priceMinor: number; friends: number; expiresAt: string };
+/** What a removal does, in words the server worked out: open amounts that end, what opens in their place, and what stays. `window`: a free window that stays open on other terms. */
+export type Removal = { goes: string[]; comes: string[]; stays: string[]; window?: { before: WindowTerms; after: WindowTerms } };
+/** Each term that changes, in words. */
+export function windowChanges(window: Removal["window"], zone: string): string[] {
+  if (!window) return [];
+  const { before, after } = window, ends = [before, after].map(item => playerDate(item.expiresAt, zone));
+  return [
+    ...(before.priceMinor === after.priceMinor ? [] : [`The player pays ${euroText(after.priceMinor)} for the free window, not ${euroText(before.priceMinor)}`]),
+    ...(before.friends === after.friends ? [] : [`The free window takes the place of the credit of ${after.friends} friends, not ${before.friends}`]),
+    ...(ends[0] === ends[1] ? [] : [`The free window ends on ${ends[1]}, not ${ends[0]}`]),
+  ];
+}
 
 /** What an admin can do with one referral now. The server checks each one again. */
 export type ReferralActions = {
-  /** The plan to confirm. */ confirm: { submissionId: string } | null; removal: Removal | null; /** Cash owed for this friend, 0 for none. */ cashMinor: number; /** The accounts that get it. */ cashTo: string[];
+  /** The plan to confirm. */ confirm: { submissionId: string } | null; /** The reward to remove, by its plan, and what that does. */ remove: { submissionId: string; removal: Removal } | null; /** Cash owed for this friend, 0 for none. */ cashMinor: number; /** The accounts that get it. */ cashTo: string[];
   /** A One Window friend whose upgrade is not recorded. `priceMinor`: what the portal knows it costs. */ upgrade: { submissionId: string; priceMinor: number | null } | null;
 };
 export type ReferrerReferral = ReferralRow & { actions: ReferralActions };
@@ -117,4 +129,6 @@ export const REFERRAL_ACTIONS = ["cash_paid", "credit_used", "window_used", "und
 export type ReferralAction = (typeof REFERRAL_ACTIONS)[number];
 /** Under every money confirmation (AC11). */
 export const RECORDS_ONLY = "This only records what you did. The portal does not send, take or refund money, and it tells nobody.";
-export const payeeText = (payee: Payee, names: { player: string; parent: string | null }) => (payee === "player" ? names.player : names.parent ? `${names.parent} (parent)` : `Parent of ${names.player}`);
+/** The parent who got cash, as far as the portal knows: with two linked parents it records only that one of them did. Null without a name. */
+export const parentText = (names: readonly string[]) => (names.length > 1 ? `a parent (${names.join(" or ")})` : names.length ? `${names[0]} (parent)` : null);
+export const payeeText = (payee: Payee, names: { player: string; parents: readonly string[] }) => (payee === "player" ? names.player : parentText(names.parents) ?? `Parent of ${names.player}`);

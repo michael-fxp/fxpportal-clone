@@ -6,7 +6,7 @@ import { playerDate, playerDateTime } from "@/lib/dates";
 import { euroText } from "@/lib/ghl-balance";
 import { failureMessage } from "@/lib/http";
 import { minorToDecimal, parseMinor } from "@/lib/payments";
-import { KIND_LABEL, RECORDS_ONLY, SHARED_CONTACT_TEXT } from "@/lib/referral-admin";
+import { KIND_LABEL, RECORDS_ONLY, SHARED_CONTACT_TEXT, windowChanges } from "@/lib/referral-admin";
 import type { ReferralAction, ReferralChange, ReferrerBonus, ReferrerReferral, ReferrerView, Removal, ReferrerWindow } from "@/lib/referral-admin";
 import { useRouter } from "@/lib/router";
 import { NavLink } from "./nav-link";
@@ -19,7 +19,7 @@ type Ask = { at: string } & (
   | { kind: "credit" }
   | { kind: "window"; window: ReferrerWindow }
   | { kind: "confirm"; row: ReferrerReferral; submissionId: string }
-  | { kind: "remove"; row: ReferrerReferral; removal: Removal }
+  | { kind: "remove"; row: ReferrerReferral; submissionId: string; removal: Removal }
   | { kind: "upgrade"; row: ReferrerReferral; submissionId: string; priceMinor: number | null }
   | { kind: "undo"; change: ReferralChange });
 type Dialog = { title: string; description: string; confirmLabel: string; danger?: boolean; done: string; action: ReferralAction; body: object; /** The form is not ready to send. */ blocked?: boolean; fields?: ReactNode };
@@ -61,9 +61,9 @@ export function ReferrerPageView({ view, zone, today, refreshing = false, onChan
       body: asked.change.undo!.action === "undo" ? { useId: asked.change.undo!.useId } : { paymentId: asked.change.undo!.paymentId } };
     const { row } = asked, { friend, amountMinor } = row, worth = euroText(amountMinor ?? 0), pair = row.pair ? `${row.pair}. ` : "", payer = row.paidBy?.name ?? friend.name;
     if (asked.kind === "confirm") return { title: `Confirm the reward for ${friend.name}?`, description: `${pair}${SHARED_CONTACT_TEXT} Then ${referrer.name} earns ${worth} for this friend, and the friend can count towards the 5. ${RECORDS_ONLY}`, confirmLabel: "Confirm reward", action: "confirm", body: { applicationId: row.applicationId, submissionId: asked.submissionId }, done: `The reward for ${friend.name} is confirmed.` };
-    if (asked.kind === "remove") return { title: `Remove the reward for ${friend.name}?`, danger: true, confirmLabel: "Remove reward", action: "remove", body: { applicationId: row.applicationId, reason: reason.trim(), removal: asked.removal }, blocked: !reason.trim(), done: `The reward for ${friend.name} is removed.`,
+    if (asked.kind === "remove") return { title: `Remove the reward for ${friend.name}?`, danger: true, confirmLabel: "Remove reward", action: "remove", body: { applicationId: row.applicationId, submissionId: asked.submissionId, reason: reason.trim(), removal: asked.removal }, blocked: !reason.trim(), done: `The reward for ${friend.name} is removed.`,
       description: `${pair}${worth} for ${referrer.name}. The friend no longer counts towards the 5 and never earns a second reward. You cannot undo a removal. ${RECORDS_ONLY}`,
-      fields: <><RemovalList title="This removal takes away" items={asked.removal.goes} none="Nothing: no amount is open for this friend." /><RemovalList title="This comes in its place" items={asked.removal.comes} /><RemovalList title="This stays" items={asked.removal.stays} />
+      fields: <><RemovalList title="This removal takes away" items={asked.removal.goes} none="Nothing: no amount is open for this friend." /><RemovalList title="This comes in its place" items={asked.removal.comes} /><RemovalList title="This changes" items={windowChanges(asked.removal.window, zone)} /><RemovalList title="This stays" items={asked.removal.stays} />
         <FormField label="Reason" required help={`Only admins see it. Up to ${REASON_MAX} characters.`}><Textarea name="reason" rows={3} maxLength={REASON_MAX} value={reason} onChange={event => setReason(event.target.value)} /></FormField></> };
     const { priceMinor } = asked, short = priceMinor !== null && typed !== undefined && typed < priceMinor;
     return { title: `Record the paid upgrade of ${payer}?`, description: `${pair}${payer} paid for the whole upgrade from One Window to Two Window. ${referrer.name} earns €50 more, once${row.actions.confirm ? ", when an admin confirms the reward" : ""}. The plan and its payments do not change. ${RECORDS_ONLY}`, confirmLabel: "Record upgrade", action: "upgrade_paid",
@@ -135,10 +135,10 @@ export function ReferrerPageView({ view, zone, today, refreshing = false, onChan
         page={1} pages={1} total={view.referrals.length} pageSize={view.referrals.length} pageSizeOptions={[]} onPageSizeChange={() => undefined} columns={friendColumns<ReferrerReferral>(zone)}
         renderSubRow={row => { const shown = notice(`row:${row.applicationId}`); return shown || row.note ? <div className="fxp-stack">{row.note && <p className="referral-note">{row.note}</p>}{shown}</div> : null; }}
         rowActions={row => {
-          const { actions } = row, at = `row:${row.applicationId}`, { upgrade, confirm, removal } = actions;
+          const { actions } = row, at = `row:${row.applicationId}`, { upgrade, confirm, remove } = actions;
           const more = [
             ...(upgrade ? [{ label: "Record paid upgrade", disabled: off, onSelect: () => open({ at, kind: "upgrade", row, ...upgrade }, upgrade.priceMinor === null ? "" : minorToDecimal(upgrade.priceMinor)) }] : []),
-            ...(removal ? [{ label: "Remove reward", disabled: off, onSelect: () => open({ at, kind: "remove", row, removal }) }] : []),
+            ...(remove ? [{ label: "Remove reward", disabled: off, onSelect: () => open({ at, kind: "remove", row, ...remove }) }] : []),
           ];
           return <div className="referral-actions">
             {actions.cashMinor > 0 && row.payee && payCash(row, at, actions.cashMinor, row.payee, actions.cashTo, row.pair ? `${row.friend.name} (${row.pair})` : row.friend.name)}

@@ -170,12 +170,15 @@ export type AdminReferral = { referrerAccountId: string; referrer: string; refer
 /**
  * Who referred the player of this contact, for Player Detail. Admins only: the caller checks `players.list`. As `referralOfSubmission` does, the player's own email comes before the contact, and a contact
  * that has an application with that email that was not attributed gives none. The player: the contact's email, the account that has it, the account linked to the contact (its email can be the corrected
- * one) unless the contact's email is somebody else's, and those accounts' registrations; for a contact with none of these, its newest registration. So a sibling registered on a shared contact, or who applied with it, never shows their referrer here.
+ * one) unless the contact's email is somebody else's, the same for an account linked only by its registration on the contact when that is the only player on it, and those accounts' registrations; for a contact with none of these, its newest registration. So a sibling registered on a shared contact, or who applied with it, never shows their referrer here.
  */
 export async function adminReferral(database: D1Database, contactId: string): Promise<AdminReferral | null> {
   const row = await database.prepare(`WITH stated(email) AS (SELECT lower(trim(email)) FROM player_contacts WHERE contact_id = ?1 AND trim(coalesce(email, '')) <> ''),
-      me(id, email) AS (SELECT id, lower(trim(email)) FROM account WHERE role = 'player' AND (lower(trim(email)) IN (SELECT email FROM stated) OR id IN (SELECT l.account_id FROM player_account_contacts l WHERE l.contact_id = ?1
-        AND NOT EXISTS (SELECT 1 FROM stated WHERE email IN (SELECT lower(trim(o.email)) FROM account o WHERE o.role = 'player' AND o.id <> l.account_id
+      linked(account_id) AS (SELECT account_id FROM player_account_contacts WHERE contact_id = ?1 UNION SELECT s.player_account_id FROM onboarding_submissions s WHERE s.ghl_contact_id = ?1 AND s.player_account_id IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM player_account_contacts WHERE contact_id = ?1 AND account_id <> s.player_account_id)
+        AND NOT EXISTS (SELECT 1 FROM onboarding_submissions x WHERE x.ghl_contact_id = ?1 AND (x.player_account_id <> s.player_account_id OR (x.player_account_id IS NULL AND lower(trim(x.player_email)) <> lower(trim(s.player_email)))))),
+      me(id, email) AS (SELECT id, lower(trim(email)) FROM account WHERE role = 'player' AND (lower(trim(email)) IN (SELECT email FROM stated) OR id IN (SELECT l.account_id FROM linked l
+        WHERE NOT EXISTS (SELECT 1 FROM stated WHERE email IN (SELECT lower(trim(o.email)) FROM account o WHERE o.role = 'player' AND o.id <> l.account_id
           UNION ALL SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE player_account_id IS NOT l.account_id UNION ALL SELECT email FROM referral_applications))))),
       known(email) AS (SELECT email FROM stated UNION SELECT email FROM me UNION SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE player_account_id IN (SELECT id FROM me)),
       mine(email) AS (SELECT email FROM known UNION SELECT * FROM (SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE ghl_contact_id = ?1 AND NOT EXISTS (SELECT 1 FROM known) ORDER BY submitted_at DESC, rowid DESC LIMIT 1)),

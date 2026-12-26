@@ -115,10 +115,10 @@ const rewardOf = (database: D1Database, applicationId: string) => Effect.gen(fun
  * move to another person's plan, so it is refused when it did. The audit keeps the plan that was confirmed.
  */
 export const confirmReferralReward = (deps: Deps, actor: Actor, input: unknown): Write => Effect.gen(function* () {
-  const { body, actorId } = yield* admit(actor, z.strictObject({ applicationId: id, submissionId: id.optional() }), input), { database } = deps, at = new Date(timeOf(deps)).toISOString();
+  const { body, actorId } = yield* admit(actor, z.strictObject({ applicationId: id, submissionId: id }), input), { database } = deps, at = new Date(timeOf(deps)).toISOString();
   const reward = yield* rewardOf(database, body.applicationId);
   if (reward.removed_at) return yield* Effect.fail(new ConflictError({ message: "This reward was removed." }));
-  if (body.submissionId && body.submissionId !== reward.submission_id) return yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
+  if (body.submissionId !== reward.submission_id) return yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
   if (reward.email_matched || reward.confirmed_at) return { changed: false };
   const auditId = crypto.randomUUID();
   const [first] = yield* db(() => database.batch([
@@ -133,49 +133,56 @@ export const confirmReferralReward = (deps: Deps, actor: Actor, input: unknown):
 
 /**
  * What removing this reward does to the whole standing: the same `referralStanding`, once with the reward and once as the ledger has it after a removal. `goes`: open amounts that end. `comes`: what
- * opens in their place. `stays`: what was already paid or used, and a bonus that 5 other friends still earn.
+ * opens in their place. `stays`: what was already paid or used, and a bonus that 5 other friends still earn. `window`: the free window that stays, before and after, when any of its terms change: with
+ * another friend in it, credit they already used counts towards its price. `nextPriceMinor`: the player's price for the next window.
  */
-export function removalOf(facts: ReferralFacts, applicationId: string, now: number): Removal {
+export function removalOf(facts: ReferralFacts, applicationId: string, now: number, nextPriceMinor: number | null): Removal {
   const before = referralStanding(facts, now), after = referralStanding({ ...facts, rewards: facts.rewards.map(reward => (reward.applicationId === applicationId ? { ...reward, fullSince: null } : reward)) }, now);
   const own = before.lines.filter(line => line.applicationId === applicationId && line.part !== "bonus"), period = referralPeriods(facts.applications).find(item => item.applicationIds.includes(applicationId))?.applicationIds ?? [];
   const minor = (value: "openMinor" | "settledMinor", kind: RewardKind) => own.filter(line => line.kind === kind).reduce((total, line) => total + line[value], 0), waits = own.filter(line => line.state === "to_confirm").reduce((total, line) => total + line.amountMinor, 0);
   const said = (total: number, text: string) => (total > 0 ? [`${euroText(total)} ${text}`] : []);
   const bonuses = (standing: ReferralStanding) => standing.lines.filter(line => line.part === "bonus" && line.openMinor > 0 && period.includes(line.applicationId)), windows = (standing: ReferralStanding) => standing.windows.filter(item => item.state === "open" && period.includes(item.applicationId));
   const name = (line: RewardLine) => `The open bonus of ${euroText(line.amountMinor)} for 5 friends (${line.kind === "held" ? "held" : "cash"} for the ${line.payee})`, has = (lines: readonly RewardLine[], line: RewardLine) => lines.some(item => name(item) === name(line));
-  const [bonusBefore, bonusAfter, windowBefore, windowAfter] = [bonuses(before), bonuses(after), windows(before).length > 0, windows(after).length > 0];
+  const [bonusBefore, bonusAfter] = [bonuses(before), bonuses(after)], [windowBefore, windowAfter] = [before, after].map(standing => windows(standing).map(item => ({ priceMinor: windowPrice(nextPriceMinor, item), friends: item.replaces.length, expiresAt: item.expiresAt }))[0]);
   // The credit of the other friends moves only with the free window: it comes back when the window goes, and a sixth friend's goes into a window that stays.
   const others = after.creditMinor - (before.creditMinor - minor("openMinor", "credit"));
   return {
     goes: [...said(minor("openMinor", "cash"), "of cash to pay for this friend"), ...said(minor("openMinor", "credit"), "of open credit for this friend"), ...said(minor("openMinor", "held"), "that is held for this friend"), ...said(waits, "that waits for a confirmation"),
       ...bonusBefore.filter(line => !has(bonusAfter, line)).map(name), ...(windowBefore && !windowAfter ? ["The open free window for 5 friends"] : []), ...said(-others, "of credit for another friend, whose credit the free window then replaces")],
-    comes: [...said(others, "of credit for the other friends"), ...bonusAfter.filter(line => !has(bonusBefore, line)).map(name), ...(windowAfter && !windowBefore ? ["A free window for 5 friends"] : [])],
+    comes: [...said(others, "of credit for the other friends"), ...bonusAfter.filter(line => !has(bonusBefore, line)).map(name), ...(windowAfter && !windowBefore ? [`A free window for 5 friends${windowAfter.priceMinor ? `, which costs ${euroText(windowAfter.priceMinor)}` : ""}`] : [])],
     stays: [...said(minor("settledMinor", "cash"), "of cash that was already paid"), ...said(minor("settledMinor", "credit"), "of credit that was already used"),
       ...before.lines.filter(line => line.part === "bonus" && line.state === "settled" && period.includes(line.applicationId)).map(line => `The bonus of ${euroText(line.amountMinor)} that was already paid`),
       ...(before.windows.some(item => item.state === "used" && item.replaces.includes(applicationId)) ? ["The free window that was already used"] : []),
       ...bonusBefore.filter(line => has(bonusAfter, line)).map(line => `${name(line)}: 5 other friends count`), ...(windowBefore && windowAfter ? ["The open free window: 5 other friends count"] : [])],
+    ...(windowBefore && windowAfter && JSON.stringify(windowBefore) !== JSON.stringify(windowAfter) ? { window: { before: windowBefore, after: windowAfter } } : {}),
   };
 }
-const removalSchema = z.strictObject({ goes: z.array(z.string().max(300)).max(20), comes: z.array(z.string().max(300)).max(20), stays: z.array(z.string().max(300)).max(20) });
-const sameRemoval = (a: Removal, b: Removal) => (["goes", "comes", "stays"] as const).every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+const termsSchema = z.strictObject({ priceMinor: z.number().int(), friends: z.number().int(), expiresAt: z.string().max(40) });
+const removalSchema = z.strictObject({ goes: z.array(z.string().max(300)).max(20), comes: z.array(z.string().max(300)).max(20), stays: z.array(z.string().max(300)).max(20), window: z.strictObject({ before: termsSchema, after: termsSchema }).optional() });
+const sameRemoval = (a: Removal, b: Removal) => (["goes", "comes", "stays", "window"] as const).every(key => JSON.stringify(a[key]) === JSON.stringify(b[key]));
 
 /**
  * Removes a reward, for example because the friend was refunded. It leaves the totals and the count of 5. What was already paid out or used stays as it is (no clawback), and the
- * friend never earns a second reward. `removal`: what the admin was told it does (`removalOf`). It cannot be undone, so it is refused when it would do something else now.
+ * friend never earns a second reward. `submissionId`: the plan the admin saw, and `removal`: what they were told it does (`removalOf`). It cannot be undone, so it is refused when the reward is on another
+ * plan or would do something else now. The audit keeps the plan.
  */
 export const removeReferralReward = (deps: Deps, actor: Actor, input: unknown): Write => Effect.gen(function* () {
-  const { body, actorId } = yield* admit(actor, z.strictObject({ applicationId: id, reason: z.string("Give a reason.").trim().min(1, "Give a reason.").max(500, "Use up to 500 characters."), removal: removalSchema.optional() }), input);
+  const { body, actorId } = yield* admit(actor, z.strictObject({ applicationId: id, submissionId: id, reason: z.string("Give a reason.").trim().min(1, "Give a reason.").max(500, "Use up to 500 characters."), removal: removalSchema }), input);
   const { database } = deps, at = new Date(timeOf(deps)).toISOString(), reward = yield* rewardOf(database, body.applicationId);
+  if (body.submissionId !== reward.submission_id) return yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
   if (reward.removed_at) return { changed: false };
-  const standing = yield* standingOf(deps, reward.referrer_account_id);
-  if (body.removal && !sameRemoval(body.removal, removalOf(standing.facts, body.applicationId, timeOf(deps)))) return yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
+  // This read can move an unpaid reward to another plan, so the claim asks for the plan again.
+  const standing = yield* standingOf(deps, reward.referrer_account_id), { priceMinor } = yield* db(() => playerNextWindow(database, reward.referrer_account_id));
+  if (!sameRemoval(body.removal, removalOf(standing.facts, body.applicationId, timeOf(deps), priceMinor))) return yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
   const auditId = crypto.randomUUID();
   const [first] = yield* db(() => database.batch([
-    claim(database, { id: auditId, actorId, action: "referral.removed", accountId: reward.referrer_account_id, detail: { applicationId: body.applicationId }, at },
-      `${VERSION_SQL("?7")} = ?8 AND EXISTS (SELECT 1 FROM referral_rewards WHERE application_id = ?9 AND removed_at IS NULL)`, [reward.referrer_account_id, standing.version, body.applicationId]),
+    claim(database, { id: auditId, actorId, action: "referral.removed", accountId: reward.referrer_account_id, detail: { applicationId: body.applicationId, submissionId: body.submissionId }, at },
+      `${VERSION_SQL("?7")} = ?8 AND ${LIVE_ON_PLAN("?9", "?10")}`, [reward.referrer_account_id, standing.version, body.applicationId, body.submissionId]),
     database.prepare(`UPDATE referral_rewards SET removed_at = ?, removed_by = ?, removed_reason = ? WHERE application_id = ? AND ${AUDITED}`).bind(at, actorId, body.reason, body.applicationId, auditId),
   ]));
   if (first.meta.changes === 1) return { changed: true };
-  return (yield* rewardOf(database, body.applicationId)).removed_at ? { changed: false } : yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
+  const left = yield* rewardOf(database, body.applicationId);
+  return left.removed_at && left.submission_id === body.submissionId ? { changed: false } : yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
 });
 
 type Settled = Done & { useId: string | null };
@@ -211,17 +218,18 @@ const referrerOf = (database: D1Database, applicationId: string) => Effect.gen(f
 /**
  * Records that cash was paid out: for one friend (both parts that are owed), or with `bonus` for the €200 of the period that `applicationId` is the key of (`RewardLine`). `amountMinor` is the
  * amount the admin paid, and must be what is owed now, so a reward that grew or went meanwhile is refused instead of closed. `paidTo`: the accounts the page named (`paidToOf`), refused when it is
- * somebody else now. The audit row keeps the ids of the parents who were linked at that moment, so the history can name them later.
+ * somebody else now. The audit row keeps the ids of the parents who were linked at that moment, so the history can name them later. It does not know which of
+ * two parents got the money.
  */
 export const markCashPaid = (deps: Deps, actor: Actor, input: unknown): Write<Settled> => Effect.gen(function* () {
-  const { body, actorId } = yield* admit(actor, z.strictObject({ applicationId: id, bonus: z.boolean().optional(), amountMinor: amount, paidTo: z.array(id).max(50).optional() }), input);
+  const { body, actorId } = yield* admit(actor, z.strictObject({ applicationId: id, bonus: z.boolean().optional(), amountMinor: amount, paidTo: z.array(id).max(50) }), input);
   const accountId = yield* referrerOf(deps.database, body.applicationId), standing = yield* standingOf(deps, accountId);
   const lines = standing.lines.filter(line => line.applicationId === body.applicationId && line.kind === "cash" && (line.part === "bonus") === !!body.bonus), open = lines.filter(line => line.openMinor > 0);
   if (!open.length && lines.some(line => line.state === "settled")) return { changed: false, useId: null };
   if (!open.length) return yield* Effect.fail(new ConflictError({ message: "No cash is owed for this referral." }));
   if (open.reduce((total, line) => total + line.openMinor, 0) !== body.amountMinor) return yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
   const { payee } = open[0], linked = JSON.parse((yield* db(() => deps.database.prepare(`SELECT ${LINKED_PARENTS_SQL("?1")} AS ids`).bind(accountId).first<string>("ids"))) ?? "[]") as string[];
-  if (body.paidTo && JSON.stringify(body.paidTo) !== JSON.stringify(paidToOf(payee, accountId, linked))) return yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
+  if (JSON.stringify(body.paidTo) !== JSON.stringify(paidToOf(payee, accountId, linked))) return yield* Effect.fail(new ConflictError({ message: CHANGED_MEANWHILE }));
   return yield* settle(deps, { accountId, actorId, action: "referral.cash_paid", kind: "cash", standing, ...(payee === "parent" ? { parents: linked } : {}), rows: open.map(line => ({ applicationId: line.applicationId, part: line.part, amountMinor: line.openMinor, payee: line.payee })) });
 });
 
@@ -238,10 +246,11 @@ export const markCreditUsed = (deps: Deps, actor: Actor, input: unknown): Write<
   return yield* settle(deps, { accountId: body.accountId, actorId, action: "referral.credit_used", kind: "credit", standing, rows });
 });
 
-/** What the player pays for a free window now: 0, or the credit of the same friends that they already used, at most their price. */
+/** What the player pays for a free window: 0, or the credit of the same friends that they already used, at most their price for the next window. */
+const windowPrice = (nextPriceMinor: number | null, window: FreeWindow) => Math.min(nextPriceMinor ?? window.creditUsedMinor, window.creditUsedMinor);
+/** What a free window costs now. */
 export async function freeWindowPrice(database: D1Database, accountId: string, window: FreeWindow): Promise<number> {
-  const { priceMinor } = await playerNextWindow(database, accountId);
-  return Math.min(priceMinor ?? window.creditUsedMinor, window.creditUsedMinor);
+  return windowPrice((await playerNextWindow(database, accountId)).priceMinor, window);
 }
 
 /**
