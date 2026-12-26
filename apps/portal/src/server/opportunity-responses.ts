@@ -12,6 +12,7 @@ import { readR3Settings } from "@/lib/r3-settings";
 import { mailAllowed } from "@/lib/mail-guard";
 import type { Mail } from "@/lib/approval-notice";
 import { openOpportunityRows } from "./journey-admin";
+import { accountCompleted, completedAccountSql } from "./migrated-access";
 import { fitContext } from "./opportunity-requests";
 import { moveStageAfter } from "./player-stage";
 import { DECLINE_ERRORS } from "@/lib/opportunity-decline";
@@ -64,11 +65,11 @@ export const opportunityLine = (row: Pick<LiveOpportunity, "country" | "division
 
 /* ---------- The new-opportunity alert ---------- */
 
-/** Active player accounts whose newest new-flow registration is live (`profile_live_at`), with the email and that submission. D1 only: no GHL read. */
+/** Active player accounts whose newest new-flow registration is live (`profile_live_at`), with the email and that submission. Not a completed player (issue #793). D1 only: no GHL read. */
 const LIVE_PLAYERS_SQL = `SELECT a.id, a.email, a.name, s.id AS submission_id FROM account a
   JOIN onboarding_submissions s ON s.id = (SELECT n.id FROM onboarding_submissions n WHERE n.player_account_id = a.id AND n.flow_version = 2 ORDER BY n.submitted_at DESC, n.rowid DESC LIMIT 1)
   JOIN payment_plan_extras x ON x.submission_id = s.id AND x.profile_live_at IS NOT NULL
-  WHERE a.role = 'player' AND a.status = 'active' ORDER BY a.id LIMIT 5000`;
+  WHERE a.role = 'player' AND a.status = 'active' AND NOT ${completedAccountSql("a.id")} ORDER BY a.id LIMIT 5000`;
 type LivePlayer = { id: string; email: string | null; name: string | null; submission_id: string };
 
 /** The rule for an alert: open, not archived, dated no more than 60 days back (a future date is fine). */
@@ -140,7 +141,7 @@ export const CLUB_RESPONDED_ERRORS = { missing: "This request was not found.", n
 export type ClubRespondedResult = { ok: true; deadlineAt: string } | { ok: false; status: 404 | 409; error: string };
 /**
  * Staff mark "Club responded" on a request that is Sent to club: the deadline is the reply window (48 hours) from now. The row, the `opportunity_club_responded` event and the player's notice are
- * one batch; then the email. Marking it again changes nothing (the first deadline stands).
+ * one batch; then the email. Marking it again changes nothing (the first deadline stands). Issue #793: a completed player cannot answer, so they are not asked to; the mark still stands.
  */
 export async function markClubResponded(deps: Partial<ResponseDeps> & { database: D1Database }, actor: { id: string }, requestId: string): Promise<ClubRespondedResult> {
   const database = deps.database;
@@ -152,7 +153,7 @@ export async function markClubResponded(deps: Partial<ResponseDeps> & { database
   if (existing) return { ok: true, deadlineAt: existing.deadline_at };
   if (row.status !== "sent_to_club") return { ok: false, status: 409, error: CLUB_RESPONDED_ERRORS.notSent };
   const nowMs = nowOf(deps), at = iso(nowMs), settings = await readR3Settings(database), deadlineMs = responseDeadline(nowMs, settings.opportunity_reply_hours), deadlineAt = iso(deadlineMs);
-  const submission = await newestSubmission(database, row.account_id);
+  const submission = await newestSubmission(database, row.account_id), completed = await accountCompleted(database, row.account_id);
   const inserted = await database.prepare("INSERT OR IGNORE INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) VALUES (?,?,?,?)")
     .bind(requestId, at, actor.id, deadlineAt).run();
   if (inserted.meta.changes !== 1) {
@@ -162,12 +163,12 @@ export async function markClubResponded(deps: Partial<ResponseDeps> & { database
   try {
     await database.batch([
       ...(submission ? [planEvent(database, submission, at, "opportunity_club_responded", actor.id, { requestId, opportunityId: row.opportunity_id, deadlineAt })] : []),
-      notice(database, `opportunity-responded:${requestId}`, row.account_id, "opportunity_request", CLUB_RESPONDED_TITLE, respondLine(settings.opportunity_reply_hours), REQUESTED_HREF, at),
+      ...(completed ? [] : [notice(database, `opportunity-responded:${requestId}`, row.account_id, "opportunity_request", CLUB_RESPONDED_TITLE, respondLine(settings.opportunity_reply_hours), REQUESTED_HREF, at)]),
     ]);
   } catch { log("opportunity_club_responded_log_failed"); }
   // Issue #273: a club response lifts the player to stage 3 (In discussions) if they are below it.
   await moveStageAfter({ database, now: () => nowMs }, row.account_id, "club_responded");
-  if (row.email && deps.baseUrl) {
+  if (row.email && deps.baseUrl && !completed) {
     const replyBy = replyByText(deadlineMs, await playerZone(database, row.account_id, deps.zone || "Asia/Manila"));
     await mailPlayer(deps, submission, clubRespondedMail({ to: row.email, name: row.name, facts: mailFacts(liveRow(row)), replyBy, baseUrl: deps.baseUrl }), "opportunity_club_responded");
   }
@@ -226,24 +227,24 @@ export async function answerResponse(deps: { database: D1Database; now?: () => n
 /* ---------- The 15-minute cron ---------- */
 
 export type OpportunityJobCounts = { responseReminders: number; responseExpiries: number };
-type OpenResponse = { request_id: string; deadline_at: string; account_id: string; email: string | null; name: string | null };
+type OpenResponse = { request_id: string; deadline_at: string; account_id: string; email: string | null; name: string | null; completed: number };
 /**
  * Every 15 minutes, with the other jobs: for each response not answered and not closed on a request still Sent to club,
  * - from the reminder's hours before the deadline (6 by default: `opportunity_reminder_hours` 42 of `opportunity_reply_hours` 48) until it, one reminder (claimed by `reminded_at` first,
  *   so two runs send once): an in-app notice and an email, logged;
  * - at the deadline, `opportunity_response_expired` is logged once (`expired_at`): staff see "No response" and can close it.
- * A missed reminder (the cron did not run in the window) is not sent late.
+ * An expired response is done (its reminder window is over), so it leaves the query. A missed reminder (the cron did not run in the window) is not sent late. Issue #793: a completed player gets none (and none is claimed, so a renewal in time still reminds them).
  */
 export async function runOpportunityJobs(deps: ResponseDeps): Promise<OpportunityJobCounts> {
   const counts: OpportunityJobCounts = { responseReminders: 0, responseExpiries: 0 };
   const database = deps.database, nowMs = nowOf(deps), at = iso(nowMs), hoursLeft = reminderHoursLeft(await readR3Settings(database));
-  const { results } = await database.prepare(`SELECT x.request_id, x.deadline_at, r.account_id, a.email, a.name FROM opportunity_responses x JOIN opportunity_requests r ON r.id = x.request_id
+  const { results } = await database.prepare(`SELECT x.request_id, x.deadline_at, r.account_id, a.email, a.name, ${completedAccountSql("r.account_id")} AS completed FROM opportunity_responses x JOIN opportunity_requests r ON r.id = x.request_id
     LEFT JOIN account a ON a.id = r.account_id
-    WHERE x.answer IS NULL AND x.closed_at IS NULL AND r.status = 'sent_to_club' AND (x.reminded_at IS NULL OR x.expired_at IS NULL) LIMIT 500`).all<OpenResponse>();
+    WHERE x.answer IS NULL AND x.closed_at IS NULL AND r.status = 'sent_to_club' AND x.expired_at IS NULL ORDER BY x.deadline_at LIMIT 500`).all<OpenResponse>();
   for (const row of results) {
     try {
       const deadlineMs = Date.parse(row.deadline_at);
-      if (reminderDue(deadlineMs, nowMs, hoursLeft)) {
+      if (!row.completed && reminderDue(deadlineMs, nowMs, hoursLeft)) {
         const claimed = await database.prepare("UPDATE opportunity_responses SET reminded_at = ? WHERE request_id = ? AND reminded_at IS NULL AND answer IS NULL").bind(at, row.request_id).run();
         if (claimed.meta.changes === 1) {
           counts.responseReminders++;

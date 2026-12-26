@@ -204,12 +204,16 @@ export function fitsOpportunity(row: LiveOpportunity, player: FitPlayer): boolea
 export function levelHint(row: LiveOpportunity, player: FitPlayer): LevelBlock | null {
   return fitsProfile(row, player) ? levelBlock(player.tier, row.levelTier) : null;
 }
-/** The fit without the level: position, passport and age. */
-function fitsProfile(row: LiveOpportunity, player: FitPlayer): boolean {
+/** The position and passport part of the fit (issue #793: the locked roles preview has no age rule). */
+export function fitsPositionAndPassport(row: Pick<LiveOpportunity, "positions" | "passport">, player: OpportunityPlayer): boolean {
   const positions = new Set<string>(normalizePositions(player.positions).codes);
   if (!row.positions.some(code => positions.has(code))) return false;
   const passport = playerPassport(player.passport);
-  if (row.passport === "eu" ? passport !== "eu" : row.passport === "non_eu" ? passport === null : false) return false;
+  return row.passport === "eu" ? passport === "eu" : row.passport === "non_eu" ? passport !== null : true;
+}
+/** The fit without the level: position, passport and age. */
+function fitsProfile(row: LiveOpportunity, player: FitPlayer): boolean {
+  if (!fitsPositionAndPassport(row, player)) return false;
   if (row.ageMin === null && row.ageMax === null) return true;
   if (player.age === null) return false;
   return (row.ageMin === null || player.age >= row.ageMin) && (row.ageMax === null || player.age <= row.ageMax);

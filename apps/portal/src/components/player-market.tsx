@@ -19,7 +19,7 @@ export function PlayerMarketView({ market, preview }: { market: PlayerMarket; pr
     <div className="ds-market">
       {sample(<><MarketHeader eyebrow="Your market" title={market.title} /><StageTimeline stages={market.timeline} /></>)}
       {market.unpaidLine && <p className="ds-market-cards__empty">{market.unpaidLine}</p>}
-      {sample(<MarketCards title="Markets we are working" empty={MARKET_EMPTY_LINE}>
+      {!market.past && sample(<MarketCards title="Markets we are working" empty={MARKET_EMPTY_LINE}>
         {market.markets.map(row => <MarketCard key={row.id} country={row.countryName} level={row.levelTier} />)}
       </MarketCards>)}
       {preview ? <BlurredPreview message={preview.feedbackLocked}>{feedback}</BlurredPreview> : feedback}
