@@ -9,7 +9,9 @@ import { needs, rowMenuTrigger } from "./support/page";
  * changes. Against a local portal (loopback address, GHL_READ_ONLY with no live GHL) the save goes through to the local D1 copy, and the tests also check it after a reload.
  * Desktop only: the cards view at 375px shares the same row menu.
  */
-const TIERS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"];
+const TIERS = ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro"];
+/** Issue #815: no longer offered; a player who holds it sees it as a disabled last option. */
+const RETIRED = "College or academy";
 const LEVEL_KEY = "cf.QLlLDsofbMdl5ZRlrfq0";
 
 test.use({ storageState: statePath("admin") });
@@ -36,8 +38,8 @@ async function levelSaves(page: Page) {
 
 /** The open Dropdown's option names. */
 const optionNames = async (page: Page) => (await page.getByRole("option").allInnerTexts()).map(text => text.trim());
-/** The tier to save: Low pro (AC 2), or Mid pro when the player is Low pro already. */
-const another = (current: string) => (current === "Low pro" ? "Mid pro" : "Low pro");
+/** The tier to save: Entry Pro (AC 2), or Mid-Level Pro when the player is Entry Pro already. */
+const another = (current: string) => (current === "Entry Pro" ? "Mid-Level Pro" : "Entry Pro");
 /** The row's Level cell, by the Level column's place in the header. */
 async function levelCell(page: Page, row: Locator) {
   const headers = (await page.locator("table thead th").allTextContents()).map(text => text.trim());
@@ -64,13 +66,13 @@ test("Players: Set level… opens a modal with exactly the 6 tiers, the current 
   const dialog = page.getByRole("dialog", { name: "Set level" });
   await expect(dialog).toBeVisible();
   const picker = dialog.getByRole("combobox");
-  if (TIERS.includes(current)) await expect(picker).toHaveText(current);
+  if ([...TIERS, RETIRED].includes(current)) await expect(picker).toHaveText(current);
   else {
     await expect(picker).toHaveText("Choose a level");
     await expect(dialog.getByRole("button", { name: "Save level" }), "no tier yet: Save waits for a pick").toBeDisabled();
   }
   await picker.click();
-  expect(await optionNames(page), "exactly the 6 tiers, no empty option").toEqual(TIERS);
+  expect(await optionNames(page), "exactly the 6 tiers, no empty option").toEqual(current === RETIRED ? [...TIERS, RETIRED] : TIERS);
   const next = another(current);
   await page.getByRole("option", { name: next, exact: true }).click();
   await dialog.getByRole("button", { name: "Save level" }).click();
@@ -107,7 +109,7 @@ test("Player Detail: Edit player has Application Playing Level as a tier dropdow
   await expect(picker, "the level is on the Overview tab").toBeVisible();
   const current = (await picker.innerText()).trim();
   await picker.click();
-  expect(await optionNames(page), "exactly the 6 tiers, no empty option").toEqual(TIERS);
+  expect(await optionNames(page), "exactly the 6 tiers, no empty option").toEqual(current === RETIRED ? [...TIERS, RETIRED] : TIERS);
   const next = another(current);
   await page.getByRole("option", { name: next, exact: true }).click();
   await modal.getByRole("button", { name: "Save changes" }).click();

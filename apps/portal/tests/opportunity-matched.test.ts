@@ -51,7 +51,7 @@ async function seeded() {
   for (const [key, state] of Object.entries(PLAYERS)) {
     await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-27" }));
     const submission = seedSubmissionId(state);
-    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
+    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
       .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), submission).run();
     await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at, club_outreach_started_at) VALUES (?, ?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at, club_outreach_started_at = excluded.club_outreach_started_at").bind(submission, at, at).run();
     // Fully paid means the amount is in (a stamp alone does not count): the split player has the second payment recorded in full.
@@ -60,7 +60,7 @@ async function seeded() {
   }
   const row = (id: string, values: { status?: "open" | "closed"; division?: string; kind?: "trial" | "signing" } = {}) => database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport,
     created_at, updated_at, division, positions_json, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id, "SE", "Semi pro", "ST", values.kind ?? "trial", "2026-11-24", "any", at, at, values.division ?? "Division 2", JSON.stringify(["ST"]), values.status ?? "open").run();
+    .bind(id, "SE", "Semi Pro", "ST", values.kind ?? "trial", "2026-11-24", "any", at, at, values.division ?? "Division 2", JSON.stringify(["ST"]), values.status ?? "open").run();
   let clock = NOW, counter = 0;
   const flow: FlowDeps = { database, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: ZONE, now: () => clock, newId: () => `id-${++counter}` };
   const account = (key: keyof typeof PLAYERS) => `seed-pay-${PLAYERS[key]}`, contact = (key: keyof typeof PLAYERS) => seedContactId(PLAYERS[key]);

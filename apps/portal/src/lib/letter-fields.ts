@@ -2,7 +2,8 @@ import { TERMS_PATH, TERMS_VERSION, addDays, eurAccountFor, euro, fullPriceMinor
 import type { BankDetails } from "./payment-plan";
 import { dateOk } from "./onboarding";
 import { playerDate } from "./dates";
-import { OFFER_END_TIME, tierOk } from "./registration";
+import { tierChoiceOk } from "./levels";
+import { OFFER_END_TIME } from "./registration";
 import { allRegionsText } from "./regions";
 import { emptyGoalAnswers, moveText, validateGoals } from "./player-goals";
 import type { GoalAnswers, PlayerGoals } from "./player-goals";
@@ -242,7 +243,7 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   }
   const pathway = freeText(s.pathway, LETTER_LIMITS.pathway, "why this pathway");
   if (pathway) errors.pathway = pathway;
-  if (!tierOk(s.playingLevel)) errors.playingLevel = "Choose the player's current level.";
+  if (!tierChoiceOk(s.playingLevel)) errors.playingLevel = "Choose the player's current level.";
   if (s.playingLevelDetail.length > LETTER_LIMITS.playingLevelDetail) errors.playingLevelDetail = `Keep this under ${LETTER_LIMITS.playingLevelDetail} characters.`;
   // Issue #334: the pre-call letter fields, one line each (the letter prints them as one paragraph).
   const countriesTried = letterLine(s.countriesTried), callAnswer = letterLine(s.callAnswer);

@@ -37,7 +37,7 @@ export type Server = { sent: Sent[]; restore: () => void };
 /** The lead the fake server returns for a pick: every field the closer would otherwise type. */
 export const LEAD = {
   id: "lead-1", firstName: "Ana", lastName: "Player", email: "ana.player@example.test", phoneCountry: "gb", whatsappNational: "7700900123", country: "GB", dateOfBirth: "2001-04-05",
-  passports: "IT", positions: "CM, LW", level: "College or academy", levelDetail: "", unmapped: { positions: [], passports: [] },
+  passports: "IT", positions: "CM, LW", level: "Entry Semi Pro", levelDetail: "", unmapped: { positions: [], passports: [] },
   goals: { goalMove: "first_abroad", goalMoveOther: "", goalPurposes: "regular_minutes,get_seen", goalPurposeOther: "", targetRegions: "target_nordics,target_western_europe", struggles: "no_mens_minutes,no_network", struggleOther: "" },
 };
 
@@ -198,8 +198,8 @@ async function firstWhys(page: Page) {
 async function plainPathway(page: Page) {
   await page.choose("euHome", "no");
   await page.choose("commitment", "undecided");
-  await page.choose("window1", "2027-01"); await page.choose("window1Level", "Low semi pro");
-  await page.choose("window2Level", "Semi pro");
+  await page.choose("window1", "2027-01"); await page.choose("window1Level", "Entry Semi Pro");
+  await page.choose("window2Level", "Semi Pro");
   await firstWhys(page);
   await page.settle(150);
 }
@@ -219,8 +219,8 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<void
     await page.pick("priceRowId", "\u20ac2,500 in full, or \u20ac1,500 + \u20ac1,200");
     await page.choose("euHome", "no");
     await page.choose("commitment", "undecided");
-    await page.choose("window1", "2027-01"); await page.choose("window1Level", "Low semi pro");
-    await page.choose("window2Level", "Semi pro");
+    await page.choose("window1", "2027-01"); await page.choose("window1Level", "Entry Semi Pro");
+    await page.choose("window2Level", "Semi Pro");
   } else if (scenario === "split") {
     await page.choose("package", "two_window");
     await page.pick("priceRowId", "\u20ac2,500 in full, or \u20ac1,500 + \u20ac1,200");
@@ -236,9 +236,9 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<void
     });
     await page.choose("commitment", "leaning_one");
     await page.tick("provenSpender", true);
-    await page.choose("window1", "2027-07"); await page.choose("window1Level", "Semi pro");
-    await page.choose("window2Level", "Low pro");
-    await page.choose("playingLevel", "Mid pro");
+    await page.choose("window1", "2027-07"); await page.choose("window1Level", "Semi Pro");
+    await page.choose("window2Level", "Entry Pro");
+    await page.choose("playingLevel", "Mid-Level Pro");
     await page.choose("goalMove", "step_up");
     await page.tickValue("targetRegions", "target_north_america", true); await page.tickValue("targetRegions", "target_nordics", false);
     await page.tickValue("struggles", "no_network", false); await page.tickValue("struggles", "free_agent", true);

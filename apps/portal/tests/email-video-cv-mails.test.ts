@@ -52,7 +52,7 @@ async function world(options: { oneWindowMinor?: number | null; video?: boolean 
   await run(database, seedSettingsSql(AT));
   await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: AT, offerExpiresOn: "2026-11-30", closerEmail: "kaz@example.test" }));
   await database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version,
-    one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi pro', 'mens_minutes', 6, 'Low pro', 'half_season', 'full', ?, 250000, ?, ?)`)
+    one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi Pro', 'mens_minutes', 6, 'Entry Pro', 'half_season', 'full', ?, 250000, ?, ?)`)
     .bind(SUB, options.oneWindowMinor === undefined ? 160000 : options.oneWindowMinor, AT, AT).run();
   await database.prepare("UPDATE payment_plans SET package = 'one_window' WHERE submission_id = ?").bind(SUB).run();
   if (options.video !== false) await database.exec(seedVideoSql({ statuses: ["final_review"], contactId: CONTACT, suffix: "m", playerName: "Pay Funds", editorId: "ed" }).replaceAll("\n", " "));

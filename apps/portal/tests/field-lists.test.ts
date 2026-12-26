@@ -199,20 +199,20 @@ test("GHL prefill maps known values into the pickers and returns the rest as unm
 });
 
 const opportunity = (patch: Partial<LiveOpportunity> = {}): LiveOpportunity => ({
-  id: "o1", country: "SE", levelTier: "Semi pro", position: "CB", kind: "trial", opportunityOn: "2026-11-01", passport: "any", archived: false,
+  id: "o1", country: "SE", levelTier: "Semi Pro", position: "CB", kind: "trial", opportunityOn: "2026-11-01", passport: "any", archived: false,
   status: "open", division: null, positions: ["CB"], ageMin: null, ageMax: null, timing: null, salary: null, ...patch,
 });
 
 test("matching with clean values: list codes, GHL's \"CB (3/4)\" and spelled-out names all match; an unrecognised answer matches nothing", () => {
-  const fit = (positions: string[]) => fitsOpportunity(opportunity(), { positions, passport: passportRegionOf(["IT"]) || null, tier: "Semi pro", age: 21 });
+  const fit = (positions: string[]) => fitsOpportunity(opportunity(), { positions, passport: passportRegionOf(["IT"]) || null, tier: "Semi Pro", age: 21 });
   assert.equal(fit(["CB"]), true);
   assert.equal(fit(["CB (3/4)"]), true, "the GHL option text");
   assert.equal(fit(["Centre back"]), true);
   assert.equal(fit(["CB/LB"]), true, "one answer holding two positions");
   assert.equal(fit(["Defender"]), false, "ambiguous: matches nothing until fixed");
-  const rows: Opportunity[] = [{ id: "a", country: "SE", levelTier: "Semi pro", position: "ST", kind: "trial", opportunityOn: "2026-11-10", passport: "eu", archived: false }];
-  assert.equal(matchOpportunities(rows, { positions: ["Striker"], passport: passportRegionOf(["ES"]) || null, tier: "Semi pro" }, TODAY).length, 1);
-  assert.equal(matchOpportunities(rows, { positions: ["Striker"], passport: passportRegionOf(["US"]) || null, tier: "Semi pro" }, TODAY).length, 0, "EU only, Non-EU passport");
+  const rows: Opportunity[] = [{ id: "a", country: "SE", levelTier: "Semi Pro", position: "ST", kind: "trial", opportunityOn: "2026-11-10", passport: "eu", archived: false }];
+  assert.equal(matchOpportunities(rows, { positions: ["Striker"], passport: passportRegionOf(["ES"]) || null, tier: "Semi Pro" }, TODAY).length, 1);
+  assert.equal(matchOpportunities(rows, { positions: ["Striker"], passport: passportRegionOf(["US"]) || null, tier: "Semi Pro" }, TODAY).length, 0, "EU only, Non-EU passport");
 });
 
 const EDIT_FIELDS = [

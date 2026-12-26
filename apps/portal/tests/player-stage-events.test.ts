@@ -33,7 +33,7 @@ async function seeded() {
   for (const [key, state] of Object.entries(PLAYERS)) {
     await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-27" }));
     const submission = seedSubmissionId(state);
-    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
+    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
       .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), submission).run();
     await database.prepare(`INSERT INTO payment_plan_extras(submission_id, profile_live_at, club_outreach_started_at) VALUES (?, ?, ?)
       ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at, club_outreach_started_at = excluded.club_outreach_started_at`)
@@ -46,7 +46,7 @@ async function seeded() {
   const requestFor = async (key: keyof typeof PLAYERS) => {
     const id = `opp-${++opportunities}`;
     await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,'open')`).bind(id, "SE", "Semi pro", "ST", "trial", "2026-11-24", "any", at, at, "Division 2", JSON.stringify(["ST"])).run();
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,'open')`).bind(id, "SE", "Semi Pro", "ST", "trial", "2026-11-24", "any", at, at, "Division 2", JSON.stringify(["ST"])).run();
     const context = await fitContext(database, account(key), { positions: [], passports: [] }, ZONE, NOW);
     const made = await requestOpportunity({ database, zone: ZONE, now: () => NOW }, account(key), context, { opportunityId: id, confirmed: true });
     assert.ok(made.ok, "the request is made");

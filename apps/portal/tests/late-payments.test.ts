@@ -32,10 +32,10 @@ async function world(sub: string = SUB) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)").run();
   await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }).replaceAll(SUB, sub));
-  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), sub).run();
+  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), sub).run();
   await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?)").bind(sub, "2026-11-10T00:00:00Z").run();
   await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
-    VALUES ('se','SE','Semi pro','ST','trial','2026-12-20','any','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','Division 2',?,'open')`).bind(JSON.stringify(["ST"])).run();
+    VALUES ('se','SE','Semi Pro','ST','trial','2026-12-20','any','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','Division 2',?,'open')`).bind(JSON.stringify(["ST"])).run();
   let clock = at("2026-11-13");
   const flow: FlowDeps = { database, files: opened.files, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock };
   const jobs = () => quietly(() => runPaymentJobs(flow));

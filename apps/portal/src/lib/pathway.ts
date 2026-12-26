@@ -1,3 +1,4 @@
+import { LEVEL_TIERS } from "./levels";
 import type { FormFixedPrice, PriceRow } from "./price-book";
 
 /**
@@ -20,9 +21,8 @@ export const LETTER_VERSION_LABEL: Record<LetterVersion, string> = { full: "Full
 /** The version rule: Committed Two Window, or a proven spender whatever the verbal answer, sends Two Window only; anything else sends the Full letter. */
 export const letterVersion = (commitment: string, provenSpender: boolean): LetterVersion => (commitment === "committed_two" || provenSpender ? "two_only" : "full");
 
-/** Pack ch.5 §5.1: the window levels, in climbing order. The Now step (the current level) also allows College or academy (`LEVEL_TIERS`). */
-// Kept here (the same names and order as `LEVEL_TIERS` without College or academy) so this module does not import registration.ts, which imports it back.
-export const WINDOW_LEVELS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro"] as const;
+/** Pack ch.5 §5.1: the window levels, in climbing order: the six tiers (issue #815). */
+export const WINDOW_LEVELS = LEVEL_TIERS;
 export const WINDOW_LEVEL_OPTIONS = WINDOW_LEVELS.map(tier => ({ value: tier, label: tier }));
 export const levelRank = (value: string) => (WINDOW_LEVELS as readonly string[]).indexOf(value);
 /** Issue #789: window 2 is a step up only when its level is strictly above window 1 ("higher tier" and "move up" are said only then). */

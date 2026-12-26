@@ -94,7 +94,7 @@ async function seed(database: Db) {
 
   // Opportunities card: open 2, closed 1 (archived ones do not count). Activity "posted": created on day 0 and 29 (current), 30, 31 and 59 (previous); 60 counts in neither.
   const opportunity = (id: string, status: string, createdAt: string, archived: string | null = null) => run(database, `INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport,
-    created_at, updated_at, positions_json, status, archived_at) VALUES (?,'SE','Semi pro','ST','trial','2026-12-01','any',?,?,'["ST"]',?,?)`, id, createdAt, createdAt, status, archived);
+    created_at, updated_at, positions_json, status, archived_at) VALUES (?,'SE','Semi Pro','ST','trial','2026-12-01','any',?,?,'["ST"]',?,?)`, id, createdAt, createdAt, status, archived);
   await opportunity("o-open1", "open", OLD); await opportunity("o-open2", "open", OLD); await opportunity("o-open-arch", "open", OLD, OLD);
   await opportunity("o-closed1", "closed", OLD); await opportunity("o-closed-arch", "closed", OLD, OLD);
   for (const days of [0, 29, 30, 31, 59, 60]) await opportunity(`a-${days}`, "closed", dayAgo(days), OLD);
@@ -122,7 +122,7 @@ async function seed(database: Db) {
   for (const [id, ref] of [["ao1", "ref-c-4-pa"], ["ao2", "ref-c-4-pa"], ["ao3", "ref-gone"]]) await run(database, "INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?,?,?,?,?,?)", id, "p1", "partner.cv_opened", "p1", JSON.stringify({ ref }), OLD);
   for (const [id, status] of [["po1", "submitted"], ["po2", "submitted"], ["po3", "published"], ["po4", "declined"]]) {
     await run(database, `INSERT INTO partner_opportunities (id, partner_id, submitted_by, country, team, positions_json, passport, kind, level_tier, status, created_at)
-      VALUES (?, 'pa', 'x', 'SE', 'Team', '["ST"]', 'any', 'trial', 'Semi pro', ?, ?)`, id, status, OLD);
+      VALUES (?, 'pa', 'x', 'SE', 'Team', '["ST"]', 'any', 'trial', 'Semi Pro', ?, ?)`, id, status, OLD);
   }
 
   // Messages: unread threads 2, one of them (p2, 3 days) unread for over 2 days; admin-1's unread notifications 2 (one read, one for someone else).

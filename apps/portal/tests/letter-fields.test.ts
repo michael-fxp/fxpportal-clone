@@ -41,7 +41,7 @@ test("validation: call date, goal, level tier, pathway and route required, max l
   assert.equal(validateLetterSetup(answers(), TODAY, NOW).setup?.letterGoal, "Move abroad for the first time");
   assert.equal(validateLetterSetup(answers({ goalMove: "other", goalMoveOther: "Play in the Swedish second tier" }), TODAY, NOW).setup?.letterGoal, "Play in the Swedish second tier");
   assert.equal(validateLetterSetup(answers(), TODAY, NOW).setup?.targetLevel, "Nordics");
-  assert.ok(validateLetterSetup(answers({ playingLevel: "Semi pro lower" }), TODAY, NOW).errors.playingLevel);
+  assert.ok(validateLetterSetup(answers({ playingLevel: "Semi Pro lower" }), TODAY, NOW).errors.playingLevel);
   assert.ok(validateLetterSetup(answers({ pathway: "x".repeat(LETTER_LIMITS.pathway + 1) }), TODAY, NOW).errors.pathway);
   assert.ok(!validateLetterSetup(answers({ pathway: "x".repeat(LETTER_LIMITS.pathway) }), TODAY, NOW).errors.pathway);
   assert.ok(validateLetterSetup(answers({ strategyCallOn: "2026-11-19" }), TODAY, NOW).errors.strategyCallOn, "not in the future");
@@ -78,7 +78,7 @@ test("case study selection: one match preselected, several listed with no pick, 
 const plan = (patch: Partial<LetterPlanRow> = {}): LetterPlanRow => ({
   reference: "FXP-867JRS", package: "two_window", windows: "Summer 2027", payment_option: "split", bt_price_minor: 250000, split_first_minor: 160000, split_second_minor: 90000, split_due_date: null,
   first_funds_on: null, offer_expires_on: "2026-11-17", offer_deadline_at: "2026-11-17T18:00:00.000Z", offer_zone: "Europe/London", strategy_call_on: "2026-11-13", letter_goal: "Goal.",
-  playing_level: "Semi pro lower", playing_level_detail: "US college", target_level: "Target.", first_move: "Move.", pathway_text: "Why.", case_study_choice: "a", case_study_name: "Robert",
+  playing_level: "Semi Pro lower", playing_level_detail: "US college", target_level: "Target.", first_move: "Move.", pathway_text: "Why.", case_study_choice: "a", case_study_name: "Robert",
   case_study_text: "Canada to New Zealand.", case_study_url: "https://stories.example/robert", case_study_match: 1, ...patch,
 });
 const snap = (row: LetterPlanRow, firstName: unknown = "Daniel") => buildSnapshot(row, { firstName, issuedOn: "2026-11-13", businessZone: "Asia/Manila", priceLine: "Price line.", baseUrl: "https://portal.example" });

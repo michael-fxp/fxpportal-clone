@@ -33,7 +33,7 @@ const base = (patch: Partial<Player> = {}): Player => ({
 test("mapPlayer keeps primary and secondary positions apart (a repeat stays main) and the GHL level as a tier; the merged list stays for older readers", () => {
   const player = mapPlayer({ id: "c1", customFields: [{ id: "f-primary", value: ["CM (8)"] }, { id: "f-secondary", value: "ST, CM" }, { id: PLAYING_LEVEL_FIELD_ID, value: "High Semi-Pro" }] }, matchFieldDefs(FIELDS));
   assert.deepEqual([player.primaryPositions, player.secondaryPositions, player.positions], [["CM"], ["ST"], ["CM", "ST"]]);
-  assert.equal(player.level, "Semi pro");
+  assert.equal(player.level, "Semi Pro");
   const empty = mapPlayer({ id: "c2", customFields: [{ id: "f-secondary", value: "GK" }] }, matchFieldDefs(FIELDS));
   assert.deepEqual([empty.primaryPositions, empty.secondaryPositions, empty.level], [[], ["GK"], ""], "an empty primary field: no main position, a known split");
 });
@@ -42,8 +42,8 @@ test("an older snapshot has an unknown split and no level; a broken level is dro
   const row = (snapshot: object) => rowToPlayer({ contact_id: "c1", first_name: "A", last_name: "B", list_json: JSON.stringify(snapshot) });
   const old = row({ name: "A B", positions: ["CM", "ST"] });
   assert.equal(old.primaryPositions, undefined); assert.equal(old.level, "");
-  const split = row({ name: "A B", positions: ["CM", "ST"], primaryPositions: ["CM"], secondaryPositions: ["ST"], level: "Low pro" });
-  assert.deepEqual([split.primaryPositions, split.secondaryPositions, split.level], [["CM"], ["ST"], "Low pro"]);
+  const split = row({ name: "A B", positions: ["CM", "ST"], primaryPositions: ["CM"], secondaryPositions: ["ST"], level: "Entry Pro" });
+  assert.deepEqual([split.primaryPositions, split.secondaryPositions, split.level], [["CM"], ["ST"], "Entry Pro"]);
   assert.equal(row({ level: "Galactic" }).level, "");
 });
 
@@ -60,35 +60,35 @@ test("positions match the main position only; Include secondary widens it; an un
 
 test("the level filter keeps one tier; a row with no level, a registration included, is left out", () => {
   const match = (raw: string, row: Player) => matchesAdvanced(row, filtersOf(parsePlayerQuery(raw)));
-  assert.equal(match("level=low%20pro", base({ level: "Low pro" })), true, "the tier is read in any case");
-  assert.equal(match("level=Low%20pro", base({ level: "Mid pro" })), false);
+  assert.equal(match("level=low%20pro", base({ level: "Entry Pro" })), true, "the tier is read in any case");
+  assert.equal(match("level=Low%20pro", base({ level: "Mid-Level Pro" })), false);
   assert.equal(match("level=Low%20pro", base()), false);
-  assert.equal(match("level=Low%20pro", base({ registration: { status: "awaiting_payment", submittedAt: "t" }, level: "Low pro" })), true, "a flow 2 registration has its plan's level");
+  assert.equal(match("level=Low%20pro", base({ registration: { status: "awaiting_payment", submittedAt: "t" }, level: "Entry Pro" })), true, "a flow 2 registration has its plan's level");
 });
 
 test("level tiers: free text maps to a tier; the rank puts the pro scale in LEVEL_TIERS order and College or academy outside it", () => {
-  assert.deepEqual(["Semi-Pro", "lower semi", "Professional", "NCAA D1", "Sunday league"].map(tierOf), ["Semi pro", "Low semi pro", "Mid pro", "College or academy", ""]);
+  assert.deepEqual(["Semi-Pro", "lower semi", "Professional", "NCAA D1", "Sunday league"].map(tierOf), ["Semi Pro", "Entry Semi Pro", "Mid-Level Pro", "College or academy", ""]);
   // Issue #334: the live Application options read whole first; "Amateur or youth" is Amateur (it was College or academy), so the Level column moves for those contacts.
-  assert.deepEqual(["Amateur or youth", "College or university", "International academy programme", "Semi pro", "Professional"].map(tierOf), ["Amateur", "College or academy", "College or academy", "Semi pro", "Mid pro"]);
-  assert.equal(asTier("Low semi pro"), "Low semi pro"); assert.equal(asTier("semi professional"), "Semi pro");
-  assert.deepEqual(["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy", "", null].map(levelRank), [1, 2, 3, 4, 5, 0, null, null]);
+  assert.deepEqual(["Amateur or youth", "College or university", "International academy programme", "Semi Pro", "Professional"].map(tierOf), ["Amateur", "College or academy", "College or academy", "Semi Pro", "Mid-Level Pro"]);
+  assert.equal(asTier("Entry Semi Pro"), "Entry Semi Pro"); assert.equal(asTier("semi professional"), "Semi Pro");
+  assert.deepEqual(["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy", "", null].map(levelRank), [1, 2, 3, 4, 5, 6, 0, null, null]);
 });
 
 test("level sort: highest first by default, lowest first reversed; College or academy after the scale and blanks last in both directions (decision 2)", () => {
-  const rows: SortableRow[] = (["Amateur", "College or academy", "Mid pro", "", "Low pro"] as const).map((level, index) => {
+  const rows: SortableRow[] = (["Amateur", "College or academy", "Mid-Level Pro", "", "Entry Pro", "High Amateur", "Entry Semi Pro"] as const).map((level, index) => {
     const player = base({ id: `p${index}`, name: `P${index}`, level });
     return { player, added: "", firstName: `P${index}`, lastName: "", level: rankOf(player) };
   });
   const order = (dir: "asc" | "desc") => sortRows(rows, "level", dir).map(row => row.player.level || "-");
-  assert.deepEqual(order("desc"), ["Mid pro", "Low pro", "Amateur", "College or academy", "-"]);
-  assert.deepEqual(order("asc"), ["Amateur", "Low pro", "Mid pro", "College or academy", "-"]);
+  assert.deepEqual(order("desc"), ["Mid-Level Pro", "Entry Pro", "Entry Semi Pro", "High Amateur", "Amateur", "College or academy", "-"]);
+  assert.deepEqual(order("asc"), ["Amateur", "High Amateur", "Entry Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy", "-"]);
   assert.ok(SORT_OPTIONS.some(option => option.value === "level:desc") && SORT_OPTIONS.some(option => option.value === "level:asc"), "Level is in the sort dropdown");
 });
 
 test("level, view and cols round-trip through the URL; defaults write nothing; bad values fall back", () => {
   const query = parsePlayerQuery("level=mid%20pro&view=cards&cols=age,youtube,nonsense,name");
-  assert.deepEqual([query.level, query.view, query.cols], ["Mid pro", "cards", ["name", "age", "youtube", "actions"]]);
-  assert.equal(playerQueryString(query), "level=Mid+pro&view=cards&cols=age%2Cyoutube");
+  assert.deepEqual([query.level, query.view, query.cols], ["Mid-Level Pro", "cards", ["name", "age", "youtube", "actions"]]);
+  assert.equal(playerQueryString(query), "level=Mid-Level+Pro&view=cards&cols=age%2Cyoutube");
   assert.deepEqual(parsePlayerQuery(playerQueryString(query)), query);
   assert.deepEqual([parsePlayerQuery("level=elite").level, parsePlayerQuery("view=grid").view, parsePlayerQuery("cols=nope").cols], ["", "table", null]);
   assert.equal(playerQueryString({ ...DEFAULT_QUERY, cols: defaultColumns("all") }), "", "the tab's default columns are left out");
@@ -183,7 +183,7 @@ test("positions: the main position solid, secondary muted; an unknown split show
 });
 
 test("level, video, player ID, YouTube, Issues and Manager cells; a missing value is the dash (issue #356: Issues and Manager are built)", () => {
-  assert.match(cell("level", base({ level: "Low pro" })), /ds-tone-chip--gold">Low pro/, "a pro tier is the gold chip");
+  assert.match(cell("level", base({ level: "Entry Pro" })), /ds-tone-chip--gold">Entry Pro/, "a pro tier is the gold chip");
   assert.match(cell("level", base({ level: "College or academy" })), /ds-tone-chip--neutral">College or academy/);
   assert.equal(cell("level", base()), '<span class="muted">\u2014</span>');
   assert.match(cell("video", base({ video: "Broken" })), /ds-tone-chip--danger">Broken/);
@@ -211,8 +211,8 @@ test("level, video, player ID, YouTube, Issues and Manager cells; a missing valu
 });
 
 test("a player card shows the name, status, the facts and the Actions menu", () => {
-  const html = renderToStaticMarkup(React.createElement(PlayerCard, { row: base({ playerNumber: 7, level: "Semi pro", video: "OK", payment: { plan: "Full", state: "Paid in full" }, manager: null }), handlers }));
-  for (const text of ["Ada Lovelace", "ID 00007", ">Active<", ">Age<", ">Passport<", ">Positions<", ">Level<", "Semi pro", ">Manager<", ">None<", ">Payment<", "Paid in full", ">Issues<", ">Video<", 'aria-label="Actions for Ada Lovelace"']) assert.ok(html.includes(text), text);
+  const html = renderToStaticMarkup(React.createElement(PlayerCard, { row: base({ playerNumber: 7, level: "Semi Pro", video: "OK", payment: { plan: "Full", state: "Paid in full" }, manager: null }), handlers }));
+  for (const text of ["Ada Lovelace", "ID 00007", ">Active<", ">Age<", ">Passport<", ">Positions<", ">Level<", "Semi Pro", ">Manager<", ">None<", ">Payment<", "Paid in full", ">Issues<", ">Video<", 'aria-label="Actions for Ada Lovelace"']) assert.ok(html.includes(text), text);
   // Issue #356: the card shows the same Issues cell as the table.
   const flagged = renderToStaticMarkup(React.createElement(PlayerCard, { row: base({ manager: null, issues: { issues: [], critical: [{ code: "payment_overdue", label: "Payment overdue", href: "/players/c1?tab=payments" }] } }), handlers }));
   assert.match(flagged, />1 critical<\/button>/);
@@ -237,7 +237,7 @@ test("GET /api/players: GHL's tier beats the newest linked plan's, which fills i
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     await run("INSERT INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'a','adm','t')");
     const snapshot = (name: string, patch: object = {}) => JSON.stringify({ name, window: "Single", passportRegion: "", passportCountry: [], positions: ["ST"], primaryPositions: ["ST"], secondaryPositions: [], partners: [], paymentPlan: "full", preferredCountries: [], club: "", cvUrl: "", videoUrl: "", tmUrl: "", dateOfBirth: null, level: "Amateur", ...patch });
-    for (const [id, name, patch] of [["c-two", "Bea Two", { level: "Mid pro" }], ["c-one", "Cal One", { level: "" }], ["c-none", "Dee None", { level: "", videoUrl: "https://v.test/x" }]] as const)
+    for (const [id, name, patch] of [["c-two", "Bea Two", { level: "Mid-Level Pro" }], ["c-one", "Cal One", { level: "" }], ["c-none", "Dee None", { level: "", videoUrl: "https://v.test/x" }]] as const)
       await run("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,list_json,added_by,created_at,updated_at) VALUES (?,?,?,?,'active',?,'a','t','t')", id, name.split(" ")[0], name.split(" ")[1], `${id}@example.test`, snapshot(name, patch));
     const submission = (id: string, contact: string | null, flow: number, answers: object, status = "approved", at = "2026-02-01T00:00:00Z") =>
       run("INSERT INTO onboarding_submissions(id,player_email,ghl_contact_id,answers_json,files_json,status,submitted_at,flow_version) VALUES (?,?,?,?,'[]',?,?,?)", id, `${id}@example.test`, contact, JSON.stringify(answers), status, at, flow);
@@ -245,9 +245,9 @@ test("GET /api/players: GHL's tier beats the newest linked plan's, which fills i
       run(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, split_first_minor, split_second_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, playing_level, created_at, updated_at${extra ? ", overdue_flag_at" : ""})
         VALUES (?, ?, ?, 'one_window', '[]', ?, 250000, 263000, 13000, ?, ?, '2026-12-31', 'PH', 'EUR', 'Payer', 'p@example.test', '+63900', ?, 't', 't'${extra ? ", 't'" : ""})`,
       id, id.slice(-6).toUpperCase().padEnd(6, "X"), `REF-${id}`, option, option === "split" ? 100000 : null, option === "split" ? 150000 : null, level);
-    // Bea: flow 2 split, first payment recorded, overdue; GHL's Mid pro beats the plan's Semi pro (AC 4).
+    // Bea: flow 2 split, first payment recorded, overdue; GHL's Mid-Level Pro beats the plan's Semi Pro (AC 4).
     await submission("s-two", "c-two", 2, { firstName: "Bea" });
-    await paymentPlan("s-two", "split", "Semi pro", "overdue");
+    await paymentPlan("s-two", "split", "Semi Pro", "overdue");
     await run("INSERT INTO plan_payments(id,submission_id,seq,amount_minor,recorded_at,created_at) VALUES ('pp1','s-two',1,100000,'t','t')");
     // Cal: flow 1 Custom, a reported and verified part payment.
     await submission("s-one", "c-one", 1, { firstName: "Cal", paymentPlan: "custom" });
@@ -259,7 +259,7 @@ test("GET /api/players: GHL's tier beats the newest linked plan's, which fills i
     }
     // A flow 2 registration (not linked yet) whose legacy answers have no plan: the plan and level still come from payment_plans.
     await submission("r-flow2", null, 2, { firstName: "Eve", lastName: "Reg" }, "awaiting_payment");
-    await paymentPlan("r-flow2", "full", "Low semi pro");
+    await paymentPlan("r-flow2", "full", "Entry Semi Pro");
     // Videos, numbers and YouTube.
     await run("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,created_at,updated_at) VALUES ('v-old','c-two','Bea','done','2026-01-01','t'),('v-new','c-two','Bea','files_missing','2026-02-01','t'),('v-one','c-one','Cal','done','2026-01-01','t')");
     await run("INSERT INTO player_video_youtube(video_id,url,set_at,set_by) VALUES ('v-one','https://www.youtube.com/watch?v=abc','t','adm')");
@@ -268,7 +268,7 @@ test("GET /api/players: GHL's tier beats the newest linked plan's, which fills i
     const response = await GET(new Request(`${ORIGIN}/api/players?sort=level`, { headers: { host: "portal.test", cookie } }));
     assert.equal(response.status, 200);
     const body = await response.json() as { rows: Player[] };
-    assert.deepEqual(body.rows.map(row => [row.id, row.level]), [["c-two", "Mid pro"], ["r-flow2", "Low semi pro"], ["c-one", "Amateur"], ["c-none", ""]], "level sort, highest first, blanks last");
+    assert.deepEqual(body.rows.map(row => [row.id, row.level]), [["c-two", "Mid-Level Pro"], ["r-flow2", "Entry Semi Pro"], ["c-one", "Amateur"], ["c-none", ""]], "level sort, highest first, blanks last");
     const byId = Object.fromEntries(body.rows.map(row => [row.id, row]));
     assert.deepEqual(byId["c-two"].payment, { plan: "Split", state: "Overdue" });
     assert.deepEqual(byId["c-one"].payment, { plan: "Custom", state: "Payment recorded" });
@@ -279,7 +279,7 @@ test("GET /api/players: GHL's tier beats the newest linked plan's, which fills i
     const filtered = await (await GET(new Request(`${ORIGIN}/api/players?level=Mid%20pro`, { headers: { host: "portal.test", cookie } }))).json() as { rows: Player[]; total: number };
     assert.deepEqual([filtered.total, filtered.rows.map(row => row.id)], [1, ["c-two"]], "the level filter uses GHL's tier");
     const planOnly = async (level: string) => (await (await GET(new Request(`${ORIGIN}/api/players?level=${encodeURIComponent(level)}`, { headers: { host: "portal.test", cookie } }))).json() as { rows: Player[] }).rows.map(row => row.id);
-    assert.deepEqual([await planOnly("Semi pro"), await planOnly("Amateur")], [[], ["c-one"]], "the plan's tier only fills in when GHL has none");
+    assert.deepEqual([await planOnly("Semi Pro"), await planOnly("Amateur")], [[], ["c-one"]], "the plan's tier only fills in when GHL has none");
   } finally {
     global[CONTEXT] = previous; globalThis.fetch = realFetch;
     await proxy.dispose();

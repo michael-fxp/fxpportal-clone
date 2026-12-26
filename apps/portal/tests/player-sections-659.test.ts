@@ -30,7 +30,7 @@ fields.push({ id: "f-cv", name: "CV Link", dataType: "TEXT" } as GhlField, { id:
 const contact: GhlContact = { id: "c1", firstName: "Ann", lastName: "One", email: "ann@example.test", phone: "+447700900123", dateOfBirth: "2003-05-01", customFields: [{ id: "f-primary-position", value: "ST" }, { id: "f-cv", value: "https://example.test/cv" }] };
 
 const detail: PlayerDetail = {
-  player: { id: "c1", name: "Ann One", window: "Single", passportRegion: "EU", passportCountry: ["Spain"], positions: ["ST"], partners: ["Club A"], cvUrl: "https://example.test/cv", videoUrl: "", tmUrl: "", age: 23, preferredCountries: ["Poland"], club: "FC Test", paymentPlan: "", dateOfBirth: "2003-05-01", email: "ann@example.test", phone: "", programStatus: "", list: "active", level: "Semi pro", balance: { totalPrice: "1000", amountPaid: "400", nextDueDate: "2026-12-30" } },
+  player: { id: "c1", name: "Ann One", window: "Single", passportRegion: "EU", passportCountry: ["Spain"], positions: ["ST"], partners: ["Club A"], cvUrl: "https://example.test/cv", videoUrl: "", tmUrl: "", age: 23, preferredCountries: ["Poland"], club: "FC Test", paymentPlan: "", dateOfBirth: "2003-05-01", email: "ann@example.test", phone: "", programStatus: "", list: "active", level: "Semi Pro", balance: { totalPrice: "1000", amountPaid: "400", nextDueDate: "2026-12-30" } },
   submission: { id: "s1", status: "approved", submittedAt: "2026-12-01T10:00:00.000Z" }, closer: { name: "Kim A." }, payment: null, pause: null,
   guardian: { name: "Pat One", relationship: "Parent", email: "pat@example.test", phone: "+44 1" }, cv: null, activity: [],
   nextAction: { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." },

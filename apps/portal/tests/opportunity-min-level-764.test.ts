@@ -9,7 +9,7 @@ import { PlayerOpportunitiesView } from "../src/components/player-opportunities"
 import { playerAdminSlots } from "../src/components/player-admin-slots";
 import { blankOpportunityDraft, fitsOpportunity, matchOpportunities, opportunitySchema } from "../src/lib/opportunities";
 import type { LiveOpportunity } from "../src/lib/opportunities";
-import { LEVEL_TIERS } from "../src/lib/levels";
+import { LEVEL_TIERS, STORED_TIERS } from "../src/lib/levels";
 import type { LevelTier } from "../src/lib/levels";
 import { activeFilterCount, clearFilters, parsePlayerQuery, playerQueryString } from "../src/lib/player-query";
 import { opportunityRoute } from "../src/server/journey-admin";
@@ -47,16 +47,17 @@ const row = (levelTier: string, patch: Partial<LiveOpportunity> = {}): LiveOppor
   status: "open", division: null, positions: ["ST"], ageMin: null, ageMax: null, timing: null, salary: null, perks: null, requirements: null, ...patch,
 });
 
-const qualifying = (minimum: string) => LEVEL_TIERS.filter(tier => fitsOpportunity(row(minimum), { positions: ["ST"], passport: "Non-EU", tier, age: 21 }));
+const qualifying = (minimum: string) => STORED_TIERS.filter(tier => fitsOpportunity(row(minimum), { positions: ["ST"], passport: "Non-EU", tier, age: 21 }));
 
-test("AC 2, 3, 4: the level is a minimum; College or academy counts the same as Low semi pro", () => {
-  assert.deepEqual(qualifying("Semi pro"), ["Semi pro", "Low pro", "Mid pro"]);
-  assert.deepEqual(qualifying("Low semi pro"), ["Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"]);
-  assert.deepEqual(qualifying("College or academy"), ["Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"]);
-  assert.deepEqual(qualifying("Amateur"), [...LEVEL_TIERS]);
-  assert.deepEqual(qualifying("Mid pro"), ["Mid pro"]);
-  const unpaid = (tier: LevelTier | null) => matchOpportunities([row("Semi pro")], { positions: ["ST"], passport: "Non-EU", tier }, "2026-11-25").length;
-  assert.deepEqual([unpaid("Mid pro"), unpaid("Low semi pro"), unpaid(null)], [1, 0, 0], "the unpaid Home's cards follow the same rule");
+test("AC 2, 3, 4: the level is a minimum; College or academy counts the same as Entry Semi Pro", () => {
+  assert.deepEqual(qualifying("Semi Pro"), ["Semi Pro", "Entry Pro", "Mid-Level Pro"]);
+  assert.deepEqual(qualifying("Entry Semi Pro"), ["Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy"]);
+  assert.deepEqual(qualifying("College or academy"), ["Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy"]);
+  assert.deepEqual(qualifying("High Amateur"), STORED_TIERS.filter(tier => tier !== "Amateur"));
+  assert.deepEqual(qualifying("Amateur"), [...STORED_TIERS]);
+  assert.deepEqual(qualifying("Mid-Level Pro"), ["Mid-Level Pro"]);
+  const unpaid = (tier: LevelTier | null) => matchOpportunities([row("Semi Pro")], { positions: ["ST"], passport: "Non-EU", tier }, "2026-11-25").length;
+  assert.deepEqual([unpaid("Mid-Level Pro"), unpaid("Entry Semi Pro"), unpaid(null)], [1, 0, 0], "the unpaid Home's cards follow the same rule");
 });
 
 test("AC 1: the minimum level is required, labelled so, and its help says higher levels qualify", () => {
@@ -104,11 +105,11 @@ async function seeded() {
 test("AC 3, 6, 7: below the minimum is blocked on the card and by the server; at or above, another failure keeps today's message; the player's own level never leaves the server", async () => {
   const s = await seeded();
   try {
-    await s.levels("Mid pro", "Low semi pro");
-    await s.role("semi", "Semi pro");
-    await s.role("semi-gk", "Semi pro", { positions: ["GK"] });
-    await s.role("low-gk", "Low semi pro", { positions: ["GK"] });
-    await s.role("low-eu", "Low semi pro", { passport: "eu" });
+    await s.levels("Mid-Level Pro", "Entry Semi Pro");
+    await s.role("semi", "Semi Pro");
+    await s.role("semi-gk", "Semi Pro", { positions: ["GK"] });
+    await s.role("low-gk", "Entry Semi Pro", { positions: ["GK"] });
+    await s.role("low-eu", "Entry Semi Pro", { passport: "eu" });
     await s.role("low-age", "Amateur", { ageMin: 30 });
     assert.deepEqual(await s.ask("semi"), { status: 409, body: { error: NOT_QUALIFIED } });
     for (const id of ["semi-gk", "low-gk", "low-eu", "low-age"]) assert.deepEqual(await s.ask(id), { status: 409, body: { error: NOT_FIT } }, id);
@@ -119,9 +120,9 @@ test("AC 3, 6, 7: below the minimum is blocked on the card and by the server; at
     assert.ok(view("semi").includes(NOT_QUALIFIED));
     assert.ok(!view("semi").includes(VIEW_ONLY));
     for (const id of ["semi-gk", "low-gk", "low-eu", "low-age"]) { assert.ok(view(id).includes(VIEW_ONLY), id); assert.ok(!view(id).includes(NOT_QUALIFIED), id); }
-    assert.ok(page.all.find(card => card.id === "semi")!.chips.includes("Minimum level: Semi pro"));
+    assert.ok(page.all.find(card => card.id === "semi")!.chips.includes("Minimum level: Semi Pro"));
     const sentToBrowser = JSON.stringify([page.fits, page.all.filter(card => card.id !== "low-gk" && card.id !== "low-eu"), page.requested]);
-    assert.ok(!sentToBrowser.includes("Low semi pro") && !sentToBrowser.includes("Mid pro"), "neither the admin's level nor the plan's: " + sentToBrowser);
+    assert.ok(!sentToBrowser.includes("Entry Semi Pro") && !sentToBrowser.includes("Mid-Level Pro"), "neither the admin's level nor the plan's: " + sentToBrowser);
   } finally { await s.proxy.dispose(); }
 });
 
@@ -130,11 +131,11 @@ test("AC 7: a role that fails on position, passport or age carries no level hint
   try {
     const failing = LEVEL_TIERS.map((minimum, index) => ({ id: `gk-${index}`, minimum, values: { positions: ["GK"] } }) as const);
     for (const item of failing) await s.role(item.id, item.minimum, { positions: ["GK"] });
-    await s.role("eu", "Mid pro", { passport: "eu" });
-    await s.role("age", "Mid pro", { ageMin: 30 });
-    await s.role("fits-but-level", "Mid pro");
+    await s.role("eu", "Mid-Level Pro", { passport: "eu" });
+    await s.role("age", "Mid-Level Pro", { ageMin: 30 });
+    await s.role("fits-but-level", "Mid-Level Pro");
     const ids = [...failing.map(item => item.id), "eu", "age"];
-    for (const [level, block, line] of [["Semi pro", "below_level", NOT_QUALIFIED], [null, "level_missing", STILL_CHECKING]] as const) {
+    for (const [level, block, line] of [["Semi Pro", "below_level", NOT_QUALIFIED], [null, "level_missing", STILL_CHECKING]] as const) {
       await s.levels(null, level);
       const page = await s.page();
       assert.deepEqual(page.all.filter(card => card.id !== "fits-but-level").map(card => card.levelBlock), ids.map(() => null), String(level));
@@ -149,7 +150,7 @@ test("AC 5, 9, 10: no level says the team is still checking; a raised level requ
   const s = await seeded();
   try {
     await s.levels(null, null);
-    await s.role("semi", "Semi pro");
+    await s.role("semi", "Semi Pro");
     await s.role("amateur", "Amateur", { positions: ["GK"] });
     assert.deepEqual(await s.ask("semi"), { status: 409, body: { error: STILL_CHECKING } });
     assert.deepEqual(await s.ask("amateur"), { status: 409, body: { error: NOT_FIT } }, "the position fails too");
@@ -161,7 +162,7 @@ test("AC 5, 9, 10: no level says the team is still checking; a raised level requ
 
     await s.levels(null, "Amateur");
     assert.deepEqual(await s.ask("semi"), { status: 409, body: { error: NOT_QUALIFIED } });
-    await s.levels(null, "Low pro");
+    await s.levels(null, "Entry Pro");
     assert.equal((await s.ask("semi")).status, 200, "raised: requested at once");
 
     await s.levels(null, "Amateur");
@@ -175,13 +176,13 @@ test("AC 5, 9, 10: no level says the team is still checking; a raised level requ
 test("AC 8: Match to player is refused below the minimum and with no level, with the reason, and nothing is sent", async () => {
   const s = await seeded();
   try {
-    await s.role("semi", "Semi pro");
-    await s.role("low-gk", "Low semi pro", { positions: ["GK"] });
+    await s.role("semi", "Semi Pro");
+    await s.role("low-gk", "Entry Semi Pro", { positions: ["GK"] });
     const match = async (user: typeof ADMIN | typeof RECRUITER, opportunityId: string) => {
       const response = await quietly(() => matchRoute(request(`/api/players/${s.contactId}/opportunity-match`, "POST", { opportunityId }), s.flow, user, s.contactId));
       return { status: response.status, body: await response.json() as { error?: string; levelBlock?: string } };
     };
-    await s.levels("Mid pro", "Amateur");
+    await s.levels("Mid-Level Pro", "Amateur");
     assert.deepEqual(await match(ADMIN, "semi"), { status: 409, body: { error: "This player is below the minimum level for this opportunity.", levelBlock: "below_level" } });
     assert.deepEqual(await match(RECRUITER, "semi"), { status: 409, body: { error: "This player is below the minimum level for this opportunity. Ask an admin to check the level.", levelBlock: "below_level" } });
     await s.levels(null, null);
@@ -190,7 +191,7 @@ test("AC 8: Match to player is refused below the minimum and with no level, with
     for (const table of ["opportunity_requests", "opportunity_responses", "opportunity_presentations", "notifications"]) assert.equal(await s.count(table), 0, table);
     assert.equal(s.sent.length, 0);
 
-    await s.levels(null, "Low semi pro");
+    await s.levels(null, "Entry Semi Pro");
     assert.equal((await match(RECRUITER, "low-gk")).status, 200, "position stays the team's judgement");
   } finally { await s.proxy.dispose(); }
 });
@@ -198,18 +199,18 @@ test("AC 8: Match to player is refused below the minimum and with no level, with
 test("AC 4, 8: a role raised, closed or archived while a match or a request is being saved writes nothing and asks to try again", async () => {
   const s = await seeded();
   try {
-    await s.levels(null, "Semi pro");
+    await s.levels(null, "Semi Pro");
     await s.database.prepare("INSERT INTO account(id, email, name, status, role) VALUES ('admin-2','admin2@example.test','Test Admin','active','admin')").run();
     const written = async () => Promise.all(["opportunity_requests", "opportunity_responses", "opportunity_presentations", "notifications", "plan_events"].map(s.count));
     const before = await written();
     /** The staff change lands after the role is judged and before the batch that writes. */
     const racing = (change: string) => ({ prepare: (sql: string) => s.database.prepare(sql),
       batch: async (statements: D1PreparedStatement[]) => { await s.database.prepare(change).run(); return s.database.batch(statements); } }) as unknown as D1Database;
-    const changes = { raised: "level_tier = 'Mid pro'", closed: "status = 'closed'", archived: "archived_at = '2026-11-25T10:00:00Z'" };
+    const changes = { raised: "level_tier = 'Mid-Level Pro'", closed: "status = 'closed'", archived: "archived_at = '2026-11-25T10:00:00Z'" };
     for (const [name, change] of Object.entries(changes)) {
       for (const path of ["match", "request"]) {
         const id = `${name}-${path}`, database = racing(`UPDATE opportunities SET ${change} WHERE id = '${id}'`);
-        await s.role(id, "Semi pro");
+        await s.role(id, "Semi Pro");
         const response = await quietly(async () => path === "match"
           ? matchRoute(request(`/api/players/${s.contactId}/opportunity-match`, "POST", { opportunityId: id }), { ...s.flow, database }, ADMIN, s.contactId)
           : playerRequestRoute(request("/api/player/opportunities/requests", "POST", { opportunityId: id, confirmed: true }), { database, zone: ZONE, now: () => NOW },
@@ -238,20 +239,20 @@ test("AC 8: admins get a link to the player's level; Recruitment staff get none"
 test("AC 11: a new role alerts every live player who qualifies, once, however often it is saved and reopened", async () => {
   const s = await seeded();
   try {
-    await s.levels(null, "Mid pro");
-    await s.role("semi", "Semi pro", { status: "closed" });
+    await s.levels(null, "Mid-Level Pro");
+    await s.role("semi", "Semi Pro", { status: "closed" });
     const alerts: number[] = [];
     const patch = (body: unknown) => quietly(() => opportunityRoute(request("/api/opportunities/semi", "PATCH", body), { database: s.database, now: () => NOW,
       onOpened: async id => { alerts.push((await alertNewOpportunity(s.flow, id)).alerts); } }, ADMIN, "semi"));
     assert.equal((await patch({ status: "open" })).status, 200);
-    assert.equal((await patch({ country: "SE", levelTier: "Low semi pro", positions: ["ST"], kind: "trial", opportunityOn: "2026-11-24", passport: "any" })).status, 200);
+    assert.equal((await patch({ country: "SE", levelTier: "Entry Semi Pro", positions: ["ST"], kind: "trial", opportunityOn: "2026-11-24", passport: "any" })).status, 200);
     await patch({ status: "closed" });
     await patch({ status: "open" });
     assert.deepEqual(alerts, [1, 0]);
     assert.equal(s.sent.length, 1);
 
-    await s.role("pro", "Mid pro");
-    await s.levels(null, "Semi pro");
+    await s.role("pro", "Mid-Level Pro");
+    await s.levels(null, "Semi Pro");
     assert.equal((await quietly(() => alertNewOpportunity(s.flow, "pro"))).alerts, 0, "below the minimum: no alert");
   } finally { await s.proxy.dispose(); }
 });
@@ -259,8 +260,8 @@ test("AC 11: a new role alerts every live player who qualifies, once, however of
 test("AC 11: Open on a role that is open already alerts nobody; reopening a closed one alerts a player who qualifies now and was never alerted, once", async () => {
   const s = await seeded();
   try {
-    await s.levels(null, "Mid pro");
-    await s.role("semi", "Semi pro"); // open already, and this player was never alerted
+    await s.levels(null, "Mid-Level Pro");
+    await s.role("semi", "Semi Pro"); // open already, and this player was never alerted
     const alerts: number[] = [];
     const patch = async (status: "open" | "closed", id = "semi") => {
       const response = await quietly(() => opportunityRoute(request(`/api/opportunities/${id}`, "PATCH", { status }), { database: s.database, now: () => NOW,
@@ -285,7 +286,7 @@ test("the Players list has a No level filter: URL, count, Clear and the rows", a
   try {
     await s.levels(null, null);
     await s.database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at,list_json) VALUES ('c-ranked','Ranked','Player','r@example.test','active','seed','2026-11-01','2026-11-01',?)")
-      .bind(JSON.stringify({ level: "Semi pro" })).run();
+      .bind(JSON.stringify({ level: "Semi Pro" })).run();
     const query = parsePlayerQuery("level=none");
     assert.equal(query.level, "none");
     assert.equal(playerQueryString(query), "level=none");

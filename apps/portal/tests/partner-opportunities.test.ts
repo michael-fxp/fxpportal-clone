@@ -20,7 +20,7 @@ Object.assign(globalThis, { React });
 const ORIGIN = "https://portal.test", ADMIN = "admin-1", AT = "2026-11-27T10:00:00Z";
 const CONTACT = "SentinelContactAna01", EMAIL = "sentinel.player@leak.test";
 const quietly = async <T>(work: () => Promise<T>) => { const error = console.error; console.error = () => undefined; try { return await work(); } finally { console.error = error; } };
-const form = { country: "PT", team: "Sentinel FC", positions: ["LW", "ST"], passport: "eu", kind: "trial", levelTier: "Semi pro", offer: "EUR 2,000 a month", notes: "Arrive early January." };
+const form = { country: "PT", team: "Sentinel FC", positions: ["LW", "ST"], passport: "eu", kind: "trial", levelTier: "Semi Pro", offer: "EUR 2,000 a month", notes: "Arrive early January." };
 
 async function world() {
   const opened = await openPortalDb(), { database } = opened;
@@ -50,7 +50,7 @@ const get = (path: string) => new Request(`${ORIGIN}${path}`, { headers: { "sec-
 const submit = (deps: { database: D1Database }, accountId: string, body: unknown = form) => partnerOpportunitiesRoute(post("/api/partner/opportunities", body), deps, user(accountId));
 const decide = (deps: { database: D1Database; onOpened?: (id: string) => Promise<unknown> }, actor: ReturnType<typeof user>, id: string, body: unknown) =>
   staffPartnerOpportunitiesRoute(post(`/api/partner-opportunities/${id}`, body, "PATCH"), deps, actor, id);
-const opportunityBody = { country: "PT", levelTier: "Semi pro", positions: ["LW", "ST"], kind: "trial", opportunityOn: "2026-11-27", passport: "eu", division: null, ageMin: null, ageMax: null, timing: null };
+const opportunityBody = { country: "PT", levelTier: "Semi Pro", positions: ["LW", "ST"], kind: "trial", opportunityOn: "2026-11-27", passport: "eu", division: null, ageMin: null, ageMax: null, timing: null };
 
 test("the form's country list: the partner's countries when set, otherwise any country; the same lists as the Opportunities log", () => {
   assert.equal(partnerOpportunitySchema(["PT", "ES"]).safeParse(form).success, true);
@@ -84,7 +84,7 @@ test("a partner sends an opportunity: saved with its audit row, admins and Recru
     const audit = await database.prepare("SELECT actor_user_id, affected_user_id, metadata_json FROM audit_events WHERE action = 'partner.opportunity_submitted' ORDER BY created_at").all();
     assert.deepEqual(audit.results[0], { actor_user_id: "partner-a", affected_user_id: "partner-a", metadata_json: JSON.stringify({ id }) });
     const notices = (await database.prepare("SELECT account_id, kind, title, body, href FROM notifications WHERE kind = 'partner_opportunity' AND title LIKE '%Agency A' ORDER BY account_id").all()).results;
-    assert.deepEqual(notices, [ADMIN, "recruiter"].map(account_id => ({ account_id, kind: "partner_opportunity", title: "New opportunity from Agency A", body: "Portugal · Trial · Semi pro", href: "/opportunities#from-partners" })),
+    assert.deepEqual(notices, [ADMIN, "recruiter"].map(account_id => ({ account_id, kind: "partner_opportunity", title: "New opportunity from Agency A", body: "Portugal · Trial · Semi Pro", href: "/opportunities#from-partners" })),
       "admins and Recruitment staff only: no other staff, no disabled account, no partner");
     const own = await partnerSubmissions(database, a.id);
     assert.deepEqual(own.map(item => [item.team, item.status]), [["Sentinel FC", "submitted"]]);

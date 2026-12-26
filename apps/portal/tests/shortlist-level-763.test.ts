@@ -28,7 +28,7 @@ Object.assign(globalThis, { React });
  */
 const LEVEL_FIELD = { id: PLAYING_LEVEL_FIELD_ID, name: "What level are you currently playing?", fieldKey: "contact.application_playing_level", dataType: "SINGLE_OPTIONS" };
 const NO_LEVEL = "Not set. Set a level so opportunities can match this player.";
-const PLAN_ONLY = "Not set. Matching uses the plan&#x27;s level: Semi pro. Pick a level to confirm or change it.";
+const PLAN_ONLY = "Not set. Matching uses the plan&#x27;s level: Semi Pro. Pick a level to confirm or change it.";
 
 let ghl: FakeGhl = fakeGhl();
 const realFetch = globalThis.fetch;
@@ -45,10 +45,10 @@ const chosen = (html: string) => /fxp-dropdown__summary[^>]*>([^<]*)</.exec(html
 const saveButton = (html: string) => /<button[^>]*>(?:(?!<\/button>).)*?Save level/.exec(html)?.[0];
 
 test("the card: the dropdown shows the admin's level or Not set, with the hint for each case (AC 2, 6), and Save is off until a pick (AC 4)", () => {
-  const set = card({ level: { set: "Low pro", plan: "Semi pro" } });
-  assert.equal(chosen(set), "Low pro");
+  const set = card({ level: { set: "Entry Pro", plan: "Semi Pro" } });
+  assert.equal(chosen(set), "Entry Pro");
   assert.ok(!set.includes("Not set."), "a set level needs no hint");
-  const planOnly = card({ level: { set: null, plan: "Semi pro" } });
+  const planOnly = card({ level: { set: null, plan: "Semi Pro" } });
   assert.equal(chosen(planOnly), "Not set", "the closer's level is not selected for the admin");
   assert.ok(planOnly.includes(PLAN_ONLY), planOnly);
   const none = card({ level: { set: null, plan: null } });
@@ -58,13 +58,13 @@ test("the card: the dropdown shows the admin's level or Not set, with the hint f
 });
 
 test("the card: staff without the manage right get no dropdown (AC 7)", () => {
-  const html = card({ manage: false, level: { set: "Low pro", plan: null } });
+  const html = card({ manage: false, level: { set: "Entry Pro", plan: null } });
   assert.equal(chosen(html), undefined);
   assert.equal(saveButton(html), undefined);
 });
 
 test("the page: only an admin's browser receives the levels; Recruitment and Creatives staff get the card without them (AC 7)", () => {
-  const level = { set: "Low pro", plan: "Semi pro" } as const;
+  const level = { set: "Entry Pro", plan: "Semi Pro" } as const;
   const sent = (user: Parameters<typeof playerAdminSlots>[0]["user"]) => (playerAdminSlots({
     user, contactId: "c-l", playerName: "Lee Level", today: "2026-12-24", stage: { stage: { stage: 1 } } as never, market: null, requests: null, shortlist: DATA, checkins: null, windows: [], managed: null, level,
   }).slots.shortlist as React.ReactElement<Parameters<typeof ShortlistAdminCard>[0]>).props;
@@ -76,7 +76,7 @@ test("the page: only an admin's browser receives the levels; Recruitment and Cre
   }
 });
 
-/** c-l in the list with `level` in GHL, owned by account p-1, whose plan says Semi pro, and assigned to one partner. */
+/** c-l in the list with `level` in GHL, owned by account p-1, whose plan says Semi Pro, and assigned to one partner. */
 async function world(level = "") {
   const opened = await importWorld(), { database, files } = opened;
   ghl = { ...fakeGhl([{ ...person("c-l", "Lee", "Level", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, ...(level ? [{ id: PLAYING_LEVEL_FIELD_ID, value: level }] : [])] }]), fields: [...FIELDS, LEVEL_FIELD] };
@@ -88,7 +88,7 @@ async function world(level = "") {
   await run(`INSERT INTO onboarding_submissions(id,player_email,ghl_contact_id,answers_json,files_json,status,submitted_at,flow_version,player_account_id)
     VALUES ('s-1','c-l@example.test','c-l','{}','[]','funds_received','2026-12-01T00:00:00Z',2,'p-1')`);
   await run(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, playing_level, created_at, updated_at)
-    VALUES ('s-1', 'LEE001', 'REF-s-1', 'one_window', '[]', 'full', 250000, 263000, 13000, '2026-12-31', 'PH', 'EUR', 'Payer', 'p@example.test', '+63900', 'Semi pro', 't', 't')`);
+    VALUES ('s-1', 'LEE001', 'REF-s-1', 'one_window', '[]', 'full', 250000, 263000, 13000, '2026-12-31', 'PH', 'EUR', 'Payer', 'p@example.test', '+63900', 'Semi Pro', 't', 't')`);
   const partners = { database }, partner = await createPartner(partners, "admin-1", { name: "Agency A" });
   await setPlayerPartners(partners, "admin-1", "c-l", { partnerIds: [partner.id] });
 
@@ -117,7 +117,7 @@ async function world(level = "") {
 test("only the closer's level: it is told apart from an admin's, and reading the page saves nothing (AC 6)", async () => {
   const w = await world();
   try {
-    assert.deepEqual((await w.detail()).levels, { set: null, plan: "Semi pro" });
+    assert.deepEqual((await w.detail()).levels, { set: null, plan: "Semi Pro" });
     assert.equal(w.writes().length, 0, "no GHL write");
     assert.deepEqual(await w.levelLog(), [], "no log entry");
   } finally { await w.proxy.dispose(); }
@@ -127,29 +127,29 @@ test("an admin's save shows after a new read on the card, the Players list and E
   const w = await world();
   try {
     const before = await w.elsewhere();
-    assert.deepEqual(before, { club: "Semi pro", player: "Semi pro", partner: "Semi pro" });
-    assert.equal((await w.save("admin-1", "Low pro")).status, 200);
+    assert.deepEqual(before, { club: "Semi Pro", player: "Semi Pro", partner: "Semi Pro" });
+    assert.equal((await w.save("admin-1", "Entry Pro")).status, 200);
     const detail = await w.detail();
-    assert.deepEqual(detail.levels, { set: "Low pro", plan: "Semi pro" }, "the card");
-    assert.equal(await w.listed(), "Low pro", "the Players list");
-    assert.equal(detail.edit?.fields.find(field => field.key === LEVEL_EDIT_KEY)?.value, "Low pro", "Edit player");
+    assert.deepEqual(detail.levels, { set: "Entry Pro", plan: "Semi Pro" }, "the card");
+    assert.equal(await w.listed(), "Entry Pro", "the Players list");
+    assert.equal(detail.edit?.fields.find(field => field.key === LEVEL_EDIT_KEY)?.value, "Entry Pro", "Edit player");
     assert.deepEqual(await w.levelLog(), [["admin-1 name", ["Application Playing Level"]]]);
     assert.deepEqual(await w.elsewhere(), before, "clubs, the player and partners see what they saw");
     const own = await w.own();
-    assert.ok(!JSON.stringify(own).includes("Low pro"), "the admin's level is not in the player's own payload");
+    assert.ok(!JSON.stringify(own).includes("Entry Pro"), "the admin's level is not in the player's own payload");
   } finally { await w.proxy.dispose(); }
 });
 
 test("GHL refuses the save: the error says nothing was saved, and the old level stays with no log entry (AC 5)", async () => {
-  const w = await world("Semi pro");
+  const w = await world("Semi Pro");
   try {
     ghl.fail = 422;
-    const refused = await w.save("admin-1", "Low pro");
+    const refused = await w.save("admin-1", "Entry Pro");
     assert.equal(refused.status, 503);
     assert.equal(((await refused.json()) as { error: string }).error, "GHL could not be updated, so nothing was saved. Try again.");
     ghl.fail = undefined;
-    assert.equal((await w.detail()).levels?.set, "Semi pro");
-    assert.equal(await w.listed(), "Semi pro");
+    assert.equal((await w.detail()).levels?.set, "Semi Pro");
+    assert.equal(await w.listed(), "Semi Pro");
     assert.deepEqual(await w.levelLog(), []);
   } finally { await w.proxy.dispose(); }
 });
@@ -157,8 +157,8 @@ test("GHL refuses the save: the error says nothing was saved, and the old level 
 test("the server refuses a level from staff who are not admins (AC 7)", async () => {
   const w = await world();
   try {
-    assert.equal((await w.save("rec-1", "Low pro")).status, 403);
-    assert.equal((await w.save("p-1", "Low pro")).status, 403);
+    assert.equal((await w.save("rec-1", "Entry Pro")).status, 403);
+    assert.equal((await w.save("p-1", "Entry Pro")).status, 403);
     assert.equal(w.writes().length, 0);
     assert.equal((await w.detail()).levels?.set, null);
   } finally { await w.proxy.dispose(); }

@@ -103,7 +103,7 @@ test("AC10: the older GHL region names prefill the matching regions, today's nam
 
 test("AC9: Players like you matches an old route by the regions it reads as; the admin list keeps an old route until another region is picked", () => {
   const result = (id: string, routeFrom: "north_america" | "target_north_america", routeTo: "scandinavia" | "target_baltics" | "target_asia") => ({
-    id, label: id, country: "EE", levelTier: "Semi pro" as const, outcome: "signed" as const, month: "2026-10", permissionConfirmed: true, permissionConfirmedAt: null, permissionConfirmedBy: null, archived: false, routeFrom, routeTo });
+    id, label: id, country: "EE", levelTier: "Semi Pro" as const, outcome: "signed" as const, month: "2026-10", permissionConfirmed: true, permissionConfirmedAt: null, permissionConfirmedBy: null, archived: false, routeFrom, routeTo });
   const rows = [result("old", "north_america", "scandinavia"), result("new", "target_north_america", "target_baltics"), result("elsewhere", "target_north_america", "target_asia")];
   const picked = (to: Region) => pickPlayersLikeYou(rows, { from: "target_north_america", to: [to], tier: null }).map(row => row.id).sort();
   assert.deepEqual(picked("target_baltics"), ["new", "old"]);
@@ -116,8 +116,8 @@ test("AC9: Players like you matches an old route by the regions it reads as; the
 });
 
 test("Risk review, finding 1: Players like you reads an older to region with the result's own country, so a match is never in a region the player did not tick", () => {
-  const row = (id: string, country: string, routeTo: string) => ({ id, label: id, country, levelTier: "Semi pro", outcome: "signed", month: "2026-09", permissionConfirmed: true, permissionConfirmedAt: null,
-    permissionConfirmedBy: null, archived: false, videoUrl: null, routeFrom: "north_america", routeTo, levelTag: "Mid pro" }) as Parameters<typeof pickPlayersLikeYou>[0][number];
+  const row = (id: string, country: string, routeTo: string) => ({ id, label: id, country, levelTier: "Semi Pro", outcome: "signed", month: "2026-09", permissionConfirmed: true, permissionConfirmedAt: null,
+    permissionConfirmedBy: null, archived: false, videoUrl: null, routeFrom: "north_america", routeTo, levelTag: "Mid-Level Pro" }) as Parameters<typeof pickPlayersLikeYou>[0][number];
   const matches = (rows: Parameters<typeof pickPlayersLikeYou>[0], ...to: Region[]) => pickPlayersLikeYou(rows, { from: "target_north_america", to, tier: "Amateur" }).map(item => item.id);
   const greeceCyprus = [row("a", "GR", "eastern_europe"), row("b", "CY", "eastern_europe")];
   assert.deepEqual(matches(greeceCyprus, "target_central_eastern_europe"), []);
@@ -182,7 +182,8 @@ test("AC11, AC7: migration 0136 only adds; stored overrides and routes are untou
     assert.equal(countryRegionsCheck(await database.prepare(COUNTRY_REGIONS_SQL).first<{ current: number; backup: number; mismatched: number }>()).status, "pass");
 
     // Results: a new route goes to the new columns; an edit that leaves an old route alone keeps its keys; another region replaces the old one.
-    const body = { label: "N.W.", country: "ES", levelTier: "Low pro", outcome: "signed", month: "2026-10", permissionConfirmed: true };
+    // Amateur: a level name that this older schema (before the rename of issue #815) also takes.
+    const body = { label: "N.W.", country: "ES", levelTier: "Amateur", outcome: "signed", month: "2026-10", permissionConfirmed: true };
     assert.equal((await resultsRoute(send("POST", "/api/results", { ...body, routeFrom: "target_north_america", routeTo: "target_western_europe" }), deps, ADMIN)).status, 201);
     assert.deepEqual(await route("new"), { route_from: null, route_to: null, target_from: "target_north_america", target_to: "target_western_europe" });
     const shown = async () => Object.fromEntries((await listResults(database)).map(row => [row.id, routeText(row.routeFrom, row.routeTo)]));

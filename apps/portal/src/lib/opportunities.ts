@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { LEVEL_TIERS } from "./registration";
-import type { LevelTier } from "./registration";
+import { levelField } from "./level-field";
+import type { LevelTier } from "./levels";
 import { levelBlock } from "./levels";
 import type { LevelBlock } from "./levels";
 import { addDays, countryName } from "./payment-plan";
@@ -26,7 +26,7 @@ export type PassportRequirement = typeof PASSPORT_REQUIREMENTS[number]["value"];
 export const OPPORTUNITY_DAYS = 90;
 /** Issue #764: the level field's name on the forms, the staff table and the player's card. */
 export const MINIMUM_LEVEL_LABEL = "Minimum level";
-export const MINIMUM_LEVEL_HELP = "Players at this level or higher qualify. College or academy counts as Low semi pro.";
+export const MINIMUM_LEVEL_HELP = "Players at this level or higher qualify. College or academy counts as Entry Semi Pro.";
 /** The most opportunities the unpaid Home shows. */
 export const OPPORTUNITY_LIMIT = 3;
 /** The label above the cards: shared with FXP players, never "your opportunities". */
@@ -128,10 +128,11 @@ const optionalAge = z.union([z.number(), z.string()]).nullish().transform((value
 /**
  * The admin form's body (create and edit). Archive is its own PATCH `{ archived }`, open or close its own PATCH `{ status }`.
  * Issue #231: one or more positions (the first is also stored as the old single position), and the optional division (never a club name), age range and timing.
+ * Issue #815: `storedLevel` is the level of the record being edited or published, so a stored College or academy is accepted unchanged (`levelField`).
  */
-export const opportunitySchema = z.strictObject({
+export const opportunitySchemaFor = (storedLevel?: string | null) => z.strictObject({
   country: z.string().trim().regex(/^[A-Za-z]{2}$/, "Choose the country.").transform(value => value.toUpperCase()),
-  levelTier: z.enum(LEVEL_TIERS, { message: "Choose the minimum level." }),
+  levelTier: levelField("Choose the minimum level.", storedLevel),
   positions: z.array(z.string().refine(value => positionCode(value) === value, "Choose the position."), { message: "Choose at least one position." })
     .min(1, "Choose at least one position.").max(OPPORTUNITY_POSITIONS_MAX, `Choose at most ${OPPORTUNITY_POSITIONS_MAX} positions.`).transform(values => [...new Set(values)]),
   kind: z.enum(["trial", "signing"], { message: "Choose trial or direct signing." }),
@@ -146,6 +147,8 @@ export const opportunitySchema = z.strictObject({
   perks: longText("perks", OPPORTUNITY_PERKS_MAX),
   requirements: longText("requirements", OPPORTUNITY_REQUIREMENTS_MAX),
 }).refine(value => value.ageMin === null || value.ageMax === null || value.ageMin <= value.ageMax, { message: "The minimum age must not be above the maximum age.", path: ["ageMax"] });
+/** The body of a new row: the six tiers only. */
+export const opportunitySchema = opportunitySchemaFor();
 export type OpportunityInput = z.infer<typeof opportunitySchema>;
 
 /**

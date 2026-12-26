@@ -307,7 +307,7 @@ test("QA round 2: every migrated read uses the shared new-flow rule, so an accou
     await addAccount(database, "acc-al", "invited");
     await addAccount(database, "acc-m", "invited");
     await accountOnlyFlow2(database, "s-al", "acc-al");
-    const level = JSON.stringify({ level: "Semi pro" });
+    const level = JSON.stringify({ level: "Semi Pro" });
     await database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at, migrated_live_at)
       VALUES ('c-al', 'Acc', 'Linked', 'acc-al@example.test', 'paused', ?1, 'test', 't', 't', 't'), ('c-m', 'Mig', 'Rated', 'acc-m@example.test', 'paused', ?1, 'test', 't', 't', 't')`).bind(level).run();
     await link(database, "acc-al", "c-al");
@@ -319,7 +319,7 @@ test("QA round 2: every migrated read uses the shared new-flow rule, so an accou
     assert.equal(await readOnlyAccount(database, "acc-al"), null);
     assert.equal(await readOnlyAccount(database, "acc-m"), "paused");
     // Issue #635: the GHL tier is read for every player (it comes before the plan's), so the new-flow login has its stored tier too.
-    assert.deepEqual([await accountTier(database, "acc-al", null), await accountTier(database, "acc-m", null)], ["Semi pro", "Semi pro"], "accountTier");
+    assert.deepEqual([await accountTier(database, "acc-al", null), await accountTier(database, "acc-m", null)], ["Semi Pro", "Semi Pro"], "accountTier");
     assert.deepEqual(await migratedLocks(database, "acc-al"), [], "no migrated locks");
     assert.deepEqual(await launchCounts(database), { finished: 0, total: 1, pilots: 0 }, "the launch denominator counts the migrated login only");
     assert.equal((await launchAccount(database, "acc-al@example.test")).kind, "none", "the flow-2 login cannot launch");

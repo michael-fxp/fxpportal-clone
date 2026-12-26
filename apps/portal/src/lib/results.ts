@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { LEVEL_TIERS } from "./registration";
-import type { LevelTier } from "./registration";
+import { levelField } from "./level-field";
+import type { LevelTier } from "./levels";
 import { countryName } from "./payment-plan";
 import { REGIONS, isOldRegion, isRegion, readCountryRegions, readRegions, regionLabel, regionOf } from "./regions";
 import type { Region, StoredRegion } from "./regions";
@@ -30,8 +30,8 @@ export type Result = {
 };
 
 const OUTCOME_RANK: Record<ResultOutcome, number> = { signed_paid: 0, signed: 1, trial: 2 };
-/** Level tiers, highest first. College or academy sits above Amateur only. */
-const TIER_RANK: Record<LevelTier, number> = { "Mid pro": 0, "Low pro": 1, "Semi pro": 2, "Low semi pro": 3, "College or academy": 4, Amateur: 5 };
+/** Level tiers, highest first. College or academy sits just below Entry Semi Pro. */
+const TIER_RANK: Record<LevelTier, number> = { "Mid-Level Pro": 0, "Entry Pro": 1, "Semi Pro": 2, "Entry Semi Pro": 3, "College or academy": 4, "High Amateur": 5, Amateur: 6 };
 
 /** The strongest order: outcome, then level tier (highest first), then newest month, then id. Deterministic. */
 export const compareStrongest = (a: Result, b: Result) =>
@@ -105,17 +105,19 @@ const optionalRegion = (what: string) => z.string().nullish().transform((value, 
   if (!isRegion(value) && !isOldRegion(value)) { context.addIssue({ code: "custom", message: `Choose the ${what} region.` }); return z.NEVER; }
   return value;
 });
-/** The admin form's body (create and edit). Archive is its own PATCH `{ archived }`. Issue #362: the video link, the route and the level tag are optional (blank: none). */
-export const resultSchema = z.strictObject({
+/** The admin form's body (create and edit). Archive is its own PATCH `{ archived }`. Issue #362: the video link, the route and the level tag are optional (blank: none). Issue #815: `stored` holds the levels of the result being edited (`levelField`). */
+export const resultSchemaFor = (stored?: { level_tier: string; level_tag: string | null } | null) => z.strictObject({
   label: z.string().trim().min(1, "Enter the player's first name or initials.").max(20, "Use the first name or initials only (20 characters or fewer)."),
   country: z.string().trim().regex(/^[A-Za-z]{2}$/, "Choose the country.").transform(value => value.toUpperCase()),
-  levelTier: z.enum(LEVEL_TIERS, { message: "Choose the level tier." }),
+  levelTier: levelField("Choose the level tier.", stored?.level_tier),
   outcome: z.enum(["signed_paid", "signed", "trial"], { message: "Choose the outcome." }),
   month: z.string().regex(MONTH, "Enter the month."),
   permissionConfirmed: z.boolean(),
   videoUrl: z.string().trim().max(VIDEO_URL_MAX, `Keep the video link to ${VIDEO_URL_MAX} characters.`).nullish()
     .transform(value => value || null).refine(value => value === null || /^https:\/\/[^\s]+$/.test(value) && videoEmbedUrl(value) !== null, "Enter a video link that starts with https://."),
   routeFrom: optionalRegion("from"), routeTo: optionalRegion("to"),
-  levelTag: z.union([z.enum(LEVEL_TIERS), z.literal("")]).nullish().transform(value => value || null),
+  levelTag: z.union([levelField("Choose the level tag.", stored?.level_tag), z.literal("")]).nullish().transform(value => value || null),
 }).refine(value => (value.routeFrom === null) === (value.routeTo === null), { message: "Choose both route regions, or neither.", path: ["routeTo"] });
+/** The body of a new result: the six tiers only. */
+export const resultSchema = resultSchemaFor();
 export type ResultInput = z.infer<typeof resultSchema>;

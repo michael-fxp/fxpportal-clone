@@ -88,7 +88,7 @@ test("lead prefill: names, email, WhatsApp, country, passports, up to 3 position
     id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US",
     // Issue #277: known answers become list codes (passports ISO, positions in GHL order). Owner decision 15 Dec 2026: "Winger" fills LW and RW (one slot together),
     // "Full back" LB and RB; the slots are full after CAM, so the fullbacks are left out.
-    passports: "US, IT", positions: "ST, LW, RW, CAM", level: "Semi pro", levelDetail: "", dateOfBirth: "2004-05-06",
+    passports: "US, IT", positions: "ST, LW, RW, CAM", level: "Semi Pro", levelDetail: "", dateOfBirth: "2004-05-06",
     // Issue #198: Application Motivation only fills the move as "Other" with its words (no "Goal Move" field on this location). Issue #658: the lead has no nationality at all.
     goals: { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" },
     unmapped: { positions: [], passports: [], purposes: [], regions: [], parentEmail: [], parentPhone: [] },
@@ -223,7 +223,7 @@ test("lead lookups: search by WhatsApp number, prefill by contact ID, only the p
       { id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phone: "+12025550147", tags: ["secret"] },
       { id: "lead-2", firstName: "Other", lastName: "One", email: "o@example.test", phone: "+19995550000" },
     ], total: 2 });
-    if (url.pathname === "/contacts/lead-1") return Response.json({ contact: { id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phone: "+12025550147", country: "US", notes: "private", customFields: [{ id: "f-lvl", value: "Mid pro" }] } });
+    if (url.pathname === "/contacts/lead-1") return Response.json({ contact: { id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phone: "+12025550147", country: "US", notes: "private", customFields: [{ id: "f-lvl", value: "Mid-Level Pro" }] } });
     return new Response("missing", { status: 404 });
   }) as typeof fetch;
   const config: GhlConfig = { token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" };
@@ -237,7 +237,7 @@ test("lead lookups: search by WhatsApp number, prefill by contact ID, only the p
     assert.deepEqual(await phone.json(), { matches: [{ id: "lead-1", email: "paul@example.test", firstName: "Paul", lastName: "Player" }] });
     assert.equal((await quietly(() => handleLeadPhoneSearch(get("/api/onboarding/contacts/phone?q=Paul"), deps()))).status, 400);
     const lead = await (await quietly(() => handleLeadPrefill(get("/api/onboarding/contacts/lead?id=lead-1"), deps()))).json() as { lead: Record<string, string> };
-    assert.equal(lead.lead.level, "Mid pro"); assert.equal(lead.lead.country, "US"); assert.ok(!JSON.stringify(lead).includes("private"));
+    assert.equal(lead.lead.level, "Mid-Level Pro"); assert.equal(lead.lead.country, "US"); assert.ok(!JSON.stringify(lead).includes("private"));
     assert.equal((await quietly(() => handleLeadPrefill(get("/api/onboarding/contacts/lead?id=nope"), deps()))).status, 404);
     assert.equal((await quietly(() => handleLeadPrefill(get("/api/onboarding/contacts/lead?id=bad%20id"), deps()))).status, 400);
     assert.equal((await quietly(() => handleLeadPrefill(get("/api/onboarding/contacts/lead?id=lead-1"), deps(null)))).status, 401);

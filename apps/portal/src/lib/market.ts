@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { LEVEL_TIERS } from "./registration";
+import { levelField } from "./level-field";
+import { STORED_TIERS } from "./levels";
 import { COUNTRIES, countryName } from "./payment-plan";
 import { STAGES } from "./player-stage";
 import type { PlayerStage, StageNumber } from "./player-stage";
@@ -23,12 +24,13 @@ export const EXTRA_CLIPS_MAX = 5;
 
 export const COUNTRY_CODES = new Set(COUNTRIES.map(country => country.value));
 const country = z.string().trim().toUpperCase().refine(value => COUNTRY_CODES.has(value), "Choose a country.");
-const tier = z.enum(LEVEL_TIERS, { message: "Choose the level tier." });
+export const MARKET_LEVEL_ERROR = "Choose the level tier.";
 const id = z.string().trim().min(1).max(64);
 /** The admin's Market changes, one per request. */
 export const marketChangeSchema = z.discriminatedUnion("op", [
-  z.strictObject({ op: z.literal("add_market"), country, levelTier: tier }),
-  z.strictObject({ op: z.literal("edit_market"), id, country, levelTier: tier }),
+  z.strictObject({ op: z.literal("add_market"), country, levelTier: levelField(MARKET_LEVEL_ERROR) }),
+  // Issue #815: `changeMarket` refuses College or academy here unless the market already holds it.
+  z.strictObject({ op: z.literal("edit_market"), id, country, levelTier: z.enum(STORED_TIERS, { message: MARKET_LEVEL_ERROR }) }),
   z.strictObject({ op: z.literal("remove_market"), id }),
   z.strictObject({
     op: z.literal("add_feedback"),

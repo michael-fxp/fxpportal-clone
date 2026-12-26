@@ -4,7 +4,7 @@ import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/
 import type { PaymentCell, Player, PlayerFacets, PlayerTab } from "@/lib/players";
 import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
 import { matchesIssues, playerIssues } from "@/lib/player-issues";
-import { playerTier, tierOk } from "@/lib/levels";
+import { levelTier, playerTier } from "@/lib/levels";
 import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
 import type { PlayerSnapshot } from "@/lib/player-import";
 import { countRegistrations, openRegistrations } from "./onboarding-registrations";
@@ -46,7 +46,7 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
     passportRegion: text(snapshot.passportRegion), passportCountry: list(snapshot.passportCountry), positions: list(snapshot.positions), partners: list(snapshot.partners),
     // Issue #153 PR B: an older snapshot has no split (unknown until the next sync or import rewrites it) and no level.
     ...(Array.isArray(snapshot.primaryPositions) && Array.isArray(snapshot.secondaryPositions) ? { primaryPositions: list(snapshot.primaryPositions), secondaryPositions: list(snapshot.secondaryPositions) } : {}),
-    level: tierOk(text(snapshot.level)) ? snapshot.level : "",
+    level: levelTier(text(snapshot.level)) ?? "",
     cvUrl: text(snapshot.cvUrl), videoUrl: text(snapshot.videoUrl), tmUrl: text(snapshot.tmUrl),
     age: ageFrom(snapshot.dateOfBirth ?? null, now), preferredCountries: list(snapshot.preferredCountries), club: text(snapshot.club),
     paymentPlan: snapshot.paymentPlan === "full" || snapshot.paymentPlan === "split" || snapshot.paymentPlan === "custom" ? snapshot.paymentPlan : "",

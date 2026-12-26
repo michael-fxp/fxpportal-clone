@@ -1,5 +1,5 @@
 import { countryName } from "@/lib/payment-plan";
-import { KIND_LABEL, opportunitySchema, storedPositions } from "@/lib/opportunities";
+import { KIND_LABEL, opportunitySchemaFor, storedPositions } from "@/lib/opportunities";
 import type { OpportunityKind, PassportRequirement } from "@/lib/opportunities";
 import { FROM_PARTNERS_HREF, PARTNER_SUBMISSIONS_PER_DAY, declineSchema, partnerOpportunitySchema } from "@/lib/partner-opportunities";
 import type { PartnerOpportunityStatus, PartnerSubmission, StaffPartnerSubmission } from "@/lib/partner-opportunities";
@@ -109,8 +109,8 @@ const DECIDED = "This submission was already published or declined.";
  * Publish: `opportunity` is the Opportunities log form's body (prefilled from the submission and checked by the log's own schema). One batch inserts the open log
  * row, marks the submission published and audits it, each only while the submission is still new, so two clicks make one row.
  */
-async function publish(deps: DecideDeps, actorId: string, id: string, body: unknown): Promise<Response> {
-  const parsed = opportunitySchema.safeParse(body);
+async function publish(deps: DecideDeps, actorId: string, id: string, storedLevel: string, body: unknown): Promise<Response> {
+  const parsed = opportunitySchemaFor(storedLevel).safeParse(body);
   if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
   const input = parsed.data, database = deps.database, at = stamp(deps), opportunityId = newId(deps);
   const pending = "EXISTS (SELECT 1 FROM partner_opportunities WHERE id = ? AND status = 'submitted')";
@@ -150,10 +150,10 @@ export async function staffPartnerOpportunitiesRoute(request: Request, deps: Dec
     if (request.method === "GET" && id === undefined) return json({ submissions: await staffPartnerSubmissions(deps.database) });
     if (request.method !== "PATCH" || !id) return json({ error: "Method not allowed." }, 405);
     if (!ID.test(id)) return json({ error: "Submission not found." }, 404);
-    const exists = await deps.database.prepare("SELECT status FROM partner_opportunities WHERE id = ?").bind(id).first<{ status: string }>();
+    const exists = await deps.database.prepare("SELECT level_tier FROM partner_opportunities WHERE id = ?").bind(id).first<{ level_tier: string }>();
     if (!exists) return json({ error: "Submission not found." }, 404);
     const body = await request.json().catch(() => undefined) as Record<string, unknown> | undefined;
-    if (body?.action === "publish") return await publish(deps, user!.id, id, body.opportunity);
+    if (body?.action === "publish") return await publish(deps, user!.id, id, exists.level_tier, body.opportunity);
     if (body?.action === "decline") return await decline(deps, user!.id, id, { reason: body.reason });
     return json({ error: "Choose Publish or Decline." }, 400);
   } catch { log("partner_opportunity_decide_failed"); return json({ error: "The submission could not be saved. Try again." }, 500); }

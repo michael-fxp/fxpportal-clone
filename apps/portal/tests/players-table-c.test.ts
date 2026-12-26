@@ -48,13 +48,13 @@ test("CSV: every field quoted, inner quotes doubled, formulas neutralised, BOM a
 const base: Player = {
   id: "c1", name: "Ana Silva", window: "Single", passportRegion: "EU", passportCountry: ["Portugal", "Brazil"], positions: ["ST", "LW"], partners: ["Agency One", "Club Two"],
   cvUrl: "https://cv.test/a", videoUrl: "", tmUrl: "https://tm.test/a", age: 21, preferredCountries: [], club: "FC Test", paymentPlan: "split", status: "active",
-  primaryPositions: ["ST"], secondaryPositions: ["LW"], level: "Semi pro", playerNumber: 42, youtubeUrl: "https://youtu.be/x", payment: { plan: "Split", state: "Overdue" }, video: "OK",
+  primaryPositions: ["ST"], secondaryPositions: ["LW"], level: "Semi Pro", playerNumber: 42, youtubeUrl: "https://youtu.be/x", payment: { plan: "Split", state: "Overdue" }, video: "OK",
 };
 
 test("CSV cells: badges as plain text, dashes as blanks, no Actions column and no contact details", () => {
   const all = exportColumns({ tab: "all", cols: ["name", "status", "playerId", "age", "passport", "positions", "level", "payment", "issues", "video", "youtube", "partners", "window", "actions"] });
   assert.ok(!all.includes("actions"));
-  assert.deepEqual(all.map(key => cellText(base, key)), ["Ana Silva", "Active", "00042", "21", "EU (Portugal, Brazil)", "ST; secondary: LW", "Semi pro", "Split (Overdue)", "", "OK", "https://youtu.be/x", "Agency One, Club Two", "Single"]);
+  assert.deepEqual(all.map(key => cellText(base, key)), ["Ana Silva", "Active", "00042", "21", "EU (Portugal, Brazil)", "ST; secondary: LW", "Semi Pro", "Split (Overdue)", "", "OK", "https://youtu.be/x", "Agency One, Club Two", "Single"]);
   const unknown = { ...base, primaryPositions: undefined, secondaryPositions: undefined, passportRegion: "", age: null, payment: undefined, video: undefined, playerNumber: null, level: "" as const };
   assert.deepEqual(["positions", "passport", "age", "payment", "video", "playerId", "level"].map(key => cellText(unknown, key as never)), ["ST, LW", "Portugal, Brazil", "", "", "", "", ""]);
   const registration = { ...base, status: undefined, registration: { status: "pending_review" as const, submittedAt: "t" } };
@@ -230,7 +230,7 @@ test("saved views: an admin saves, lists, renames and deletes their own views; a
       assert.equal(created.status, 201);
       const { view } = await created.json() as { view: { id: string; name: string; query: string } };
       assert.equal(view.name, "EU strikers");
-      assert.equal(view.query, "tab=active&region=EU&pos=ST&level=Semi+pro&pageSize=50&view=cards&cols=playerId", "normalised, without the page or unknown keys");
+      assert.equal(view.query, "tab=active&region=EU&pos=ST&level=Semi+Pro&pageSize=50&view=cards&cols=playerId", "normalised, without the page or unknown keys");
       assert.deepEqual((await list(a)).map(item => item.name), ["EU strikers"]);
       assert.deepEqual(await list(b), [], "another admin does not see it");
 

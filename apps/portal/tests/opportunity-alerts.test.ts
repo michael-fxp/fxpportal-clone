@@ -42,13 +42,13 @@ async function seeded() {
   for (const [key, state] of Object.entries(PLAYERS)) {
     await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-27" }));
     const submission = seedSubmissionId(state);
-    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
+    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
       .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: [key === "cm" ? "CM" : "ST"] }), submission).run();
     if (key !== "idle") await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at").bind(submission, at).run();
   }
   const row = (id: string, values: { on?: string; status?: "open" | "closed"; archived?: boolean } = {}) => database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport,
     created_at, updated_at, division, positions_json, status, archived_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(id, "SE", "Semi pro", "ST", "trial", values.on ?? "2026-11-24", "any", at, at, "Division 2", JSON.stringify(["ST"]), values.status ?? "closed", values.archived ? at : null).run();
+    .bind(id, "SE", "Semi Pro", "ST", "trial", values.on ?? "2026-11-24", "any", at, at, "Division 2", JSON.stringify(["ST"]), values.status ?? "closed", values.archived ? at : null).run();
   let clock = NOW;
   const flow: FlowDeps = { database, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: ZONE, now: () => clock };
   const account = (key: keyof typeof PLAYERS) => `seed-pay-${PLAYERS[key]}`;

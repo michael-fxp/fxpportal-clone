@@ -3,9 +3,8 @@ import { useId, useState } from "react";
 import { ConfirmModal, Dropdown } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { LEVEL_EDIT_KEY } from "@/lib/player-edit";
-import { tierOk } from "@/lib/levels";
+import { levelOptions, tierOk } from "@/lib/levels";
 import type { LevelTier } from "@/lib/levels";
-import { LEVEL_OPTIONS } from "@/lib/registration";
 
 /**
  * Issue #635: Set level… from a Players row's Actions menu (table and cards). The 6 tiers and no empty option: a level is changed, never cleared. The row's level is
@@ -34,7 +33,7 @@ export function LevelPicker({ contactId, playerName, current, onClose, onSaved }
       busy={busy} confirmDisabled={!tierOk(value) || value === (current ?? "")} error={error} onConfirm={() => void save()} onClose={onClose}>
       <div className="players-filters__field">
         <span className="players-filters__label" id={`${labelId}-level`}>Level</span>
-        <Dropdown aria-labelledby={`${labelId}-level`} options={LEVEL_OPTIONS} value={value} onChange={setValue} placeholder="Choose a level" disabled={busy} />
+        <Dropdown aria-labelledby={`${labelId}-level`} options={levelOptions(value)} value={value} onChange={setValue} placeholder="Choose a level" disabled={busy} />
       </div>
     </ConfirmModal>
   );

@@ -1,8 +1,8 @@
 import { PREVIEW_MS } from "@/lib/role-preview";
 import type { PreviewRole } from "@/lib/role-preview";
-import { SALARY_LOCKED, opportunitySchema, storedPositions } from "@/lib/opportunities";
+import { SALARY_LOCKED, opportunitySchema, opportunitySchemaFor, storedPositions } from "@/lib/opportunities";
 import type { LiveOpportunity, Opportunity, OpportunityInput, OpportunityKind, OpportunityStatus, PassportRequirement } from "@/lib/opportunities";
-import { resultSchema } from "@/lib/results";
+import { resultSchema, resultSchemaFor } from "@/lib/results";
 import type { Result, ResultOutcome } from "@/lib/results";
 import type { LevelTier } from "@/lib/registration";
 import { windowSchema } from "@/lib/window-dates";
@@ -132,7 +132,8 @@ export async function opportunityRoute(request: Request, deps: JourneyDeps, user
       // Issue #267: opening a row alerts the live players it fits (once each; `alertNewOpportunity`).
       if (opened!.meta.changes === 1 && deps.onOpened) await deps.onOpened(id).catch(() => log("opportunity_alert_unhandled"));
     } else {
-      const parsed = opportunitySchema.safeParse(body);
+      const stored = await deps.database.prepare("SELECT level_tier FROM opportunities WHERE id = ?").bind(id).first<{ level_tier: string }>();
+      const parsed = opportunitySchemaFor(stored?.level_tier).safeParse(body);
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
       const input = parsed.data;
       result = await deps.database.prepare(`UPDATE opportunities SET country = ?, level_tier = ?, position = ?, kind = ?, opportunity_on = ?, passport = ?, division = ?, positions_json = ?,
@@ -207,7 +208,8 @@ export async function resultRoute(request: Request, deps: JourneyDeps, user: Act
     if (body && Object.keys(body).length === 1 && typeof body.archived === "boolean") {
       result = await deps.database.prepare("UPDATE results SET archived_at = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.archived ? at : null, at, user!.id, id).run();
     } else {
-      const parsed = resultSchema.safeParse(body);
+      const stored = await deps.database.prepare("SELECT level_tier, level_tag FROM results WHERE id = ?").bind(id).first<{ level_tier: string; level_tag: string | null }>();
+      const parsed = resultSchemaFor(stored).safeParse(body);
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
       const input = parsed.data, ticked = input.permissionConfirmed ? 1 : 0;
       // Issue #362: the video link, route and level tag are written only when the body has them, so an older client's edit keeps them.

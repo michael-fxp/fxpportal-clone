@@ -27,19 +27,19 @@ Object.assign(globalThis, { React });
 const LEVEL_FIELD = { id: PLAYING_LEVEL_FIELD_ID, name: "What level are you currently playing?", fieldKey: "contact.application_playing_level", dataType: "SINGLE_OPTIONS" };
 
 test("playerTier: the GHL tier beats the plan's (AC 4); the plan's fills in when GHL names no tier (AC 5); free text that is not a tier is none", () => {
-  assert.equal(playerTier("Mid pro", "Semi pro"), "Mid pro", "AC 4");
+  assert.equal(playerTier("Mid-Level Pro", "Semi Pro"), "Mid-Level Pro", "AC 4");
   assert.equal(playerTier("", "Amateur"), "Amateur", "AC 5");
   assert.equal(playerTier(null, "amateur"), "Amateur", "case is ignored");
   assert.equal(playerTier("Galactic", "Amateur"), "Amateur", "a GHL value that is not a tier falls through");
-  assert.equal(playerTier(undefined, "Semi pro lower"), null, "plan free text that is not a tier matches nothing (#179)");
+  assert.equal(playerTier(undefined, "Semi Pro lower"), null, "plan free text that is not a tier matches nothing (#179)");
   assert.equal(playerTier(null, null), null);
 });
 
 test("Edit player: Application Playing Level is a tier field on the Overview tab (where the page shows Level), no longer under GHL Details", () => {
-  const contact = { id: "c-1", customFields: [{ id: PLAYING_LEVEL_FIELD_ID, value: "Semi pro" }] };
+  const contact = { id: "c-1", customFields: [{ id: PLAYING_LEVEL_FIELD_ID, value: "Semi Pro" }] };
   const field = editForm(editSpecs(contact, [...FIELDS, LEVEL_FIELD])).fields.find(entry => entry.key === LEVEL_EDIT_KEY);
   assert.deepEqual(field && { tab: field.tab, group: field.group, kind: field.kind, value: field.value, label: field.label },
-    { tab: "overview", group: "Player Information", kind: "tier", value: "Semi pro", label: "Application Playing Level" });
+    { tab: "overview", group: "Player Information", kind: "tier", value: "Semi Pro", label: "Application Playing Level" });
   assert.equal(editSpecs(contact, [...FIELDS, LEVEL_FIELD]).filter(spec => spec.key === LEVEL_EDIT_KEY).length, 1, "the field once");
 });
 
@@ -69,10 +69,10 @@ test("the Edit player dropdown has exactly the 6 tiers; a value that is not a ti
   const render = (value: string) => renderToStaticMarkup(React.createElement(EditFieldsPanel, { fields: [field], values: { [LEVEL_EDIT_KEY]: value }, errorOf: () => "", dirtyKeys: new Set(), busy: false, onChange: () => undefined, onBlur: () => undefined }));
   const options = (html: string) => [...html.matchAll(/<option[^>]*value="([^"]*)"/g)].map(match => match[1]).filter(Boolean);
   // The hidden native mirror's empty value is the design system's placeholder; the list itself has the 6 tiers only.
-  assert.deepEqual(options(render("Low pro")), [...LEVEL_TIERS], "the 6 tiers, no empty or No level option");
+  assert.deepEqual(options(render("Entry Pro")), [...LEVEL_TIERS], "the 6 tiers, no empty or No level option");
   const shown = (html: string) => /fxp-dropdown__summary[^>]*>([^<]*)</.exec(html)?.[1];
   assert.equal(shown(render("Amateur or youth")), "Choose a level", "not a tier: nothing picked");
-  assert.equal(shown(render("low  pro")), "Low pro", "a tier: picked");
+  assert.equal(shown(render("low  pro")), "Entry Pro", "a tier: picked");
 });
 
 test("the Players row menu: Set level… only when the page offers it (admins); never on a registration", () => {
@@ -87,7 +87,7 @@ test("the Players row menu: Set level… only when the page offers it (admins); 
 // ---------- Matching and the Homes (AC 4, 5) ----------
 
 const NOW = Date.parse("2026-12-09T10:00:00Z"), ZONE = "Europe/London";
-/** A flow 2 player (account p-1, contact c-1) whose newest plan's level is `plan` and whose contact copy's GHL tier is `ghl`, and one open ST opportunity at Mid pro and one at Amateur. */
+/** A flow 2 player (account p-1, contact c-1) whose newest plan's level is `plan` and whose contact copy's GHL tier is `ghl`, and one open ST opportunity at Mid-Level Pro and one at Amateur. */
 async function world(ghl: string, plan: string) {
   const opened = await openPortalDb(), { database } = opened;
   const run = (sql: string, ...binds: unknown[]) => database.prepare(sql).bind(...binds).run();
@@ -97,14 +97,14 @@ async function world(ghl: string, plan: string) {
     VALUES ('s-1','pia@example.test','c-1','{}','[]','funds_received','2026-12-01T00:00:00Z',2,'p-1')`);
   await run(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, playing_level, created_at, updated_at)
     VALUES ('s-1', 'PIA001', 'REF-s-1', 'one_window', '[]', 'full', 250000, 263000, 13000, '2026-12-31', 'PH', 'EUR', 'Payer', 'p@example.test', '+63900', ?, 't', 't')`, plan);
-  for (const [id, tier] of [["mid", "Mid pro"], ["am", "Amateur"]])
+  for (const [id, tier] of [["mid", "Mid-Level Pro"], ["am", "Amateur"]])
     await run(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
       VALUES (?,'SE',?,'ST','trial','2026-12-05','any','t','t','Division 2','["ST"]','open')`, id, tier);
   return opened;
 }
 
-// Issue #764: the level is a minimum, so a Mid pro player also fits the Amateur row.
-for (const [label, ghl, plan, tier, fits] of [["AC 4: GHL Mid pro, plan Semi pro", "Mid pro", "Semi pro", "Mid pro", ["am", "mid"]], ["AC 5: no GHL tier, plan Amateur", "", "Amateur", "Amateur", ["am"]]] as const) {
+// Issue #764: the level is a minimum, so a Mid-Level Pro player also fits the Amateur row.
+for (const [label, ghl, plan, tier, fits] of [["AC 4: GHL Mid-Level Pro, plan Semi Pro", "Mid-Level Pro", "Semi Pro", "Mid-Level Pro", ["am", "mid"]], ["AC 5: no GHL tier, plan Amateur", "", "Amateur", "Amateur", ["am"]]] as const) {
   test(`${label}: matching, the unpaid Home and the paid Home all use ${tier}`, async () => {
     const { proxy, database } = await world(ghl, plan);
     try {
@@ -120,7 +120,7 @@ for (const [label, ghl, plan, tier, fits] of [["AC 4: GHL Mid pro, plan Semi pro
 }
 
 test("#777 AC7: an admin's level and none on the plan: the unpaid Home's card shows no level", async () => {
-  const { proxy, database } = await world("Mid pro", "");
+  const { proxy, database } = await world("Mid-Level Pro", "");
   try {
     const unpaid = await unpaidHome({ database, zone: ZONE, now: () => NOW }, { id: "p-1", name: "Pia Player" }, { positions: ["ST"], passports: ["Brazil"], passportRegion: "Non-EU" });
     assert.equal(unpaid.cv.level, null);
@@ -134,25 +134,25 @@ const realFetch = globalThis.fetch;
 test.before(() => { globalThis.fetch = ((input: unknown, init?: RequestInit) => ghlFetch(ghl)(input as string, init)) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
 
-test("Set level saves Low pro through the Edit player save: GHL gets the tier, list_json.level is Low pro, a player.edited row lists the field, and no alert is sent (AC 2, 7); staff get 403 (AC 8)", async () => {
+test("Set level saves Entry Pro through the Edit player save: GHL gets the tier, list_json.level is Entry Pro, a player.edited row lists the field, and no alert is sent (AC 2, 7); staff get 403 (AC 8)", async () => {
   const { proxy, database, files } = await importWorld();
   try {
-    ghl = { ...fakeGhl([{ ...person("c-l", "Lee", "Level", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, { id: PLAYING_LEVEL_FIELD_ID, value: "Semi pro" }] }]), fields: [...FIELDS, LEVEL_FIELD] };
+    ghl = { ...fakeGhl([{ ...person("c-l", "Lee", "Level", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, { id: PLAYING_LEVEL_FIELD_ID, value: "Semi Pro" }] }]), fields: [...FIELDS, LEVEL_FIELD] };
     await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-l", status: "active" }]);
     const level = async () => (await database.prepare("SELECT json_extract(list_json, '$.level') AS level FROM player_contacts WHERE contact_id = 'c-l'").first<{ level: string }>())?.level;
-    assert.equal(await level(), "Semi pro");
+    assert.equal(await level(), "Semi Pro");
     const notifications = await count(database, "notifications");
     const save = async (user: string, value: string) => withBindings(database, files, async () => editRoute(routeRequest("/api/players/c-l", { changes: { [LEVEL_EDIT_KEY]: value } }, await cookieFor(database, user), "PATCH"), { params: Promise.resolve({ id: "c-l" }) }));
 
-    const denied = await save("staff-1", "Mid pro");
+    const denied = await save("staff-1", "Mid-Level Pro");
     assert.equal(denied.status, 403, "a staff user is refused");
     assert.ok(!ghl.calls.some(call => call.method === "PUT"), "nothing written for staff");
 
-    const saved = await save("admin-1", "Low pro");
+    const saved = await save("admin-1", "Entry Pro");
     assert.equal(saved.status, 200);
     assert.deepEqual(await saved.json(), { fields: ["Application Playing Level"] });
-    assert.deepEqual(ghl.calls.filter(call => call.method === "PUT").map(call => call.body?.customFields), [[{ id: PLAYING_LEVEL_FIELD_ID, field_value: "Low pro" }]], "GHL first, the tier name exactly");
-    assert.equal(await level(), "Low pro", "the D1 copy");
+    assert.deepEqual(ghl.calls.filter(call => call.method === "PUT").map(call => call.body?.customFields), [[{ id: PLAYING_LEVEL_FIELD_ID, field_value: "Entry Pro" }]], "GHL first, the tier name exactly");
+    assert.equal(await level(), "Entry Pro", "the D1 copy");
     assert.deepEqual((await audits(database, "player.edited")).map(row => row.metadata), [{ contactId: "c-l", fields: ["Application Playing Level"] }]);
     assert.equal(await count(database, "notifications"), notifications, "no alert");
     assert.equal((await save("admin-1", "")).status, 400, "no way to clear the level");

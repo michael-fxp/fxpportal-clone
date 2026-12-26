@@ -1,6 +1,6 @@
 import { intakeEditSpecs } from "./intake-fields";
 import { PLAYING_LEVEL_FIELD_ID, customValue, customValues, matchFieldDefs, toList } from "./players";
-import { levelTier, tierOk } from "./levels";
+import { levelTier, tierChoiceOk } from "./levels";
 import type { FieldKey, GhlContact, GhlField } from "./players";
 import { MAX_PASSPORTS, normalizePassports, normalizePositions, passportsText, positionProblem } from "./field-lists";
 import { PLAYER_PARTNERS_MAX } from "./partners";
@@ -140,7 +140,7 @@ export function normalizeEdit(kind: EditKind, value: string): string {
 
 /** Why a value cannot be saved, or "" when it can. `today` is YYYY-MM-DD (UTC). */
 export function editProblem(field: Pick<EditField, "kind" | "label" | "required">, value: string, today = new Date().toISOString().slice(0, 10)): string {
-  if (field.kind === "tier") return tierOk(value) ? "" : "Pick a level from the list.";
+  if (field.kind === "tier") return tierChoiceOk(value) ? "" : "Pick a level from the list.";
   if (field.kind === "partners") return toList(value).length > PLAYER_PARTNERS_MAX ? `A player can have at most ${PLAYER_PARTNERS_MAX} partners.` : "";
   if (!value) return field.required ? `${field.label} is required.` : "";
   const max = field.kind === "textarea" ? EDIT_LONG_MAX : field.kind === "link" ? 2000 : field.kind === "list" ? 2000 : EDIT_TEXT_MAX;

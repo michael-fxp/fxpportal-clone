@@ -32,12 +32,12 @@ async function seeded(state: SeedState) {
   await run(seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-27" }));
   const submission = seedSubmissionId(state), accountId = `seed-pay-${state}`;
-  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
+  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
     .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), submission).run();
   await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at").bind(submission, at).run();
   for (const id of ["se", "dk"]) {
     await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,'open')`).bind(id, id.toUpperCase(), "Semi pro", "ST", "trial", "2026-11-20", "any", at, at, "Division 2", JSON.stringify(["ST"])).run();
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,'open')`).bind(id, id.toUpperCase(), "Semi Pro", "ST", "trial", "2026-11-20", "any", at, at, "Division 2", JSON.stringify(["ST"])).run();
   }
   const context = await fitContext(database, accountId, { positions: [], passports: [] }, ZONE, NOW);
   const deps = { database, zone: ZONE, now: () => NOW };
