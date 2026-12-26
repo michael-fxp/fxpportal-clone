@@ -53,7 +53,10 @@ const { page } = player;
 /** Uploads the CV from a fresh page and reads the form before anything is saved. */
 async function read(file) {
   await page.goto("/player/home?step=cv"); await settle(page);
-  const start = page.getByRole("radio", { name: /Upload my CV/ }).or(page.getByRole("button", { name: /Upload my CV|Upload a CV PDF/ })).first();
+  // The "You're in" screen shows once, before the steps.
+  const start = page.getByRole("button", { name: /Upload my CV|Upload a CV PDF/ }).first(), welcome = page.getByRole("button", { name: "Continue", exact: true });
+  await start.or(welcome).first().waitFor();
+  if (await welcome.isVisible() && !(await start.isVisible())) await welcome.click();
   await start.click();
   await page.locator("input[type=file]").first().setInputFiles(file);
   const answered = page.waitForResponse(response => response.url().endsWith("/api/player/cv/upload"));
@@ -76,7 +79,7 @@ try {
   expect("AC1 off: the rules' facts only, and no call", JSON.stringify(off.body.facts) === '{"foot":"Right"}' && calls.length === 0, `${calls.length} calls`);
   await capture(player, join(out, "2-off"));
 
-  await turn(true); await capture(admin, join(out, "3-setting-on"));
+  await turn(true); await admin.page.waitForTimeout(500); await capture(admin, join(out, "3-setting-on")); // after the switch has moved
   await admin.page.reload(); expect("AC7 the switch stays on after a reload", await turn(true) === "true");
   const on = await read(CV);
   expect("AC2 on: the blank facts come from the model, the foot stays as the rules read it", on.body.facts?.foot === "Right" && on.body.facts?.height === "182 cm" && on.body.facts?.currentClub === "CD Muestra" && calls.length === 1 && !calls[0].fields.includes("foot"), JSON.stringify(on.body.facts));
