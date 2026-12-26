@@ -144,11 +144,14 @@ export const PLAYER_MESSAGES = "/player/messages";
 /**
  * The paid player's pages for the tab island (Home is added first by `playerTabs`): Me before live; Market, Opportunities and Me once live.
  * Issue #266: with `messages`, Messages comes before Me, its badge the player's unread count (messages and announcements).
+ * Issue #793: a completed player has Opportunities (the locked roles preview) live or not; Market still needs a profile that went live.
  */
-export function playerNav(live: boolean, messages?: { unread: number }): SidebarGroupData[] {
+export function playerNav(live: boolean, messages?: { unread: number }, completed = false): SidebarGroupData[] {
   const me = { label: "Me", icon: "user" as const, href: PLAYER_PROFILE };
   const inbox = messages ? [{ label: "Messages", icon: "messages" as const, href: PLAYER_MESSAGES, badge: messages.unread > 0 ? messages.unread : undefined }] : [];
-  return [{ items: live ? [{ label: "Market", icon: "globe" as const, href: PLAYER_MARKET }, { label: "Opportunities", icon: "briefcase" as const, href: PLAYER_OPPORTUNITIES }, ...inbox, me] : [...inbox, me] }];
+  const market = live ? [{ label: "Market", icon: "globe" as const, href: PLAYER_MARKET }] : [];
+  const opportunities = live || completed ? [{ label: "Opportunities", icon: "briefcase" as const, href: PLAYER_OPPORTUNITIES }] : [];
+  return [{ items: [...market, ...opportunities, ...inbox, me] }];
 }
 
 /** The "one thing today" card: a title and one action. Issue #265: `alert`, a warning line in red with a dot (a missed check-in). */

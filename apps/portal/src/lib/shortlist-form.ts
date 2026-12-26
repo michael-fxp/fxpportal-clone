@@ -239,7 +239,7 @@ export type ShortlistBalance =
  * The Shortlist card on Home and the video step. `linkOnly`: an unsubmitted draft that misses only the YouTube link. `newVideo`: submitted, but the newly approved video has no
  * link. `owing`: submitted with a balance, so not shortlisted until it is paid; `balance` is the card under it, left out where the page already shows that balance.
  */
-export type ShortlistCardData = { form: ShortlistFormState; linkOnly?: true; newVideo?: true; owing?: true; balance?: ShortlistBalance; /** Home already has the button for the payment the balance card names. */ noPay?: true };
+export type ShortlistCardData = { form: ShortlistFormState; linkOnly?: true; newVideo?: true; owing?: true; /** Issue #793: a completed player: the balance only, no way into the form. */ readOnly?: true; balance?: ShortlistBalance; /** Home already has the button for the payment the balance card names. */ noPay?: true };
 
 export const SHORTLIST_OWING = "Submitted. You'll be shortlisted once your balance is paid";
 export const NEW_VIDEO_LINK = "Add the link of your new video";

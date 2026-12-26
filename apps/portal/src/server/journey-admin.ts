@@ -1,3 +1,5 @@
+import { PREVIEW_MS } from "@/lib/role-preview";
+import type { PreviewRole } from "@/lib/role-preview";
 import { SALARY_LOCKED, opportunitySchema, storedPositions } from "@/lib/opportunities";
 import type { LiveOpportunity, Opportunity, OpportunityInput, OpportunityKind, OpportunityStatus, PassportRequirement } from "@/lib/opportunities";
 import { resultSchema } from "@/lib/results";
@@ -80,6 +82,14 @@ export async function recentOpportunities(database: D1Database, from: string): P
 export async function openOpportunityRows(database: D1Database): Promise<LiveOpportunity[]> {
   const { results } = await database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities WHERE archived_at IS NULL AND status = 'open' ORDER BY opportunity_on DESC LIMIT 500`).all<OpportunityRecord>();
   return results.map(toOpportunity);
+}
+
+/** Issue #793: the open roles added in the last 30 days, newest first, for a completed player's locked preview. No row limit: the match comes after, so a limit could drop the roles that fit. Only the columns the match and its words need leave the database. */
+export async function previewRoles(database: D1Database, nowMs: number): Promise<PreviewRole[]> {
+  const { results } = await database.prepare(`SELECT country, level_tier, position, passport, positions_json FROM opportunities WHERE archived_at IS NULL AND status = 'open' AND created_at >= ?
+    ORDER BY created_at DESC, id`).bind(new Date(nowMs - PREVIEW_MS).toISOString())
+    .all<Pick<OpportunityRecord, "country" | "level_tier" | "position" | "passport" | "positions_json">>();
+  return results.map(row => ({ country: row.country, levelTier: row.level_tier, positions: storedPositions(row.positions_json, row.position), passport: row.passport as PassportRequirement }));
 }
 
 /** GET /api/opportunities (the list) and POST (a new row). */

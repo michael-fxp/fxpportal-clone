@@ -4,6 +4,7 @@ import type { FeedbackAction, FeedbackKind, FeedbackRow, MarketRow, TimelineItem
 import { STAGE_UNPAID_LINE, stageName } from "@/lib/player-stage";
 import type { ClubFeedback } from "@/lib/player-stage";
 import { clipProblem, footageClipSchema } from "@/lib/video";
+import { accountCompleted } from "./migrated-access";
 import { accountForContact, readLiveState, readPlayerStage, stageSince } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
@@ -38,26 +39,29 @@ export async function feedbackForOneThing(database: D1Database, accountId: strin
 
 /** A feedback card as the player's Market shows it: the topic label, and the action while it is open. */
 export type FeedbackCardData = { id: string; body: string; topic: string; action: { label: string; href: string } | null; done: string | null };
-export type PlayerMarket = { title: string; timeline: TimelineItem[]; unpaidLine: string | null; markets: MarketRow[]; feedback: FeedbackCardData[] };
+export type PlayerMarket = { /** Issue #793: a completed player: the past timeline and feedback only. */ past?: true; title: string; timeline: TimelineItem[]; unpaidLine: string | null; markets: MarketRow[]; feedback: FeedbackCardData[] };
 export const feedbackCard = (row: FeedbackRow): FeedbackCardData => ({
   id: row.id, body: row.body, topic: FEEDBACK_KIND_LABEL[row.kind],
   action: openAction(row) ? { label: FEEDBACK_ACTION_LABEL[row.action!], href: feedbackActionHref(row.action!, row.id) } : null,
   done: row.action && !openAction(row) ? (row.actionDoneAt ? "Sent. The team is reviewing it." : "Done") : null,
 });
 
-/** The live player's Market: the stage title, the dated timeline (stage 1 only on a split plan not fully paid), markets and feedback. */
+/**
+ * The live player's Market: the stage title, the dated timeline (stage 1 only on a split plan not fully paid), markets and feedback.
+ * Issue #793: a completed player keeps the timeline and the feedback's words, without the markets, the unpaid line or an action to send clips.
+ */
 export async function playerMarket(database: D1Database, accountId: string, zone: string): Promise<PlayerMarket> {
-  const live = await readLiveState(database, accountId);
+  const [live, completed] = await Promise.all([readLiveState(database, accountId), accountCompleted(database, accountId)]);
   const unpaid = live.newFlow && !live.fullyPaid;
   const [stage, history, markets, feedback] = await Promise.all([
     readPlayerStage(database, accountId, stageSince(live)),
     database.prepare("SELECT stage, set_at FROM player_stage_history WHERE account_id = ?").bind(accountId).all<{ stage: number; set_at: string }>().then(rows => rows.results),
-    listMarkets(database, accountId),
+    completed ? [] : listMarkets(database, accountId),
     listFeedback(database, accountId),
   ]);
   return {
-    title: stageName(unpaid ? 1 : stage.stage), timeline: marketTimeline(stage, history, stageSince(live), zone, unpaid), unpaidLine: unpaid ? STAGE_UNPAID_LINE : null,
-    markets, feedback: feedback.map(feedbackCard),
+    ...(completed ? { past: true as const } : {}), title: stageName(unpaid ? 1 : stage.stage), timeline: marketTimeline(stage, history, stageSince(live), zone, unpaid), unpaidLine: unpaid && !completed ? STAGE_UNPAID_LINE : null,
+    markets, feedback: feedback.map(feedbackCard).map(card => (completed ? { ...card, action: null } : card)),
   };
 }
 

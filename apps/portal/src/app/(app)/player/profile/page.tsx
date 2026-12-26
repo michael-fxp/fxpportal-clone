@@ -12,6 +12,7 @@ import { readSelfService } from "@/server/live-self-service";
 import { ownPlayerSteps } from "@/server/own-player-page";
 import { playerIsLive } from "@/server/player-stage";
 import { pageHeld } from "@/server/app-gate";
+import { accountCompleted } from "@/server/migrated-access";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +35,15 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
     const view = await ownClubCardView(detail, accountId);
     // Issue #297: the permanent player ID on the Me header, once the Shortlist is on.
     const playerId = await playerIdFor(await db(), detail.player.id);
-    const database = await db(), live = !!accountId && await playerIsLive(database, accountId, await ownPlayerSteps());
+    const database = await db();
+    // Issue #793: a completed player sees why Me is read only, live or not.
+    const completed = !!accountId && await accountCompleted(database, accountId);
+    const live = completed || (!!accountId && await playerIsLive(database, accountId, await ownPlayerSteps()));
     const actions = live && accountId ? await readSelfService(database, accountId, detail.player.id, !!detail.player.videoUrl, live) : NO_SELF_SERVICE;
     return (
       <div className="player-me">
         {view && <PlayerClubCard audience="player" card={view.card} contactHref={view.contactHref} download={view.download} shareUrl={view.shareUrl} />}
-        <LiveSelfService actions={actions} />
+        <LiveSelfService actions={actions} files={completed ? { cv: !!(detail.cv?.hasFile || detail.player.cvUrl), video: !!(detail.journey?.video || detail.player.videoUrl) } : undefined} />
         <PlayerDetail detail={detail} now={Date.now()} audience="player" avatarSeed={accountId} identity={!view} playerId={playerId} />
         {SETTINGS_LINK}
       </div>
