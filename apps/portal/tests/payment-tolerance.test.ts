@@ -466,8 +466,8 @@ test("QA F1: Adjust amount due is limited in total against the agreed amount: se
     assert.equal(await w.due("awaiting_payment"), agreed - 1500, "€15 below the agreed amount, no further");
     assert.equal((await w.database.prepare("SELECT COUNT(*) AS n FROM plan_versions WHERE submission_id = ? AND version > 1").bind(id).first<{ n: number }>())?.n, 1, "one new letter version");
     assert.equal((await w.events("awaiting_payment", "amount_due_adjusted")).length, 1);
-    const letters = w.sent.filter(mail => mail.attachments?.some(file => /Acceptance-Letter-V\d+\.pdf$/.test(file.filename)));
-    assert.deepEqual([...new Set(letters.flatMap(mail => mail.attachments!.map(file => file.filename)))], ["FUTXPERFORM-Acceptance-Letter-V2.pdf"], "email 27 for version 2 only");
+    const letters = w.sent.filter(mail => mail.attachments?.some(file => /Acceptance-Letter-.*-V\d+\.pdf$/.test(file.filename)));
+    assert.deepEqual([...new Set(letters.flatMap(mail => mail.attachments!.map(file => file.filename)))], ["FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment-V2.pdf"], "email 27 for version 2 only");
     const player = (await loadPlan(w.database, id))!.player_email;
     assert.equal(letters.filter(mail => mail.to === player).length, 1, "one email 27 to the player");
     // Back towards the agreed amount is still inside the limit; a no-op is refused.

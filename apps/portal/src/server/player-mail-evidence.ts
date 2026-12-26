@@ -1,4 +1,5 @@
 import type { Mail } from "@/lib/approval-notice";
+import { withoutPlayerName } from "@/lib/letter-file-name";
 import type { Mailer } from "./approval-notice";
 
 /**
@@ -14,11 +15,14 @@ const SECRET_LINK = /[?&#](token|code|sig|signature|key|otp)=|\/(accept-invite|r
 export const REDACTED_LINK = "[link removed]";
 export const redactMailText = (text: string) => text.replace(LINK, link => SECRET_LINK.test(link) ? REDACTED_LINK : link);
 
+/** Issue #814: the attachment names the evidence log keeps, without the player's name, because the log stays when a player is anonymised. */
+export const evidenceAttachments = (mail: Pick<Mail, "attachments">) => (mail.attachments ?? []).map(file => withoutPlayerName(file.filename));
+
 /** Writes the email to the evidence log of every new-flow registration whose player or payer it went to. Resolves to the number of rows written; never rejects. */
 export async function logPlayerMail(database: D1Database, mail: Pick<Mail, "to" | "subject" | "text" | "attachments">, template: string, at = new Date().toISOString()): Promise<number> {
   try {
     const to = mail.to.trim().toLowerCase();
-    const detail = { template, subject: mail.subject, text: redactMailText(mail.text), attachments: (mail.attachments ?? []).map(file => file.filename) };
+    const detail = { template, subject: mail.subject, text: redactMailText(mail.text), attachments: evidenceAttachments(mail) };
     const result = await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json)
       SELECT lower(hex(randomblob(16))), p.submission_id, ?, 'email_sent', NULL, json_set(?, '$.recipient', CASE WHEN lower(s.player_email) = ? THEN 'player' ELSE 'payer' END)
       FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE s.flow_version = 2 AND (lower(s.player_email) = ? OR lower(p.payer_email) = ?)`)
