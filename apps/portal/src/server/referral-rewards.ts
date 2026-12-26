@@ -20,17 +20,18 @@ type Accepted = { submission_id: string; kind: "fx_variance" | "payment_overridd
 type Friend = { submissionId: string; paidAt: string | null; oneWindow: boolean; upgradedAt: string | null };
 
 /**
- * When a plan was paid in full, or null while it is not: Funds received, and the last instalment covered by its own recorded parts that are not voided (`instalmentCovered`: a short one only when
- * it was accepted, and never with no money at all). Money in another currency that waits for its EUR amount is not counted yet. The fully paid stamp is not read, because voiding the last
- * payment never clears it.
+ * When a plan was paid in full, or null while it is not: Funds received, every instalment has a recorded part of its own that is not voided, and the last one is covered (`instalmentCovered`: a
+ * short one only when it was accepted; an earlier one closes only when it is covered or accepted). A plan paid at once, by transfer or by card, has one instalment (`hasSecondPayment`). Money in
+ * another currency that waits for its EUR amount is not counted yet. The fully paid stamp is not read, because voiding the last payment never clears it.
  * The day is the first moment at which the parts, in the order the money arrived, cover every instalment, so a small extra transfer after it moves nothing. When that needed the funds
  * approver, it is not before the approval.
  */
 function paidInFullAt(plan: PaidPlan, parts: readonly Part[], accepted: readonly Accepted[], waitingSeqs: readonly (number | null)[]): string | null {
   if (plan.status !== "funds_received" || !plan.funds_received_at) return null;
   const last = hasSecondPayment(plan) ? plan.next_seq ?? 2 : 1, lastDue = last > 1 ? plan.next_due_minor ?? plan.split_second_minor! : dueOf(plan, 1);
-  if (!parts.some(part => part.seq === last)) return null;
-  if (last > 1 && (last < (scheduleOf(plan)?.length ?? 2) || waitingSeqs.includes(last) || !instalmentCovered(parts, last, plan, lastDue, plan.next_due_allowance_minor ?? 0))) return null;
+  if (Array.from({ length: last }, (_, index) => index + 1).some(seq => !parts.some(part => part.seq === seq))) return null;
+  // Funds received closed the wait of the first payment.
+  if (last > 1 && (last < (scheduleOf(plan)?.length ?? 2) || waitingSeqs.some(seq => (seq ?? 1) > 1) || !instalmentCovered(parts, last, plan, lastDue, plan.next_due_allowance_minor ?? 0))) return null;
   const event = (kind: Accepted["kind"], seq: number) => accepted.find(row => row.kind === kind && row.seq === seq);
   const instalments = Array.from({ length: last }, (_, index) => {
     const seq = index + 1, enough = (seq === last ? lastDue : dueOf(plan, seq)) - (event("fx_variance", seq)?.tolerance ?? 0);
@@ -43,9 +44,12 @@ function paidInFullAt(plan: PaidPlan, parts: readonly Part[], accepted: readonly
   return [counted.at(-1)!.at, ...approvals].sort().at(-1)!;
 }
 
-/** The plans that can belong to a friend of this referrer: by email or contact, as `referralOfSubmission` looks, and those that already have a reward. */
-const FRIENDS_PLANS = `(s.id IN (SELECT submission_id FROM referral_rewards WHERE referrer_account_id = ?1)
-    OR EXISTS (SELECT 1 FROM referral_applications r WHERE r.referrer_account_id = ?1 AND r.rejected_reason IS NULL AND (r.email = lower(trim(s.player_email)) OR r.ghl_contact_id IN (s.ghl_contact_id, p.lead_contact_id))))`;
+/** The plans that can belong to a friend of this referrer: by email or contact, as `referralOfSubmission` looks, and those that already have a reward. `account`: a numbered bind. */
+const FRIENDS_PLANS = (account: string) => {
+  const applied = (column: string) => `(SELECT ${column} FROM referral_applications WHERE referrer_account_id = ${account} AND rejected_reason IS NULL)`;
+  return `(s.id IN (SELECT submission_id FROM referral_rewards WHERE referrer_account_id = ${account})
+    OR lower(trim(s.player_email)) IN ${applied("email")} OR s.ghl_contact_id IN ${applied("ghl_contact_id")} OR p.lead_contact_id IN ${applied("ghl_contact_id")})`;
+};
 
 /** The plans past Funds received that `where` finds (`?1` is `bind`), each with the day it was paid in full. */
 async function readPlans(database: D1Database, where: string, bind: string): Promise<Map<string, Friend>> {
@@ -118,15 +122,19 @@ async function writeRewards(database: D1Database, accountId: string, rows: reado
 }
 
 /**
- * `version`: changes with every settlement, confirmation and removal of this referrer, and with every payment, void and paid upgrade on the plans that have a reward. So an admin's write is
- * refused when anything it was worked out from changed after it was read. Four binds when `account` is `?`.
+ * `version`: changes with every settlement, confirmation and removal of this referrer, and with everything that can make a friend's plan paid in full or not: a payment recorded, voided or given its
+ * EUR amount, an instalment accepted or moved on, Funds received, a paid upgrade. It covers the same plans as the facts (`FRIENDS_PLANS`), also those with no reward yet. So an admin's write is refused
+ * when anything it was worked out from changed after it was read. `account`: a numbered bind. The plans are looked for only when somebody applied through the referrer's link.
  */
 export type StoredStanding = ReferralStanding & { version: string };
-const REWARDED = (account: string) => `submission_id IN (SELECT submission_id FROM referral_rewards WHERE referrer_account_id = ${account})`;
 export const VERSION_SQL = (account: string) => `(SELECT (SELECT count(*) || ':' || count(undone_at) FROM referral_settlements WHERE referrer_account_id = ${account})
   || '/' || (SELECT count(*) || ':' || count(confirmed_at) || ':' || count(removed_at) FROM referral_rewards WHERE referrer_account_id = ${account})
-  || '/' || (SELECT count(*) || ':' || count(rejected_at) FROM plan_payments WHERE ${REWARDED(account)})
-  || '/' || (SELECT count(*) || ':' || count(undone_at) FROM membership_upgrade_payments WHERE ${REWARDED(account)}))`;
+  || '/' || CASE WHEN EXISTS (SELECT 1 FROM referral_applications WHERE referrer_account_id = ${account}) THEN (SELECT json_group_array(state) FROM (
+    SELECT json_array(s.id, s.status, p.next_seq, p.next_due_minor, p.next_due_allowance_minor,
+      (SELECT json_array(count(*), count(recorded_at), count(rejected_at), sum(amount_minor)) FROM plan_payments WHERE submission_id = s.id),
+      (SELECT count(*) FROM payment_tasks WHERE submission_id = s.id AND kind = 'convert' AND status = 'open'),
+      (SELECT id FROM membership_upgrade_payments WHERE submission_id = s.id AND undone_at IS NULL)) AS state
+    FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.flow_version = 2 AND ${FRIENDS_PLANS(account)} ORDER BY s.id)) ELSE '' END)`;
 
 /** The version comes first and the payments after it, so a change in between makes the version old and never the facts. */
 async function readFacts(database: D1Database, accountId: string) {
@@ -134,7 +142,7 @@ async function readFacts(database: D1Database, accountId: string) {
     database.prepare(`SELECT ${VERSION_SQL("?1")} AS version`).bind(accountId), rowsStatement(database, accountId),
     database.prepare("SELECT application_id AS applicationId, part, kind, amount_minor AS amountMinor, payee FROM referral_settlements WHERE referrer_account_id = ? AND undone_at IS NULL").bind(accountId),
   ]) as [D1Result<{ version: string }>, D1Result<RewardRow>, D1Result<SettlementFact>];
-  return { version, rows, settlements, plans: rows.length ? await readPlans(database, FRIENDS_PLANS, accountId) : new Map<string, Friend>() };
+  return { version, rows, settlements, plans: rows.length ? await readPlans(database, FRIENDS_PLANS("?1"), accountId) : new Map<string, Friend>() };
 }
 
 /** THE standing of a referrer at `now`, for the card and the admin page (#797). Null when nobody applied through their link. It first writes the rewards that the payments show. */

@@ -168,3 +168,19 @@ test("review 7: an undone upgrade takes its €50 away, unless it was already pa
   assert.equal(standing([{ applied: 0, paid: 5 }], 6).earnedMinor, 10_000);
   const kept = standing([{ applied: 0, paid: 5 }], 6, settled); assert.deepEqual([kept.earnedMinor, kept.cashOwedMinor], [15_000, 0]);
 });
+
+test("second review 4: a used part that lost its record counts as earned once: inside the free window that charges it back, or on its own when no window does", () => {
+  const upgrade: SettlementFact = { applicationId: "f1", part: "upgrade", kind: "credit", amountMinor: 5_000 }, base: SettlementFact = { applicationId: "f1", part: "base", kind: "credit", amountMinor: 10_000 };
+  const lineOf = (result: ReturnType<typeof standing>, part: string) => result.lines.find(line => line.applicationId === "f1" && line.part === part)!;
+  const undone = standing(five("credit"), 50, [upgrade]);
+  assert.deepEqual([undone.windows[0].creditUsedMinor, undone.earnedMinor, lineOf(undone, "upgrade").state], [5_000, 0, "replaced"]);
+  assert.deepEqual([standing(five("credit").slice(0, 4), 50, [upgrade]).earnedMinor, lineOf(standing(five("credit").slice(0, 4), 50, [upgrade]), "upgrade").state], [45_000, "withdrawn"], "no window: the credit they used stays");
+  assert.equal(standing(five("credit"), 45 + 366, [upgrade]).earnedMinor, 5_000, "an expired window took nothing");
+  // A base reward that was withdrawn after its credit was used: its friend is not among the five, so no window charges it back and it stays earned.
+  const six = [{ ...five("credit")[0], stands: false }, ...five("credit").slice(1), { applied: 41, paid: 47, kind: "credit" as const }], other = standing(six, 50, [base]);
+  assert.deepEqual([other.windows[0].replaces, other.windows[0].creditUsedMinor, other.earnedMinor, lineOf(other, "base").state], [["f2", "f3", "f4", "f5", "f6"], 0, 10_000, "withdrawn"]);
+  // Withdrawn after the window was used: the window had closed it and charged it.
+  const closed: SettlementFact[] = [{ applicationId: "f1", part: "bonus", kind: "window", amountMinor: 0 }, ...["f1", "f2", "f3", "f4", "f5"].map(applicationId => ({ applicationId, part: "base" as const, kind: "window" as const, amountMinor: 0 }))];
+  const gone = standing([{ ...five("credit")[0], stands: false }, ...five("credit").slice(1)], 50, [base, ...closed]);
+  assert.deepEqual([gone.windows[0].creditUsedMinor, gone.earnedMinor, lineOf(gone, "base").state], [10_000, 0, "replaced"]);
+});

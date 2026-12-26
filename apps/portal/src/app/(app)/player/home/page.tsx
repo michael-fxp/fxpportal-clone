@@ -109,8 +109,8 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   // Issues #795 and #796: the personal referral link and what it earned, under whichever plain Home this is. Null for a child under 18: nothing about it reaches their page.
   const referral = plain && player ? await ownReferral(player).catch(() => { console.error(JSON.stringify({ event: "home_referral_failed" })); return null; }) : null;
   // One price on Home: the next window card shows the referral card's.
-  const paidPriced = paid?.nextWindow ? { ...paid, nextWindow: cardWithCredit(paid.nextWindow, referral?.progress?.price) } : paid;
-  const body = paidPriced ? <PaidHomeView home={paidPriced} header={{ actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
+  if (paid?.nextWindow) paid.nextWindow = cardWithCredit(paid.nextWindow, referral?.progress?.price);
+  const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
     ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} shortlist={shortlistCards} payRest={payRest} />
     : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={paying ? steps.slice(0, 1) : steps} welcomeVideo={stepListHome ? welcomeVideo : null} shortlist={shortlistCards} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
   const windows = player ? await safePlayerWindowAlert(await db(), player.id, Date.now()) : null;

@@ -119,8 +119,8 @@ export function referralStanding({ applications, rewards, settlements }: Referra
     lines.push(line({ applicationId, part: "base", kind, payee, amountMinor: reward.amountMinor, earnedAt: reward.paidAt }, blocked("base")));
     // The upgrade is the same friend's reward, so it is cash or credit as the first part is.
     if (reward.upgradedAt) lines.push(line({ applicationId, part: "upgrade", kind, payee, amountMinor: REWARD_UPGRADE_MINOR, earnedAt: ms(reward.upgradedAt) > ms(reward.paidAt) ? reward.upgradedAt : reward.paidAt }, blocked("upgrade")));
-    // The upgrade's record was undone after its part was paid out or used: that stays.
-    else if (upgradeSettled) lines.push(line({ applicationId, part: "upgrade", kind, payee, amountMinor: upgradeSettled, earnedAt: reward.paidAt }, "withdrawn"));
+    // The upgrade's record was undone after its part was paid out or used: that stays, on its own or as part of the free window that charges it back.
+    else if (upgradeSettled) lines.push(line({ applicationId, part: "upgrade", kind, payee, amountMinor: upgradeSettled, earnedAt: reward.paidAt }, blocked("upgrade") ?? "withdrawn"));
   }
 
   const current = periods.find(period => ms(period.startsAt) <= now && now < ms(period.endsAt));

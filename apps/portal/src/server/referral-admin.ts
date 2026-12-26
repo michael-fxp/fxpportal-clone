@@ -132,11 +132,11 @@ export const removeReferralReward = (deps: Deps, actor: Actor, input: unknown): 
 
 type Settled = Done & { useId: string | null };
 type SettlementRow = { applicationId: string; part: RewardPart; amountMinor: number; /** For cash. */ payee?: Payee };
-/** Writes the rows of one action, all or none: refused when a settlement, confirmation, removal, payment, void or paid upgrade landed after `standing` was read (`VERSION_SQL`). */
+/** Writes the rows of one action, all or none: refused when anything `standing` was worked out from changed after it was read (`VERSION_SQL`; the claim's own six binds come first). */
 const settle = (deps: Deps, input: { accountId: string; actorId: string; action: string; kind: "cash" | "credit" | "window"; standing: StoredStanding; rows: readonly SettlementRow[]; detail?: object }): Write<Settled> => Effect.gen(function* () {
   const { accountId, actorId, kind, rows } = input, { database } = deps, at = new Date(timeOf(deps)).toISOString(), useId = crypto.randomUUID();
   const [first] = yield* db(() => database.batch([
-    claim(database, { id: useId, actorId, action: input.action, accountId, detail: { rows, ...input.detail }, at }, `${VERSION_SQL("?")} = ?`, [accountId, accountId, accountId, accountId, input.standing.version]),
+    claim(database, { id: useId, actorId, action: input.action, accountId, detail: { rows, ...input.detail }, at }, `${VERSION_SQL("?7")} = ?8`, [accountId, input.standing.version]),
     ...rows.map(row => database.prepare(`INSERT INTO referral_settlements(id, use_id, referrer_account_id, application_id, part, kind, amount_minor, payee, settled_at, settled_by) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${AUDITED}`)
       .bind(crypto.randomUUID(), useId, accountId, row.applicationId, row.part, kind, row.amountMinor, row.payee ?? null, at, actorId, useId)),
   ]));
