@@ -157,7 +157,7 @@ test("a closer changes their own plan: a new version with its own letter PDF, th
     const playerEmail = seedEmail("awaiting_payment");
     assert.deepEqual(updated.map(mail => mail.to), ["payer@example.test"]);
     assert.deepEqual(upgraded.map(mail => mail.to), [playerEmail]);
-    for (const mail of [...updated, ...upgraded]) assert.deepEqual(mail.attachments?.map(file => file.filename), ["FUTXPERFORM-Acceptance-Letter-V2.pdf"]);
+    for (const mail of [...updated, ...upgraded]) assert.deepEqual(mail.attachments?.map(file => file.filename), ["FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment-V2.pdf"]);
     assert.ok(updated[0].text.includes("Place held until: 25/11/2026") && updated[0].text.includes("Investment: €2,500.00"));
     assert.ok(upgraded[0].text.includes("Place held until: 25/11/2026") && upgraded[0].text.includes("Investment: €2,500.00") && upgraded[0].text.includes("Program: Two Window"));
     // Once per version and recipient: a second run claims nothing.
@@ -180,7 +180,7 @@ test("issue #590: a One Window player upgraded before paying gets x-package-upgr
     assert.ok(w.updated().every(other => other.to !== mail.to), "the player gets no email 27 for this version");
     // The attached letter is the new version, for Two Window at €2,500.00, and it is the letter on file.
     const attached = mail.attachments?.[0];
-    assert.equal(attached?.filename, "FUTXPERFORM-Acceptance-Letter-V2.pdf");
+    assert.equal(attached?.filename, "FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment-V2.pdf");
     const attachedText = await pdfText(Uint8Array.from(atob(attached!.content), char => char.charCodeAt(0)));
     assert.ok(attachedText.includes("updated, version 2") && attachedText.includes("Two Window") && attachedText.includes("2,500.00"), "the attached letter shows Two Window and 2,500.00");
     const current = await w.database.prepare("SELECT object_key FROM letter_files WHERE submission_id = ?").bind(w.id).first<{ object_key: string }>();
@@ -205,7 +205,7 @@ test("a version replaced before its send sends nothing; the newest sends once pe
     assert.equal(await w.send(3), 0, "version 3 went once already");
     const updated = w.updated();
     assert.equal(updated.length, 2, "player and payer, once");
-    assert.ok(updated.every(mail => mail.attachments?.[0]?.filename === "FUTXPERFORM-Acceptance-Letter-V3.pdf"), "only version 3 went");
+    assert.ok(updated.every(mail => mail.attachments?.[0]?.filename === "FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment-V3.pdf"), "only version 3 went");
     const claims = (await w.database.prepare("SELECT key FROM scheduled_sends WHERE key LIKE 'mail:27:%'").all<{ key: string }>()).results.map(row => row.key);
     assert.ok(claims.length === 2 && claims.every(key => key.startsWith(`mail:27:${w.id}:v3:`) && !key.includes("@")), "no claim for version 2, and no address in a key");
     assert.deepEqual((await w.versions()).map(row => [row.version, !!row.letter_key]), [[1, true], [2, true], [3, true]], "every PDF is kept");
@@ -305,7 +305,7 @@ test("QA of PR #342: a failed letter PDF, then the same change again, makes that
     assert.equal(rows[1].letter_key, `letters/${w.id}/${(await w.plan())!.reference}-V2.pdf`);
     assert.equal((await w.database.prepare("SELECT object_key FROM letter_files WHERE submission_id = ?").bind(w.id).first<{ object_key: string }>())?.object_key, rows[1].letter_key, "the version 2 letter is current");
     assert.equal(w.updated().length + w.upgraded().length, 2, "player and payer");
-    assert.ok([...w.updated(), ...w.upgraded()].every(mail => mail.attachments?.[0]?.filename === "FUTXPERFORM-Acceptance-Letter-V2.pdf"));
+    assert.ok([...w.updated(), ...w.upgraded()].every(mail => mail.attachments?.[0]?.filename === "FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment-V2.pdf"));
 
     // Once the letter is stored, the same values are "Nothing changed" again, and no second email goes.
     const again = await w.change("lore", { planVersion: 2, priceRowId: "pr-up-two", paymentOption: "full" });
