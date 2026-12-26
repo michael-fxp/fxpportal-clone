@@ -16,13 +16,13 @@ const { createRoot } = await import("react-dom/client");
 const { BodyMeasureField } = await import("../src/components/body-measure-field");
 const { cvSubmitErrors, emptyCvAnswers } = await import("../src/lib/cv-answers");
 
-type Harness = { stored: () => string; set: (value: string) => Promise<void>; box: (name: string) => HTMLInputElement; type: (name: string, text: string) => Promise<void>; unit: (label: string) => Promise<void>; text: () => string; html: () => string; unmount: () => Promise<void> };
+type Harness = { stored: () => string; saves: () => number; set: (value: string) => Promise<void>; box: (name: string) => HTMLInputElement; type: (name: string, text: string) => Promise<void>; unit: (label: string) => Promise<void>; leave: (name: string, to?: string) => Promise<void>; text: () => string; html: () => string; unmount: () => Promise<void> };
 async function mount(measure: "height" | "weight", initial: string, error = ""): Promise<Harness> {
-  let stored = initial, push: (value: string) => void = () => undefined;
+  let stored = initial, saves = 0, push: (value: string) => void = () => undefined;
   function Parent() {
     const [value, setValue] = React.useState(initial);
     push = setValue; stored = value;
-    return React.createElement(BodyMeasureField, { measure, name: `personal.${measure}`, value, error, onChange: next => { stored = next; setValue(next); } });
+    return React.createElement(BodyMeasureField, { measure, name: `personal.${measure}`, value, error, onChange: next => { stored = next; saves++; setValue(next); } });
   }
   const container = document.createElement("div");
   document.body.appendChild(container);
@@ -31,10 +31,11 @@ async function mount(measure: "height" | "weight", initial: string, error = ""):
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
   const box = (name: string) => container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
   return {
-    stored: () => stored, box, text: () => container.textContent ?? "", html: () => container.innerHTML,
+    stored: () => stored, saves: () => saves, box, text: () => container.textContent ?? "", html: () => container.innerHTML,
     set: async value => { await act(async () => push(value)); },
     type: async (name, text) => { await act(async () => { setter.call(box(name), text); box(name).dispatchEvent(new window.Event("input", { bubbles: true })); }); },
     unit: async label => { const button = [...container.querySelectorAll("button")].find(item => item.textContent === label)!; await act(async () => { button.click(); }); },
+    leave: async (name, to) => { await act(async () => { box(name).dispatchEvent(new window.FocusEvent("focusout", { bubbles: true, relatedTarget: (to ? box(to) : null) as never }) as never); }); },
     unmount: () => act(async () => root.unmount()),
   };
 }
@@ -43,7 +44,7 @@ test("height in centimetres: the number typed is stored as '<cm> cm', and a blan
   const field = await mount("height", "");
   await field.type("personal.height", "182"); assert.equal(field.stored(), "182 cm");
   await field.type("personal.height", ""); assert.equal(field.stored(), "");
-  await field.type("personal.height", "18x2"); assert.equal(field.stored(), "182 cm", "a stray letter never reaches the answer");
+  await field.type("personal.height", "18x2"); assert.equal(field.stored(), "", "a stray letter is refused, never read as 182 (issue #818)");
   await field.type("personal.height", "300"); assert.equal(field.stored(), "300 cm", "out of range is kept in a draft; Send to team says so");
   await field.unmount();
 });
@@ -103,4 +104,47 @@ test("an error shows under the control, after the boxes and the unit toggle", as
   assert.ok(html.indexOf('role="alert"') > html.indexOf("Weight unit"), "and below the unit toggle");
   assert.match(html, /aria-invalid="true"/); assert.match(field.text(), /Enter your weight\./);
   await field.unmount();
+});
+
+test("issue #818: 5'11\" typed in the cm box is stored as 180 cm, stays as typed while typing, and shows 180 once the player leaves", async () => {
+  const field = await mount("height", "");
+  await field.type("personal.height", "5'11\""); assert.equal(field.stored(), "180 cm"); assert.equal(field.box("personal.height").value, "5'11\"");
+  const saves = field.saves();
+  await field.leave("personal.height"); assert.equal(field.box("personal.height").value, "180"); assert.equal(field.stored(), "180 cm"); assert.equal(field.saves(), saves, "leaving saves nothing new");
+  await field.unit("ft / in"); assert.deepEqual([field.box("personal.height").value, field.box("personal.height.inches").value], ["5", "11"], "the toggle stays");
+  await field.unmount();
+});
+
+test("issue #818: 170 lbs and 11 st 4 typed in the kg box are stored in kilograms", async () => {
+  const field = await mount("weight", "");
+  await field.type("personal.weight", "170 lbs"); await field.leave("personal.weight"); assert.deepEqual([field.stored(), field.box("personal.weight").value], ["77 kg", "77"]);
+  await field.type("personal.weight", "11 st 4"); await field.leave("personal.weight"); assert.deepEqual([field.stored(), field.box("personal.weight").value], ["72 kg", "72"]);
+  await field.unmount();
+});
+
+test("issue #818: out of range or unreadable text stays in the box with the reason once the player leaves, and the reason goes when they type", async () => {
+  const field = await mount("weight", "", "Enter your weight.");
+  await field.type("personal.weight", "300 lbs"); assert.doesNotMatch(field.text(), /must be from/, "not while typing");
+  await field.leave("personal.weight"); assert.equal(field.box("personal.weight").value, "300 lbs");
+  assert.match(field.text(), /Weight must be from 40 to 130 kg\. You entered 300 lbs, which is 136 kg\./); assert.doesNotMatch(field.text(), /Enter your weight\./, "in place of the older error");
+  await field.type("personal.weight", "heavy"); assert.doesNotMatch(field.text(), /must be from/);
+  await field.leave("personal.weight"); assert.match(field.text(), /"heavy" could not be read\. Enter your weight from 40 to 130 kg\./); assert.equal(field.stored(), "");
+  await field.unmount();
+});
+
+test("issue #818: moving from feet to inches is not leaving, so 4 ft shows no error before the inches are typed", async () => {
+  const field = await mount("height", "");
+  await field.unit("ft / in"); await field.type("personal.height", "4");
+  await field.leave("personal.height", "personal.height.inches"); assert.doesNotMatch(field.text(), /must be from/);
+  await field.type("personal.height.inches", "11"); await field.leave("personal.height.inches"); assert.equal(field.stored(), "150 cm"); assert.doesNotMatch(field.text(), /must be from/);
+  await field.unmount();
+});
+
+test("issue #818: an older answer is not rewritten by opening the form, visiting the box or switching the unit", async () => {
+  for (const [measure, old, unit] of [["height", `5'11"`, "ft / in"], ["height", "tall", "ft / in"], ["weight", "172 lbs", "lbs"]] as const) {
+    const field = await mount(measure, old);
+    await field.leave(`personal.${measure}`); await field.unit(unit); await field.leave(`personal.${measure}`);
+    assert.deepEqual([field.stored(), field.saves()], [old, 0], old);
+    await field.unmount();
+  }
 });

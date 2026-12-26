@@ -105,26 +105,89 @@ export const canonicalMeasure = (measure: BodyMeasure, text: string) => BODY_MEA
 
 /**
  * What the CV form's inputs hold: `main` is centimetres, feet, kilograms or pounds by `unit`; `inches` only for feet and inches. Typed text, so a part-typed value
- * ("5" feet and no inches) is kept as it is while the player types.
+ * ("5" feet and no inches) is kept as it is while the player types. A box also takes a value with its own unit (5'11", 170 lbs, 11 st 4), whatever `unit` is.
  */
 export type MeasureEntry = { unit: MeasureUnit; main: string; inches: string };
+
+/** The inputs that show this many centimetres or kilograms (whole or exact) in this unit. */
+function entryFrom(metric: number, unit: MeasureUnit): MeasureEntry {
+  if (unit === "ftin") { const { feet, inches } = feetInchesFromCm(metric); return { unit, main: String(feet), inches: String(inches) }; }
+  return { unit, main: String(unit === "lbs" ? poundsFromKg(metric) : Math.round(metric)), inches: "" };
+}
 
 /** The inputs for a stored answer, in this unit. A legacy answer that cannot be read gives blank inputs (the form shows the old text as a note). */
 export function entryOf(measure: BodyMeasure, stored: string, unit: MeasureUnit): MeasureEntry {
   const number = measureNumber(measure, stored) ?? canonicalNumber(measure, stored);
-  if (number === null) return { unit, main: "", inches: "" };
-  if (unit === "ftin") { const { feet, inches } = feetInchesFromCm(number); return { unit, main: String(feet), inches: String(inches) }; }
-  return { unit, main: String(unit === "lbs" ? poundsFromKg(number) : number), inches: "" };
+  return number === null ? { unit, main: "", inches: "" } : entryFrom(number, unit);
 }
 
-const numberOf = (text: string) => (text.trim() === "" ? null : Number(text.replace(",", ".")));
-/** The canonical text for the inputs: "" when they are blank (or not a number), else the rounded metric value even when out of range, so Send to team can say so. */
-export function valueOfEntry(entry: MeasureEntry): string {
-  const main = numberOf(entry.main), inches = numberOf(entry.inches);
+const FOOT_MARK = "(?:['’‘′]|ft\\.?|feet|foot)", INCH_MARK = "(?:[\"”“″]|''|’’|in\\.?|inch(?:es)?)", POUND_MARK = "(?:lbs?\\.?|pounds?)";
+/** At most 4 digits before the point: a longer number is a slip, and its stored text would be over the answer's 20 characters. */
+const NUMBER = "(\\d{1,4}(?:[.,]\\d*)?)";
+const whole = (pattern: string) => new RegExp(`^\\s*${pattern}\\s*$`, "i");
+/**
+ * The values a player may type with their own unit, each with its exact centimetres or kilograms. Unlike `readHeight` and `readWeight`, which look for a value inside older free
+ * text, the whole text must match: 5'110 is refused, not read as 5'11. Inches stop below 12 and the pounds after stone below 14.
+ */
+const TYPED: Record<BodyMeasure, readonly { pattern: RegExp; metric: (first: number, second: number) => number }[]> = {
+  height: [
+    { pattern: whole(`${NUMBER}\\s*(?:cms?|centimet(?:re|er)s?)`), metric: cm => cm },
+    { pattern: whole(`${NUMBER}\\s*(?:m|met(?:re|er)s?)`), metric: metres => metres * 100 },
+    { pattern: whole(`(\\d{1,2})\\s*${FOOT_MARK}\\s*(?:((?:0?\\d|1[01])(?:[.,]\\d+)?)\\s*${INCH_MARK}?)?`), metric: (feet, inches) => (feet * 12 + inches) * INCH_CM },
+  ],
+  weight: [
+    { pattern: whole(`${NUMBER}\\s*(?:kgs?|kilos?|kilograms?)`), metric: kg => kg },
+    { pattern: whole(`${NUMBER}\\s*${POUND_MARK}`), metric: pounds => pounds * POUND_KG },
+    { pattern: whole(`${NUMBER}\\s*(?:st\\.?|stones?)\\s*(?:((?:0?\\d|1[0-3])(?:[.,]\\d+)?)\\s*${POUND_MARK}?)?`), metric: (stone, pounds) => (stone * 14 + pounds) * POUND_KG },
+  ],
+};
+const numberOf = (text: string) => Number(text.replace(",", "."));
+function typedMetric(measure: BodyMeasure, text: string): number | null {
+  for (const { pattern, metric } of TYPED[measure]) { const match = pattern.exec(text); if (match) return metric(numberOf(match[1]), numberOf(match[2] ?? "0")); }
+  return null;
+}
+
+const PLAIN = whole(NUMBER), FEET_BOX = whole(`${NUMBER}\\s*${FOOT_MARK}?`), INCHES_BOX = whole(`${NUMBER}\\s*${INCH_MARK}?`);
+/** The number in a box that holds only its own unit; a blank box is 0. */
+const boxNumber = (pattern: RegExp, text: string) => { if (!text.trim()) return 0; const match = pattern.exec(text); return match ? numberOf(match[1]) : null; };
+
+const measureOf = (unit: MeasureUnit): BodyMeasure => (unit === "cm" || unit === "ftin" ? "height" : "weight");
+const isBlank = (entry: MeasureEntry) => !entry.main.trim() && !entry.inches.trim();
+/** The exact centimetres or kilograms of the inputs, or null when they cannot be read. A plain number is in the chosen unit; a value typed with its own unit wins over it. */
+function metricOf(entry: MeasureEntry): number | null {
   if (entry.unit === "ftin") {
-    if (main === null && inches === null) return "";
-    return Number.isFinite(main ?? 0) && Number.isFinite(inches ?? 0) ? `${cmFromFeetInches(main ?? 0, inches ?? 0)} cm` : "";
+    const feet = boxNumber(FEET_BOX, entry.main), inches = boxNumber(INCHES_BOX, entry.inches);
+    return feet !== null && inches !== null ? (feet * 12 + inches) * INCH_CM : typedMetric("height", entry.main) ?? typedMetric("height", entry.inches);
   }
-  if (main === null || !Number.isFinite(main)) return "";
-  return entry.unit === "cm" ? `${Math.round(main)} cm` : entry.unit === "kg" ? `${Math.round(main)} kg` : `${kgFromPounds(main)} kg`;
+  const number = boxNumber(PLAIN, entry.main);
+  return number === null ? typedMetric(measureOf(entry.unit), entry.main) : entry.unit === "lbs" ? number * POUND_KG : number;
+}
+
+/** The canonical text for the inputs: "" when they are blank (or cannot be read), else the rounded metric value even when out of range, so Send to team can say so. */
+export function valueOfEntry(entry: MeasureEntry): string {
+  const metric = isBlank(entry) ? null : metricOf(entry);
+  return metric === null ? "" : formatMeasure(measureOf(entry.unit), Math.round(metric));
+}
+
+/** The inputs as the player leaves them: a value typed with its own unit becomes plain numbers in the chosen unit (5'11" in the cm box shows 180). Anything else stays as typed. */
+export function settledEntry(entry: MeasureEntry): MeasureEntry {
+  if ([entry.main, entry.inches].every(text => !text.trim() || PLAIN.test(text))) return entry;
+  const metric = metricOf(entry);
+  return metric !== null && inRange(measureOf(entry.unit), Math.round(metric)) ? entryFrom(metric, entry.unit) : entry;
+}
+
+/** The inputs in words, for a message: "300 lbs", "4 ft 6 in", or the text of a value typed with its own unit. */
+function typedText({ unit, main, inches }: MeasureEntry): string {
+  const inUnit = (text: string, suffix: string) => (PLAIN.test(text) ? `${text.trim()} ${suffix}` : text.trim());
+  if (unit !== "ftin") return inUnit(main, unit);
+  return boxNumber(FEET_BOX, main) === null ? main.trim() : [inUnit(main, "ft"), inUnit(inches, "in")].filter(Boolean).join(" ");
+}
+
+/** The problem to show once the player leaves the inputs: what they typed cannot be read, or is out of range. "" when it is fine, or blank (Send to team asks for it). */
+export function entryProblem(entry: MeasureEntry): string {
+  if (isBlank(entry)) return "";
+  const measure = measureOf(entry.unit), metric = metricOf(entry), { label } = BODY_MEASURES[measure], typed = typedText(entry), stored = valueOfEntry(entry);
+  if (metric === null) return `"${typed}" could not be read. Enter your ${label.toLowerCase()} from ${measureRange(measure)}.`;
+  if (inRange(measure, Math.round(metric))) return "";
+  return `${label} must be from ${measureRange(measure)}. You entered ${typed}${typed === stored ? "" : `, which is ${stored}`}.`;
 }
