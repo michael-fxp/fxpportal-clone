@@ -47,7 +47,7 @@ const codeOf = async (database: D1Database, id: string, actorId = id) => (await 
 type Row = { code: string; referrer_account_id: string | null; ghl_contact_id: string; email: string | null; phone: string | null; applied_at: string; rejected_reason: string | null };
 const rows = async (database: D1Database) => (await database.prepare("SELECT code, referrer_account_id, ghl_contact_id, email, phone, applied_at, rejected_reason FROM referral_applications ORDER BY rowid").all<Row>()).results;
 const apply = (database: D1Database, code: string, contactId: string, friend: { email?: string; phone?: string; addedAt?: string } = {}, now = NOW) =>
-  recordReferredApplication(database, { id: `${contactId}:${code}:${now}`, contactId, code, email: friend.email ?? `${contactId}@example.test`, phone: friend.phone ?? null, addedAt: friend.addedAt ?? new Date(now - 5000).toISOString(), submittedAt: new Date(now).toISOString() });
+  recordReferredApplication(database, { id: `${contactId}:${code}:${now}`, contactId, code, email: friend.email ?? `${contactId}@example.test`, phone: friend.phone ?? null, addedAt: friend.addedAt ?? new Date(now - 5000).toISOString(), submittedAt: new Date(now).toISOString(), appliedBefore: false });
 const reasonOf = async (database: D1Database, contactId: string) => (await rows(database)).filter(row => row.ghl_contact_id === contactId).map(row => row.rejected_reason);
 
 /** GHL's three reads, from the given contacts, each with one form submission at AT. Counts the calls, so "nothing was asked" can be shown. */
@@ -268,12 +268,15 @@ test("AC10: a friend's referral is found from their registration, plan and payme
 
     const paid = await database.prepare("SELECT submission_id FROM plan_payments WHERE submission_id = ? AND checked_at IS NOT NULL LIMIT 1").bind(submission).first<{ submission_id: string }>();
     assert.ok(paid, "the friend has a confirmed payment");
-    assert.equal((await referralOfSubmission(database, paid.submission_id))?.referrerAccountId, "ref", "the contact comes before the email");
+    const email = (value: string) => database.prepare("UPDATE onboarding_submissions SET player_email = ? WHERE id = ?").bind(value, submission).run();
+    await email("corrected@example.test");
+    assert.equal((await referralOfSubmission(database, paid.submission_id))?.referrerAccountId, "ref", "by the contact");
     assert.equal((await referralOfSubmission(database, submission))?.appliedAt, AT);
     await database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = NULL WHERE id = ?").bind(submission).run();
-    assert.equal((await referralOfSubmission(database, submission))?.referrerAccountId, "ref2", "by the email, before a contact is linked");
     await database.prepare("UPDATE payment_plans SET lead_contact_id = 'lead-contact' WHERE submission_id = ?").bind(submission).run();
     assert.equal((await referralOfSubmission(database, submission))?.referrerAccountId, "ref", "by the lead the closer picked");
+    await email(seedEmail(FRIEND));
+    assert.equal((await referralOfSubmission(database, submission))?.referrerAccountId, "ref2", "the email comes before the contact");
     assert.equal(await referralOfSubmission(database, seedSubmissionId("proof_uploaded")), null, "nobody referred this one");
   } finally { await proxy.dispose(); }
 });

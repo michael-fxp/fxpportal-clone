@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { referralPhone } from "../src/lib/referral";
+import { referralPhone, samePhone } from "../src/lib/referral";
 import { POST as webhookRoute } from "../src/app/api/webhooks/ghl/referral-application/route";
 import type { GhlConfig } from "../src/server/ghl";
 import { resetFieldCache } from "../src/server/ghl";
@@ -145,15 +145,42 @@ test("only the live form counts: a submission of the team's copy of the form is 
 }));
 
 const identity = async ({ database }: World, contactId: string) => (await database.prepare("SELECT email, phone FROM referral_applications WHERE ghl_contact_id = ? ORDER BY applied_at").bind(contactId).all()).results;
-test("the email and phone are the submitted ones: the contact only completes the country of the same number", within(async w => {
+test("the email and phone are the submitted ones, whatever the contact says now", within(async w => {
   await player(w, "a", { code: A });
-  w.submit("same", A, NOW, { phone: "0917 000 0001" }); w.contacts.get("same")!.phone = "+639170000001";
-  w.submit("other", A, NOW, { phone: "0917 000 0002" }); Object.assign(w.contacts.get("other")!, { phone: "+639179999999", email: "changed@example.test" });
+  w.submit("national", A, NOW, { phone: "0917 000 0002" }); Object.assign(w.contacts.get("national")!, { phone: "+639170000002", email: "changed@example.test" });
   w.submit("no-email", A, NOW, { phone: "+639170000003" }).email = undefined; Object.assign(w.submissions.at(-1)!.others, { email: undefined });
-  for (const id of ["same", "other", "no-email"]) await w.deliver(id, NOW + HOUR);
-  assert.deepEqual(await identity(w, "same"), [{ email: "same@example.test", phone: "639170000001" }]);
-  assert.deepEqual(await identity(w, "other"), [{ email: "other@example.test", phone: "9170000002" }]);
+  for (const id of ["national", "no-email"]) await w.deliver(id, NOW + HOUR);
+  assert.deepEqual(await identity(w, "national"), [{ email: "national@example.test", phone: "9170000002" }]);
   assert.deepEqual(await identity(w, "no-email"), [{ email: null, phone: "639170000003" }]);
+}));
+
+test("third review 3: a phone typed without its country is the same phone, for an earlier link, the referrer and a player; under 8 digits only an equal one is", within(async w => {
+  assert.deepEqual([samePhone("9170000001", "639170000001"), samePhone("639170000001", "9170000001"), samePhone("0000001", "639170000001"), samePhone("5550101", "5550101"), samePhone("9170000001", "639170000002")], [true, true, false, true, false]);
+  await player(w, "a", { code: A, phone: "+639170000009" }); await player(w, "b", { code: B });
+  await w.database.batch([contactRow(w.database, "c-old", { phone: "0917 000 0008" })]);
+  w.submit("n1", A, NOW, { phone: "0917 000 0001" }); w.submit("n2", B, NOW + MINUTE, { phone: "+639170000001" });
+  w.submit("i1", A, NOW, { phone: "+639170000005" }); w.submit("i2", B, NOW + MINUTE, { phone: "0917 000 0005" });
+  w.submit("s1", A, NOW, { phone: "555 0101" }); w.submit("s2", B, NOW + MINUTE, { phone: "+1 202 555 0101" });
+  w.submit("own", A, NOW, { phone: "0917 000 0009" }); w.submit("known", B, NOW, { phone: "+63 917 000 0008" });
+  for (const id of ["n1", "n2", "i1", "i2", "s1", "s2", "own", "known"]) await w.deliver(id, NOW + HOUR);
+  assert.deepEqual(new Map((await w.reasons()).map(row => [row[0], row[3]])), new Map([["n1", null], ["n2", "earlier_link"], ["i1", null], ["i2", "earlier_link"], ["s1", null], ["s2", null], ["own", "own_link"], ["known", "existing_player"]]));
+}));
+
+test("third review 4: a friend who sent the form without a link first is an existing lead; a form sent without a link afterwards changes nothing", within(async w => {
+  await player(w, "a", { code: A });
+  w.submit("direct", null, NOW); w.submit("direct", A, NOW + MINUTE); w.submit("linked", A, NOW); w.submit("linked", null, NOW + MINUTE);
+  await w.deliver("direct", NOW + HOUR); await w.deliver("linked", NOW + HOUR);
+  assert.deepEqual(new Map((await w.reasons()).map(row => [row[0], row[3]])), new Map([["direct", "existing_lead"], ["linked", null]]));
+}));
+
+test("third review 5: on a shared contact the registration's own email decides; by the contact alone the referral says the email does not match; an own application that did not win gives none", within(async w => {
+  await player(w, "a", { code: A }); await player(w, "b", { code: B });
+  w.submit("shared", A, NOW, { email: "first@example.test" }); w.submit("shared", B, NOW + MINUTE, { email: "second@example.test" }); w.submit("elsewhere", B, NOW, { email: "third@example.test" });
+  await w.deliver("shared", NOW + HOUR); await w.deliver("elsewhere", NOW + HOUR);
+  const register = (id: string, email: string) => registration(w.database, id, null, { contactId: "shared", email, at: iso(NOW + HOUR) });
+  await w.database.batch([register("r1", "First@example.test"), register("r2", "second@example.test"), register("r3", "third@example.test"), register("r4", "unknown@example.test")]);
+  const found = async (id: string) => { const referral = await referralOfSubmission(w.database, id); return referral && [referral.referrerAccountId, referral.emailMatches]; };
+  assert.deepEqual([await found("r1"), await found("r2"), await found("r3"), await found("r4")], [["a", true], null, ["b", true], ["a", false]]);
 }));
 
 test("a value of the wrong type in one submission does not stop the others, and the notice fails where the team sees it", within(async w => {
@@ -305,8 +332,9 @@ async function anonymise(w: World, id: string, at = NOW) {
 }
 const phones = async ({ database }: World) => new Map((await database.prepare("SELECT ghl_contact_id, phone FROM referral_applications").all<{ ghl_contact_id: string; phone: string | null }>()).results.map(row => [row.ghl_contact_id, row.phone]));
 
-test("finding 7: the export holds the application of the lead the closer picked, and not another applicant's with the same email", within(async w => {
+test("finding 7: the export holds the application of the lead the closer picked, and not another player's with the same email", within(async w => {
   await family(w);
+  await w.database.batch([registration(w.database, "reg-other", "a", { contactId: "other", email: "corrected@example.test", at: iso(NOW + HOUR) })]);
   assert.deepEqual(await exportedPhones(w, "f"), ["639170000011"]);
   await anonymise(w, "f");
   assert.deepEqual(await phones(w), new Map([["lead-f", null], ["other", "639170000022"]]));
@@ -315,10 +343,10 @@ test("finding 7: the export holds the application of the lead the closer picked,
 test("finding 8: anonymising one sibling leaves the application of the contact that is the other sibling's, also when it was picked as the lead", within(async w => {
   await family(w); await player(w, "sib", { email: "typo@example.test" });
   await w.database.prepare("UPDATE player_account_contacts SET contact_id = 'lead-f' WHERE account_id = 'sib'").run();
-  assert.deepEqual(await exportedPhones(w, "f"), []);
+  assert.deepEqual(await exportedPhones(w, "f"), ["639170000022"]);
   assert.deepEqual(await exportedPhones(w, "sib"), ["639170000011"]);
   await anonymise(w, "f");
-  assert.deepEqual(await phones(w), new Map([["lead-f", "639170000011"], ["other", "639170000022"]]));
+  assert.deepEqual(await phones(w), new Map([["lead-f", "639170000011"], ["other", null]]));
 }));
 
 test("siblings on one GHL contact: each application belongs to the player whose email it has; an application with no email goes with the contact", within(async w => {
@@ -330,11 +358,32 @@ test("siblings on one GHL contact: each application belongs to the player whose 
   assert.deepEqual(await identity(w, "c-sib1"), [{ email: null, phone: null }, { email: "sib2@example.test", phone: "639170000022" }]);
 }));
 
+test("third review 6: an application with the player's own email is theirs on whatever contact it is, also one that belongs to a sibling", within(async w => {
+  await player(w, "a", { code: A }); await staff(w.database); await player(w, "owner"); await player(w, "sib2");
+  w.submit("c-owner", A, NOW, { email: "sib2@example.test", phone: "+639170000022" }); await w.deliver("c-owner", NOW + HOUR);
+  await w.database.batch([registration(w.database, "reg-sib2", "sib2", { contactId: "c-owner", email: "sib2@example.test", at: iso(NOW + HOUR) })]);
+  assert.deepEqual([await exportedPhones(w, "sib2"), await exportedPhones(w, "owner")], [["639170000022"], []]);
+  await anonymise(w, "sib2");
+  assert.deepEqual(await identity(w, "c-owner"), [{ email: null, phone: null }]);
+}));
+
+test("third review 7: an application sent before the anonymisation arrives after it without email or phone, also on a contact shared with, or since registered by, another player", within(async w => {
+  await player(w, "a", { code: A }); await staff(w.database); await player(w, "owner"); await player(w, "gone"); await player(w, "gone2");
+  await w.database.batch([registration(w.database, "reg-gone", "gone", { contactId: "c-owner", email: "gone@example.test" })]);
+  w.submit("c-owner", A, NOW, { email: "gone@example.test", phone: "+639170000022" }); w.submit("c-gone2", A, NOW, { email: "gone2@example.test", phone: "+639170000033" });
+  await anonymise(w, "gone", NOW + HOUR); await anonymise(w, "gone2", NOW + HOUR);
+  await w.database.batch([registration(w.database, "reg-new", "owner", { contactId: "c-gone2", email: "owner@example.test", at: iso(NOW + 2 * HOUR) })]);
+  w.submit("c-owner", A, NOW + 2 * HOUR, { email: "owner2@example.test", phone: "+639170000044" });
+  await w.deliver("c-owner", NOW + 3 * HOUR); await w.deliver("c-gone2", NOW + 3 * HOUR);
+  assert.deepEqual(await identity(w, "c-owner"), [{ email: null, phone: null }, { email: "owner2@example.test", phone: "639170000044" }], "a later application on the shared contact is somebody's new one");
+  assert.deepEqual(await identity(w, "c-gone2"), [{ email: null, phone: null }]);
+}));
+
 test("an application of an anonymised player that arrives later is stored without email or phone; a sibling's kept contact is not", within(async w => {
   await family(w); await player(w, "sib", { email: "sib@example.test" });
   await w.database.batch([registration(w.database, "old", "f", { contactId: "c-sib", email: "corrected@example.test", at: "2026-02-01T00:00:00.000Z" }), contactRow(w.database, "own-f", { email: "corrected@example.test" }),
     w.database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = 'own-f' WHERE id = 'reg-f'")]);
-  w.submit("own-f", A, NOW + 5 * MINUTE, { email: "corrected@example.test", phone: "+639170000033" }); w.submit("c-sib", A, NOW + 5 * MINUTE, { email: "sib@example.test", phone: "+639170000044" });
+  w.submit("own-f", A, NOW + 5 * MINUTE, { email: "corrected@example.test", phone: "+639170000033" }); w.submit("c-sib", A, NOW + 100 * MINUTE, { email: "sib@example.test", phone: "+639170000044" });
   await anonymise(w, "f", NOW + 90 * MINUTE); await w.deliver("own-f", NOW + 2 * HOUR); await w.deliver("c-sib", NOW + 2 * HOUR);
   assert.deepEqual(await identity(w, "own-f"), [{ email: null, phone: null }]);
   assert.deepEqual(await identity(w, "c-sib"), [{ email: "sib@example.test", phone: "639170000044" }]);
@@ -343,8 +392,8 @@ test("an application of an anonymised player that arrives later is stored withou
 test("finding 9: the documented statements list everybody on the contact, copy and erase one applicant, and reach the database as they are in the file", within(async w => {
   await player(w, "a", { code: A }); await player(w, "b", { code: B });
   const gone = "o'x$HOME`id`@example.test";
-  w.submit("f", A, NOW, { email: gone, phone: "+639170000033" }); w.submit("f", B, NOW + 1, { email: "sibling@example.test", phone: "+639170000033" }); w.submit("g", A, NOW + 1, { phone: "+639170000044" });
-  await w.deliver("f"); await w.deliver("g");
+  w.submit("f", A, NOW, { email: gone, phone: "+639170000033" }); w.submit("f", B, NOW + 1, { email: "sibling@example.test", phone: "+639170000033" }); w.submit("g", A, NOW + 1, { phone: "+639170000044" }); w.submit("h", A, NOW + 2, { phone: "0917 000 0033" });
+  await w.deliver("f"); await w.deliver("g"); await w.deliver("h");
   const document = readFileSync(new URL("../../../docs/1-operations-and-portal-specs/data-retention.md", import.meta.url), "utf8");
   const blocks = [...document.matchAll(/```sql\n([\s\S]*?)```/g)].map(match => match[1].trim()), command = /`(pnpm exec wrangler d1 execute portal-db-production --remote --command .*)`/.exec(document)![1];
   assert.equal(blocks.length, 3);
@@ -356,12 +405,12 @@ test("finding 9: the documented statements list everybody on the contact, copy a
     return (await w.database.prepare(sent.trim().replace(/;$/, "")).all<{ id: string; email: string | null }>()).results;
   };
   const listed = await run(blocks[0]);
-  assert.deepEqual(new Set(listed.map(row => row.email)), new Set([gone.toLowerCase(), "sibling@example.test"]), "the sibling on the same contact shows, so nobody deletes that contact");
+  assert.deepEqual(new Set(listed.map(row => row.email)), new Set([gone.toLowerCase(), "sibling@example.test", "h@example.test"]), "the sibling on the same contact shows, so nobody deletes that contact; so does the phone typed without its country");
   const id = listed.find(row => row.email === gone.toLowerCase())!.id;
   assert.deepEqual(await run(blocks[1], id), [{ email: gone.toLowerCase(), phone: "639170000033", ghl_contact_id: "f", applied_at: iso(NOW) }], "the copy names no referrer");
   await run(blocks[2], id); await w.deliver("f");
   const rows = (await w.database.prepare("SELECT email, phone, ghl_contact_id FROM referral_applications ORDER BY applied_at, rowid").all()).results;
-  assert.deepEqual(rows, [{ email: null, phone: null, ghl_contact_id: `erased-${id}` }, { email: "sibling@example.test", phone: "639170000033", ghl_contact_id: "f" }, { email: "g@example.test", phone: "639170000044", ghl_contact_id: "g" }], "a notice sent again does not bring the person back");
+  assert.deepEqual(rows, [{ email: null, phone: null, ghl_contact_id: `erased-${id}` }, { email: "sibling@example.test", phone: "639170000033", ghl_contact_id: "f" }, { email: "g@example.test", phone: "639170000044", ghl_contact_id: "g" }, { email: "h@example.test", phone: "9170000033", ghl_contact_id: "h" }], "a notice sent again does not bring the person back");
 }));
 
 test("finding 10: a body over the limit is not read to its end; the 6th notice in 10 seconds asks GHL nothing; GHL's own limit is passed on", within(async w => {

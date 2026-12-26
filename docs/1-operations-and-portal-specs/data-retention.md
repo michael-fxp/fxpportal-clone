@@ -41,7 +41,7 @@ A friend who applied through a referral link and never got an account can also a
 
 1. An admin checks that the request comes from the person: a reply to the email address, or a call to the phone, of the application.
 2. The developer finds the applications with the first statement below.
-3. For an erasure, an admin looks at every row of the same `ghl_contact_id`. Families can share one GHL contact. The admin deletes the contact in GHL only when **every** row on it is the requester's. If one row is another person's, the admin keeps the contact and removes only the requester's own details from it.
+3. For an erasure, an admin looks at every row of the same `ghl_contact_id`. Families can share one GHL contact. The admin also opens the contact in GHL and looks at its form submissions, because an application without a referral code is not in the portal. The admin deletes the contact in GHL only when **every** row and **every** submission on it is the requester's. If one is another person's, the admin keeps the contact and removes only the requester's own details from it.
 4. The developer runs the copy or the erase statement for each `id` of the requester.
 
 How to run a statement, from `apps/portal`: save it in a new file `applicant.sql`, then run the line below. The file keeps the shell from changing characters such as `$` in an email. Delete the file at the end.
@@ -50,10 +50,11 @@ How to run a statement, from `apps/portal`: save it in a new file `applicant.sql
 
 Do not use `--file`: with `--remote` it prints no rows. In the file, replace `<EMAIL>` with the email, and `<PHONE>` with the digits of the phone, country code first (`+44 (0)7700 900123` is `447700900123`). If the person gave only one of them, put `none` for the other. Double each `'` in an email.
 
-Find (read only). It lists the rows with this email or phone, and every other row on the same GHL contacts. A friend who typed the phone without its country can be stored without it, so search for that form too.
+Find (read only). It lists the rows with this email or phone, and every other row on the same GHL contacts. It also finds a phone that was typed without its country: two numbers match when one ends with the other and the shorter has at least 8 digits. So check that a row found only by its phone is this person's.
 
 ```sql
-SELECT id, ghl_contact_id, email, phone, applied_at FROM referral_applications WHERE ghl_contact_id IN (SELECT ghl_contact_id FROM referral_applications WHERE email = lower(trim('<EMAIL>')) OR phone = '<PHONE>') ORDER BY ghl_contact_id, applied_at;
+SELECT id, ghl_contact_id, email, phone, applied_at FROM referral_applications WHERE ghl_contact_id IN (SELECT ghl_contact_id FROM referral_applications WHERE email = lower(trim('<EMAIL>')) OR phone = '<PHONE>'
+  OR (min(length(phone), length('<PHONE>')) >= 8 AND (substr(phone, -length('<PHONE>')) = '<PHONE>' OR substr('<PHONE>', -length(phone)) = phone))) ORDER BY ghl_contact_id, applied_at;
 ```
 
 Copy (read only), once for each `id`. Send the person the result. It does not name the player who referred them, and the answer must not either.
@@ -62,7 +63,7 @@ Copy (read only), once for each `id`. Send the person the result. It does not na
 SELECT email, phone, ghl_contact_id, applied_at FROM referral_applications WHERE id = '<ID>';
 ```
 
-Erase, once for each `id`. The submission ID, the code, the referrer and the time stay, so the rewards still work and a notice that is sent again cannot record the person again. Then run the first statement again: it must list no row of this person. Rows of other people, such as a brother or sister with the same phone, stay.
+Erase, once for each `id`. The submission ID, the code, the referrer and the time stay, so the rewards still work and a notice that is sent again cannot record the person again. Then run the first statement again: it must list no row of this person. Rows of other people, such as a brother or sister with the same phone, stay. If the GHL contact was kept, run the first statement again after 30 days, because a late notice can still record an application of this person until then. Erase what it finds.
 
 ```sql
 UPDATE referral_applications SET email = NULL, phone = NULL, ghl_contact_id = 'erased-' || id WHERE id = '<ID>';

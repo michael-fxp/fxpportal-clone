@@ -1,6 +1,6 @@
 import { Data, Effect } from "effect";
 import { z } from "zod";
-import { REFERRAL_FIELD_KEY, referralCode, referralFormId, referralPhone } from "@/lib/referral";
+import { REFERRAL_FIELD_KEY, referralCode, referralFormId } from "@/lib/referral";
 import { customValue } from "@/lib/players";
 import type { GhlContact } from "@/lib/players";
 import { UnauthorizedError, UpstreamError, ValidationError, parseWithZod, runEffectRoute } from "./effect-http";
@@ -22,8 +22,8 @@ import type { ReferredApplication } from "./referrals";
 export const REFERRAL_SECRET_HEADER = "x-fxp-referral-secret";
 /** GHL allows 100 requests in 10 seconds for everything the portal does. A notice needs 3 (contact, fields, one page of submissions), 12 at the page cap. */
 const NOTICES = 5, WINDOW_SECONDS = 10;
-/** How long after the submission a notice can be sent again, and the shortest typed number that can be matched to the contact's. */
-const RESEND_DAYS = 30, MIN_NATIONAL = 6, MAX_BODY = 16 * 1024, DAY_MS = 86_400_000;
+/** How long after the submission a notice can be sent again. */
+const RESEND_DAYS = 30, MAX_BODY = 16 * 1024, DAY_MS = 86_400_000;
 const noticeSchema = z.object({ contact_id: z.string().trim().regex(CONTACT_ID) });
 
 type Deps = { secret: string | undefined; form: string; config: () => Promise<GhlConfig>; database: () => Promise<D1Database>; now?: () => number };
@@ -35,15 +35,10 @@ const unavailable = (status: 502 | 503, message: string) => new UpstreamError({ 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const text = (value: unknown) => typeof value === "string" && value.trim() ? value : null;
 
-/** The submitted phone. One typed without its country takes it from the contact, where GHL completes it, but only when the contact still has that same number. */
-function submittedPhone(typed: string | null, contact: LeadContact): string | null {
-  const national = referralPhone(typed), known = referralPhone(text(contact.phone));
-  return national && known && national.length >= MIN_NATIONAL && !/^\s*(\+|00)/.test(typed!) && known.endsWith(national) ? known : national;
-}
 /** The submission as an application, or null when it cannot be one: no ID or time, or neither an email nor a phone. */
-function applicationOf({ id, createdAt, email, others }: FormSubmission, code: string, contact: LeadContact): ReferredApplication | null {
-  const submitted = Date.parse(createdAt ?? ""), who = { email: text(others?.email) ?? text(email), phone: submittedPhone(text(others?.phone), contact) };
-  return text(id) && !Number.isNaN(submitted) && (who.email || who.phone) ? { id: id!, contactId: contact.id, code, ...who, submittedAt: new Date(submitted).toISOString(), addedAt: contact.dateAdded ?? "" } : null;
+function applicationOf({ id, createdAt, email, others }: FormSubmission, code: string, contact: LeadContact, direct: readonly number[]): ReferredApplication | null {
+  const submitted = Date.parse(createdAt ?? ""), who = { email: text(others?.email) ?? text(email), phone: text(others?.phone) };
+  return text(id) && !Number.isNaN(submitted) && (who.email || who.phone) ? { id: id!, contactId: contact.id, code, ...who, submittedAt: new Date(submitted).toISOString(), addedAt: contact.dateAdded ?? "", appliedBefore: direct.some(at => at < submitted) } : null;
 }
 
 export function referralApplicationWebhook(request: Request, deps: Deps): Promise<Response> {
@@ -74,7 +69,8 @@ export function referralApplicationWebhook(request: Request, deps: Deps): Promis
     const submissions = yield* read(() => getContactSubmissions(config, { contactId, formId, from: day(since), to: day(now + DAY_MS) }));
     const coded = submissions.map(submission => ({ submission, code: referralCode(submission.others?.[field.id])! })).filter(({ submission, code }) => code && !(Date.parse(submission.createdAt ?? "") < since));
     if (coded.length && Number.isNaN(Date.parse(contact.dateAdded ?? ""))) return yield* Effect.fail(unavailable(503, "GHL gave no creation date for this contact. Send it again."));
-    const applications = coded.map(({ submission, code }) => applicationOf(submission, code, contact)), readable = applications.filter(application => application !== null);
+    const direct = submissions.filter(submission => !referralCode(submission.others?.[field.id])).map(submission => Date.parse(submission.createdAt ?? ""));
+    const applications = coded.map(({ submission, code }) => applicationOf(submission, code, contact, direct)), readable = applications.filter(application => application !== null);
     for (const application of readable.sort((a, b) => a.submittedAt.localeCompare(b.submittedAt))) yield* Effect.promise(() => recordReferredApplication(database, application));
 
     if (readable.length < coded.length) return yield* Effect.fail(unavailable(503, "A form submission of this contact with a referral code has no readable ID, time, email or phone."));

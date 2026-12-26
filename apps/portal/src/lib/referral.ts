@@ -54,8 +54,10 @@ export type ReferralRejection = "unknown_code" | "own_link" | "earlier_link" | "
 
 /** An email or phone as the referral tables compare it, or null when there is none. */
 export const referralEmail = (value: string | null | undefined) => value?.trim().toLowerCase() || null;
-/** The digits with the country code first: "+44 (0)7700 900123" and "0044 7700 900123" are both 447700900123. The one rule for a phone; no SQL copies it. */
+/** The digits with the country code first: "+44 (0)7700 900123" and "0044 7700 900123" are both 447700900123. */
 export const referralPhone = (value: string | null | undefined) => value?.replace(/\(\s*0\s*\)/g, "").replace(/\D/g, "").replace(/^0+/, "") || null;
+/** Two of those are one phone when they are equal, or when one ends with the other and the shorter has 8 digits or more: a number typed without its country. */
+export const samePhone = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 8 && (a.endsWith(b) || b.endsWith(a)));
 
 /** True only when a date of birth proves the player is 18 or over and none says otherwise. An unknown age is not an adult: the link then shows to the guardian only. */
 export function provenAdult(datesOfBirth: readonly (string | null | undefined)[], today: string): boolean {

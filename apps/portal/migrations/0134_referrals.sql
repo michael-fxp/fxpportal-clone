@@ -7,7 +7,7 @@ CREATE TABLE referral_codes (
 );
 -- One row per form submission with a code (id: GHL's submission ID), also of friends who never join. Written once; who is credited never changes. rejected_reason NULL: attributed.
 -- applied_at is when the friend submitted the form (GHL's time), not when the portal heard of it.
--- referrer_account_id is NULL only for a code no player has. email is lower case and phone is digits only, country code first; both NULL once the friend is anonymised.
+-- referrer_account_id is NULL only for a code no player has. email is lower case and phone is digits only, with the country code first when the friend typed it; both NULL once the friend is anonymised.
 CREATE TABLE referral_applications (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL,
@@ -26,4 +26,3 @@ CREATE UNIQUE INDEX idx_referral_attributed_phone ON referral_applications(phone
 CREATE INDEX idx_referral_referrer ON referral_applications(referrer_account_id, applied_at);
 CREATE INDEX idx_referral_contact ON referral_applications(ghl_contact_id);
 CREATE INDEX idx_referral_email ON referral_applications(email);
-CREATE INDEX idx_referral_phone ON referral_applications(phone);

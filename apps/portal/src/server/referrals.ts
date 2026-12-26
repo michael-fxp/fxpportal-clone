@@ -1,4 +1,4 @@
-import { newReferralCode, provenAdult, referralEmail, referralPhone, referralUrl } from "@/lib/referral";
+import { newReferralCode, provenAdult, referralEmail, referralPhone, referralUrl, samePhone } from "@/lib/referral";
 import type { ReferralRejection } from "@/lib/referral";
 import { whatsappNumber } from "@/lib/onboarding";
 import { actsAsGuardian } from "@/lib/portal-context";
@@ -77,8 +77,10 @@ export async function referralLink(deps: { database: D1Database; baseUrl: string
 /** A contact GHL added longer than this before the submission was a lead before it applied. The form itself adds a new friend's contact, at most minutes before it is sent. */
 export const LEAD_GRACE_MS = 5 * 60_000;
 
-/** One form submission with a code. `id`: GHL's submission ID. `submittedAt`: when GHL received the form (ISO). `addedAt`: GHL's `dateAdded` of the contact. */
-export type ReferredApplication = { id: string; contactId: string; code: string; email: string | null; phone: string | null; submittedAt: string; addedAt: string };
+/**
+ * One form submission with a code. `id`: GHL's submission ID. `submittedAt`: when GHL received the form (ISO). `addedAt`: GHL's `dateAdded` of the contact.
+ * `appliedBefore`: the contact sent the form without a code before this one. */
+export type ReferredApplication = { id: string; contactId: string; code: string; email: string | null; phone: string | null; submittedAt: string; addedAt: string; appliedBefore: boolean };
 
 export const applicationRecorded = async (database: D1Database, contactId: string, code: string) =>
   !!await database.prepare("SELECT 1 FROM referral_applications WHERE ghl_contact_id = ? AND code = ? LIMIT 1").bind(contactId, code).first();
@@ -88,17 +90,20 @@ export const applicationRecorded = async (database: D1Database, contactId: strin
  * changes nothing. Never logs or returns who referred whom.
  * The first link wins, and credit never moves: `earlier_link` when a row of the same friend (contact, email or phone, with a code a player has) was submitted before this one or
  * already has the credit. The check is inside the insert, so two notices at the same moment cannot both pass it.
- * A player who was anonymised before their submission arrived is recognised by the GHL contact (their own, or the lead the closer picked), because nothing else of them is left to
- * compare. Their email and phone are not stored.
+ * A player who was anonymised before their submission arrived is recognised by the GHL contact, because nothing else of them is left to compare: their own contact or picked lead, or,
+ * for a submission from before the anonymisation, any contact they had, shared or not. Its email and phone are not stored.
  */
 export async function recordReferredApplication(database: D1Database, application: ReferredApplication): Promise<void> {
   const { id, contactId, code, submittedAt } = application, email = referralEmail(application.email), phone = referralPhone(application.phone);
   const referrerId = await database.prepare("SELECT account_id FROM referral_codes WHERE code = ?").bind(code).first<string>("account_id");
   const reason = referrerId === null ? "unknown_code" : await rejection(database, { ...application, referrerId, email, phone });
-  await database.prepare(`WITH gone(yes) AS (SELECT ${contactAnonymisedSql("?4", "coalesce(?5, '')")} OR EXISTS (SELECT 1 FROM deletion_requests x WHERE x.status = 'anonymised' AND ?4 IN (${ownLeadsSql("x.account_id")})))
+  await database.prepare(`WITH gone(yes) AS (SELECT ${contactAnonymisedSql("?4", "coalesce(?5, '')")} OR EXISTS (SELECT 1 FROM deletion_requests x WHERE x.status = 'anonymised' AND (?4 IN (${ownLeadsSql("x.account_id")})
+        OR (?7 < x.handled_at AND (?4 IN (SELECT l.contact_id FROM player_account_contacts l WHERE l.account_id = x.account_id)
+          OR EXISTS (SELECT 1 FROM onboarding_submissions o LEFT JOIN payment_plans op ON op.submission_id = o.id WHERE o.player_account_id = x.account_id AND ?4 IN (o.ghl_contact_id, op.lead_contact_id)))))))
     INSERT INTO referral_applications(id, code, referrer_account_id, ghl_contact_id, email, phone, applied_at, rejected_reason)
     SELECT ?1, ?2, ?3, ?4, iif(gone.yes, NULL, ?5), iif(gone.yes, NULL, ?6), ?7, CASE WHEN ?8 IN ('unknown_code', 'own_link') THEN ?8
-      WHEN EXISTS (SELECT 1 FROM referral_applications r WHERE r.rejected_reason IS NOT 'unknown_code' AND (r.ghl_contact_id = ?4 OR r.email = ?5 OR r.phone = ?6)
+      WHEN EXISTS (SELECT 1 FROM referral_applications r WHERE r.rejected_reason IS NOT 'unknown_code' AND (r.ghl_contact_id = ?4 OR r.email = ?5 OR r.phone = ?6
+          OR (min(length(r.phone), length(?6)) >= 8 AND (substr(r.phone, -length(?6)) = ?6 OR substr(?6, -length(r.phone)) = r.phone)))
         AND (r.applied_at <= ?7 OR r.rejected_reason IS NULL)) THEN 'earlier_link' ELSE ?8 END
     FROM gone WHERE true ON CONFLICT (id) DO NOTHING`).bind(id, code, referrerId, contactId, email, phone, submittedAt, reason).run();
 }
@@ -116,23 +121,27 @@ async function rejection(database: D1Database, friend: ReferredApplication & { r
       FROM onboarding_submissions s`).bind(friend.referrerId, friend.submittedAt).all<Known>();
   // A registration has the country apart, and its national part may have the trunk 0, which `referralPhone` drops.
   const phoneOf = ({ phone, country }: Known) => referralPhone(country ? whatsappNumber({ phoneCountry: country, whatsappNational: referralPhone(phone) ?? "" }) : phone);
-  const known = results.filter(row => row.contact === friend.contactId || (friend.email && referralEmail(row.email) === friend.email) || (friend.phone && phoneOf(row) === friend.phone));
+  const known = results.filter(row => row.contact === friend.contactId || (friend.email && referralEmail(row.email) === friend.email) || (friend.phone && samePhone(phoneOf(row) ?? "", friend.phone)));
   if (known.some(row => row.own)) return "own_link";
   if (known.some(row => row.player)) return "existing_player";
-  if (Date.parse(friend.addedAt) < Date.parse(friend.submittedAt) - LEAD_GRACE_MS) return "existing_lead";
+  if (friend.appliedBefore || Date.parse(friend.addedAt) < Date.parse(friend.submittedAt) - LEAD_GRACE_MS) return "existing_lead";
   return await readReferrer(database, friend.referrerId, friend.submittedAt, true) ? null : "referrer_not_eligible";
 }
 
-export type PlayerReferral = { id: string; referrerAccountId: string; appliedAt: string };
+/** `emailMatches` false: found by the GHL contact alone, which siblings can share (or the player was anonymised), so an admin confirms a reward first (#796). */
+export type PlayerReferral = { id: string; referrerAccountId: string; appliedAt: string; emailMatches: boolean };
 /**
- * The attributed referral behind a registration, and so behind its plan and payments (`payment_plans` and `plan_payments` are keyed by the submission): by the GHL contact the friend
- * applied as (linked to the registration, or the lead the closer picked), else by the email. Read, not copied, so it holds from the first save to the last payment.
+ * The attributed referral behind a registration, and so behind its plan and payments (`payment_plans` and `plan_payments` are keyed by the submission): by the registration's email,
+ * else by the GHL contact the friend applied as (linked to the registration, or the lead the closer picked). Not by a contact that has an application with the registration's email
+ * that was not attributed: that is this friend's own. Read, not copied, so it holds from the first save to the last payment.
  */
 export async function referralOfSubmission(database: D1Database, submissionId: string): Promise<PlayerReferral | null> {
-  return database.prepare(`SELECT r.id, r.referrer_account_id AS referrerAccountId, r.applied_at AS appliedAt
+  const found = await database.prepare(`SELECT r.id, r.referrer_account_id AS referrerAccountId, r.applied_at AS appliedAt, r.email IS lower(trim(s.player_email)) AS emailMatches
     FROM onboarding_submissions s LEFT JOIN payment_plans p ON p.submission_id = s.id
-    JOIN referral_applications r ON r.rejected_reason IS NULL AND (r.ghl_contact_id IN (s.ghl_contact_id, p.lead_contact_id) OR r.email = lower(trim(s.player_email)))
-    WHERE s.id = ? ORDER BY r.ghl_contact_id IN (s.ghl_contact_id, p.lead_contact_id) DESC, r.applied_at LIMIT 1`).bind(submissionId).first<PlayerReferral>();
+    JOIN referral_applications r ON r.rejected_reason IS NULL AND (r.email = lower(trim(s.player_email)) OR (r.ghl_contact_id IN (s.ghl_contact_id, p.lead_contact_id)
+      AND NOT EXISTS (SELECT 1 FROM referral_applications o WHERE o.ghl_contact_id = r.ghl_contact_id AND o.email = lower(trim(s.player_email)) AND o.rejected_reason IS NOT NULL)))
+    WHERE s.id = ? ORDER BY emailMatches DESC, r.applied_at LIMIT 1`).bind(submissionId).first<Omit<PlayerReferral, "emailMatches"> & { emailMatches: number }>();
+  return found && { ...found, emailMatches: found.emailMatches === 1 };
 }
 
 export type AdminReferral = { referrer: string; referrerContactId: string | null; appliedAt: string };
@@ -157,14 +166,14 @@ export const ownLeadsSql = (account: string) => `SELECT p.lead_contact_id AS con
     AND NOT EXISTS (SELECT 1 FROM player_contacts c JOIN account a ON a.role = 'player' AND a.id <> me.id AND lower(trim(a.email)) = lower(trim(c.email)) WHERE c.contact_id = p.lead_contact_id)`;
 
 /**
- * The applications (`r`) of the player `?1`: on a contact of their own (`?2`, `ownership` in privacy.ts) or a lead picked for them, and submitted with their email or with none.
- * Siblings can share a contact, so another email there is another person's. The exception is a picked lead whose applications all have one email that no other player has: the
- * friend mistyped it and the closer corrected it.
+ * The applications (`r`) of the player `?1`: with their login or a registration email that no other player has, on any contact; with no email, on a contact of their own (`?2`,
+ * `ownership` in privacy.ts); or on a picked lead whose applications all have one email that no other player has: the friend mistyped it and the closer corrected it.
  */
-const PLAYERS_ROWS = `(r.ghl_contact_id IN (SELECT value FROM json_each(?2)) OR r.ghl_contact_id IN (${ownLeadsSql("?1")}))
-  AND (r.email IS NULL OR r.email IN (SELECT lower(trim(email)) FROM account WHERE id = ?1 UNION SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE player_account_id = ?1)
-    OR (r.ghl_contact_id IN (${ownLeadsSql("?1")}) AND r.email NOT IN (SELECT lower(trim(email)) FROM account WHERE id <> ?1 UNION SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE player_account_id IS NOT ?1)
-      AND NOT EXISTS (SELECT 1 FROM referral_applications o WHERE o.ghl_contact_id = r.ghl_contact_id AND o.email <> r.email)))`;
+const PLAYERS_ROWS = `(r.email IS NULL AND r.ghl_contact_id IN (SELECT value FROM json_each(?2)))
+  OR (r.email NOT IN (SELECT lower(trim(email)) FROM account WHERE id <> ?1 UNION SELECT lower(trim(o.player_email)) FROM onboarding_submissions o JOIN account me ON me.id = ?1
+      WHERE o.player_account_id <> ?1 OR (o.player_account_id IS NULL AND lower(trim(o.player_email)) <> lower(trim(me.email))))
+    AND (r.email IN (SELECT lower(trim(email)) FROM account WHERE id = ?1 UNION SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE player_account_id = ?1)
+      OR (r.ghl_contact_id IN (${ownLeadsSql("?1")}) AND NOT EXISTS (SELECT 1 FROM referral_applications o WHERE o.ghl_contact_id = r.ghl_contact_id AND o.email <> r.email))))`;
 /** The player's applications, without who referred them: the privacy export. */
 export const exportReferrals = async (database: D1Database, accountId: string, contactIds: readonly string[]) =>
   (await database.prepare(`SELECT r.email, r.phone, r.applied_at AS appliedAt FROM referral_applications r WHERE ${PLAYERS_ROWS} ORDER BY r.applied_at`)
