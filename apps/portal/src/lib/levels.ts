@@ -19,13 +19,17 @@ export const levelOptions = (stored?: string | null): LevelOption[] =>
 /** Issue #764: the Level filter's "No level" choice (no admin level and no plan level). */
 export const NO_LEVEL = "none";
 export type LevelFilter = LevelTier | typeof NO_LEVEL | "";
-/** Issue #815: the names before the rename, which GHL and an old link can still hold. "Semi pro" needs no entry: case is ignored. */
-const RENAMED_TIERS: Readonly<Record<string, LevelTier>> = { "low semi pro": "Entry Semi Pro", "low pro": "Entry Pro", "mid pro": "Mid-Level Pro" };
+/** Issue #815: the names before the rename, which GHL, an old link, a form left open or a row the old Worker wrote during the deploy can still hold. A Map, so a text such as "constructor" finds nothing. */
+const RENAMED_TIERS: ReadonlyMap<string, LevelTier> = new Map([["Low semi pro", "Entry Semi Pro"], ["Semi pro", "Semi Pro"], ["Low pro", "Entry Pro"], ["Mid pro", "Mid-Level Pro"]]);
+const TIER_BY_TEXT: ReadonlyMap<string, LevelTier> = new Map([...RENAMED_TIERS, ...STORED_TIERS.map(tier => [tier, tier] as const)].map(([name, tier]) => [name.toLowerCase(), tier]));
 /** The tier a free-text level names (case and spaces ignored, an old name read as its new one), or null: an older plan's free text that is not a tier matches no opportunity (issue #179). */
 export function levelTier(value: string | null | undefined): LevelTier | null {
-  const text = (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-  return STORED_TIERS.find(tier => tier.toLowerCase() === text) ?? RENAMED_TIERS[text] ?? null;
+  return TIER_BY_TEXT.get((value ?? "").trim().replace(/\s+/g, " ").toLowerCase()) ?? null;
 }
+/** Issue #815: a stored or sent level by its name today. A text that is no tier stays as it is. */
+export const currentLevel = (value: string): string => levelTier(value) ?? value;
+/** Issue #815: every name a row with this level can hold, for a check in SQL: the name today and the one before the rename. */
+export const storedNames = (level: string): string[] => [level, ...[...RENAMED_TIERS].filter(([, tier]) => tier === level).map(([old]) => old)];
 
 /**
  * Issue #334: the live Application options of "What level are you currently playing?" (GHL `QLlLDsofbMdl5ZRlrfq0`), matched whole before the word rules. "Amateur or youth" is

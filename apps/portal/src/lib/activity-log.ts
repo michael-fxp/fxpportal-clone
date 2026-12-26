@@ -12,6 +12,7 @@ import { automaticStageTitle, isStage, isStageCause, stageName } from "./player-
 import { preferredLabel } from "./player-windows";
 import { CHECKIN_EVENT_TITLE } from "./checkins";
 import { FROM_PARTNERS_HREF } from "./partner-opportunities";
+import { currentLevel } from "./levels";
 import { VIDEO_STATUS_LABEL } from "./video";
 import { LAUNCH_MODE_LABELS, launchModeOf } from "./launch";
 import type { VideoStatus } from "./video";
@@ -80,7 +81,7 @@ const text = (value: unknown) => (typeof value === "string" ? value : typeof val
 function planTitle(row: ActivityRow): [string, StatusTone] {
   const { kind, detail } = row;
   if (kind === "task_completed") return [`Task completed${text(detail.task) ? `: ${kindLabel(text(detail.task)).toLowerCase()}` : ""}`, "success"];
-  if (kind === "market_added" || kind === "market_removed") return [`Market ${kind === "market_added" ? "added" : "removed"}${text(detail.country) ? `: ${text(detail.country)}` : ""}${text(detail.levelTier) ? `, ${text(detail.levelTier)}` : ""}`, "info"];
+  if (kind === "market_added" || kind === "market_removed") return [`Market ${kind === "market_added" ? "added" : "removed"}${text(detail.country) ? `: ${text(detail.country)}` : ""}${text(detail.levelTier) ? `, ${currentLevel(text(detail.levelTier))}` : ""}`, "info"];
   // Issue #264: an overdue instalment locks the player's opportunity requests.
   if (kind === "opportunity_requests_locked") return ["Opportunity requests locked: instalment overdue", "warning"];
   // Issue #276: the onboard-by lock and its reminders.

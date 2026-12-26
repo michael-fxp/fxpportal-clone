@@ -5,6 +5,7 @@ import type { LiveOpportunity, Opportunity, OpportunityInput, OpportunityKind, O
 import { resultSchema, resultSchemaFor } from "@/lib/results";
 import type { Result, ResultOutcome } from "@/lib/results";
 import type { LevelTier } from "@/lib/registration";
+import { currentLevel } from "@/lib/levels";
 import { windowSchema } from "@/lib/window-dates";
 import type { WindowName, WindowRow, WindowStatus } from "@/lib/window-dates";
 import { isOldRegion, isRegion, readOverride, regionMapping } from "@/lib/regions";
@@ -45,7 +46,7 @@ type OpportunityRecord = {
   /** Issue #482 (migration 0103). Not selected for the unpaid Home either. */ perks?: string | null; requirements?: string | null;
 };
 const toOpportunity = (row: OpportunityRecord): LiveOpportunity => ({
-  id: row.id, country: row.country, levelTier: row.level_tier, position: row.position, kind: row.kind as OpportunityKind, opportunityOn: row.opportunity_on,
+  id: row.id, country: row.country, levelTier: currentLevel(row.level_tier), position: row.position, kind: row.kind as OpportunityKind, opportunityOn: row.opportunity_on,
   passport: row.passport as PassportRequirement, archived: row.archived_at !== null,
   status: row.status === "open" ? "open" : "closed", division: row.division, positions: storedPositions(row.positions_json, row.position),
   ageMin: row.age_min, ageMax: row.age_max, timing: row.timing, salary: row.salary ?? null,
@@ -89,7 +90,7 @@ export async function previewRoles(database: D1Database, nowMs: number): Promise
   const { results } = await database.prepare(`SELECT country, level_tier, position, passport, positions_json FROM opportunities WHERE archived_at IS NULL AND status = 'open' AND created_at >= ?
     ORDER BY created_at DESC, id`).bind(new Date(nowMs - PREVIEW_MS).toISOString())
     .all<Pick<OpportunityRecord, "country" | "level_tier" | "position" | "passport" | "positions_json">>();
-  return results.map(row => ({ country: row.country, levelTier: row.level_tier, positions: storedPositions(row.positions_json, row.position), passport: row.passport as PassportRequirement }));
+  return results.map(row => ({ country: row.country, levelTier: currentLevel(row.level_tier), positions: storedPositions(row.positions_json, row.position), passport: row.passport as PassportRequirement }));
 }
 
 /** GET /api/opportunities (the list) and POST (a new row). */
@@ -161,9 +162,9 @@ type ResultRecord = {
 const routeColumns = (region: StoredRegion | null) => [isRegion(region) ? region : null, isOldRegion(region) ? region : null] as const;
 const routeRegion = (now: string | null, old: string | null): StoredRegion | null => (isRegion(now) ? now : isOldRegion(old) ? old : null);
 const toResult = (row: ResultRecord): Result => ({
-  id: row.id, label: row.label, country: row.country, levelTier: row.level_tier as LevelTier, outcome: row.outcome as ResultOutcome, month: row.result_month,
+  id: row.id, label: row.label, country: row.country, levelTier: currentLevel(row.level_tier) as LevelTier, outcome: row.outcome as ResultOutcome, month: row.result_month,
   permissionConfirmed: row.permission_confirmed === 1, permissionConfirmedAt: row.permission_confirmed_at, permissionConfirmedBy: row.permission_confirmed_by, archived: row.archived_at !== null,
-  videoUrl: row.video_url ?? null, routeFrom: routeRegion(row.target_from, row.route_from), routeTo: routeRegion(row.target_to, row.route_to), levelTag: (row.level_tag as LevelTier | null) ?? null,
+  videoUrl: row.video_url ?? null, routeFrom: routeRegion(row.target_from, row.route_from), routeTo: routeRegion(row.target_to, row.route_to), levelTag: row.level_tag ? currentLevel(row.level_tag) as LevelTier : null,
 });
 const RESULT_COLUMNS = "id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, video_url, route_from, route_to, level_tag, target_from, target_to";
 /** Every row, newest month first (the admin page). */

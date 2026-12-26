@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { levelField } from "./level-field";
-import { STORED_TIERS } from "./levels";
+import { anyLevelField, levelField } from "./level-field";
+import { currentLevel } from "./levels";
 import { COUNTRIES, countryName } from "./payment-plan";
 import { STAGES } from "./player-stage";
 import type { PlayerStage, StageNumber } from "./player-stage";
@@ -30,7 +30,7 @@ const id = z.string().trim().min(1).max(64);
 export const marketChangeSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("add_market"), country, levelTier: levelField(MARKET_LEVEL_ERROR) }),
   // Issue #815: `changeMarket` refuses College or academy here unless the market already holds it.
-  z.strictObject({ op: z.literal("edit_market"), id, country, levelTier: z.enum(STORED_TIERS, { message: MARKET_LEVEL_ERROR }) }),
+  z.strictObject({ op: z.literal("edit_market"), id, country, levelTier: anyLevelField(MARKET_LEVEL_ERROR) }),
   z.strictObject({ op: z.literal("remove_market"), id }),
   z.strictObject({
     op: z.literal("add_feedback"),
@@ -44,7 +44,7 @@ export const marketChangeSchema = z.discriminatedUnion("op", [
 export type MarketChange = z.infer<typeof marketChangeSchema>;
 
 export type MarketRow = { id: string; country: string; countryName: string; levelTier: string };
-export const marketRow = (row: { id: string; country: string; level_tier: string }): MarketRow => ({ id: row.id, country: row.country, countryName: countryName(row.country), levelTier: row.level_tier });
+export const marketRow = (row: { id: string; country: string; level_tier: string }): MarketRow => ({ id: row.id, country: row.country, countryName: countryName(row.country), levelTier: currentLevel(row.level_tier) });
 
 export type FeedbackRow = { id: string; body: string; kind: FeedbackKind; action: FeedbackAction | null; createdAt: string; actionDoneAt: string | null; resolvedAt: string | null };
 /** The feedback's open action: an action the player has not done, on a card not resolved. */

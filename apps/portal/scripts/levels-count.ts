@@ -1,6 +1,7 @@
 /**
  * Read-only (issue #815). The rows that still hold a level name from before the rename: "Low semi pro", "Semi pro" (small p), "Low pro" and "Mid pro", per table and column.
- * The owner reads these counts and says yes before migration `level_tiers` runs on staging or production. After it, every count is 0.
+ * The owner reads these counts and says yes before migration `level_tiers` runs on staging or production. After it, a count above 0 is a value the old Worker wrote before the
+ * new one was live (the portal reads it as its new tier), or a saved view too long to rename.
  *
  *   pnpm --filter @fxp/portal levels:count --env staging|production
  *   pnpm --filter @fxp/portal levels:count --local
@@ -21,6 +22,11 @@ type Place = { place: string; table: string; only?: string; where: (level: strin
 const column = (table: string, name: string, value = name): Place => ({
   place: `${table}.${name}`, table, where: level => `lower(trim(${value})) = '${level.toLowerCase()}'${level === "Semi pro" ? ` AND trim(${value}) <> 'Semi Pro'` : ""}`,
 });
+/** The fields of a stored document that hold a level, each alone: a letter's free text can be the same words. */
+const inFields = (table: string, name: string, paths: readonly string[], only: string): Place => {
+  const fields = paths.map(path => column(table, name, `CASE WHEN json_valid(${name}) THEN json_extract(${name}, '${path}') END`));
+  return { place: `${table}.${name}`, table, only, where: level => fields.map(field => `(${field.where(level)})`).join(" OR ") };
+};
 /** The level as a whole JSON text inside a stored document. */
 const inJson = (table: string, name: string, only: string): Place => ({ place: `${table}.${name}`, table, only, where: level => `instr(${name}, '"${level}"') > 0` });
 
@@ -30,7 +36,7 @@ export const PLACES: readonly Place[] = [
   column("player_contacts", "list_json.level", "CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.level') END"),
   { place: "player_views.query", table: "player_views", where: level => `instr('&' || query || '&', '&level=${level.replaceAll(" ", "+")}&') > 0` },
   inJson("plan_events", "detail_json", "kind IN ('market_added', 'market_updated', 'market_removed')"),
-  inJson("payment_plans", "letter_snapshot_json", `letter_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM scheduled_sends s WHERE s.key = 'activation:letter:' || payment_plans.submission_id
+  inFields("payment_plans", "letter_snapshot_json", ["$.personalised.playingLevel", "$.pathway.nowLevel", "$.pathway.window1.level", "$.pathway.window2.level"], `letter_sent_at IS NULL AND NOT EXISTS (SELECT 1 FROM scheduled_sends s WHERE s.key = 'activation:letter:' || payment_plans.submission_id
     AND s.completed_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM plan_versions v WHERE v.submission_id = payment_plans.submission_id)`),
 ];
 

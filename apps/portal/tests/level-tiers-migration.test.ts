@@ -42,7 +42,7 @@ const plan = (id: string, level: string | null, more: Row = {}) => [
 const pathway = (id: string, one: string, two: string) => insert("plan_pathway", {
   submission_id: id, commitment: "undecided", window1: "2027-01", window1_level: one, window1_why: "w", window2_months: 6, window2_level: two, window2_why: "w", letter_version: "full", created_at: at, updated_at: at,
 });
-const snapshot = (level: string) => JSON.stringify({ personalised: { playingLevel: level }, pathway: { nowLevel: level, window1: { level: "Low pro" }, window2: { level: "" } } });
+const snapshot = (level: string) => JSON.stringify({ personalised: { playingLevel: level, playingLevelDetail: "Low pro" }, pathway: { nowLevel: level, window1: { level: "Low pro" }, window2: { level: "" } } });
 
 const SEED = [
   insert("account", { id: "admin-a", name: "Ada", email: "ada@example.test", role: "admin", status: "active" }),
@@ -96,6 +96,10 @@ const SEED = [
 /** The rows the migration must leave behind, worked out from the rows before it. */
 function expected(before: Record<string, Row[]>): Record<string, Row[]> {
   const map = (table: string, change: (row: Row) => Row) => before[table]!.map(row => ({ ...row, ...change(row) }));
+  const letter = (text: unknown) => {
+    const { personalised, pathway: path } = JSON.parse(String(text)) as { personalised: Row; pathway: { nowLevel: string; window1: Row; window2: Row } };
+    return JSON.stringify({ personalised: { ...personalised, playingLevel: renamed(personalised.playingLevel) }, pathway: { nowLevel: renamed(path.nowLevel), window1: { level: renamed(path.window1.level) }, window2: path.window2 } });
+  };
   const json = (text: unknown) => (typeof text === "string" ? Object.entries(NAMES).reduce((out, [old, name]) => out.replaceAll(`"${old}"`, `"${name}"`), text) : text);
   return {
     ...before,
@@ -104,7 +108,7 @@ function expected(before: Record<string, Row[]>): Record<string, Row[]> {
     results: map("results", row => ({ level_tier: renamed(row.level_tier), level_tag: renamed(row.level_tag) })),
     player_markets: map("player_markets", row => ({ level_tier: renamed(row.level_tier) })),
     plan_pathway: map("plan_pathway", row => ({ window1_level: renamed(row.window1_level), window2_level: renamed(row.window2_level) })),
-    payment_plans: map("payment_plans", row => ({ playing_level: row.submission_id === "sub-case" ? "Semi Pro" : renamed(row.playing_level), ...(row.submission_id === "sub-unsent" ? { letter_snapshot_json: json(row.letter_snapshot_json) } : {}) })),
+    payment_plans: map("payment_plans", row => ({ playing_level: row.submission_id === "sub-case" ? "Semi Pro" : renamed(row.playing_level), ...(row.submission_id === "sub-unsent" ? { letter_snapshot_json: letter(row.letter_snapshot_json) } : {}) })),
     player_contacts: map("player_contacts", row => {
       if (row.contact_id === "c-none" || row.contact_id === "c-broken") return {};
       const list = JSON.parse(String(row.list_json)) as Row;
@@ -147,21 +151,48 @@ test("AC 2, 7: the migration renames every stored level and changes nothing else
   } finally { await proxy.dispose(); }
 });
 
-test("AC 2: after the migration the level checks take the stored tiers and refuse the old names, and the foreign keys still act", async () => {
+test("AC 2, review 3: after the migration the level checks take the stored tiers and the old names the old Worker still writes, no other text, and the foreign keys still act", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     for (const sql of SEED.slice(0, 5)) await database.prepare(sql).run();
     const role = (id: string, level: string) => database.prepare(insert("opportunities", { id, country: "SE", level_tier: level, position: "ST", kind: "trial", opportunity_on: "2026-12-01", passport: "any", created_at: at, updated_at: at })).run();
     for (const [index, level] of STORED_TIERS.entries()) await role(`o-${index}`, level);
-    for (const old of Object.keys(NAMES)) await assert.rejects(role("bad", old), /CHECK|constraint/i, old);
+    for (const [index, old] of Object.keys(NAMES).entries()) await role(`late-${index}`, old);
+    for (const other of ["low pro", "Pro", ""]) await assert.rejects(role("bad", other), /CHECK|constraint/i, other);
     for (const table of ["opportunities", "partner_opportunities", "results"]) {
       const sql = (await database.prepare("SELECT sql FROM sqlite_master WHERE name = ?").bind(table).first<string>("sql"))!;
-      assert.ok(sql.includes(`(${[...LEVEL_TIERS, "College or academy"].map(q).join(", ")})`), table);
+      assert.ok(sql.replace(/\s+/g, " ").includes(`(${[...LEVEL_TIERS, "College or academy", ...Object.keys(NAMES)].map(q).join(", ")})`), table);
     }
     const request = (id: string, opportunity: string) => database.prepare(insert("opportunity_requests", { id, opportunity_id: opportunity, account_id: "player-a", created_at: at, status_at: at })).run();
     await request("r-1", "o-1");
     await assert.rejects(request("r-2", "no-such-role"), /FOREIGN KEY|constraint/i);
     await assert.rejects(database.prepare("DELETE FROM opportunities WHERE id = 'o-1'").run(), /FOREIGN KEY|constraint/i, "a requested role cannot be deleted");
+  } finally { await proxy.dispose(); }
+});
+
+test("review 1: in an unsent letter the migration renames the tier fields only; the closer's own words stay as typed", async () => {
+  const { proxy, database } = await openPortalDb(BEFORE);
+  try {
+    for (const sql of plan("sub-own", "Low pro", { playing_level_detail: "Low pro", letter_snapshot_json: snapshot("Low pro") })) await database.prepare(sql).run();
+    await applyMigrationFile(database, MIGRATION);
+    const row = (await database.prepare("SELECT playing_level, playing_level_detail, letter_snapshot_json AS letter FROM payment_plans WHERE submission_id = 'sub-own'").first<{ playing_level: string; playing_level_detail: string; letter: string }>())!;
+    assert.deepEqual([row.playing_level, row.playing_level_detail], ["Entry Pro", "Low pro"]);
+    assert.deepEqual(JSON.parse(row.letter), { personalised: { playingLevel: "Entry Pro", playingLevelDetail: "Low pro" }, pathway: { nowLevel: "Entry Pro", window1: { level: "Entry Pro" }, window2: { level: "" } } });
+  } finally { await proxy.dispose(); }
+});
+
+test("review 2: a saved view is renamed whenever the new query fits 2000 characters; a longer one stays and is still counted", async () => {
+  const { proxy, database } = await openPortalDb(BEFORE);
+  try {
+    await database.prepare(SEED[0]!).run();
+    const view = (length: number, level: string) => `level=${level}&q=`.padEnd(length, "x");
+    const cases = [["near", view(1993, "Low+pro"), view(1993, "Low+pro").replace("Low+pro", "Entry+Pro")], ["full", view(1994, "Mid+pro"), view(1994, "Mid+pro").replace("Mid+pro", "Mid-Level+Pro")],
+      ["over", view(1995, "Mid+pro"), view(1995, "Mid+pro")], ["same", view(2000, "Semi+pro"), view(2000, "Semi+pro").replace("Semi+pro", "Semi+Pro")]] as const;
+    for (const [id, query] of cases) await database.prepare(insert("player_views", { id, account_id: "admin-a", name: id, query, created_at: at, updated_at: at })).run();
+    await applyMigrationFile(database, MIGRATION);
+    for (const [id, , query] of cases) assert.equal(await database.prepare("SELECT query FROM player_views WHERE id = ?").bind(id).first<string>("query"), query, id);
+    const counted = (await levelsCount(async sql => (await database.prepare(sql).all<Row>()).results, "after"))!;
+    assert.ok(counted.includes("| player_views.query | 4 | 0 | 0 | 0 | 1 | 1 |"));
   } finally { await proxy.dispose(); }
 });
 

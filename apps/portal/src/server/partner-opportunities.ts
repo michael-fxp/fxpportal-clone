@@ -1,6 +1,7 @@
 import { countryName } from "@/lib/payment-plan";
 import { KIND_LABEL, opportunitySchemaFor, storedPositions } from "@/lib/opportunities";
 import type { OpportunityKind, PassportRequirement } from "@/lib/opportunities";
+import { currentLevel } from "@/lib/levels";
 import { FROM_PARTNERS_HREF, PARTNER_SUBMISSIONS_PER_DAY, declineSchema, partnerOpportunitySchema } from "@/lib/partner-opportunities";
 import type { PartnerOpportunityStatus, PartnerSubmission, StaffPartnerSubmission } from "@/lib/partner-opportunities";
 import { gate, insertOpportunity } from "./journey-admin";
@@ -40,7 +41,7 @@ const statusOf = (value: string): PartnerOpportunityStatus => (value === "publis
 /** The partner's view, field by field (`PARTNER_SUBMISSION_FIELDS`). */
 const toSubmission = (row: Row): PartnerSubmission => ({
   id: row.id, createdAt: row.created_at, country: row.country, team: row.team, positions: storedPositions(row.positions_json, ""), passport: row.passport as PassportRequirement,
-  kind: row.kind as OpportunityKind, levelTier: row.level_tier, offer: row.offer, notes: row.notes, status: statusOf(row.status), declineReason: row.decline_reason,
+  kind: row.kind as OpportunityKind, levelTier: currentLevel(row.level_tier), offer: row.offer, notes: row.notes, status: statusOf(row.status), declineReason: row.decline_reason,
 });
 
 /** The partner's countries (upper case, sorted); empty means any country. */
