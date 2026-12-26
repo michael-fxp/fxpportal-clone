@@ -45,7 +45,7 @@ export const LEAD = {
  * A fetch that answers the form's requests: the case studies for a route and package, the lead, the contact search and the save. `save` is the answer to the POST (default: saved).
  */
 export type CaseStudies = { choices: { id: string; name: string; text: string; match: boolean }[]; preselect: string };
-export function fakeServer(options: { lead?: Record<string, unknown>; save?: { status: number; body: Record<string, unknown> }; /** The case studies for a route (default: one story, `cs-1`). */ caseStudies?: (route: string) => CaseStudies } = {}): Server {
+export function fakeServer(options: { lead?: Record<string, unknown>; /** Issue #792: the lead's own answers. */ application?: unknown[]; save?: { status: number; body: Record<string, unknown> }; /** The case studies for a route (default: one story, `cs-1`). */ caseStudies?: (route: string) => CaseStudies } = {}): Server {
   const sent: Sent[] = [], original = globalThis.fetch;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   globalThis.fetch = (async (input: string | URL | Request, init?: { method?: string; body?: unknown }) => {
@@ -55,7 +55,7 @@ export function fakeServer(options: { lead?: Record<string, unknown>; save?: { s
     if (url.includes("/api/onboarding/contacts/lead")) {
       // As the server: the region keys only for a form that asks for today's (issue #790).
       const lead = (options.lead ?? LEAD) as { goals?: Record<string, unknown> };
-      return json({ lead: url.includes("regions=target") ? lead : { ...lead, goals: { ...lead.goals, targetRegions: undefined } } });
+      return json({ lead: url.includes("regions=target") ? lead : { ...lead, goals: { ...lead.goals, targetRegions: undefined } }, application: options.application ?? [] });
     }
     if (url.includes("/api/onboarding/contacts/")) return json({ matches: [{ id: "lead-1", firstName: "Ana", lastName: "Player", email: "ana.player@example.test", phone: "" }] });
     if (url === "/api/onboarding" && method === "POST") return json(options.save?.body ?? { ok: true, id: "sub-1" }, options.save?.status ?? 200);
