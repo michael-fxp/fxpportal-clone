@@ -347,8 +347,6 @@ async function phaseCloser({ browser, state, staffPassword }: Run): Promise<void
     await pick("The move", "Move abroad for the first time");
     await tick("What it's for", ["Get regular men's minutes"]);
     await form.getByRole("checkbox", { name: "Western Europe", exact: true }).check();
-    await form.getByRole("checkbox", { name: /^I confirmed the route/ }).check();
-    await form.getByRole("checkbox", { name: /has agreed to the privacy statement/ }).check();
     await snap(page, "form-filled");
 
     assertNothingBlocked("closer, before saving");
@@ -458,6 +456,7 @@ async function phaseAccount({ browser, state }: Run): Promise<void> {
     await page.getByRole("heading", { level: 1 }).waitFor();
     await snap(page, "invite", { settleMs: 1000 });
     for (const field of await page.locator('input[type="password"]').all()) await field.fill(state.password);
+    await page.locator("input[name=privacyTick]").check();
     await snap(page, "password-filled");
     await page.getByRole("button", { name: "Set password" }).click();
     await page.waitForURL(url => !url.pathname.startsWith("/accept-invite"), { timeout: 60_000 });

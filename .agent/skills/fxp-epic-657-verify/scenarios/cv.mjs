@@ -264,6 +264,7 @@ export async function run(ctx) {
       await visit(invited, `/accept-invite?token=${ctx.resetToken}`);
       await invited.page.getByLabel("New password", { exact: true }).fill(ctx.creds.dee.password);
       await invited.page.getByLabel("Confirm password").fill(ctx.creds.dee.password);
+      await invited.page.locator("input[name=privacyTick]").check();
       await invited.page.getByRole("button", { name: /^set password$/i }).click();
       await invited.page.waitForURL(url => /^\/player\//.test(url.pathname), { timeout: 30_000 }).catch(() => undefined);
       parts.push({ label: "setting a password on the activation link signs the player in and opens the player page", ok: /^\/player\//.test(new URL(invited.page.url()).pathname), note: new URL(invited.page.url()).pathname });

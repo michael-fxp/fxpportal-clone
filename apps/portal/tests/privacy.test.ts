@@ -24,7 +24,7 @@ import { openPortalDb } from "./portal-db";
 /*
  * Issue #279: GDPR basics. The player's export holds only their own data (never another player's, staff notes or internal flags) and only for a signed-in player; the
  * deletion request is one per player, logged and announced to the admins; the admin's "Anonymise player" removes personal fields and R2 files but keeps ledger amounts and
- * invoices; both consent ticks write a consent row with the current version. Local D1 and R2, a fixed clock, no network.
+ * invoices; the payment link's consent tick writes a consent row with the current version. Local D1 and R2, a fixed clock, no network.
  */
 Object.assign(globalThis, { React });
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-26T10:00:00Z"), AT = new Date(NOW).toISOString();
@@ -379,11 +379,11 @@ test("the On hold purge still blanks only old On hold rows through the shared st
   } finally { await proxy.dispose(); }
 });
 
-test("consent: the closer's tick and the payment link's tick each write a row with the current version and the time; a guardian registration records the guardian agreed", async () => {
+test("consent: a registration writes no consent row (issue #791 removed the closer's tick), also from a form opened before the release that still sends it; the payment link's tick writes one with the current version and the time", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     const actor: OnboardingActor = { id: "admin-1", email: "admin@example.com", role: "admin", status: "active", mustChangePassword: false };
-    const submit = async (id: string, answers: ReturnType<typeof validAnswers>) => {
+    const submit = async (id: string, answers: Record<string, unknown>) => {
       const form = new FormData(); form.set("answers", JSON.stringify(answers));
       const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
       const request = new Request(`${ORIGIN}/api/onboarding`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
@@ -391,14 +391,9 @@ test("consent: the closer's tick and the payment link's tick each write a row wi
     };
     assert.equal((await submit("11111111-2222-3333-4444-555555555555", validAnswers())).status, 200);
     assert.equal((await submit("22222222-2222-3333-4444-555555555555", validAnswers({ playerEmail: "kid@example.com", respondentRole: "guardian", parentName: "Pat Parent", guardianEmail: "pat@example.com" }))).status, 200);
-    const rows = (await database.prepare("SELECT submission_id, kind, version, accepted_at, actor_account_id, respondent, guardian_agreed FROM privacy_consents ORDER BY submission_id").all()).results;
-    assert.deepEqual(rows, [
-      { submission_id: "11111111-2222-3333-4444-555555555555", kind: "closer_tick", version: PRIVACY_VERSION, accepted_at: AT, actor_account_id: "admin-1", respondent: "player", guardian_agreed: 0 },
-      { submission_id: "22222222-2222-3333-4444-555555555555", kind: "closer_tick", version: PRIVACY_VERSION, accepted_at: AT, actor_account_id: "admin-1", respondent: "guardian", guardian_agreed: 1 },
-    ]);
-    const refused = await submit("33333333-2222-3333-4444-555555555555", { ...validAnswers({ playerEmail: "no@example.com" }), consent: false });
-    assert.equal(refused.status, 400);
-    assert.equal(await count(database, "SELECT COUNT(*) n FROM privacy_consents"), 2, "no tick, no row");
+    assert.equal((await submit("33333333-2222-3333-4444-555555555555", { ...validAnswers({ playerEmail: "old.form@example.com" }), consent: true })).status, 200, "the removed tick is accepted and ignored");
+    assert.equal(await database.prepare("SELECT json_extract(answers_json, '$.consent') c FROM onboarding_submissions WHERE player_email = 'old.form@example.com'").first("c"), null, "and not stored");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM privacy_consents"), 0);
 
     // The payment link's receipt form (plan 0067): the tick goes in with the upload.
     const sent: { text: string }[] = [];

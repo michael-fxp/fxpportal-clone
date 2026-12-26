@@ -7,7 +7,6 @@ export function validAnswers(patch: Partial<OnboardingAnswers> = {}): Onboarding
     ...emptyAnswers(),
     firstName: "Test", lastName: "Player", program: "Single Window", respondentRole: "player",
     playerEmail: "Test.Player@Example.com", guardianEmail: "", phoneCountry: "us", whatsappNational: "202 555 0147",
-    consent: true,
     ...patch,
   };
 }
@@ -47,7 +46,7 @@ export const LETTER_SETUP = {
   // Issue #360: the closer form's date of birth is required (an adult, so the payer rules are unchanged).
   dateOfBirth: "2001-04-09",
   strategyCallOn: "2026-01-05", goalMove: "first_abroad", goalPurposes: "regular_minutes", targetRegions: "target_nordics", playingLevel: "Semi pro", playingLevelDetail: "",
-  pathway: "Two steps, not one.", route: "north_america_to_europe", routeConfirmed: "yes", caseStudy: "none", euHome: "no",
+  pathway: "Two steps, not one.", route: "north_america_to_europe", caseStudy: "none", euHome: "no",
   // Issue #223: the Pathway section (Full letter: undecided, no proven spender).
   commitment: "undecided", window1: "2027-01", window1Level: "Semi pro", window1Why: "mens_minutes", window2Level: "Low pro", window2Why: "full_season",
 } as const;

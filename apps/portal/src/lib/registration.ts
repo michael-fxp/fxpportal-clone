@@ -315,7 +315,7 @@ export const LEAD_RESET_PATCH = {
   setup: {
     country: "", dateOfBirth: "", passports: "", positions: "", playingLevel: "", playingLevelDetail: "", countriesTried: "", callAnswer: "",
     goalMove: "", goalMoveOther: "", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "",
-    route: "", routeConfirmed: "", caseStudy: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "",
+    route: "", caseStudy: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "",
     currency: "", euHome: "", offerExpiresOn: "",
     payerIsPlayer: "yes", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "",
     billingStreet: "", billingCity: "", billingPostcode: "", billingCountry: "",

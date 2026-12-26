@@ -104,7 +104,7 @@ test("the invite greets the first name; after the password is set a second click
     assert.equal(inviteGreeting("Jamie"), "Jamie, welcome to FUTXPERFORM");
     assert.equal(inviteGreeting(""), "Welcome to FUTXPERFORM");
     const auth = createAccountAuth(database, { APP_URL: ORIGIN, environment: "production", BETTER_AUTH_SECRET: TEST_SECRET }, async () => undefined);
-    const set = await auth.handler(new Request(`${ORIGIN}/api/auth/reset-password`, { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json", "cf-connecting-ip": "1.1.1.1" }, body: JSON.stringify({ token, newPassword: "a-good-password" }) }));
+    const set = await auth.handler(new Request(`${ORIGIN}/api/auth/reset-password`, { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json", "cf-connecting-ip": "1.1.1.1" }, body: JSON.stringify({ token, newPassword: "a-good-password", privacyTick: "guardian" }) }));
     assert.equal(set.status, 200, await set.clone().text());
     assert.equal((await inviteLanding(database, token, Date.now())).state, "used");
     assert.equal((await inviteLanding(database, token, NOW + 29 * DAY)).state, "used", "still opens sign-in on day 29");

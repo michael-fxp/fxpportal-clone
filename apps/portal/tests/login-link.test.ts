@@ -102,7 +102,7 @@ test("AC3 and 4: a link sets the password once; Send me a new link revokes the o
     assert.match(resent[0]!.text, WORKS_UNTIL);
     const second = linkIn(resent[0])!;
     assert.notEqual(second, first);
-    const reset = (token: string) => post("reset-password", { token: tokenOf(token), newPassword: "a-new-password" });
+    const reset = (token: string) => post("reset-password", { token: tokenOf(token), newPassword: "a-new-password", privacyTick: "guardian" }); // no date of birth on record
     assert.equal((await reset(first)).status, 400, "the older link stops working");
     const used = await reset(second);
     assert.equal(used.status, 200); assert.equal((await used.json() as { redirectTo?: string }).redirectTo, "/player/home");
@@ -184,10 +184,10 @@ test("Gap 5 (AC7): a guardian registration gives the parent their own letter ema
     assert.ok(await database.prepare("SELECT 1 FROM parent_links WHERE parent_account_id = ? AND player_account_id = ?").bind(parent!.id, PLAYER).first());
     const playerLink = linkIn(sent.find(mail => mail.to === PLAYER_EMAIL))!, parentLink = linkIn(parentMail)!;
     assert.ok(parentLink && parentLink !== playerLink);
-    const set = await post("reset-password", { token: tokenOf(parentLink), newPassword: "parent-password" });
+    const set = await post("reset-password", { token: tokenOf(parentLink), newPassword: "parent-password", privacyTick: "parent" });
     assert.equal((await set.json() as { redirectTo?: string }).redirectTo, "/parent");
     assert.equal((await database.prepare("SELECT status FROM account WHERE id = ?").bind(PLAYER).first<{ status: string }>())?.status, "invited", "the player's account is untouched");
-    assert.equal((await post("reset-password", { token: tokenOf(playerLink), newPassword: "player-password" })).status, 200, "the player's own link still works");
+    assert.equal((await post("reset-password", { token: tokenOf(playerLink), newPassword: "player-password", privacyTick: "guardian" })).status, 200, "the player's own link still works");
     // A parent session: no session for every other caller; /parent reads linked children only.
     const cookie = await sessionCookieFor(database, parent!.id, ORIGIN);
     const headers = new Headers({ cookie });

@@ -32,10 +32,10 @@ test("one effective deadline: the UTC deadline, or the end of the date in the bu
   assert.equal(effectiveDeadlineMs({ offer_expires_on: "2026-11-30", offer_deadline_at: null }, "UTC"), Date.parse("2026-12-01T00:00:00Z"));
 });
 
-test("validation: call date, goal, level tier, pathway, route and the confirmation required, max lengths, call date not in the future, deadline in the future", () => {
+test("validation: call date, goal, level tier, pathway and route required, max lengths, call date not in the future, deadline in the future", () => {
   assert.ok(validateLetterSetup(answers(), TODAY, NOW).setup);
-  const empty = validateLetterSetup(answers({ strategyCallOn: "", goalMove: "", goalPurposes: "", targetRegions: "", pathway: "", route: "", routeConfirmed: "", caseStudy: "" }), TODAY, NOW).errors;
-  for (const key of ["strategyCallOn", "goalMove", "goalPurposes", "targetRegions", "pathway", "route", "routeConfirmed", "caseStudy"]) assert.ok(empty[key], key);
+  const empty = validateLetterSetup(answers({ strategyCallOn: "", goalMove: "", goalPurposes: "", targetRegions: "", pathway: "", route: "", caseStudy: "" }), TODAY, NOW).errors;
+  for (const key of ["strategyCallOn", "goalMove", "goalPurposes", "targetRegions", "pathway", "route", "caseStudy"]) assert.ok(empty[key], key);
   // Issue #173: the target and first-move rows are gone; the level is a tier from the list. Issue #198: struggles are optional; the move fills the letter's goal line until #200.
   for (const key of ["struggles", "targetLevel", "firstMove"]) assert.ok(!empty[key], key);
   assert.equal(validateLetterSetup(answers(), TODAY, NOW).setup?.letterGoal, "Move abroad for the first time");

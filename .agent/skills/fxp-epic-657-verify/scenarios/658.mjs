@@ -47,8 +47,6 @@ export async function fillOnboardingForm(page, { first, last, email }) {
   await pick("The move", "Move abroad for the first time");
   await tick("What it's for", ["Get regular men's minutes"]);
   await form.getByRole("checkbox", { name: "Nordics", exact: true }).check();
-  await form.getByRole("checkbox", { name: /^I confirmed the route/ }).check();
-  await form.getByRole("checkbox", { name: /has agreed to the privacy statement/ }).check();
   const saved = page.waitForResponse(res => /\/api\/onboarding$/.test(res.url()) && res.request().method() === "POST", { timeout: 60_000 });
   await form.getByRole("button", { name: "Save registration" }).click();
   return await saved;

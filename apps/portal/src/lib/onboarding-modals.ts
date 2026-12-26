@@ -29,9 +29,8 @@ export const PAGE_ORDER: readonly string[] = [
   "package", "priceRowId", "paymentOption", "customAmount", "splitFirst", "splitSecond", "instalments", "expiryPreset", "offerExpiresOn", "offerExpiresTime", "euHome", "currency",
   "payerIsPlayer", "payerKind", "payerName", "payerEmail", "payerPhoneCountry", "payerWhatsappNational", "billingStreet", "billingCity", "billingPostcode", "billingCountry",
   "commitment", "provenSpender", "window1", "window1Level", "window1Why", "window2Level", "window2Why",
-  "strategyCallOn", "route", "caseStudy", "playingLevelDetail", "countriesTried", "callAnswer", "routeConfirmed", "letterOpening", "pathway",
+  "strategyCallOn", "route", "caseStudy", "playingLevelDetail", "countriesTried", "callAnswer", "letterOpening", "pathway",
   "playingLevel", "goalMove", "goalMoveOther", "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "struggleProblemLine", "struggleFixLine", "struggleFixGroup",
-  "consent",
 ];
 const baseKey = (key: string) => key.split(".")[0];
 const rank = (key: string) => { const at = PAGE_ORDER.indexOf(baseKey(key)); return at < 0 ? PAGE_ORDER.length : at; };

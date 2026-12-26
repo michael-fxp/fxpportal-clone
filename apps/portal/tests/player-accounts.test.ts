@@ -66,7 +66,7 @@ test("seed creates a password-less invited account and sends no email; Send invi
     assert.equal(sent.length, 1);
     // The link works: the player sets a password and lands on /player.
     const auth = createAccountAuth(database, { APP_URL: ORIGIN });
-    const ok = await auth.handler(new Request(`${ORIGIN}/api/auth/reset-password`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN }, body: JSON.stringify({ token: tokenOf(sent[0].text), newPassword: "a-new-secret-1" }) }));
+    const ok = await auth.handler(new Request(`${ORIGIN}/api/auth/reset-password`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN }, body: JSON.stringify({ token: tokenOf(sent[0].text), newPassword: "a-new-secret-1", privacyTick: "guardian" }) }));
     assert.equal(ok.status, 200);
     assert.deepEqual(await ok.json(), { status: true, redirectTo: "/player/home" });
     assert.equal((await account(database, "c-ann@example.test"))?.status, "active");

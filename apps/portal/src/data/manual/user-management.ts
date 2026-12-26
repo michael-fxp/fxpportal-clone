@@ -150,7 +150,7 @@ export const userManagement: ManualSection = {
         "The activation link works one time only. It works until the place held date at 23:59 player time. It works at least 72 hours. With no held date it works 30 days.",
         "With the new payment flow, the closer setup makes the account.",
         "The Acceptance Letter email then carries an Open your portal button, which opens the set-password page. That link follows the same rule.",
-        "The player opens the link and sets a password. Then the status becomes Active.",
+        "The player opens the link, ticks the Privacy Policy box and sets a password. For a player under 18, a parent or guardian ticks the box. Then the status becomes Active.",
       ],
       resendInvite: [
         "Use this procedure only when the account status is Invited.",
@@ -184,6 +184,7 @@ export const userManagement: ManualSection = {
         "You cannot make a parent account with Invite user.",
         "The portal makes a parent account when a guardian filled in the registration with the new payment flow.",
         "The parent gets an own Acceptance Letter email with a Set your password button. That link follows the same rule as the player link.",
+        "On the set-password page, a parent of a player under 18 ticks the Privacy Policy box for that player.",
         "The portal does not use a parent email that a staff, closer, admin or player account uses.",
         "The portal does not use a parent email that is the email of the player.",
         "In these cases, the registration in Approvals shows the reason. Nothing is linked.",

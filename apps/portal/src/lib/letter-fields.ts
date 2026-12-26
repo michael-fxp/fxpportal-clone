@@ -60,7 +60,7 @@ export const DEFAULT_PATHWAY: Record<string, string> = {
  */
 /**
  * What the closer types for the letter. Strings, like the rest of the setup. Issue #198: the goal is the four fields of Addendum A1 (`GoalAnswers`); `playingLevel` is
- * the tier dropdown; the route is suggested from country and passport and confirmed (`routeConfirmed`). `offerExpiresTime` and `offerZone` are not typed any
+ * the tier dropdown; the route is suggested from country and passport. `offerExpiresTime` and `offerZone` are not typed any
  * more: the setup sets them from the player's country (23:59 there).
  */
 export type LetterAnswers = GoalAnswers & {
@@ -70,12 +70,12 @@ export type LetterAnswers = GoalAnswers & {
    * line, fix line and fix group ("1", "2" or "3"; empty means 2).
    */
   letterOpening: string; struggleProblemLine: string; struggleFixLine: string; struggleFixGroup: string;
-  route: string; routeConfirmed: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
+  route: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
   /** Issue #334: "Countries you've already tried" (filled from the pre-call page) and the closer's answer to the player's call question. Optional; blank prints nothing. */
   countriesTried: string; callAnswer: string;
 };
 export const emptyLetterAnswers = (): LetterAnswers => ({
-  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "", route: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
+  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "", route: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
   countriesTried: "", callAnswer: "",
 });
 /** The letter part of the setup as the server stores it. `caseStudy` is resolved later against the library (it needs the database). */
@@ -249,7 +249,6 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   if (countriesTried.length > LETTER_ANSWER_LIMITS.countriesTried) errors.countriesTried = `Keep this under ${LETTER_ANSWER_LIMITS.countriesTried} characters.`;
   if (callAnswer.length > LETTER_ANSWER_LIMITS.callAnswer) errors.callAnswer = `Keep this under ${LETTER_ANSWER_LIMITS.callAnswer} characters.`;
   if (!ROUTES.some(route => route.value === s.route)) errors.route = "Choose the player's route.";
-  if (s.routeConfirmed !== "yes") errors.routeConfirmed = "Confirm the route and case study with the player.";
   if (!s.caseStudy) errors.caseStudy = "Choose a case study, or No case study.";
   let deadlineMs = 0;
   if (!zoneOk(s.offerZone)) errors.offerZone = "Choose the player's time zone.";
