@@ -35,6 +35,7 @@ import { issueInvitation } from "./player-invite";
 import { getOrMintInvitation, isLoginEligible, sendLoginLink } from "./login-link";
 import { PARENT_FLAG_TEXT, ensureParentAccount, guardianOf } from "./parent-accounts";
 import { offerReopenedMails, paymentRecordedMails, shortPaymentNotices } from "./event-mails";
+import { recordReferralReward } from "./referral-rewards";
 import { resolveShortPaymentFlags } from "./admin-flags";
 import { startsWithSql } from "./sql-text";
 import type { Guardian } from "./parent-accounts";
@@ -2222,6 +2223,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       if (accepted) await later(deps, resolveShortPaymentFlags(database, id, seq, actor, at));
       // Issue #337 (PR B): email 30 (the last instalment paid in full), once. Issue #594: email 28 (over the tolerance) goes right after, below.
       await later(deps, paymentRecordedMails(deps, plan, { seq, accepted }));
+      if (accepted) await later(deps, recordReferralReward(database, id));
       // Issue #594: a bank transfer short by more than the tolerance: email 28 to the player and the payer, and the admin flag, at once.
       if (task === "short_payment") await later(deps, shortPaymentNotices(deps, plan, { seq, dueMinor: due, eurMinor: total, currency }));
       // Issue #176: a second payment is a confirmed receipt at once (the first waits for Funds received): its invoice.
@@ -2304,6 +2306,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
     if (results[0].meta.changes !== 1) return stale();
     // Issue #594: funds received (within the tolerance, or the approver's override) ends the first payment's "Short payment over tolerance" flags.
     await later(deps, resolveShortPaymentFlags(database, id, 1, actor, at));
+    // Issue #796: a referred friend who paid in full now earns the referrer a reward (recorded only).
+    await later(deps, recordReferralReward(database, id));
     // Issue #176: the first payment's receipts are confirmed now: their invoices (waiting for the invoice details or the VAT tick if needed).
     await later(deps, welcome(deps, id).then(() => processInvoices(deps, id)));
     return done();

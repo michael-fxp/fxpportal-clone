@@ -23,11 +23,11 @@ const contactAt = (account: string, at: string) => `coalesce((SELECT s.ghl_conta
  * (`player_status_events`). The audit has whole seconds, so a change in the submission's own second counts as after it, and changes in one second are ordered staff first, then GHL.
  * NULL when the portal did not have the contact yet.
  */
-const STATUS_THEN = `CASE WHEN datetime(c.created_at) <= datetime(?2) THEN coalesce((SELECT e.was FROM (
-    SELECT created_at, from_status AS was, 1 AS ghl, rowid AS nr FROM player_status_events WHERE contact_id = c.contact_id
-    UNION ALL SELECT created_at, json_extract(metadata_json, '$.from'), 0, rowid FROM audit_events
-      WHERE action IN (${WORKFLOW_ACTIONS.map(action => `'player.${action}'`).join(", ")}) AND json_valid(metadata_json) AND json_extract(metadata_json, '$.contactId') = c.contact_id
-  ) e WHERE datetime(e.created_at) >= datetime(?2) AND e.was IS NOT NULL ORDER BY datetime(e.created_at), e.ghl, e.created_at, e.nr LIMIT 1), c.status) END`;
+const STATUS_CHANGES = `SELECT created_at, from_status AS was, to_status AS became, 1 AS ghl, rowid AS nr FROM player_status_events WHERE contact_id = c.contact_id
+    UNION ALL SELECT created_at, json_extract(metadata_json, '$.from'), json_extract(metadata_json, '$.to'), 0, rowid FROM audit_events
+      WHERE action IN (${WORKFLOW_ACTIONS.map(action => `'player.${action}'`).join(", ")}) AND json_valid(metadata_json) AND json_extract(metadata_json, '$.contactId') = c.contact_id`;
+const firstChange = (column: "was" | "became", where: string) => `(SELECT e.${column} FROM (${STATUS_CHANGES}) e WHERE datetime(e.created_at) >= datetime(?2) AND ${where} ORDER BY datetime(e.created_at), e.ghl, e.created_at, e.nr LIMIT 1)`;
+const STATUS_THEN = `CASE WHEN datetime(c.created_at) <= datetime(?2) THEN coalesce(${firstChange("was", "e.was IS NOT NULL")}, c.status) END`;
 /** The account's status at `?2`, by the same rule: the last one an admin set before it. None before but one after: it was not disabled yet. None at all: today's. */
 const accountAudit = (when: string) => `FROM audit_events d WHERE d.affected_user_id = a.id AND d.action = 'user.updated' AND json_valid(d.metadata_json)
   AND json_extract(d.metadata_json, '$.status') IS NOT NULL AND datetime(d.created_at) ${when} datetime(?2)`;
@@ -50,6 +50,20 @@ async function isAdult(database: D1Database, accountId: string, contactJson: str
     UNION ALL SELECT date_of_birth, guardian_required FROM player_profiles WHERE user_id = ?1`).bind(accountId).all<{ born: string | null; minor: number }>();
   return !results.some(row => row.minor) && provenAdult([birthDate(parseCopy(contactJson)?.dateOfBirth as string | number | null | undefined), ...results.map(row => row.born)], today);
 }
+
+/**
+ * Issue #796: the account as the referrer of a friend who paid in full at `at`: its status then, by the history above (null when the portal had no contact of its own for it), and
+ * whether it was proven to be 18 or over that day.
+ */
+export async function referrerAt(database: D1Database, accountId: string, at: string): Promise<{ status: string | null; adult: boolean }> {
+  const row = await database.prepare(`SELECT c.contact_json, ${STATUS_THEN} AS status FROM account a JOIN player_contacts c ON c.contact_id = ${contactAt("?1", "?2")}
+    WHERE a.id = ?1 AND lower(trim(c.email)) = lower(trim(a.email))`).bind(accountId, at).first<{ contact_json: string; status: string | null }>();
+  return { status: row?.status ?? null, adult: await isAdult(database, accountId, row?.contact_json ?? "{}", at.slice(0, 10)) };
+}
+/** Issue #796: the first of Active and Completed that the account became from `after` on, or is today when no change says so. Null while it is neither: a held reward stays held. */
+export const statusReturnedTo = (database: D1Database, accountId: string, after: string) =>
+  database.prepare(`SELECT coalesce(${firstChange("became", "e.became IN ('active', 'completed')")}, iif(c.status IN ('active', 'completed'), c.status, NULL)) AS status
+    FROM account a JOIN player_contacts c ON c.contact_id = ${contactAt("?1", "'9999-12-31'")} WHERE a.id = ?1 AND lower(trim(c.email)) = lower(trim(a.email))`).bind(accountId, after).first<string>("status");
 
 /** The account's code, made the first time its link is shown and never changed. Two tabs at once: the second insert is refused and both read the first code. */
 async function ensureCode(database: D1Database, accountId: string, now: string): Promise<string> {
