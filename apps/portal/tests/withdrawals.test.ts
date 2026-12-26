@@ -264,6 +264,27 @@ test("video withdraw from admin_review: row, files and events gone, audit snapsh
   });
 });
 
+test("issue #820: the largest submission the rules accept is withdrawn: its snapshot fits a D1 row and the uploaded photo leaves R2", async () => {
+  await run(async ({ database, files }) => {
+    const pia = await player(database, "pia"), photo = await uploaded(pia, PNG, "image/png");
+    // The most bytes per character: a link stored percent-encoded (9 for each), a text that JSON escapes (6 for each).
+    const link = (start: string) => start + "€".repeat(2000 - start.length), escaped = (length: number) => "\u0001".repeat(length), times = "0:00 - 2:00 ";
+    const clips = Array.from({ length: 80 }, (_, n) => ({ url: link(`https://youtu.be/clip${n}?x=`), title: escaped(120), timestamps: times + escaped(1000 - times.length) }));
+    const sent = await submit(request("/api/player/video", { method: "POST", cookie: pia, body: { photos: [photo.url, link("https://example.com/a?x="), link("https://example.com/b?x=")], clips, clipNote: escaped(1000) } }));
+    assert.equal(sent.status, 200, await sent.clone().text());
+    const video = (await videoOf(database, "c-pia"))!, key = `videos/c-pia/${photo.id}`;
+
+    const response = await removeVideo(pia, { id: video.id });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual([await count(database, "player_videos"), await count(database, "player_video_files"), await files.head(key)], [0, 0, null]);
+    const audit = (await database.prepare("SELECT snapshot, file_keys FROM player_asset_deletions").first<{ snapshot: string; file_keys: string }>())!;
+    assert.ok(Buffer.byteLength(audit.snapshot) < 1_600_000, `${Buffer.byteLength(audit.snapshot)} bytes: room for the notes of many rounds under D1's 2,000,000`);
+    const kept = (JSON.parse(audit.snapshot) as { files: { url: string; title: string | null; timestamps: string | null }[] }).files;
+    assert.deepEqual([kept.length, kept[3].title, kept[3].timestamps, JSON.parse(audit.file_keys)], [83, clips[0].title, clips[0].timestamps, [key]], "every file, with its title and timestamps whole");
+    assert.ok(kept[3].url.startsWith("https://youtu.be/clip0?x=%E2%82%AC"));
+  });
+});
+
 test("video withdraw: a reused file is refused as gone; a new submission is allowed and an old ID cannot touch it", async () => {
   await run(async ({ database }) => {
     const pia = await player(database, "pia");

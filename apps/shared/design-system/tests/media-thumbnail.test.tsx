@@ -34,7 +34,7 @@ test("an uploaded clip shows a frame from the file, a play icon, the length chip
   const markup = html(createElement(MediaThumbnail, { kind: "clip", url: `${UPLOAD}.mp4`, label: "Clip 1", title: "Solo run", durationSeconds: 20 }, createElement("p", null, "0:05 - 0:10")));
   assert.ok(markup.includes('class="ds-media ds-media--wide ds-media--md"'));
   assert.ok(markup.includes('aria-label="Clip 1: Solo run"'));
-  assert.match(markup, new RegExp(`<video class="ds-media__image" src="${UPLOAD}.mp4#t=0.5" preload="metadata"[^>]*aria-hidden="true"`));
+  assert.match(markup, new RegExp(`<video class="ds-media__image" src="${UPLOAD}.mp4#t=0.5" preload="none"[^>]*aria-hidden="true"`), "read only once the tile is on screen (issue #820)");
   assert.ok(!/<video[^>]*controls/.test(markup), "the tile's video has no controls");
   assert.ok(markup.includes('class="ds-media__play"') && markup.includes('<span class="ds-media__duration">0:20</span>'));
   assert.ok(markup.includes('<span class="ds-media__title" title="Solo run">Solo run</span><p>0:05 - 0:10</p>'));
