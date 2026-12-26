@@ -105,6 +105,9 @@ test("AC1 to AC4: Active and Completed adults get one lasting link; Onboarding a
     assert.equal((await link(database, "ageless", "dad"))?.audience, "guardian");
     assert.equal((await link(database, "adult-active", "aunt"))?.audience, "adult_child");
     assert.equal(await link(database, "child"), null, "still nothing for the child after the guardian opened it");
+    await addGuardian(database, "gran", "alone");
+    assert.equal((await link(database, "alone", "gran"))?.audience, "guardian", "the guardian of a completed player under 18");
+    assert.equal(await link(database, "alone"), null, "and the completed child still sees nothing");
 
     // A date of birth on the profile that says under 18, or the guardian mark, also counts.
     await database.batch([
