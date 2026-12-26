@@ -10,7 +10,7 @@ import { cx } from "./utils";
  * - `HomeGreeting`: "Good morning" over the first name in capitals.
  * - `StatusCard`: an eyebrow ("YOUR STATUS"), the stage name, a meta line ("Stage 2 of 5 · updated today") and one dot per stage, filled bottom up; reached stages are gold.
  * - `ActionCard`: the gold "ONE THING TODAY" card: an eyebrow, a title and one action.
- * - `StatTile` in `StatTiles`: a large number over a short label, two to a row; a tile with `href` is a link.
+ * - `StatTile` in `StatTiles`: a large number over a short label, two to a row (a third takes the whole second row); a tile with `href` is a link.
  */
 export function HomeGreeting({ greeting, name, className }: { greeting: string; name: string; className?: string }) {
   return (

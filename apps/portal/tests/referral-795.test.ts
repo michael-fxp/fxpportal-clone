@@ -118,7 +118,7 @@ test("AC1 to AC4: Active and Completed adults get one lasting link; Onboarding a
     assert.equal(await link(database, "adult-active", "aunt"), null, "a disabled account");
 
     const url = `${BASE}/r/abcdefghjk`;
-    const html = renderToStaticMarkup(createElement(ReferralCard, { link: { url, audience: "player" }, playerName: "Sam Secret" }));
+    const html = renderToStaticMarkup(createElement(ReferralCard, { link: { url, audience: "player" }, progress: null, playerName: "Sam Secret" }));
     assert.match(html, /Copy link/); assert.match(html, /Share on WhatsApp/);
     assert.ok(html.includes(`value="${url}"`) && html.includes(referralWhatsappUrl(url)));
     assert.ok(!html.includes("Secret"));

@@ -12,6 +12,7 @@ The periods are in one config module: `apps/portal/src/lib/retention.ts`. When t
 | Unpaid offers (registration, plan, letter) | To confirm | The offer expiry | To confirm with the owner. | To confirm |
 | Paid players' profile, CV, photos and clips | To confirm | The end of the program | To confirm with the owner. | To confirm |
 | Applications through a referral link (email, phone, who referred them) | To confirm | The application | Issue #795. Needed for the referral rewards, friends who never join included. To confirm with the owner. | To confirm |
+| Referral rewards, what was paid or used of them, and paid upgrades | To confirm | The reward being paid out, used or expired | Issue #796. Proof of what was owed and paid. No name, email or phone. To confirm with the owner's accountant. | To confirm |
 | Invoices, payment ledger and amounts | To confirm | The invoice date | Tax and accounting law. The owner's accountant must confirm the period. | To confirm |
 | Privacy consent records (`privacy_consents`, `account_consents`) | To confirm | The end of the relationship | Proof of consent. The set-password tick (issue #791) is in `account_consents`: the player, who ticked, player or guardian, the policy version and the time. | To confirm |
 | Deletion requests and their log | To confirm | The request being handled | Proof that the request was handled. | To confirm |
@@ -26,6 +27,7 @@ A player can ask to delete their account from Settings ("Ask to delete my accoun
 - Names, emails, phone numbers and registration answers.
 - The next window settings (placed, and the player's own price), and their values in the activity log. The log rows stay.
 - CV answers, guardian details, sign-in history, sessions and the password (the login stops working).
+- The reason an admin typed when they removed a referral reward of this player or of a friend's plan of this player.
 - The email and phone on their applications through a referral link: the applications of their own GHL contacts and of the lead the closer picked for them. The code, the referrer and the time stay for the rewards.
 - Files in R2: receipts, the Acceptance Letter, CV files, CV photos and video files.
 
@@ -33,6 +35,7 @@ A player can ask to delete their account from Settings ("Ask to delete my accoun
 
 - Payment amounts (`plan_payments`, `payments`), invoices (`plan_invoices`, `invoice_details` and the invoice PDFs) and payment proofs.
 - The privacy consent records.
+- Referral rewards (`referral_rewards`), what was paid or used of them (`referral_settlements`) and paid upgrades (`membership_upgrade_payments`). They hold ids, amounts and dates only.
 - Every date, and the account row under the name "Deleted player" (disabled).
 
 GHL is not changed. Staff must update or delete the GHL contact by hand.

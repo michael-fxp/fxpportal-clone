@@ -12,6 +12,7 @@ import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
 import { shortlistPrivacyStatements } from "./shortlist-form";
 import { anonymiseReferrals, exportReferrals } from "./referrals";
+import { anonymiseReferralRewards, exportReferralRewards } from "./referral-rewards";
 import { PORTAL_REFUSALS, actsAsGuardian } from "@/lib/portal-context";
 
 /*
@@ -54,7 +55,7 @@ async function ownership(database: D1Database, accountId: string) {
 /**
  * Everything the portal holds about the signed-in player, as JSON: profile, registrations (without the closer's payment notes and decision reasons), plans, payments,
  * invoices, plan and CV/video events (kind, status and time only: no staff notes), CV answers, the Shortlist form (issue #702: answers and dates) and its unsent draft (issue #769),
- * the next window's placed setting and own price (issue #794), guardian, consents, deletion
+ * the next window's placed setting and own price (issue #794), referral rewards (issue #796), guardian, consents, deletion
  * requests and a list of their files, with links to
  * the player's own file routes. Never another player's rows: every query is keyed by this account or by ids read from this account's own rows.
  */
@@ -109,6 +110,8 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   const nextWindow = await database.prepare("SELECT placed, price_minor, updated_at FROM player_next_window WHERE account_id = ?").bind(accountId).first<{ placed: string; price_minor: number | null; updated_at: string }>();
   // Issue #795: the player's own applications through a referral link, without who referred them (admins only).
   const referralApplications = await exportReferrals(database, accountId, contactIds);
+  // Issue #796: what they earned as a referrer, without who the friends are (under 18 only a line that the guardian has them), and their own paid upgrade.
+  const referralRewards = await exportReferralRewards(database, accountId, now);
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
@@ -135,7 +138,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     shortlistForm: shortlistForms.map(row => ({ answers: parsed(row.answers_json), submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at, updatedAt: row.updated_at })),
     shortlistDraft: shortlistDrafts.map(row => ({ answers: parsed(row.answers_json), updatedAt: row.updated_at })),
     nextWindow: nextWindow && { placed: nextWindow.placed, priceMinor: nextWindow.price_minor, updatedAt: nextWindow.updated_at },
-    referralApplications,
+    referralApplications, referralRewards,
     groupMessages: groupMessages.map(row => ({ group: row.group_name, body: row.deleted_at ? null : row.body, sentAt: row.created_at, deletedAt: row.deleted_at })),
   };
 }
@@ -235,7 +238,7 @@ export const personalPrefixes = (submissionIds: readonly string[], contactIds: r
  * "Anonymise player" (admin only, by hand from an open request). The same soft delete as the On hold purge (#85), for every registration of the player, plus the rest of
  * their personal data: R2 files first (a failed delete changes no row, like the purge), then one batch that blanks names, emails, phone numbers, answers and free text,
  * removes guardian, file pointers, sessions and the password (`clearPasswordStatements`: the login is revoked; the account row stays, disabled, under a placeholder name), and closes the request with
- * its events. Kept: ledger amounts (`plan_payments`, `payments`), invoices (`plan_invoices`, `invoice_details`, their PDFs), payment proofs and every date. GHL is not touched.
+ * its events. Kept: ledger amounts (`plan_payments`, `payments`, the referral rewards), invoices (`plan_invoices`, `invoice_details`, their PDFs), payment proofs and every date. GHL is not touched.
  */
 export async function anonymisePlayer(deps: { database: D1Database; files: ReceiptFiles | undefined; now?: () => number }, requestId: string, admin: { id: string }) {
   const database = deps.database;
@@ -258,6 +261,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
   await database.batch([
     database.prepare("UPDATE deletion_requests SET status = 'anonymised', handled_at = ?, handled_by = ? WHERE id = ? AND status = 'open'").bind(at, admin.id, requestId),
     anonymiseReferrals(database, accountId, contactIds),
+    anonymiseReferralRewards(database, accountId),
     ...submissionIds.map(id => anonymiseSubmissionStatement(database, id, at)),
     ...inSubs(`UPDATE payment_plans SET payer_name = '', payer_email = '', payer_whatsapp = '', profile_json = NULL, letter_snapshot_json = NULL, letter_goal = NULL, pathway_text = NULL,
       invite_link = NULL, parent_invite_link = NULL, updated_at = '${at}' WHERE submission_id IN (?ids)`),
