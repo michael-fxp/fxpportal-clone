@@ -2,7 +2,7 @@ import { z } from "zod";
 import { LEVEL_TIERS } from "./registration";
 import type { LevelTier } from "./registration";
 import { countryName } from "./payment-plan";
-import { REGIONS, isOldRegion, isRegion, readRegions, regionLabel, regionOf } from "./regions";
+import { REGIONS, isOldRegion, isRegion, readCountryRegions, readRegions, regionLabel, regionOf } from "./regions";
 import type { Region, StoredRegion } from "./regions";
 import { videoEmbedUrl } from "./video-link";
 
@@ -57,9 +57,12 @@ export const LIKE_YOU_MIN = 2;
 export const LIKE_YOU_MAX = 3;
 /** The player's side of the match: the region they come from (their country's), their target regions and their level tier. Each may be unknown. */
 export type LikeYouPlayer = { from: Region | null; to: readonly Region[]; tier: LevelTier | null };
-const regionsOf = (key: StoredRegion | null | undefined) => readRegions(key ? [key] : []);
-/** Same route: the result's from region is the player's and its to region is one of the player's target regions. Same level: the result's level tag is the player's tier. */
-export const sameRoute = (row: Result, player: LikeYouPlayer) => player.from !== null && regionsOf(row.routeFrom).includes(player.from) && regionsOf(row.routeTo).some(region => player.to.includes(region));
+/**
+ * Same route: the result's from region is the player's and its to region is one of the player's target regions. An older to region is read with the result's country, the
+ * destination of the move (issue #790). Same level: the result's level tag is the player's tier.
+ */
+export const sameRoute = (row: Result, player: LikeYouPlayer) => player.from !== null && !!row.routeFrom && !!row.routeTo && readRegions([row.routeFrom]).includes(player.from)
+  && readCountryRegions(row.country, row.routeTo).some(region => player.to.includes(region));
 export const sameLevel = (row: Result, player: LikeYouPlayer) => !!row.levelTag && row.levelTag === player.tier;
 /**
  * The rule (issue #362, Jaden's recommended answer): permitted results only; the same route first (both route and level first of all), then the same level; the strongest first in

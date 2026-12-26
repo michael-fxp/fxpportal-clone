@@ -14,6 +14,9 @@ import type { WindowRow } from "../src/lib/window-dates";
 import { shortlistPrefill } from "../src/lib/shortlist-form";
 import { COUNTRY_REGIONS_SQL, countryRegionsCheck } from "../src/lib/release-checks";
 import { MANUALS } from "../src/data/manual";
+import { handleLeadPrefill } from "../src/server/onboarding-contacts";
+import { resetFieldCache } from "../src/server/ghl";
+import type { GhlConfig } from "../src/server/ghl";
 import { countryRegionRoute, countryRegions, listResults, resultRoute, resultsRoute } from "../src/server/journey-admin";
 import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
@@ -100,7 +103,7 @@ test("AC10: the older GHL region names prefill the matching regions, today's nam
 
 test("AC9: Players like you matches an old route by the regions it reads as; the admin list keeps an old route until another region is picked", () => {
   const result = (id: string, routeFrom: "north_america" | "target_north_america", routeTo: "scandinavia" | "target_baltics" | "target_asia") => ({
-    id, label: id, country: "SE", levelTier: "Semi pro" as const, outcome: "signed" as const, month: "2026-10", permissionConfirmed: true, permissionConfirmedAt: null, permissionConfirmedBy: null, archived: false, routeFrom, routeTo });
+    id, label: id, country: "EE", levelTier: "Semi pro" as const, outcome: "signed" as const, month: "2026-10", permissionConfirmed: true, permissionConfirmedAt: null, permissionConfirmedBy: null, archived: false, routeFrom, routeTo });
   const rows = [result("old", "north_america", "scandinavia"), result("new", "target_north_america", "target_baltics"), result("elsewhere", "target_north_america", "target_asia")];
   const picked = (to: Region) => pickPlayersLikeYou(rows, { from: "target_north_america", to: [to], tier: null }).map(row => row.id).sort();
   assert.deepEqual(picked("target_baltics"), ["new", "old"]);
@@ -110,6 +113,23 @@ test("AC9: Players like you matches an old route by the regions it reads as; the
   assert.deepEqual(routeRegionOptions("oceania").map(option => option.label), LABELS, "no name twice");
   assert.equal(routeRegionOptions("oceania").at(-1)!.value, "oceania", "an unchanged save keeps the stored key");
   assert.deepEqual(routeRegionOptions("asia").map(option => option.label), ["Asia and Middle East", ...LABELS]);
+});
+
+test("Risk review, finding 1: Players like you reads an older to region with the result's own country, so a match is never in a region the player did not tick", () => {
+  const row = (id: string, country: string, routeTo: string) => ({ id, label: id, country, levelTier: "Semi pro", outcome: "signed", month: "2026-09", permissionConfirmed: true, permissionConfirmedAt: null,
+    permissionConfirmedBy: null, archived: false, videoUrl: null, routeFrom: "north_america", routeTo, levelTag: "Mid pro" }) as Parameters<typeof pickPlayersLikeYou>[0][number];
+  const matches = (rows: Parameters<typeof pickPlayersLikeYou>[0], ...to: Region[]) => pickPlayersLikeYou(rows, { from: "target_north_america", to, tier: "Amateur" }).map(item => item.id);
+  const greeceCyprus = [row("a", "GR", "eastern_europe"), row("b", "CY", "eastern_europe")];
+  assert.deepEqual(matches(greeceCyprus, "target_central_eastern_europe"), []);
+  assert.deepEqual(matches(greeceCyprus, "target_southern_europe"), ["a", "b"]);
+  const spain = [row("a", "ES", "western_europe"), row("b", "ES", "western_europe")];
+  assert.deepEqual([matches(spain, "target_western_europe"), matches(spain, "target_southern_europe")], [[], ["a", "b"]]);
+  const sweden = [row("a", "SE", "scandinavia"), row("b", "SE", "scandinavia")];
+  assert.deepEqual([matches(sweden, "target_baltics"), matches(sweden, "target_nordics")], [[], ["a", "b"]]);
+  // A country in no region (South Africa), or one the older region never covered (Japan): every region of the older key, as before.
+  const other = [row("a", "ZA", "scandinavia"), row("b", "JP", "scandinavia")];
+  assert.deepEqual([matches(other, "target_nordics"), matches(other, "target_baltics"), matches(other, "target_asia")], [["a", "b"], ["a", "b"], []]);
+  assert.equal(routeText("north_america", "western_europe"), "North America to Western Europe and Southern Europe", "the route text stays");
 });
 
 test("AC9: an old admin override reads as today's region of the country, else the first region of the old one", () => {
@@ -174,6 +194,29 @@ test("AC11, AC7: migration 0136 only adds; stored overrides and routes are untou
     assert.equal((await resultRoute(send("PATCH", "/api/results/old", { ...body, routeFrom: "", routeTo: "" }), deps, ADMIN, "old")).status, 200);
     assert.deepEqual(await shown(), { new: "North America to Western Europe", old: null }, "a cleared route does not fall back to the old one");
   } finally { await proxy.dispose(); }
+});
+
+test("Risk review, finding 3: a lead picked in a form opened before the release gets no region keys and no unrecognised note; today's form asks for them and gets them", async () => {
+  const fields = [{ id: "f-region", name: "Preferred Region", fieldKey: "contact.preferred_region", dataType: "TEXT" }];
+  const fetchImpl = (async (input: string | URL | Request) => (new URL(String(input)).pathname.endsWith("/customFields") ? Response.json({ customFields: fields })
+    : Response.json({ contact: { id: "lead-1", firstName: "Paul", customFields: [{ id: "f-region", value: "Scandinavia" }] } }))) as typeof fetch;
+  const config: GhlConfig = { token: "t", locationId: "L", contactType: "customer", fetchImpl, baseUrl: "http://127.0.0.1:9" };
+  resetFieldCache();
+  const { proxy, database } = await openPortalDb();
+  try {
+    const lead = async (query: string) => {
+      const request = new Request(`${ORIGIN}/api/onboarding/contacts/lead?id=lead-1${query}`, { headers: { host: "portal.test", "sec-fetch-site": "same-origin" } });
+      const response = await quietly(() => handleLeadPrefill(request, { database, session: async () => CLOSER, ghl: async () => config, now: () => NOW }));
+      assert.equal(response.status, 200);
+      return (await response.json() as { lead: { firstName: string; goals: Record<string, string>; unmapped: { regions: string[] } } }).lead;
+    };
+    const old = await lead(""), today = await lead("&regions=target");
+    assert.equal(old.firstName, "Paul");
+    assert.ok(!("targetRegions" in old.goals));
+    assert.deepEqual(old.unmapped.regions, []);
+    assert.equal(today.goals.targetRegions, "target_nordics,target_baltics");
+    assert.deepEqual({ ...today, goals: { ...today.goals, targetRegions: undefined } }, { ...old, goals: { ...old.goals, targetRegions: undefined } }, "nothing else differs");
+  } finally { resetFieldCache(); await proxy.dispose(); }
 });
 
 test("AC2, AC4 to AC8: a new submission saves only its ticks and no target country, its letter names them, and an old plan still reads its own", async () => {
@@ -242,5 +285,19 @@ test("AC2, AC4 to AC8: a new submission saves only its ticks and no target count
     // A form opened before the release: its older ticks are saved as today's regions, its target country is ignored.
     const stale = await saved("stale@example.test", { targetRegions: "western_europe,oceania", targetCountry: "SE" });
     assert.deepEqual([labels(JSON.parse(stale.regions_json)), stale.target_country, stale.target_level], [["Western Europe", "Southern Europe", "Australia and New Zealand"], null, "Western Europe, Southern Europe and Australia and New Zealand"]);
+
+    // Risk review, finding 2: the generated ending of that form names its target country; the ticked regions take its place.
+    const base = "Your goal is two steps, not one.", text = async (patch: Record<string, string>) => {
+      const { id } = await saved(`text${++texts}@example.test`, patch);
+      return (await database.prepare("SELECT pathway_text FROM payment_plans WHERE submission_id = ?").bind(id).first<{ pathway_text: string }>())!.pathway_text;
+    };
+    let texts = 0;
+    const sweden = { targetRegions: "scandinavia", targetCountry: "SE" };
+    assert.equal(await text({ ...sweden, pathway: `${base} Your route is North America to Europe, starting with Sweden.` }), `${base} Your route is North America to Europe, starting with Nordics and Baltics.`);
+    assert.equal(await text({ ...sweden, pathway: `${base} We start with Sweden.` }), `${base} We start with Nordics and Baltics.`);
+    assert.equal(await text({ ...sweden, pathway: "Sweden suits you. My own words." }), "Sweden suits you. My own words.", "an edited text stays");
+    assert.equal(await text({ targetRegions: "target_nordics", pathway: `${base} We start with Sweden.` }), `${base} We start with Sweden.`, "no target country sent: not touched");
+    const longest = await text({ targetRegions: ALL.join(","), targetCountry: "SE", pathway: why.replace(allRegionsText(ALL), "Sweden") });
+    assert.equal(longest, why); assert.ok(longest.length <= LETTER_LIMITS.pathway, `all ten: ${longest.length}`);
   } finally { await opened.proxy.dispose(); }
 });

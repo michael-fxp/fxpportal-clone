@@ -89,12 +89,13 @@ export function regionMapping(overrides: ReadonlyMap<string, Region | null>): Re
 }
 /** Issue #790 moves these out of the old Eastern Europe, so an old override that only repeated that default is no reason to keep them there. */
 const LEFT_EASTERN_EUROPE = ["GR", "CY", "IL"];
-/** An override of `country_regions` (the old keys) as one of today's regions: the country's own when the old region covers it, else the first the old region reads as. */
-export function readOverride(country: string, stored: string | null): Region | null {
-  const now = stored === null ? [] : readRegions([stored]), own = regionOf(country);
-  if (own && (now.includes(own) || (stored === "eastern_europe" && LEFT_EASTERN_EUROPE.includes(country)))) return own;
-  return now[0] ?? null;
+/** A stored region key next to its country, as today's regions: the country's own region alone when the old region covers the country, else every region the key reads as. */
+export function readCountryRegions(country: string, stored: string): Region[] {
+  const now = readRegions([stored]), own = regionOf(country);
+  return own && isOldRegion(stored) && (now.includes(own) || (stored === "eastern_europe" && LEFT_EASTERN_EUROPE.includes(country))) ? [own] : now;
 }
+/** An override of `country_regions` (the old keys) as one of today's regions: the country's own when the old region covers it, else the first the old region reads as. */
+export const readOverride = (country: string, stored: string | null): Region | null => (stored === null ? null : readCountryRegions(country, stored)[0] ?? null);
 
 /* ---------- Text ---------- */
 

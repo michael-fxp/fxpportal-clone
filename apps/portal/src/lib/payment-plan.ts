@@ -10,7 +10,8 @@ import type { StruggleLine } from "./line-library";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
 import { MAX_INSTALMENTS, parseInstalments } from "./price-book";
 import type { PriceRow } from "./price-book";
-import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, presetExpiryDate, vatOk } from "./registration";
+import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, presetExpiryDate, vatOk, withRegionsForCountry } from "./registration";
+import { keyList } from "./player-goals";
 import { passportsText, strictPassports, strictPositions } from "./field-lists";
 import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASON_VALUES } from "./card-decline";
 import { defaultEurAccount } from "./sepa";
@@ -411,6 +412,7 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   const allowed = new Set(Object.keys(emptySetup()));
   if (Object.keys(raw).some(key => !allowed.has(key))) return { ok: false, errors: { setup: "Check the form and try again." } };
   const s = { ...emptySetup(), ...Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, typeof value === "string" ? value.trim() : ""])) } as SetupAnswers;
+  if (typeof sent.targetCountry === "string" && sent.targetCountry && s.targetRegions) s.pathway = withRegionsForCountry(s.pathway, countryName(sent.targetCountry), keyList(s.targetRegions));
   // Issue #173 (5.5, 5.6): the offer ends at 23:59 in the player's country; the zone comes from the country, never from the browser. A preset sets the date from now.
   const countryKnown = phoneCountries.some(country => country.iso === s.country.toLowerCase());
   if (countryKnown) { s.offerZone = countryZone(s.country); s.offerExpiresTime = OFFER_END_TIME; }

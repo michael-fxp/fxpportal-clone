@@ -52,7 +52,11 @@ export function fakeServer(options: { lead?: Record<string, unknown>; save?: { s
     const url = String(input), method = init?.method ?? "GET";
     sent.push({ url, method, form: init?.body instanceof FormData ? init.body : undefined });
     if (url.includes("/api/onboarding/case-studies")) return json(options.caseStudies?.(new URL(url, "https://portal.test").searchParams.get("route") ?? "") ?? { choices: [{ id: "cs-1", name: "Robert", text: "Signed in Spain.", match: true }], preselect: "cs-1" });
-    if (url.includes("/api/onboarding/contacts/lead")) return json({ lead: options.lead ?? LEAD });
+    if (url.includes("/api/onboarding/contacts/lead")) {
+      // As the server: the region keys only for a form that asks for today's (issue #790).
+      const lead = (options.lead ?? LEAD) as { goals?: Record<string, unknown> };
+      return json({ lead: url.includes("regions=target") ? lead : { ...lead, goals: { ...lead.goals, targetRegions: undefined } } });
+    }
     if (url.includes("/api/onboarding/contacts/")) return json({ matches: [{ id: "lead-1", firstName: "Ana", lastName: "Player", email: "ana.player@example.test", phone: "" }] });
     if (url === "/api/onboarding" && method === "POST") return json(options.save?.body ?? { ok: true, id: "sub-1" }, options.save?.status ?? 200);
     return json({});

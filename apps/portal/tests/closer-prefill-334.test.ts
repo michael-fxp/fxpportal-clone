@@ -131,7 +131,7 @@ test("7 and 8: the lead route loads the contact, the Line library and the countr
       const statement = prepare(sql);
       return new Proxy(statement, { get: (s, k) => (k === "all" ? () => slow(null).then(() => s.all()) : typeof (s as never)[k] === "function" ? ((s as never)[k] as (...a: unknown[]) => unknown).bind(s) : (s as never)[k]) });
     } : (target as never)[key]) }) as D1Database;
-    const get = new Request(`${ORIGIN}/api/onboarding/contacts/lead?id=lead-1`, { headers: { host: "portal.test", "sec-fetch-site": "same-origin" } });
+    const get = new Request(`${ORIGIN}/api/onboarding/contacts/lead?id=lead-1&regions=target`, { headers: { host: "portal.test", "sec-fetch-site": "same-origin" } });
     const body = await (await quietly(() => handleLeadPrefill(get, { database: db, session: async () => CLOSER, ghl: async () => config, now: () => NOW, zone: "Asia/Manila" }))).json() as { lead: Record<string, unknown> };
     assert.ok(peak >= 2, `parallel loads (peak ${peak})`);
     assert.equal(body.lead.strategyCallOn, "2026-11-17");

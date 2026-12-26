@@ -114,6 +114,10 @@ export function pathwayText(pkg: string, route: string, regions: readonly string
   return [base, routeLine].filter(Boolean).join(" ");
 }
 
+/** Only for a closer form open during the release of issue #790: its generated ending names the target country, so the ticked regions take that place. Any other text stays as typed. */
+export const withRegionsForCountry = (text: string, country: string, regions: readonly string[]): string =>
+  ["starting with", "We start with"].reduce((result, lead) => result.replace(`${lead} ${country}.`, () => `${lead} ${allRegionsText(regions)}.`), text);
+
 /** Issue #789: an edited "Why this pathway" keeps the closer's words, but its written "to move up" goes when window 2 is no longer above window 1. */
 export const withoutMoveUp = (text: string) => text.replace("Window two uses them to move up", "Window two builds on them");
 

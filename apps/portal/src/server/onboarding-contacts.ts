@@ -150,7 +150,7 @@ export async function handleLeadPrefill(request: Request, deps: ContactLookupDep
   const now = deps.now ?? Date.now, failure = "The lead could not be loaded. Type the details.";
   const actor = await setupActor(request, deps, failure);
   if (actor instanceof Response) return actor;
-  const id = new URL(request.url).searchParams.get("id") ?? "";
+  const params = new URL(request.url).searchParams, id = params.get("id") ?? "";
   if (!LEAD_ID.test(id)) return denied(400, "Choose a lead from the list.");
   try {
     if (!(await withinRateLimit(deps.database, actor.id, now(), "onboarding-lead", LEAD_RATE_LIMIT))) return json({ error: "Too many lookups. Try again later." }, 429, { "retry-after": "3600" });
@@ -163,6 +163,7 @@ export async function handleLeadPrefill(request: Request, deps: ContactLookupDep
     const lead = leadPrefill(found.contact, found.fields, activeKeys(lines), { today: todayIn(deps.zone || "Asia/Manila", now()), regions });
     // Issue #455: event names and slot names only, never a value.
     for (const line of prefillLogLines("closer", missingSources(found.fields, "closer"), invalidSlots(lead.unmapped))) console.log(line);
-    return json({ lead }, 200);
+    // Only for a closer form open during the release of issue #790: it does not ask for today's regions and has no box for them, so they are left out and the closer ticks its own.
+    return json({ lead: params.get("regions") === "target" ? lead : { ...lead, goals: { ...lead.goals, targetRegions: undefined } } }, 200);
   } catch (error) { fail(error instanceof GhlError ? "ghl_lead" : "lead", 502); return denied(502, failure); }
 }

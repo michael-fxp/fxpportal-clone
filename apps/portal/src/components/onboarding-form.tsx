@@ -203,7 +203,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     resetLead(contact.id);
     let prefill: LeadPrefill | undefined;
     try {
-      const response = await fetch(`/api/onboarding/contacts/lead?id=${encodeURIComponent(contact.id)}`, { headers: { accept: "application/json" } });
+      const response = await fetch(`/api/onboarding/contacts/lead?id=${encodeURIComponent(contact.id)}&regions=target`, { headers: { accept: "application/json" } });
       if (response.ok) prefill = ((await response.json()) as { lead?: LeadPrefill }).lead;
     } catch { prefill = undefined; }
     if (!lead.current(turn)) return null;
