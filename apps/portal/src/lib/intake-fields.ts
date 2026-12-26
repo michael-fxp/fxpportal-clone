@@ -38,7 +38,7 @@ const TRANSFERMARKT: FieldSpec = { label: "Transfermarkt Link", names: FIELD_LAB
 
 export const INTAKE_MAP: readonly Collection[] = [
   {
-    key: "application", title: "Application form", subtitle: "50 fields · qualification, routing and commercial context", staffOnly: true,
+    key: "application", title: "Application form", subtitle: "49 fields · qualification, routing and commercial context", staffOnly: true,
     groups: [
       { title: "Identity and contact", fields: [FIRST, LAST, PHONE, EMAIL, INSTAGRAM, { label: "Alternative WhatsApp Number", id: "qi1QYbPb6faftRHYwpGR" }, { label: "Original Entered Phone", id: "MhMFywznLFecBXRPQ3u0" }, { label: "Applicant Type" }] },
       { title: "Player profile and motivation", fields: [{ label: "Application Age Band", id: "r7LzbVs34znokmKdXTMj" }, { label: "Application Playing Level", id: "QLlLDsofbMdl5ZRlrfq0" }, { label: "Application Motivation", id: "RrvpmRBl789JnfNwNIU2" }, { label: "Career Bottleneck" }, { label: "Highlights Video Status", id: "c8x6EotTTvp2o0hkosFz" }] },
@@ -47,10 +47,11 @@ export const INTAKE_MAP: readonly Collection[] = [
       { title: "Investment and funding", fields: [{ label: "Career Investment Band", id: "45b5SrT1woOeZdNCA7Tv" }, { label: "Application Recent Investment" }, { label: "Application Pathway Investment" }, { label: "Application Past Investment", kind: "list" }, { label: "Total Football Investment" }, { label: "Application Funding" }, { label: "Budget Currency Group", id: "aMEaWCm490idt4yC2KIJ" }, { label: "College Cost Per Year" }] },
       { title: "Sales handoff", fields: [{ label: "Route Destination", id: "jV3Wyp3n4W1wQJ6taIw1" }, { label: "Assigned Closer", id: "crqGQEDZEh0m2jVRzJ14" }, { label: "Application Tags", id: "iXChyHXpdkXiF0OVrxBt" }, { label: "Closer Brief", id: "KaYXhdzOrAGvX6SZ7y6X" }] },
       {
-        // The map's image ends at UTM Content (41 fields shown); the last nine are the remaining attribution and submission fields on the location, owner to confirm.
+        // The map's image ends at UTM Content (41 fields shown); the last eight are the remaining attribution and submission fields on the location, owner to confirm.
+        // Issue #795: "Application Referral Name" (the old typed question) is left out on purpose: the referral link replaced it. Its stored GHL values are kept.
         title: "Attribution and technical context",
         fields: [{ label: "FUTXPERFORM Attribution", id: "M7YgPOwVgotsHiHTPS4i" }, { label: "Browser Timezone" }, { label: "Time Submitted" }, { label: "IP Based Country" }, { label: "WhatsApp Country Code Base" }, { label: "UTM Content" },
-          { label: "UTM Source" }, { label: "UTM Medium" }, { label: "UTM Campaign" }, { label: "UTM Term" }, { label: "UTM Date Added", kind: "date" }, { label: "Application Referral Name" }, { label: "Application Form Date Submitted", kind: "date" }, { label: "Application Gate ID" }, { label: "Contact Consent" }],
+          { label: "UTM Source" }, { label: "UTM Medium" }, { label: "UTM Campaign" }, { label: "UTM Term" }, { label: "UTM Date Added", kind: "date" }, { label: "Application Form Date Submitted", kind: "date" }, { label: "Application Gate ID" }, { label: "Contact Consent" }],
       },
     ],
   },
