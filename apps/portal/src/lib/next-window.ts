@@ -1,7 +1,7 @@
 import { euroText } from "./ghl-balance";
 import { PLAYER_TEAM_HREF } from "./messages";
 import type { SupportContext } from "./messages";
-import { windowLabel, windowStartsOn } from "./pathway";
+import { windowLabel } from "./pathway";
 import type { StageNumber } from "./player-stage";
 
 /**
@@ -18,6 +18,9 @@ export const NEXT_WINDOW_PRICE_MINOR = 120_000;
 export const NEXT_WINDOW_PRICE_MAX_MINOR = 5_000_000;
 export const NEXT_WINDOW_PRICE_ERROR = `Enter a price above €0 and up to ${euroText(NEXT_WINDOW_PRICE_MAX_MINOR)}, or leave it empty.`;
 
+/** The names of the two settings in the audit log (`player.edited`). The privacy anonymise finds their rows by them. */
+export const NEXT_WINDOW_AUDIT_FIELDS = { placed: "Next window: placed", price_minor: "Next window: price" } as const;
+
 /** What an admin set for the player: `priceMinor` null is no price of their own. */
 export type NextWindowSettings = { placed: PlacedSetting; priceMinor: number | null };
 /** `priceMinor` null: no price is set, so none may be shown or sent to the player's page. */
@@ -30,6 +33,8 @@ export function nextWindowOffer(settings: NextWindowSettings, stage: number): Ne
 
 export const NEXT_WINDOW_CONTEXT = "next-window" satisfies SupportContext;
 export const NEXT_WINDOW_HREF = `${PLAYER_TEAM_HREF}?from=${NEXT_WINDOW_CONTEXT}`;
+/** Under the empty composer when the message could not be prepared. */
+export const NEXT_WINDOW_DRAFT_FAILED = "We could not load your details. You can still write to the team.";
 export const nextWindowLabel = (placed: boolean) => (placed ? "Start my next window" : "Talk to us about your next window");
 
 /** The Home card. `price` is missing, not empty, when there is none. */
@@ -37,22 +42,17 @@ export type NextWindowCardData = { label: string; price?: string };
 export const nextWindowCard = (offer: NextWindowOffer): NextWindowCardData => ({ label: nextWindowLabel(offer.placed), ...(offer.priceMinor === null ? {} : { price: euroText(offer.priceMinor) }) });
 
 /** The windows of the player's newest paid plan. `windows` is the plan's own text, the only record on a plan saved without a pathway. */
-export type PlanWindows = { package: string; windows: string; window1: string | null; preferredWindow: string | null };
-/**
- * The last window on record: on a Two Window plan the one the player chose next, once it has started, else window 1 (issue #789: window 2 has no planned date). `today` is YYYY-MM-DD.
- */
-export function lastWindow(plan: PlanWindows | null, today: string): string | null {
-  if (!plan) return null;
-  if (!plan.window1) return plan.windows.trim() || null;
-  // Empty for "Not sure yet", which is not a window.
-  const starts = plan.package === "two_window" && plan.preferredWindow ? windowStartsOn(plan.preferredWindow) : "";
-  return windowLabel(starts && starts <= today ? plan.preferredWindow! : plan.window1);
+export type PlanWindows = { package: string; windows: string; window1: string | null };
+/** The message's line about the plan's windows. A Two Window plan does not record which window was the last one played, so its line names the plan's windows instead. */
+export function windowsLine(plan: PlanWindows | null): [label: string, value: string] {
+  if (plan?.package === "two_window") return ["Windows on my plan", plan.windows.trim()];
+  return ["Last window", plan?.window1 ? windowLabel(plan.window1) : plan?.windows.trim() ?? ""];
 }
 
 /** The message the button starts, for the player to read, change and send. A line with no data is left out. */
-export function nextWindowMessage(offer: NextWindowOffer, player: { name: string; positions: readonly string[]; level: string | null; lastWindow: string | null }): string {
+export function nextWindowMessage(offer: NextWindowOffer, player: { name: string; positions: readonly string[]; level: string | null; windows: PlanWindows | null }): string {
   const lines: [string, string | null][] = [
-    ["Name", player.name.trim()], ["Position", player.positions.join(", ")], ["Level", player.level], ["Last window", player.lastWindow],
+    ["Name", player.name.trim()], ["Position", player.positions.join(", ")], ["Level", player.level], windowsLine(player.windows),
     ["Price", offer.priceMinor === null ? null : euroText(offer.priceMinor)],
   ];
   const details = lines.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`);

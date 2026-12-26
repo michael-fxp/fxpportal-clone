@@ -32,7 +32,7 @@ import type { UnlockItem } from "@fxp/design-system";
 import { accountCompleted } from "./migrated-access";
 import { nextWindowCard } from "@/lib/next-window";
 import type { NextWindowCardData } from "@/lib/next-window";
-import { playerNextWindow } from "./next-window";
+import { ownNextWindow } from "./next-window";
 import { feedbackForOneThing } from "./market";
 import { checkinOneThing } from "./checkins";
 
@@ -110,7 +110,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     guard("paid_home_checkin_failed", () => checkinOneThing(database, account.id)),
     guard("paid_home_shortlist_failed", () => ownShortlistCard({ database, zone: deps.zone, now: () => nowMs }, account.id).then(card => (completed && card ? { ...card, readOnly: true as const } : card))),
   ]);
-  const nextWindow = completed ? await guard("paid_home_next_window_failed", () => playerNextWindow(database, account.id)) : null;
+  const nextWindow = completed ? await guard("paid_home_next_window_failed", () => ownNextWindow(database, account.id)) : null;
   // Issue #502 decision 2: a migrated player never sees the onboarding steps, so their CV and video steps are not "one thing today" (the unlock card lists them).
   const migrated = !!(await guard("paid_home_migrated_failed", () => readMigratedLiveAt(database, account.id)));
   // Issue #501: a migrated player's balance is an unlock-card item (its line has the amount and the due date), so there is no settle-date card for them.

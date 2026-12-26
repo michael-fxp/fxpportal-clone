@@ -34,6 +34,13 @@ export function threadStart(from: SupportContext | null, support: boolean, draft
   return support && from ? { context: from, prefill: SUPPORT_PREFILL[from] } : { context: null, prefill: "" };
 }
 
+/**
+ * Where the team thread page sends the player, or null when it shows: with messages_v2 (`live`) and `support_messaging` both off the thread is on the Messages tab. Issue #794: the next
+ * window button's `?from=` goes with it, so that page starts the same message.
+ */
+export const teamThreadSends = (live: boolean, support: boolean, from: SupportContext | null): string | null =>
+  live || support ? null : from === "next-window" ? `${PLAYER_MESSAGES_HREF}?from=${from}` : PLAYER_MESSAGES_HREF;
+
 export type SupportViewer = "signed-out" | "player" | "parent" | "staff";
 /** `gated`: the payment gate holds the pages. `released`: the offer expired (also gated). `before-funds`: not gated, funds not confirmed yet. `funds-confirmed`. */
 export type SupportPayment = "gated" | "released" | "before-funds" | "funds-confirmed";

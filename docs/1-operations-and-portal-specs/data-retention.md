@@ -23,6 +23,7 @@ A player can ask to delete their account from Settings ("Ask to delete my accoun
 "Anonymise player" removes:
 
 - Names, emails, phone numbers and registration answers.
+- The next window settings (placed, and the player's own price), and their values in the activity log. The log rows stay.
 - CV answers, guardian details, sign-in history, sessions and the password (the login stops working).
 - Files in R2: receipts, the Acceptance Letter, CV files, CV photos and video files.
 

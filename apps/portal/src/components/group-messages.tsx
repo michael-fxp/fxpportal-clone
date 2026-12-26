@@ -100,8 +100,8 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
  * the one editable sentence the composer starts with and `context` the screen the link came from, stored with the first message sent here. `back` (a player the payment gate holds):
  * the way back to the payment.
  */
-export function PlayerTeamThreadView({ initial, accountId, live = true, context = null, prefill = "", back = null }: { initial: Omit<PlayerMessages, "announcements">; accountId: string; live?: boolean;
-  context?: SupportContext | null; prefill?: string; back?: { href: string; label: string } | null }) {
+export function PlayerTeamThreadView({ initial, accountId, live = true, context = null, prefill = "", note = "", back = null }: { initial: Omit<PlayerMessages, "announcements">; accountId: string; live?: boolean;
+  context?: SupportContext | null; prefill?: string; /** Issue #794: why the composer is empty. */ note?: string; back?: { href: string; label: string } | null }) {
   const zone = useZone(), refresh = useBadgeAfterRead();
   const [messages, setMessages] = useState(initial.messages), [draft, setDraft] = useState(prefill), [error, setError] = useState(""), [sending, setSending] = useState(false);
   const sentFrom = useRef(context);
@@ -140,6 +140,7 @@ export function PlayerTeamThreadView({ initial, accountId, live = true, context 
       </MessageBox>
       <MessageComposer variant="player" value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
         label={`Message to the ${PLAYER_TEAM_NAME}`} placeholder={`Write to the ${PLAYER_TEAM_NAME}`} />
+      {note && <Alert tone="warning">{note}</Alert>}
     </div>
   );
 }

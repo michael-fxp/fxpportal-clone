@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { ActionStack, Alert, Button, Card, FormField, MoneyInput, Select } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Card, FormField, Input, Select } from "@fxp/design-system";
 import { euroText } from "@/lib/ghl-balance";
 import { NEXT_WINDOW_PRICE_ERROR, NEXT_WINDOW_PRICE_MAX_MINOR, NEXT_WINDOW_PRICE_MINOR, SIGNED_STAGE, nextWindowCard, nextWindowOffer } from "@/lib/next-window";
 import type { PlacedSetting } from "@/lib/next-window";
@@ -44,8 +44,8 @@ export function NextWindowAdminCard({ contactId, current }: { contactId: string;
           <option value="not_placed">Not placed</option>
         </Select>
       </FormField>
-      <FormField label="Price for this player" help={`Empty: ${euroText(NEXT_WINDOW_PRICE_MINOR)} when placed, no price when not placed.`} error={badPrice ? NEXT_WINDOW_PRICE_ERROR : ""}>
-        <MoneyInput value={price} onChange={value => { setPrice(value); setDone(false); }} currency="EUR" disabled={busy} />
+      <FormField label="Price for this player (€)" help={`Empty: ${euroText(NEXT_WINDOW_PRICE_MINOR)} when placed, no price when not placed.`} error={badPrice ? NEXT_WINDOW_PRICE_ERROR : ""}>
+        <Input inputMode="decimal" autoComplete="off" maxLength={16} value={price} onChange={event => { setPrice(event.target.value); setDone(false); }} disabled={busy} />
       </FormField>
       <ActionStack notice={error ? <Alert tone="error">{error}</Alert> : done ? <Alert tone="success">Next window saved.</Alert> : undefined}>
         <Button type="button" onClick={() => void save()} loading={busy} disabled={busy || badPrice || !Object.keys(change).length}>Save next window</Button>

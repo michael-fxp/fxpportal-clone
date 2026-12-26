@@ -67,9 +67,10 @@ export function useBottom(count: number) {
 
 /* ---------- The player's Messages tab ---------- */
 
-export function PlayerMessagesView({ initial }: { initial: PlayerMessages }) {
+/** Issue #794: `prefill` is what the composer starts with; `note` says why it is empty. */
+export function PlayerMessagesView({ initial, prefill = "", note = "" }: { initial: PlayerMessages; prefill?: string; note?: string }) {
   const router = useRouter(), zone = useZone();
-  const [data, setData] = useState(initial), [draft, setDraft] = useState(""), [error, setError] = useState(""), [sending, setSending] = useState(false);
+  const [data, setData] = useState(initial), [draft, setDraft] = useState(prefill), [error, setError] = useState(""), [sending, setSending] = useState(false);
   const unread = useRef(initial.unread);
   // Opening the tab reads everything; the layout's badge then refreshes.
   const read = useCallback(async () => { if (await markRead("/api/player/messages/read")) router.refresh(); }, [router]);
@@ -104,6 +105,7 @@ export function PlayerMessagesView({ initial }: { initial: PlayerMessages }) {
         <MessageThread items={threadItems(data.messages, "player", zone)} label="Your messages with the FXP team" empty="No messages yet. Write to the FXP team below." />
         <div ref={end} />
         <MessageComposer value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void send()} sending={sending} error={error} maxLength={MESSAGE_MAX} label="Message to the FXP team" placeholder="Write to the FXP team" />
+        {note && <Alert tone="warning">{note}</Alert>}
       </section>
     </div>
   );

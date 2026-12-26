@@ -55,7 +55,7 @@ export const whyText = (list: readonly { value: string; label: string }[], value
  * A window is a month key: Early (`YYYY-01`) or Mid (`YYYY-07`). Issue #788: the name, the month range and the last day the closer, the player and the staff see; the stored keys
  * did not change. The dates per country are in Window Dates (`lib/window-dates.ts`).
  */
-const WINDOW_PARTS = { "01": { name: "Early", months: "Jan to Mar", starts: "01-01", ends: "03-31" }, "07": { name: "Mid", months: "Jun to Sep", starts: "06-01", ends: "09-30" } } as const;
+const WINDOW_PARTS = { "01": { name: "Early", months: "Jan to Mar", ends: "03-31" }, "07": { name: "Mid", months: "Jun to Sep", ends: "09-30" } } as const;
 const WINDOW_MONTHS = ["01", "07"] as const;
 const windowPart = (key: string) => WINDOW_PARTS[key.slice(5) as keyof typeof WINDOW_PARTS];
 /** Issue #788: the line under each question where someone chooses a window (the closer form and the player's preferred window). */
@@ -73,8 +73,6 @@ export function upcomingWindows(today: string, count = 4): { value: string; labe
 }
 /** Issue #141: the last day of a window (UTC date): Early ends 31 March, Mid ends 30 September. Empty for a key that is not a window. */
 export const windowEndsOn = (key: string) => (WINDOW_KEY.test(key) ? `${key.slice(0, 4)}-${windowPart(key).ends}` : "");
-/** Issue #794: the first day of a window: Early starts 1 January, Mid starts 1 June. Empty for a key that is not a window. */
-export const windowStartsOn = (key: string) => (WINDOW_KEY.test(key) ? `${key.slice(0, 4)}-${windowPart(key).starts}` : "");
 /** Issue #141: the next `count` windows that have not ended on `today` (YYYY-MM-DD, UTC). A window stays open through its last day (31 March, 30 September). With `after` (YYYY-MM), only windows later than it. */
 export function openWindows(today: string, count = 2, after = ""): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = [];

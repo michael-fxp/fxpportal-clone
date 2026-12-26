@@ -3,9 +3,11 @@ import type { DeletionStatus } from "@/lib/privacy";
 import { isPublicPhotoKey } from "@/lib/cv-answers";
 import { clearPasswordStatements } from "./credentials";
 import { readGuardian } from "./guardian";
+import { NEXT_WINDOW_AUDIT_FIELDS } from "@/lib/next-window";
 import { anonymiseSubmissionStatement, deleteFilesUnder } from "./on-hold-purge";
 import type { ReceiptFiles } from "./on-hold-purge";
 import { withinRateLimit } from "./onboarding";
+import { ownContactIds } from "./contact-ownership";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
 import { shortlistPrivacyStatements } from "./shortlist-form";
@@ -35,23 +37,14 @@ export type PlayerExport = { format: string; exportedAt: string; privacyVersion:
 
 /**
  * The registrations, contacts and videos that belong to this account. Shared by the export and the anonymise, so both see the same player.
- * Issue #722: a registration matched by guardian email or phone points at a contact that may be a sibling's, and the match keeps the contact's own email. So a contact on
- * this account's registrations is its own only when this account has its login link, or no account has the login link and either the contact's stored email is this
- * account's (the email check of `resolveOwnContact`), or no copy of it is stored and no other player registered on it (another account, or a registration with no account
- * yet under another player email). A stored copy with a blank email (a phone-only contact; a match writes no email) is not provably the account's. Not `accountForContact`'s newest-registration fallback: the newest registration on a contact can be the guardian match itself.
+ * Which contacts are provably its own: `ownContactIds` (issue #722).
  * `keptContactIds`: the other contacts on its registrations, which the anonymise leaves as is and names to the admin.
  */
-const OWN_CONTACTS_SQL = `SELECT c.value AS contact_id FROM json_each(?1) c JOIN account me ON me.id = ?2 LEFT JOIN player_contacts p ON p.contact_id = c.value
-  WHERE EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value AND l.account_id = ?2)
-    OR (NOT EXISTS (SELECT 1 FROM player_account_contacts l WHERE l.contact_id = c.value) AND (
-      (trim(coalesce(p.email, '')) <> '' AND lower(trim(p.email)) = lower(trim(me.email)))
-      OR (p.contact_id IS NULL AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = c.value
-        AND (s.player_account_id <> ?2 OR (s.player_account_id IS NULL AND lower(trim(s.player_email)) <> lower(trim(me.email))))))))`;
 async function ownership(database: D1Database, accountId: string) {
   const { results: submissions } = await database.prepare("SELECT id, ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?").bind(accountId).all<{ id: string; ghl_contact_id: string | null }>();
   const linked = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();
   const candidates = [...new Set([...(linked ? [linked.contact_id] : []), ...submissions.map(row => row.ghl_contact_id).filter((id): id is string => !!id)])];
-  const own = new Set((await database.prepare(OWN_CONTACTS_SQL).bind(JSON.stringify(candidates), accountId).all<{ contact_id: string }>()).results.map(row => row.contact_id));
+  const own = await ownContactIds(database, accountId, candidates);
   const contactIds = candidates.filter(id => own.has(id)), keptContactIds = candidates.filter(id => !own.has(id));
   const videoIds = (await rowsIn<{ id: string }>(database, "SELECT id FROM player_videos WHERE ghl_contact_id IN (?ids)", contactIds)).map(row => row.id);
   return { submissionIds: submissions.map(row => row.id), contactIds, videoIds, keptContactIds };
@@ -60,7 +53,7 @@ async function ownership(database: D1Database, accountId: string) {
 /**
  * Everything the portal holds about the signed-in player, as JSON: profile, registrations (without the closer's payment notes and decision reasons), plans, payments,
  * invoices, plan and CV/video events (kind, status and time only: no staff notes), CV answers, the Shortlist form (issue #702: answers and dates) and its unsent draft (issue #769),
- * guardian, consents, deletion
+ * the next window's placed setting and own price (issue #794), guardian, consents, deletion
  * requests and a list of their files, with links to
  * the player's own file routes. Never another player's rows: every query is keyed by this account or by ids read from this account's own rows.
  */
@@ -109,6 +102,8 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   // Issue #769: the account's own unsent drafts, by the same rule.
   const { results: shortlistDrafts } = await database.prepare("SELECT answers_json, updated_at FROM shortlist_drafts WHERE account_id = ? ORDER BY updated_at").bind(accountId)
     .all<{ answers_json: string; updated_at: string }>();
+  // Issue #794: what an admin set for the player's next window.
+  const nextWindow = await database.prepare("SELECT placed, price_minor, updated_at FROM player_next_window WHERE account_id = ?").bind(accountId).first<{ placed: string; price_minor: number | null; updated_at: string }>();
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
@@ -134,6 +129,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     extraClips: clips, opportunityRequests, opportunitiesShown: presentations, opportunityDeclines: declines, guarantee: guarantee ?? { status: "active" }, consents, deletionRequests: deletions, files,
     shortlistForm: shortlistForms.map(row => ({ answers: parsed(row.answers_json), submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at, updatedAt: row.updated_at })),
     shortlistDraft: shortlistDrafts.map(row => ({ answers: parsed(row.answers_json), updatedAt: row.updated_at })),
+    nextWindow: nextWindow && { placed: nextWindow.placed, priceMinor: nextWindow.price_minor, updatedAt: nextWindow.updated_at },
     groupMessages: groupMessages.map(row => ({ group: row.group_name, body: row.deleted_at ? null : row.body, sentAt: row.created_at, deletedAt: row.deleted_at })),
   };
 }
@@ -273,6 +269,10 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
       database.prepare(`UPDATE player_videos SET player_name = '${ANONYMISED_NAME}', on_screen_label = '', clip_note = '', missing_files_note = NULL, cv_url = NULL, updated_at = ? WHERE id IN (${videos})`).bind(at, ...videoIds),
       database.prepare(`DELETE FROM player_video_files WHERE video_id IN (${videos})`).bind(...videoIds),
     ] : []),
+    // Issue #794: the next window's settings, and their values in the edit log; the log rows stay.
+    database.prepare("DELETE FROM player_next_window WHERE account_id = ?").bind(accountId),
+    ...inContacts(`UPDATE audit_events SET metadata_json = json_remove(metadata_json, '$.from', '$.to') WHERE action = 'player.edited' AND json_valid(metadata_json)
+      AND json_extract(metadata_json, '$.fields[0]') IN (${Object.values(NEXT_WINDOW_AUDIT_FIELDS).map(field => `'${field}'`).join(",")}) AND json_extract(metadata_json, '$.contactId') IN (?ids)`),
     database.prepare("DELETE FROM player_extra_clips WHERE account_id = ?").bind(accountId),
     // Issue #702: the account's own Shortlist form rows, their log and the admins' bell notices about them (never another account's form on a shared contact).
     ...shortlistPrivacyStatements(database, accountId),

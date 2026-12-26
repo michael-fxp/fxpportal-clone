@@ -75,8 +75,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const requests = stage && can(user, "opportunities.manage") ? await adminPlayerRequests(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_requests_read_failed" })); return null; }) : null;
   // Issue #141: the Double Window dates and the player's preferred next window, admins only, one block per eligible registration. None (or a failed read): no card.
   const windows = can(user, "players.windows") ? await adminWindows(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_windows_read_failed" })); return []; }) : [];
-  // Issue #794: whether the player counts as placed for their next window, and their own price, admins only. A failed read hides the card.
-  const nextWindow = stage && can(user, "players.nextWindow") ? await adminNextWindow(await db(), stage.accountId).catch(() => { console.error(JSON.stringify({ event: "player_next_window_read_failed" })); return null; }) : null;
+  // Issue #794: whether the player counts as placed for their next window, and their own price, admins only. No card when the contact may be a family member's, or on a failed read.
+  const nextWindow = stage && can(user, "players.nextWindow") ? await adminNextWindow(await db(), stage.accountId, contactId).catch(() => { console.error(JSON.stringify({ event: "player_next_window_read_failed" })); return null; }) : null;
   const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila";
   // Issue #297: the Shortlist card (behind shortlist_v1) for anyone who may open the page; admins also check an unknown payment and record the sheet row. A failed read hides it.
   const shortlist = stage ? await adminShortlist({ database: await db(), zone }, contactId, detail.player.videoUrl ?? "").catch(() => { console.error(JSON.stringify({ event: "player_shortlist_read_failed" })); return null; }) : null;
