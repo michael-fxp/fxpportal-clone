@@ -44,11 +44,18 @@ const readReferrer = (database: D1Database, accountId: string, at: string, histo
     .bind(accountId, at).first<string>("contact_json");
 
 /** 18 or over on every date of birth the portal holds (the contact, the plan, the profile), and not marked as needing a guardian. */
-async function isAdult(database: D1Database, accountId: string, contactJson: string, today: string): Promise<boolean> {
+async function isAdult(database: D1Database, accountId: string, contactJson: string | null, today: string): Promise<boolean> {
   const { results } = await database.prepare(`SELECT json_extract(p.profile_json, '$.dateOfBirth') AS born, 0 AS minor FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id
       WHERE s.player_account_id = ?1 AND json_valid(p.profile_json)
     UNION ALL SELECT date_of_birth, guardian_required FROM player_profiles WHERE user_id = ?1`).bind(accountId).all<{ born: string | null; minor: number }>();
   return !results.some(row => row.minor) && provenAdult([birthDate(parseCopy(contactJson)?.dateOfBirth as string | number | null | undefined), ...results.map(row => row.born)], today);
+}
+
+/** Issue #791: the player is proven to be 18 or over at `now`, by the rule above, on the same contact as the referral link (its email is the account's). No date of birth: not proven. */
+export async function provenAdultAccount(database: D1Database, accountId: string, now: string, today: string): Promise<boolean> {
+  const contactJson = await database.prepare(`SELECT c.contact_json FROM account a JOIN player_contacts c ON c.contact_id = ${contactAt("?1", "?2")}
+    WHERE a.id = ?1 AND lower(trim(c.email)) = lower(trim(a.email))`).bind(accountId, now).first<string>("contact_json");
+  return isAdult(database, accountId, contactJson, today);
 }
 
 /** The account's code, made the first time its link is shown and never changed. Two tabs at once: the second insert is refused and both read the first code. */

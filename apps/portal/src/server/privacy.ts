@@ -89,7 +89,9 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     database.prepare("SELECT kind, shown, channel, first_presented_at, matched_at FROM opportunity_presentations WHERE account_id = ? ORDER BY first_presented_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
     database.prepare("SELECT action, reason, note, shown, created_at, decision, decided_at FROM opportunity_declines WHERE account_id = ? ORDER BY created_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
     database.prepare("SELECT status, changed_at, reason FROM player_guarantee WHERE account_id = ?").bind(accountId).first<Record<string, unknown>>(),
-    rowsIn<Record<string, unknown>>(database, "SELECT kind, version, accepted_at, respondent, guardian_agreed FROM privacy_consents WHERE account_id = ? OR submission_id IN (?ids) ORDER BY accepted_at", submissionIds.length ? submissionIds : [""], accountId),
+    // Issue #791: the set-password tick is in its own table.
+    rowsIn<Record<string, unknown>>(database, `SELECT kind, version, accepted_at, respondent, respondent = 'guardian' AS guardian_agreed FROM account_consents WHERE account_id = ?
+      UNION ALL SELECT kind, version, accepted_at, respondent, guardian_agreed FROM privacy_consents WHERE account_id = ? OR submission_id IN (?ids) ORDER BY accepted_at`, submissionIds.length ? submissionIds : [""], accountId, accountId),
     database.prepare("SELECT status, requested_at, handled_at FROM deletion_requests WHERE account_id = ? ORDER BY requested_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
     rowsIn<{ submission_id: string }>(database, "SELECT submission_id FROM letter_files WHERE submission_id IN (?ids)", submissionIds),
     readGuardian(database, accountId),

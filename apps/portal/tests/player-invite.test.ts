@@ -282,7 +282,7 @@ test("Resend invite for a player: a new link-only email (no new PDF), the older 
 
 const auth = (database: D1Database) => createAccountAuth(database, { APP_URL: ORIGIN });
 const accept = (database: D1Database, token: string, password = "a-new-secret-1") => auth(database).handler(new Request(`${ORIGIN}/api/auth/reset-password`, {
-  method: "POST", headers: { "content-type": "application/json", origin: ORIGIN }, body: JSON.stringify({ token, newPassword: password }),
+  method: "POST", headers: { "content-type": "application/json", origin: ORIGIN }, body: JSON.stringify({ token, newPassword: password, privacyTick: "guardian" }), // no date of birth on record
 }));
 
 test("accepting the link: the player sets a password, is signed in with the player role and the invitation is Used; a reused, expired or replaced link gets the same generic error", async () => {

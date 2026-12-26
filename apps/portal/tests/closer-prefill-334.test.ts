@@ -201,6 +201,8 @@ test("3.3 and 3.4: countries tried and the closer's answer are checked, saved wi
     const values = buildSnapshot(plan!, { firstName: "Ana", issuedOn: TODAY, businessZone: "Asia/Manila", priceLine: "", baseUrl: ORIGIN }).personalised!;
     assert.deepEqual([values.countriesTried, values.callAnswer], ["Spain, Portugal", "Not at first: we go to the clubs directly."]);
     assert.ok(!JSON.stringify(values).includes("agent?"), "the question is not in the snapshot");
+    // Issue #791: a form opened before the release still sends the removed route tick: accepted and ignored.
+    await save({ routeConfirmed: "yes" }, "old.form@example.test");
     // Blank fields: the row is NULL and the letter prints neither line. A plan with no row (an older plan, and its resends) is unchanged.
     const blank = await save({}, "ben@example.test");
     assert.deepEqual(await database.prepare("SELECT countries_tried, call_answer FROM plan_letter_answers WHERE submission_id = ?").bind(blank).first(), { countries_tried: null, call_answer: null });
@@ -235,7 +237,7 @@ test("3.5 the player's story preselects the case study of that name (trimmed, an
 
 test("10. the lead reset clears every prefillable answer and setup key, the derived letter fields, currency, VAT, expiry and the payer; phone countries go back to us", () => {
   for (const key of ["country", "dateOfBirth", "passports", "positions", "playingLevel", "playingLevelDetail", "countriesTried", "callAnswer", "goalMove", "goalMoveOther",
-    "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "route", "routeConfirmed", "caseStudy", "pathway", "letterOpening",
+    "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "route", "caseStudy", "pathway", "letterOpening",
     "struggleProblemLine", "struggleFixLine", "struggleFixGroup", "currency", "euHome", "offerExpiresOn", "payerKind", "payerName", "payerEmail", "payerWhatsappNational"]) {
     assert.equal((LEAD_RESET_PATCH.setup as Record<string, string>)[key], "", key);
   }
@@ -250,7 +252,7 @@ test("10. a restored draft of lead A, then a pick of lead B with blank fields: n
   const draft = parseDraft(JSON.stringify({ version: 1, answers: { ...emptyAnswers(), firstName: "Alice", lastName: "Alpha", playerEmail: "alice@example.test", phoneCountry: "gb", whatsappNational: "7700900123" } }));
   const session = new LeadSession();
   const leadA = leadPrefill(contactOf({ "f-tried": "Spain", [PLAYING_LEVEL_FIELD_ID]: "Semi pro", [RESIDENCE_FIELD_ID]: "United Kingdom" }, { id: "lead-a", firstName: "Alice" }), FIELDS, undefined, { today: TODAY });
-  let state = { answers: draft?.answers ?? emptyAnswers(), setup: { ...emptySetup(), strategyCallOn: TODAY, payerIsPlayer: "yes", expiryPreset: "48h", currency: "EUR", route: "uk_to_europe", caseStudy: "s-1", routeConfirmed: "yes" } as SetupAnswers };
+  let state = { answers: draft?.answers ?? emptyAnswers(), setup: { ...emptySetup(), strategyCallOn: TODAY, payerIsPlayer: "yes", expiryPreset: "48h", currency: "EUR", route: "uk_to_europe", caseStudy: "s-1" } as SetupAnswers };
   state = { answers: leadAnswers(state.answers, leadA, session), setup: leadSetup(state.setup, leadA, session, { nowMs: NOW, today: TODAY }) };
   assert.deepEqual([state.setup.countriesTried, state.setup.playingLevel, state.setup.country], ["Spain", "Semi pro", "GB"]);
   // Lead B: the pick resets first (also with no lead ID on the form), then B's blank answer fills nothing.
@@ -260,8 +262,8 @@ test("10. a restored draft of lead A, then a pick of lead B with blank fields: n
   assert.ok(session.finish(turn));
   state = { answers: leadAnswers(state.answers, leadB, session), setup: leadSetup(state.setup, leadB, session, { nowMs: NOW, today: TODAY }) };
   assert.deepEqual([state.answers.firstName, state.answers.lastName, state.answers.playerEmail, state.answers.phoneCountry, state.answers.whatsappNational], ["Bob", "", "", "us", ""]);
-  assert.deepEqual([state.setup.countriesTried, state.setup.playingLevel, state.setup.country, state.setup.currency, state.setup.route, state.setup.caseStudy, state.setup.routeConfirmed, state.setup.leadContactId],
-    ["", "", "", "", "", "", "", "lead-b"]);
+  assert.deepEqual([state.setup.countriesTried, state.setup.playingLevel, state.setup.country, state.setup.currency, state.setup.route, state.setup.caseStudy, state.setup.leadContactId],
+    ["", "", "", "", "", "", "lead-b"]);
   assert.equal(state.setup.strategyCallOn, TODAY);
   assert.deepEqual(leadFilled(leadB, session), ["firstName"], "only what lead B filled carries the tag");
 });

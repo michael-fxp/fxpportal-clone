@@ -3,17 +3,29 @@
  * futxperform.com; every portal link and email footer points there. Pure: no React, no server APIs.
  */
 
-/** The version stored with every consent (`privacy_consents.version`). `draft` until FXP supplies the policy text; then set a dated version such as "privacy-1.0-2026-12-01". */
+/** The version stored with every consent (`privacy_consents.version`, `account_consents.version`). `draft` until FXP supplies the policy text; then set a dated version such as "privacy-1.0-2026-12-01". */
 export const PRIVACY_VERSION = "draft";
 /** FUTXPERFORM's published Privacy Policy. `/privacy` on the portal redirects here, for links in emails sent before it moved. */
 export const PRIVACY_URL = "https://futxperform.com/pages/privacy-policy";
 export const PRIVACY_TITLE = "Privacy Policy";
 /**
- * Where a consent was given. `closer_tick`: the closer's Onboard Player tick ("The player (or guardian) has agreed"); `pay_form_tick`: the payment link's receipt form;
+ * Where a consent was given. `closer_tick`: the closer's Onboard Player tick ("The player (or guardian) has agreed"), given until issue #791 removed it; `pay_form_tick`: the payment link's receipt form;
  * `guardian`: the Settings guardian card of a player aged 16 or under, ticked to say the guardian agreed.
  */
 export const CONSENT_KINDS = ["closer_tick", "pay_form_tick", "guardian"] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
+
+/** Issue #791: the tick on the set-password screen of a new player or parent (`account_consents.kind`; `privacy_consents` takes only the kinds above). */
+export const SET_PASSWORD_CONSENT = "set_password_tick";
+/** Who the tick speaks for: an adult player, the parent or guardian on the screen of a player under 18, or a parent on their own screen. The form sends back the one it showed. */
+export const PRIVACY_TICKS = {
+  player: { label: "I have read and agree to the Privacy Policy." },
+  guardian: { label: "I am the player\u2019s parent or guardian. I have read and agree to the Privacy Policy for the player.", description: "For a player under 18, a parent or guardian must tick this box." },
+  parent: { label: "I am the parent or guardian. I have read and agree to the Privacy Policy for each player under 18 linked to my account." },
+} as const satisfies Record<string, { label: string; description?: string }>;
+export type PrivacyTick = keyof typeof PRIVACY_TICKS;
+/** The server's answer to a set-password request without the tick its link needs: `reason` tells it from a dead link. */
+export const PRIVACY_TICK_REFUSED = { reason: "privacy_tick", error: "Reload this page, tick the Privacy Policy box, then set your password. Your link still works." } as const;
 
 /** The player Settings card and the admin requests page. */
 export const PRIVACY_COPY = {
@@ -32,6 +44,7 @@ export const PRIVACY_COPY = {
   tooMany: "Too many downloads. Try again in an hour.",
   guardianTick: "My parent or guardian has read and agreed to the Privacy Policy.",
   guardianTickMissing: "Confirm your parent or guardian agreed to the Privacy Policy.",
+  setPasswordTickMissing: "Tick the box to agree to the Privacy Policy.",
   paymentLine: "How we use your data:",
 } as const;
 

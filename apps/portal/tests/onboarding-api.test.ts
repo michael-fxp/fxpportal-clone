@@ -71,7 +71,7 @@ test("success: writes one awaiting_payment row with no file, returns the referen
     const answers = JSON.parse(String(row?.answers_json));
     assert.equal(answers.firstName, "Test");
     assert.equal("paymentChannel" in answers, false, "no payment method is stored (plan 0067)");
-    assert.deepEqual(Object.keys(answers).sort(), ["amountPaid", "consent", "currency", "firstName", "guardianEmail", "lastName", "parentName", "paymentDate", "paymentNotes", "paymentPlan", "phoneCountry", "playerEmail", "program", "respondentRole", "totalPrice", "whatsappNational"]);
+    assert.deepEqual(Object.keys(answers).sort(), ["amountPaid", "currency", "firstName", "guardianEmail", "lastName", "parentName", "paymentDate", "paymentNotes", "paymentPlan", "phoneCountry", "playerEmail", "program", "respondentRole", "totalPrice", "whatsappNational"]);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM payment_links").first<{ n: number }>())?.n, 0, "saving sends no link by itself: that is the sender's button");
   } finally { await proxy.dispose(); }
 });
@@ -101,7 +101,6 @@ test("400: invalid answers, unknown fields, broken or wrong-shaped answers, wron
     assert.equal(await bad(validAnswers({ respondentRole: "guardian", guardianEmail: "parent@example.com", parentName: "" }), "10.0.0.17"), 400, "parent name is required for a guardian");
     assert.equal(await bad(validAnswers({ whatsappNational: "123" }), "10.0.0.2"), 400, "phone");
     assert.equal(await bad(validAnswers({ program: "Free" }), "10.0.0.3"), 400, "program");
-    assert.equal(await bad(validAnswers({ consent: false }), "10.0.0.4"), 400, "consent");
     assert.equal(await bad({ ...validAnswers(), paymentChannel: "wise" }, "10.0.0.5"), 400, "a payment method is no longer an answer (plan 0067)");
     assert.equal(await bad({ ...validAnswers(), receipt: "x" }, "10.0.0.12"), 400, "the receipt is a file part, not an answer");
     assert.equal(await bad({ ...validAnswers(), birthDate: "2006-04-02" }, "10.0.0.6"), 400, "a removed field is an unknown field");

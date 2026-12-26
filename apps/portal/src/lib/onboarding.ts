@@ -2,7 +2,7 @@ import { z } from "zod";
 import { phoneCountries, validatePhone } from "@fxp/design-system/phone";
 
 /**
- * Admin onboarding form: the first step of the old wizard (contact details, consent) plus, since plan 0025, the payment details, as one short page.
+ * Admin onboarding form: the first step of the old wizard (contact details) plus, since plan 0025, the payment details, as one short page.
  * Since plan 0067 it has no payment method and no receipt: the player uploads their own receipt from the payment link (lib/receipt.ts, lib/payment-link.ts).
  * Options, one zod schema, request cap and draft helpers. The same code validates the form in the browser and the submission on the server. Pure: no React, no server APIs.
  */
@@ -39,13 +39,11 @@ export type OnboardingAnswers = {
   parentName: string; guardianEmail: string; phoneCountry: string; whatsappNational: string;
   /** Payment details (plan 0025), all optional. Amounts are decimal strings ("1200" or "1200.50"), the date is YYYY-MM-DD. Split and Custom record the latest payment only. */
   currency: string; totalPrice: string; paymentPlan: string; amountPaid: string; paymentDate: string; paymentNotes: string;
-  consent: boolean;
 };
 
 export const emptyAnswers = (): OnboardingAnswers => ({
   firstName: "", lastName: "", program: "", respondentRole: "player", playerEmail: "", parentName: "", guardianEmail: "", phoneCountry: "us", whatsappNational: "",
   currency: "", totalPrice: "", paymentPlan: "", amountPaid: "", paymentDate: "", paymentNotes: "",
-  consent: false,
 });
 
 /**
@@ -97,7 +95,6 @@ export const onboardingSchema = z.strictObject({
   amountPaid: amount("Enter the amount paid as a number with up to two decimals."),
   paymentDate: z.string().trim().refine(value => !value || dateOk(value), "Enter a real payment date."),
   paymentNotes: text(PAYMENT_NOTES_MAX),
-  consent: z.boolean().refine(value => value, "Confirm the privacy agreement to submit."),
 }).superRefine((a, ctx) => {
   const guardian = a.respondentRole === "guardian", guardianEmail = a.guardianEmail.trim();
   if (guardian && !a.parentName) ctx.addIssue({ code: "custom", path: ["parentName"], message: "Enter the parent's name." });
@@ -109,9 +106,13 @@ export const onboardingSchema = z.strictObject({
 
 export type FieldErrors = Record<string, string>;
 
+/** Answers an open form may still send that the server ignores. Issue #791: `consent`, the removed closer tick (the player ticks the Privacy Policy when they set their password). */
+export const IGNORED_ANSWER_KEYS: readonly string[] = ["consent"];
+
 /** Field errors for the whole form, keyed by field name ("firstName"). */
 export function validateAll(answers: unknown): { ok: true; answers: OnboardingAnswers } | { ok: false; errors: FieldErrors } {
-  const result = onboardingSchema.safeParse(answers);
+  const known = typeof answers === "object" && answers !== null && !Array.isArray(answers) ? Object.fromEntries(Object.entries(answers).filter(([key]) => !IGNORED_ANSWER_KEYS.includes(key))) : answers;
+  const result = onboardingSchema.safeParse(known);
   if (result.success) return { ok: true, answers: normalizeAnswers(result.data) };
   const errors: FieldErrors = {};
   for (const issue of result.error.issues) { const key = issue.path.join("."); if (!(key in errors)) errors[key] = issue.message; }
@@ -166,10 +167,9 @@ export function parseDraft(raw: string | null): Draft | undefined {
     if (data?.version !== DRAFT_VERSION || typeof data.answers !== "object" || data.answers === null) return undefined;
     const base = emptyAnswers(), source = data.answers as unknown as Record<string, unknown>, merged: Record<string, unknown> = { ...base };
     for (const key of Object.keys(base) as (keyof OnboardingAnswers)[]) if (typeof source[key] === typeof base[key]) merged[key] = source[key];
-    // A choice that is no longer offered is dropped (a draft saved before plan 0067 may hold a payment method: the key is not read); the consent tick is never restored: it is given again at submission.
+    // A choice that is no longer offered is dropped (a draft saved before plan 0067 may hold a payment method: the key is not read).
     if (!PAYMENT_PLAN_VALUES.includes(merged.paymentPlan as never)) merged.paymentPlan = "";
     if (!CURRENCY_VALUES.includes(merged.currency as never)) merged.currency = "";
-    merged.consent = false;
     return { version: DRAFT_VERSION, answers: merged as unknown as OnboardingAnswers };
   } catch { return undefined; }
 }

@@ -153,7 +153,6 @@ async function seedLocalDatabase(): Promise<void> {
       playerEmail: email,
       phoneCountry: "es",
       whatsappNational: "600555010",
-      consent: true,
     });
 
   const fxRatesJson = JSON.stringify({ USD: "1.08", GBP: "0.85" });

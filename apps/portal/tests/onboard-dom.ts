@@ -205,16 +205,14 @@ async function plainPathway(page: Page) {
 }
 
 /**
- * A closer's calls, as the same list of steps for the old form and the new one (the steps name the fields, and `choose` and `withModal` find the control each form draws). It returns
- * what the steps saw that the payload does not hold (`confirmedAfterRoute`: whether the route confirmation was still ticked after the route changed).
+ * A closer's calls, as the same list of steps for the old form and the new one (the steps name the fields, and `choose` and `withModal` find the control each form draws).
  * - `full`: the lead, Two Window at its full price, the player pays.
  * - `split`: Two Window split in two, a parent pays, a 7 day deadline, a proven spender, other goals.
  * - `custom`: a custom amount of 2,000 with a split of 1,200 and 800, and a custom onboard-by date. The amount is typed with spaces and a comma, then left (the old form tidies it when the box loses focus).
  * - `minor`: a player under 18, so a parent pays: the payer's name and email typed with spare spaces and capitals.
  * - `other`: one program in full, someone else pays, and the letter edited (route changed, level detail, countries tried, answer and opening typed).
  */
-export async function completeForm(page: Page, scenario: Scenario): Promise<{ confirmedAfterRoute?: boolean }> {
-  const seen: { confirmedAfterRoute?: boolean } = {};
+export async function completeForm(page: Page, scenario: Scenario): Promise<void> {
   await page.pickLead();
   if (scenario === "full") {
     await page.choose("package", "two_window");
@@ -279,7 +277,6 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
     });
     await page.choose("currency", "EUR");
     await plainPathway(page);
-    await page.tick("routeConfirmed", true);
     await page.withModal("Edit copy & route", async () => {
       await page.type(page.field("playingLevelDetail"), "NCAA Division II ");
       await page.type(page.field("countriesTried"), "Spain");
@@ -288,21 +285,19 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
       await page.type(page.field("letterOpening"), "My own opening.");
     });
     await page.settle(150);
-    seen.confirmedAfterRoute = page.field("routeConfirmed")?.checked;
   }
   if (scenario === "full" || scenario === "split") { await firstWhys(page); await page.settle(150); }
-  await page.tick("routeConfirmed", true);
-  await page.tick("consent", true);
-  return seen;
 }
 
 /** Issue #686: setup keys the form sends that the #705 capture predates. Billing details stay empty unless the closer opens that section, which no capture step does. */
 /**
  * What the form sends today for a setup the old form sent. Issue #789 removed the Window 2 timing: no `window2Months`, and the why lines no longer depend on it, so the steps pick
- * the first line of the whole list.
+ * the first line of the whole list. Issue #791 removed the route tick: no `routeConfirmed`.
  */
 export function setupToday(captured: Record<string, unknown>): Record<string, unknown> {
-  const rest = Object.fromEntries(Object.entries(captured).filter(([key]) => key !== "window2Months"));
+  const rest = Object.fromEntries(Object.entries(captured).filter(([key]) => !["window2Months", "routeConfirmed"].includes(key)));
   return { ...rest, window2Why: "full_season", ...SETUP_ADDED_SINCE_CAPTURE };
 }
+/** The answers of a captured call as the form sends them today. Issue #791 removed the consent tick: no `consent`. */
+export const answersToday = (captured: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(captured).filter(([key]) => key !== "consent"));
 export const SETUP_ADDED_SINCE_CAPTURE = { billingStreet: "", billingCity: "", billingPostcode: "", billingCountry: "" } as const;

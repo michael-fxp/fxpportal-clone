@@ -48,7 +48,6 @@ export const onboardingManual: Manual = {
         "Select Player or Guardian. For Guardian, type the name and the email of the parent.",
         "Type the email and the WhatsApp number of the player.",
         "Type the payment details, if you have them. These fields are optional.",
-        "Tick the privacy statement box.",
         "Click Save registration.",
         "The portal does not accept a second open registration for the same player email.",
       ],
@@ -58,7 +57,7 @@ export const onboardingManual: Manual = {
       // Issue #705: the always-open parts, the Edit windows, the chips and the tiles of the new payment flow form.
       title: "Onboard Player form (new payment flow)",
       lines: [
-        "With the new payment flow, the form has 5 parts: Player, Payment setup, Pathway, Acceptance Letter and Consent.",
+        "With the new payment flow, the form has 4 parts: Player, Payment setup, Pathway and Acceptance Letter. Save registration is below them.",
         "All parts are always open. There is no button to open or close a part.",
         "Each part shows its answers in a summary. Click the Edit button of the part to change the details in a window.",
         "Click Save changes to keep your changes. Click Cancel, press Escape or click outside the window to discard them.",
@@ -111,7 +110,6 @@ export const onboardingManual: Manual = {
         "Route: select the route of the player.",
         "Case study: the portal shows the stories for this route and package, or the story of the package.",
         "Select one story, or No case study.",
-        "Then tick I confirmed the route and case study with the player. A green Confirmed tag shows next to the box.",
         "The payer and the parent get a copy of the letter after the player gets the letter.",
       ],
     },
@@ -252,7 +250,7 @@ export const onboardingManual: Manual = {
     {
       title: "The first sign-in of the player",
       lines: [
-        `The player clicks ${PLAYER_INVITE_BUTTON} and sets a password.`,
+        `The player clicks ${PLAYER_INVITE_BUTTON}, ticks the Privacy Policy box and sets a password. For a player under 18, a parent or guardian ticks the box.`,
         "The status of the account becomes Active.",
         "The player signs in with the email and the new password.",
         "If the link expires, go to Users. Open the row menu of the player. Click Resend invite.",

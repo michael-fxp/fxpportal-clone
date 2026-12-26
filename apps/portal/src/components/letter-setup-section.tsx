@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActionStack, Alert, Button, Checkbox, CheckboxGroup, ChoiceGroup, DatePicker, Dropdown, FormField, FormSection, Input, SourceTag, SummaryGrid, TextPreview, TextareaField, ToneChip } from "@fxp/design-system";
+import { ActionStack, Alert, Button, CheckboxGroup, ChoiceGroup, DatePicker, Dropdown, FormField, FormSection, Input, SourceTag, SummaryGrid, TextPreview, TextareaField, ToneChip } from "@fxp/design-system";
 import type { SummaryItem } from "@fxp/design-system";
 import { EditModal, NO_MODAL } from "./edit-modal";
 import type { ModalControl } from "./edit-modal";
@@ -24,7 +24,7 @@ type Choice = { id: string; name: string; text: string; match: boolean };
  * afterwards. The target and first-move fields are gone. The server checks everything again.
  */
 /** Issue #334: how the form writes a value it works out itself (see `deriveSetup` in onboarding-form.tsx). */
-export type DeriveSetup = (patch: Partial<SetupAnswers>, options?: { hard?: Partial<SetupAnswers>; confirmOnChange?: boolean; fill?: readonly string[] }) => void;
+export type DeriveSetup = (patch: Partial<SetupAnswers>, options?: { hard?: Partial<SetupAnswers>; fill?: readonly string[] }) => void;
 /** Issue #334 (3.2, 3.3): a limited text's count under the field ("312 of 200 characters"), with the ask to shorten it when it is over. */
 export function countHelp(value: string, max: number, help = ""): string {
   const count = value.length, line = count ? `${count} of ${max} characters.` : "";
@@ -49,13 +49,13 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
   // Issue #334: the latest setup for the async case study answer, and the closer's own case study pick (it stands while it stays valid). Issue #705: a pick made in the modal is
   // the closer's own only once the modal is saved; `storyBeforeModal` keeps the pick from before the modal's first pick, so Cancel puts it back.
   const latest = useRef(setup), closerStory = useRef(""), storyBeforeModal = useRef<string | null>(null);
-  useEffect(() => { change.current = onDerived ?? ((patch, options) => onChange({ ...patch, ...(options?.confirmOnChange ? { routeConfirmed: "" } : {}), ...options?.hard })); latest.current = setup; });
+  useEffect(() => { change.current = onDerived ?? ((patch, options) => onChange({ ...patch, ...options?.hard })); latest.current = setup; });
 
   // The route: suggested from the country and the passports while the closer has not changed it (it still holds the last suggestion, or nothing).
   useEffect(() => {
     const route = suggestRoute(setup.country, setup.passports), last = suggested.current;
     suggested.current = route;
-    if ((!setup.route || setup.route === last) && route !== setup.route) change.current({ route }, { confirmOnChange: true });
+    if ((!setup.route || setup.route === last) && route !== setup.route) change.current({ route });
     // Only a new country or passport list suggests again.
   }, [setup.country, setup.passports]);
 
@@ -90,7 +90,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
       const fill = pick !== body.preselect || (!!storyPicked && body.choices.some(choice => choice.id === pick && choice.name.trim().toLowerCase() === storyPicked.trim().toLowerCase())) ? ["caseStudy"] : [];
       if (valid && current && current === closerStory.current) return;
       if (valid) change.current({ caseStudy: pick }, { fill });
-      else change.current({}, { hard: current ? { caseStudy: pick, routeConfirmed: "" } : { caseStudy: pick }, fill });
+      else change.current({}, { hard: { caseStudy: pick }, fill });
     };
     (async () => {
       try {
@@ -117,7 +117,6 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
     ...(setup.countriesTried || err("countriesTried") ? [{ key: "countriesTried", label: labelled("countriesTried", "Countries already tried"), value: setup.countriesTried, error: err("countriesTried") }] : []),
     ...(setup.callAnswer || err("callAnswer") ? [{ key: "callAnswer", label: "Answer to the player's question", value: setup.callAnswer, error: err("callAnswer") }] : []),
   ];
-  const confirmed = setup.routeConfirmed === "yes";
   const pickStory = (value: string) => { storyBeforeModal.current ??= closerStory.current; closerStory.current = value; onChange({ caseStudy: value }); };
   const letterModal: ModalControl = {
     ...modal,
@@ -127,17 +126,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
   const edit = <Button type="button" variant="secondary" size="small" icon="edit" onClick={() => modal.onEdit("letter")}>Edit copy &amp; route</Button>;
   return (
     <FormSection id="letter" {...LETTER_SECTION} card tag={<ToneChip>{"Call notes & route"}</ToneChip>} action={edit} errorCount={sectionErrorCount(errors, "letter")}>
-      <SummaryGrid items={summary} columns={4} aria-label="Call notes and route"
-        footer={(
-          <>
-            <div>
-              <Checkbox name="routeConfirmed" label="I confirmed the route and case study with the player" checked={confirmed}
-                aria-invalid={err("routeConfirmed") ? true : undefined} onChange={event => onChange({ routeConfirmed: event.target.checked ? "yes" : "" })} />
-              {err("routeConfirmed") && <p className="field-error" role="alert">{err("routeConfirmed")}</p>}
-            </div>
-            {confirmed && <ToneChip tone="success">Confirmed</ToneChip>}
-          </>
-        )} />
+      <SummaryGrid items={summary} columns={4} aria-label="Call notes and route" />
       {/* Issue #334 (3.4): the player's question is read only and never stored; only the closer's answer prints, under "Your question from the call". */}
       {callQuestion && <Alert tone="info" title="The player asked">{callQuestion}</Alert>}
       <div className="wizard-grid">
@@ -147,7 +136,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
       <ChoiceGroup variant="tiles" label="Current level" name="playingLevel" required options={LEVEL_OPTIONS} value={setup.playingLevel} error={err("playingLevel")} source={source("playingLevel")} onChange={value => onChange({ playingLevel: value })} />
       <GoalFields part="goal" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedPurposes={unrecognisedPurposes} />
       <GoalFields part="regions" setup={setup} errors={errors} onChange={onChange} lines={lines} filled={filled} unrecognisedRegions={unrecognisedRegions} />
-      <EditModal id="letter" control={letterModal} size="xl" description="What prints on the letter and the route it names. Choosing the route again asks you to confirm it with the player.">
+      <EditModal id="letter" control={letterModal} size="xl" description="What prints on the letter and the route it names.">
         <div className="wizard-grid">
           <FormField label="Strategy call date" required error={err("strategyCallOn")} source={source("strategyCallOn")}>
             <DatePicker name="strategyCallOn" value={setup.strategyCallOn} max={today} placeholder="Date of the call" onChange={value => onChange({ strategyCallOn: value })} />
@@ -170,7 +159,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
               onChange={event => onChange({ callAnswer: event.target.value })} />
           </FormField>
           <FormField label="Route" required error={err("route")} help={suggestion}>
-            <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value, routeConfirmed: "" })} />
+            <Dropdown name="route" options={ROUTES} placeholder="Choose the route" value={setup.route} onChange={value => onChange({ route: value })} />
           </FormField>
           <FormField label="Case study" required wide error={err("caseStudy")} source={source("caseStudy")} help={!setup.route || !setup.package ? "Choose the package and the route first." : choices && choices.length > 1 && !setup.caseStudy ? "Several stories match. Choose one." : undefined}>
             <Dropdown name="caseStudy" options={storyOptions} placeholder="Choose a case study" value={setup.caseStudy} disabled={!choices} onChange={pickStory} />
