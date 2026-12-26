@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { buttonClass } from "./button";
 import { Icon } from "./icons";
@@ -13,7 +13,7 @@ import { cx } from "./utils";
  * Escape closes only the preview and focus returns to the tile).
  *
  * - `photo`: a square image, cover-cropped.
- * - `clip`: a 16:9 frame from the video itself (`#t=0.5`, metadata only, muted, no controls), a play icon and the length; a neutral film tile if the video cannot load.
+ * - `clip`: a 16:9 frame from the video itself (`#t=0.5`, metadata only, muted, no controls), read once the tile is on screen, a play icon and the length; a neutral film tile if the video cannot load.
  * - `link`: a 16:9 neutral tile with the provider icon and host. The preview offers "Open link" in a new tab instead of embedding.
  *
  * Without `url` the tile is a static placeholder (for example while a file uploads).
@@ -65,17 +65,17 @@ export function MediaThumbnail({ kind, url, label, title, durationSeconds = null
   className?: string;
 }) {
   const [open, setOpen] = useState(false), [broken, setBroken] = useState(false);
-  const shape = kind === "photo" ? "square" : "wide";
+  const shape = kind === "photo" ? "square" : "wide", name = title && title !== label ? `${label}: ${title}` : label;
   const chip = kind !== "photo" && durationSeconds !== null && durationSeconds !== undefined ? <span className="ds-media__duration">{mediaDuration(durationSeconds)}</span> : null;
   const ownPlay = kind === "clip" && !!url && !broken;
   const face = <><MediaFace kind={kind} url={url} label={label} broken={broken} onError={() => setBroken(true)} />{playable && !ownPlay && <span className="ds-media__play"><Icon name="play" size={20} weight="fill" /></span>}</>;
   return (
     <div className={cx("ds-media", `ds-media--${shape}`, `ds-media--${size}`, playable && "ds-media--playable", className)}>
       {url
-        ? <button type="button" className="ds-media__tile" aria-label={title ? `${label}: ${title}` : label} title={kind === "link" ? url : undefined} data-media-kind={kind} onClick={() => setOpen(true)}>{face}{chip}</button>
+        ? <button type="button" className="ds-media__tile" aria-label={name} title={kind === "link" ? url : undefined} data-media-kind={kind} onClick={() => setOpen(true)}>{face}{chip}</button>
         : <span className="ds-media__tile" data-media-kind={kind}>{face}{chip}</span>}
       {(title || children) && <div className="ds-media__caption">{title && <span className="ds-media__title" title={title}>{title}</span>}{children}</div>}
-      {open && <MediaPreview kind={kind} url={url} label={title ? `${label}: ${title}` : label} onClose={() => setOpen(false)} />}
+      {open && <MediaPreview kind={kind} url={url} label={name} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -85,9 +85,21 @@ export function MediaFace({ kind, url, label, broken = false, onError }: { kind:
   if (!url) return <span className="ds-media__neutral"><Icon name={kind === "photo" ? "file-image" : "film"} size={24} /></span>;
   if (kind === "photo") return <img className="ds-media__image" src={url} alt={label} loading="lazy" decoding="async" />;
   if (kind === "clip" && broken) return <span className="ds-media__neutral" data-media-fallback=""><Icon name="film" size={24} /></span>;
-  if (kind === "clip") return <><video className="ds-media__image" src={`${url}#t=0.5`} preload="metadata" muted playsInline aria-hidden="true" tabIndex={-1} onError={onError} /><span className="ds-media__play"><Icon name="play" size={20} weight="fill" /></span></>;
+  if (kind === "clip") return <><ClipFrame url={url} onError={onError} /><span className="ds-media__play"><Icon name="play" size={20} weight="fill" /></span></>;
   const { provider, host } = mediaProvider(url);
   return <span className="ds-media__neutral"><Icon name={PROVIDER_ICON[provider]} size={24} />{host && <span className="ds-media__host">{host}</span>}</span>;
+}
+
+/** A clip's own frame. Nothing is read until the tile comes on screen: a video can have 80 clips (issue #820), and a browser neither loads nor keeps that many players at once. */
+function ClipFrame({ url, onError }: { url: string; onError?: () => void }) {
+  const frame = useRef<HTMLVideoElement>(null), [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (!frame.current || typeof IntersectionObserver === "undefined") { setSeen(true); return; }
+    const observer = new IntersectionObserver(entries => { if (entries.some(entry => entry.isIntersecting)) { setSeen(true); observer.disconnect(); } }, { rootMargin: "200px" });
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, []);
+  return <video ref={frame} className="ds-media__image" src={`${url}#t=0.5`} preload={seen ? "metadata" : "none"} muted playsInline aria-hidden="true" tabIndex={-1} onError={onError} />;
 }
 
 /** The preview's content: the full photo, the clip with controls, or the host and an "Open link" button in a new tab (a link is never embedded). */

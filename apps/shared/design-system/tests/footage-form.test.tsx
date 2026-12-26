@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FileSlot, FootageRow, FootageSection, FootageThumbnail, FormField, PrepPanel, ReadinessList, ReviewCard } from "../src";
+import { FileSlot, FootageRow, FootageSection, FootageSummaryRow, FootageThumbnail, FormField, PrepPanel, ReadinessList, ReviewCard } from "../src";
 import type { FileSlotState } from "../src";
 
 const noop = () => {};
@@ -54,6 +54,22 @@ test("FileSlot uploading, done and failed: progress as a progressbar, the done t
   assert.doesNotMatch(slot({ kind: "done", name: "p.jpg" }, { refusal: "Choose one JPG image at a time." }), /data-problem/, "a refusal alone never draws focus to the remove button");
   assert.match(slot({ kind: "empty" }, { refusal: "Choose a valid JPG image." }), /class="field-error">Choose a valid JPG image\.[^]*role="status">Choose a valid JPG image\.</, "a refusal shows under the box and is announced");
   assert.match(slot({ kind: "empty" }, { error: "Add photo 1." }), /role="status"><\/span>/, "a send-time error is read when focus reaches it, not announced from every box at once");
+});
+
+test("FileSlot onFiles: only the empty box takes several files, and its words say so", () => {
+  const html = slot({ kind: "empty" }, { onFiles: noop });
+  assert.match(html, /<input type="file" [^>]*multiple=""/);
+  assert.match(html, /Click or drag files<\/p>[^]*aria-label="Choose files for photo 1"[^>]*>[^]*Choose files</);
+  assert.doesNotMatch(slot({ kind: "empty" }), /multiple/);
+  assert.doesNotMatch(slot({ kind: "error", name: "p.jpg", problem: "x" }, { onFiles: noop }), /multiple/, "a replacement is one file");
+});
+
+test("FootageSummaryRow: one line with its number, its name, how it stands, Edit and Remove", () => {
+  const row = (extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(FootageSummaryRow, { title: "Clip 12", name: "a.mp4", note: "0:10 · Uploaded", state: "done", onEdit: noop, onRemove: noop, ...extra }));
+  assert.match(row(), /<div class="ds-footage-row ds-footage-row--summary" role="group" aria-labelledby="([^"]+)">[^]*<h4 id="\1" class="ds-footage-row__title" tabindex="-1">Clip 12<\/h4>[^]*>a\.mp4<\/p>[^]*>0:10 · Uploaded<\/p>/);
+  assert.match(row(), /aria-label="Edit clip 12"[^]*aria-label="Remove clip 12"/);
+  assert.match(row({ state: "needed", note: "Add timestamps" }), /class="ds-footage-row__note is-needed">Add timestamps</);
+  assert.doesNotMatch(row({ onRemove: undefined }), /Remove/);
 });
 
 test("FootageRow: a labelled group with its heading, Optional, a remove button, then the slot and the fields", () => {
