@@ -70,7 +70,7 @@ test("setup saves the letter fields, the UTC deadline with its zone and the chos
     assert.equal(row?.offer_deadline_at, "2026-11-30T23:59:00.000Z"); assert.equal(row?.offer_zone, "Europe/London"); assert.equal(row?.offer_expires_time, "23:59");
     assert.deepEqual([row?.case_study_choice, row?.case_study_name, row?.case_study_url, row?.case_study_match], ["story-robert", "Robert", "https://stories.example/robert", 1]);
     assert.equal(row?.letter_goal, "Move abroad for the first time"); assert.equal(row?.playing_level_detail, null); assert.equal(row?.first_move, null);
-    assert.deepEqual([row?.target_country, row?.target_level, row?.goal_key, row?.eu_home, row?.expiry_preset], ["SE", "Sweden", "first_abroad", "no", "custom"]);
+    assert.deepEqual([row?.target_country, row?.target_level, row?.goal_key, row?.eu_home, row?.expiry_preset], [null, "Nordics", "first_abroad", "no", "custom"]);
     assert.equal(row?.vat_state, "none", "the closer answered No and the offer's country is outside the EU");
     // A later library edit does not change the plan's copy.
     await w.database.prepare("UPDATE case_studies SET name = 'Changed' WHERE id = 'story-robert'").run();

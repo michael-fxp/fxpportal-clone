@@ -1,4 +1,4 @@
-import { TARGET_REGIONS, mapLegacyRegions, regionOf } from "./regions";
+import { GHL_REGION_NAMES, isOldRegion, isRegion, readRegions, regionLabel, regionOf } from "./regions";
 import type { Region, RegionMapping } from "./regions";
 import { normalizePassports } from "./field-lists";
 import { KNOWN_STRUGGLES, LEGACY_STRUGGLES, LETTER_STRUGGLES, OTHER, STRUGGLES, mapLegacyStruggles } from "./struggles";
@@ -6,8 +6,7 @@ import { KNOWN_STRUGGLES, LEGACY_STRUGGLES, LETTER_STRUGGLES, OTHER, STRUGGLES, 
 /**
  * Issue #198 (Addendum A1): the player's goal in two parts (the move, then what it is for), the target regions and the struggles. Pure: the options, the checks the closer form
  * and the server share, the GHL prefill and the staff view. The values are saved in `player_goals` (migration 0055), never in the answers or the profile, and only staff read them,
- * except the target regions: the player's own unpaid Home reads `regions_json` alone (issue #201, `savedRegions`) to pick the countdown and results. It shows a country name and a
- * date, never a region label; struggles never reach player output.
+ * except the target regions: the player's own Home reads `regions_json` alone (issue #201, `savedRegions`). Struggles never reach player output.
  */
 
 export { OTHER };
@@ -28,7 +27,7 @@ export const GOAL_PURPOSES = [
   { value: "rebuild_form", label: "Rebuild my form and confidence" },
   { value: OTHER, label: "Other, in their words" },
 ] as const;
-export { TARGET_REGIONS, STRUGGLES, KNOWN_STRUGGLES, LETTER_STRUGGLES };
+export { STRUGGLES, KNOWN_STRUGGLES, LETTER_STRUGGLES };
 export const MAX_PURPOSES = 2;
 /** The limit of each "Other, in their words" line. */
 export const OTHER_MAX = 200;
@@ -54,7 +53,7 @@ export function toggleKey(current: string, value: string, checked: boolean): str
 
 /** The checked values as the server stores them. An "other" text is set only when "other" is picked. */
 export type PlayerGoals = {
-  move: string; moveOther: string | null; purposes: string[]; purposeOther: string | null; regions: string[]; struggles: string[]; struggleOther: string | null;
+  move: string; moveOther: string | null; purposes: string[]; purposeOther: string | null; regions: Region[]; struggles: string[]; struggleOther: string | null;
 };
 
 /* ---------- Validation (the form and the server) ---------- */
@@ -76,7 +75,7 @@ function otherText(picked: boolean, raw: string, errors: Record<string, string>,
 }
 
 /**
- * The four fields of Addendum A1: the move (one, required), what it is for (1 or 2, required), the target regions (1 or more of the pack's 8, required) and the
+ * The four fields of Addendum A1: the move (one, required), what it is for (1 or 2, required), the target regions (1 or more of the ten, required; issue #790) and the
  * struggles (0 or more of the pack's 7, issue #243). Each "Other" needs its own text (1 to 200 characters). Unknown keys and repeats are refused. Errors are keyed by field.
  */
 export function validateGoals(sent: Partial<GoalAnswers>): { goals?: PlayerGoals; errors: Record<string, string> } {
@@ -86,7 +85,11 @@ export function validateGoals(sent: Partial<GoalAnswers>): { goals?: PlayerGoals
   const moveOther = otherText(move === OTHER, s.goalMoveOther, errors, "goalMoveOther", "Enter the move in the player's words.");
   const purposes = picks(s.goalPurposes, GOAL_PURPOSES, MAX_PURPOSES, errors, "goalPurposes", "Choose what the move is for (1 or 2).");
   const purposeOther = otherText(purposes.includes(OTHER), s.goalPurposeOther, errors, "goalPurposeOther", "Enter what it is for in the player's words.");
-  const regions = picks(s.targetRegions, TARGET_REGIONS, TARGET_REGIONS.length, errors, "targetRegions", "Choose at least one target region.");
+  // Issue #790: a form opened before the release sends the older keys, which are saved as the regions they read as.
+  const ticked = keyList(s.targetRegions), regions = readRegions(ticked);
+  if (!ticked.length) errors.targetRegions = "Choose at least one target region.";
+  else if (ticked.some(key => !isRegion(key) && !isOldRegion(key))) errors.targetRegions = "Choose from the list.";
+  else if (new Set(ticked).size !== ticked.length) errors.targetRegions = "Choose each option once.";
   // Issue #243: no limit on ticks (the letter takes the first 3 in library order). "Other" is accepted only so a reopened old plan that has it can be saved again.
   const struggles = picks(s.struggles, KNOWN_STRUGGLES, KNOWN_STRUGGLES.length, errors, "struggles");
   const struggleOther = otherText(struggles.includes(OTHER), s.struggleOther, errors, "struggleOther", "Enter the struggle in the player's words.");
@@ -126,7 +129,7 @@ export function goalsView(goals: PlayerGoals): GoalsView {
   const named = (options: readonly Option[], keys: readonly string[], other: string | null) => keys.map(key => (key === OTHER ? `Other: ${other ?? ""}` : labelOf(options, key)));
   return {
     move: goals.move === OTHER ? `Other: ${goals.moveOther ?? ""}` : labelOf(GOAL_MOVES, goals.move),
-    purposes: named(GOAL_PURPOSES, goals.purposes, goals.purposeOther), regions: named(TARGET_REGIONS, goals.regions, null), struggles: named(KNOWN_STRUGGLES, goals.struggles, goals.struggleOther),
+    purposes: named(GOAL_PURPOSES, goals.purposes, goals.purposeOther), regions: goals.regions.map(regionLabel), struggles: named(KNOWN_STRUGGLES, goals.struggles, goals.struggleOther),
   };
 }
 
@@ -170,30 +173,26 @@ export function matchOptions(value: unknown, options: readonly Option[]): { keys
   return { keys, rest: rest.join("; ").slice(0, OTHER_MAX) };
 }
 
-/** Issue #243: the Addendum A region labels, so an old GHL value still prefills (mapped by `mapLegacyRegions`). */
-const LEGACY_REGION_LABELS: readonly Option[] = [
-  { value: "europe", label: "Europe" }, { value: "nordic_baltic", label: "Scandinavia and the Baltics" }, { value: "oceania", label: "Australia and NZ" },
-  { value: "anywhere", label: "Open to anywhere" },
-];
-/** Issue #201: the saved target regions only (unknown keys dropped, like `goalsOfRow`). The unpaid Home reads this column alone, never the struggles. */
-export const savedRegions = (json: string | null | undefined): string[] => json ? mapLegacyRegions(stringsOf(json)) : [];
+/** Issue #201: the saved target regions only (unknown keys dropped, like `goalsOfRow`; an older key read as today's regions, issue #790). The unpaid Home reads this column alone, never the struggles. */
+export const savedRegions = (json: string | null | undefined): Region[] => json ? readRegions(stringsOf(json)) : [];
+/** The target regions a GHL value names, whichever list the name is from. */
+const namedRegions = (value: unknown): Region[] => readRegions(matchOptions(value, GHL_REGION_NAMES).keys);
 /** Issue #224: the saved struggles only (pack keys, like `goalsOfRow`), for the letter snapshot's section 2. */
 export const savedStruggles = (json: string | null | undefined): string[] => json ? mapLegacyStruggles(stringsOf(json)) : [];
 
 /**
  * What the four GHL fields prefill (form strings). Missing or empty fields stay empty; a value that names no option goes to "Other" (regions and struggles: dropped).
  * Issue #199: `activeStruggles` is the keys of the active Line library rows; a struggle whose row is inactive is matched but not filled.
- * Issue #243: struggles and regions also match their Addendum A labels, mapped to the pack keys (`mapLegacyStruggles`, `mapLegacyRegions`).
+ * Issue #243: struggles also match their Addendum A labels, mapped to the pack keys (`mapLegacyStruggles`). Issue #790: regions match every older name (`GHL_REGION_NAMES`).
  */
 export type GoalPrefill = GoalAnswers;
 /**
- * Issue #334: the target regions "Countries Preferred" names: region names (the pack's and Addendum A's), and countries through the admin's country to region mapping (`mapping`,
- * the D1 `country_regions` overrides, else `regionOf`). A country outside the 8 regions is dropped. In the order named, each region once.
+ * Issue #334: the target regions "Countries Preferred" names: region names (today's and the older ones), and countries through the admin's country to region mapping (`mapping`,
+ * the D1 overrides, else `regionOf`). A country in no region is dropped. In the order named, each region once.
  */
 export function preferredRegions(value: unknown, mapping: RegionMapping = regionOf): Region[] {
-  const named = mapLegacyRegions(matchOptions(value, [...TARGET_REGIONS, ...LEGACY_REGION_LABELS]).keys);
   const countries = normalizePassports(value).codes.map(code => mapping(code)).filter((region): region is Region => !!region);
-  return [...new Set([...named, ...countries])];
+  return [...new Set([...namedRegions(value), ...countries])];
 }
 /**
  * Issue #455: the Next Move Purpose answer as GHL has it (whitespace collapsed, within 200 characters) when it names no "What it's for" option, else nothing. The form shows it
@@ -204,14 +203,13 @@ export function unmatchedPurpose(value: unknown): string[] {
   return raw && !matchOptions(value, GOAL_PURPOSES).keys.length ? [raw] : [];
 }
 /**
- * Issue #455 PR 2: the Preferred Region answers as target region keys, item by item: a region name (the pack's or Addendum A's, mapped), else a country through the same mapping
+ * Issue #455 PR 2: the Preferred Region answers as target region keys, item by item: a region name (today's or an older one), else a country through the same mapping
  * as Countries Preferred. `unknown` holds the items that name neither, as GHL has them (a hint for the closer; never filled or saved).
  */
 export function regionNames(value: unknown, mapping: RegionMapping = regionOf): { regions: Region[]; unknown: string[] } {
   const regions: Region[] = [], unknown: string[] = [];
   for (const item of toItems(value)) {
-    const named = mapLegacyRegions(matchOptions(item, [...TARGET_REGIONS, ...LEGACY_REGION_LABELS]).keys);
-    const found = named.length ? named : preferredRegions(item, mapping);
+    const named = namedRegions(item), found = named.length ? named : preferredRegions(item, mapping);
     if (found.length) regions.push(...found); else unknown.push(item.slice(0, OTHER_MAX));
   }
   return { regions: [...new Set(regions)], unknown: [...new Set(unknown)] };
@@ -237,9 +235,9 @@ export function goalPrefill(values: { goalMove?: unknown; goalPurpose?: unknown;
   if (!out.goalPurposes) out.goalPurposes = joinKeys(matchOptions(values.nextMovePurpose, GOAL_PURPOSES).keys.slice(0, MAX_PURPOSES));
   const struggles = mapLegacyStruggles(matchOptions(values.struggles, [...STRUGGLES, ...LEGACY_STRUGGLES]).keys);
   out.struggles = joinKeys(struggles.filter(key => !activeStruggles || activeStruggles.includes(key)));
-  out.targetRegions = joinKeys(mapLegacyRegions(matchOptions(values.targetRegions, [...TARGET_REGIONS, ...LEGACY_REGION_LABELS]).keys));
+  out.targetRegions = joinKeys(namedRegions(values.targetRegions));
   // Issue #334: "Countries Preferred" fills the target regions only when "Target Regions" names none. Issue #455 PR 2: Preferred Region's regions come first, then the
-  // countries' regions, each once, within the 8 regions.
-  if (!out.targetRegions) out.targetRegions = joinKeys([...new Set([...regionNames(values.preferredRegion, mapping).regions, ...preferredRegions(values.countriesPreferred, mapping)])].slice(0, TARGET_REGIONS.length));
+  // countries' regions, each once.
+  if (!out.targetRegions) out.targetRegions = joinKeys([...new Set([...regionNames(values.preferredRegion, mapping).regions, ...preferredRegions(values.countriesPreferred, mapping)])]);
   return out;
 }

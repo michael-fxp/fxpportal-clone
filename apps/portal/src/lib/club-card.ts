@@ -4,7 +4,7 @@ import { getPassportRegion, parsePassportCountries } from "./passport-region";
 import { cardPosition, eligibleCountries } from "./player-detail";
 import { safeUrl } from "./players";
 import { savedRegions } from "./player-goals";
-import { REGIONS } from "./regions";
+import { regionLabel } from "./regions";
 import type { RegionMapping } from "./regions";
 import { ageOn, levelTier } from "./registration";
 import { footageIdOf } from "./video-files";
@@ -51,7 +51,6 @@ export const cardVideoPath = (contactId: string) => `${shareCardPath(contactId)}
 export const shareCardUrl = (origin: string, contactId: string) => `${origin.replace(/\/+$/, "")}${shareCardPath(contactId)}`;
 
 const clean = (value: string | null | undefined) => (value ?? "").trim().replace(/\s+/g, " ");
-const regionLabel = (value: string) => REGIONS.find(region => region.value === value)?.label ?? "";
 
 function leadProfile(json: string | null | undefined): { passports: string[]; positions: string[]; dateOfBirth: string } {
   try {
@@ -85,7 +84,7 @@ export function clubCardData(input: {
   const photoId = answers?.photoFileId && CV_PHOTO_ID.test(answers.photoFileId) ? answers.photoFileId : null;
   const photoUrl = photoId ? (audience === "public" ? cardPhotoPath(contactId) : `${CV_PHOTO_PATH}${photoId}`) : null;
   // Target: window 1 level, then the ticked regions; an older plan with no regions shows its target country's region.
-  const regions = savedRegions(plan?.regions_json).map(regionLabel).filter(Boolean);
+  const regions = savedRegions(plan?.regions_json).map(regionLabel);
   const country = clean(plan?.target_country).toUpperCase(), countryRegion = /^[A-Z]{2}$/.test(country) && input.mapping ? input.mapping(country) : null;
   const rawVideo = clean(input.videoUrl);
   const video: ClubCardData["video"] = !rawVideo ? null
@@ -96,7 +95,7 @@ export function clubCardData(input: {
     height: heightLabel(answers?.personal.height ?? ""), foot: clean(answers?.personal.foot),
     nationality, photoUrl,
     now: { club: clean(answers?.personal.currentClub), level: levelTier(plan?.playing_level) ?? "" },
-    target: { level: levelTier(plan?.window1_level) ?? "", regions: regions.length ? regions : countryRegion ? [regionLabel(countryRegion)].filter(Boolean) : [] },
+    target: { level: levelTier(plan?.window1_level) ?? "", regions: regions.length ? regions : countryRegion ? [regionLabel(countryRegion)] : [] },
     passport: { region: getPassportRegion(passports), countries },
     video,
   };

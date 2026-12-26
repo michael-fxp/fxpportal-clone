@@ -2,8 +2,8 @@ import { z } from "zod";
 import { LEVEL_TIERS } from "./registration";
 import type { LevelTier } from "./registration";
 import { countryName } from "./payment-plan";
-import { REGIONS, isRegion, regionOf } from "./regions";
-import type { Region } from "./regions";
+import { REGIONS, isOldRegion, isRegion, readCountryRegions, readRegions, regionLabel, regionOf } from "./regions";
+import type { Region, StoredRegion } from "./regions";
 import { videoEmbedUrl } from "./video-link";
 
 /**
@@ -23,9 +23,10 @@ export type Result = {
   permissionConfirmed: boolean; permissionConfirmedAt: string | null; permissionConfirmedBy: string | null; archived: boolean;
   /**
    * Issue #362 (migration 0090), each optional, NULL on older rows: a short https video link, the route (the region the player came from and the region of the move) and the
-   * level tag (the player's level when they joined FXP). "Players like you" on the unpaid Home matches on them.
+   * level tag (the player's level when they joined FXP). "Players like you" on the unpaid Home matches on them. Issue #790: a route saved before it keeps its older region key,
+   * which reads as one or two of today's regions.
    */
-  videoUrl?: string | null; routeFrom?: Region | null; routeTo?: Region | null; levelTag?: LevelTier | null;
+  videoUrl?: string | null; routeFrom?: StoredRegion | null; routeTo?: StoredRegion | null; levelTag?: LevelTier | null;
 };
 
 const OUTCOME_RANK: Record<ResultOutcome, number> = { signed_paid: 0, signed: 1, trial: 2 };
@@ -56,8 +57,12 @@ export const LIKE_YOU_MIN = 2;
 export const LIKE_YOU_MAX = 3;
 /** The player's side of the match: the region they come from (their country's), their target regions and their level tier. Each may be unknown. */
 export type LikeYouPlayer = { from: Region | null; to: readonly Region[]; tier: LevelTier | null };
-/** Same route: the result's from region is the player's and its to region is one of the player's target regions. Same level: the result's level tag is the player's tier. */
-export const sameRoute = (row: Result, player: LikeYouPlayer) => !!row.routeFrom && !!row.routeTo && row.routeFrom === player.from && player.to.includes(row.routeTo);
+/**
+ * Same route: the result's from region is the player's and its to region is one of the player's target regions. An older to region is read with the result's country, the
+ * destination of the move (issue #790). Same level: the result's level tag is the player's tier.
+ */
+export const sameRoute = (row: Result, player: LikeYouPlayer) => player.from !== null && !!row.routeFrom && !!row.routeTo && readRegions([row.routeFrom]).includes(player.from)
+  && readCountryRegions(row.country, row.routeTo).some(region => player.to.includes(region));
 export const sameLevel = (row: Result, player: LikeYouPlayer) => !!row.levelTag && row.levelTag === player.tier;
 /**
  * The rule (issue #362, Jaden's recommended answer): permitted results only; the same route first (both route and level first of all), then the same level; the strongest first in
@@ -68,11 +73,19 @@ export function pickPlayersLikeYou(rows: readonly Result[], player: LikeYouPlaye
   const picked = rows.filter(isShowable).filter(row => score(row) > 0).sort((a, b) => score(b) - score(a) || compareStrongest(a, b)).slice(0, LIKE_YOU_MAX);
   return picked.length >= LIKE_YOU_MIN ? picked : [];
 }
-/** "North America to Scandinavia", or null without both regions. */
+/** "North America to Nordics", or null without both regions. */
 export function routeText(from: string | null | undefined, to: string | null | undefined): string | null {
-  const label = (key: string | null | undefined) => REGIONS.find(region => region.value === key)?.label ?? null;
-  const a = label(from), b = label(to);
+  const a = regionLabel(from), b = regionLabel(to);
   return a && b ? `${a} to ${b}` : null;
+}
+/**
+ * Issue #790: the region list of a route field on the admin form. A result saved before it keeps its older key until the admin picks another region, so that key stands in for the
+ * region it reads as, or, when it reads as two ("Nordics and Baltics"), is a choice of its own.
+ */
+export function routeRegionOptions(saved: string): { value: string; label: string }[] {
+  if (!isOldRegion(saved)) return [...REGIONS];
+  const now = readRegions([saved]);
+  return now.length > 1 ? [{ value: saved, label: regionLabel(saved) }, ...REGIONS] : REGIONS.map(region => (region.value === now[0] ? { value: saved, label: region.label } : region));
 }
 /** What a player sees: label, country, level, outcome and month; issue #362 adds the route and the video (its embed address, or null). Nothing else leaves the server. */
 export type ResultCard = { id: string; label: string; country: string; level: string; outcome: string; month: string; route?: string | null; videoUrl?: string | null };
@@ -89,7 +102,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const VIDEO_URL_MAX = 500;
 const optionalRegion = (what: string) => z.string().nullish().transform((value, context) => {
   if (!value) return null;
-  if (!isRegion(value)) { context.addIssue({ code: "custom", message: `Choose the ${what} region.` }); return z.NEVER; }
+  if (!isRegion(value) && !isOldRegion(value)) { context.addIssue({ code: "custom", message: `Choose the ${what} region.` }); return z.NEVER; }
   return value;
 });
 /** The admin form's body (create and edit). Archive is its own PATCH `{ archived }`. Issue #362: the video link, the route and the level tag are optional (blank: none). */

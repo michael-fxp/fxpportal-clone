@@ -37,9 +37,9 @@ test("fits: position, passport, age and level all match; an unknown age fits onl
   assert.equal(fitsOpportunity(live("m", { ageMin: 19 }), player({ age: null })), false, "age unknown, with a range");
   assert.equal(fitsOpportunity(live("n"), player({ age: null })), true, "age unknown, no range");
 
-  assert.equal(strongFit(live("se"), player(), ["scandinavia"]), true);
-  assert.equal(strongFit(live("pl", { country: "PL" }), player(), ["scandinavia"]), false, "outside the regions");
-  assert.equal(strongFit(live("se-cm", { positions: ["CM"] }), player(), ["scandinavia"]), false, "a strong fit must fit");
+  assert.equal(strongFit(live("se"), player(), ["target_nordics"]), true);
+  assert.equal(strongFit(live("pl", { country: "PL" }), player(), ["target_nordics"]), false, "outside the regions");
+  assert.equal(strongFit(live("se-cm", { positions: ["CM"] }), player(), ["target_nordics"]), false, "a strong fit must fit");
   assert.equal(strongFit(live("se"), player(), []), false, "no regions");
 });
 

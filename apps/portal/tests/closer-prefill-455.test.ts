@@ -91,11 +91,11 @@ test("an invalid Parent Email or Parent Phone Number is left empty with a hint o
 });
 
 test("Preferred Region: region names and countries map to region keys, added before the Countries Preferred regions, each once; an unknown name is a hint", () => {
-  assert.deepEqual(regionNames(["Asia", "Scandinavia and the Baltics", "Japan", "Mars"]), { regions: ["asia", "scandinavia"], unknown: ["Mars"] });
-  assert.deepEqual(regionNames("Open to anywhere").regions.length, 8, "Addendum A's 'Open to anywhere' is all 8");
+  assert.deepEqual(regionNames(["Asia", "Scandinavia and the Baltics", "Japan", "Mars"]), { regions: ["target_asia", "target_middle_east", "target_nordics", "target_baltics"], unknown: ["Mars"] });
+  assert.deepEqual(regionNames("Open to anywhere").regions.length, 10, "Addendum A's 'Open to anywhere' is all ten");
   assert.deepEqual(regionNames(""), { regions: [], unknown: [] });
   const { lead } = pick({ preferred_region: ["North America", "Atlantis"], countries_preferred: "Norway, Canada" });
-  assert.equal(lead.goals.targetRegions, "north_america,scandinavia");
+  assert.equal(lead.goals.targetRegions, "target_north_america,target_nordics");
   assert.deepEqual(lead.unmapped.regions, ["Atlantis"]);
   assert.deepEqual(invalidSlots(lead.unmapped), ["preferredRegion"]);
   const html = renderToStaticMarkup(createElement(LetterSetupSection, { setup: emptySetup(), errors: {}, onChange: () => undefined, today: TODAY, unrecognisedRegions: ["Atlantis"] }));

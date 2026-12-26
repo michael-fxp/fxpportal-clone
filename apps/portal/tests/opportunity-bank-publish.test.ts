@@ -37,7 +37,7 @@ const quietly = async <T>(work: () => Promise<T>) => { const error = console.err
 const PAY = "SEK 99999 per month secret";
 
 const bankRow = (patch: Partial<BankRow> = {}): BankRow => ({
-  id: "bank-x", country: "SE", region: "scandinavia", league: "Division 2 Norra", positions: ["ST", "RW"], passportRule: "EU only", passportGroup: "eu_required", pay: PAY,
+  id: "bank-x", country: "SE", region: "target_nordics", league: "Division 2 Norra", positions: ["ST", "RW"], passportRule: "EU only", passportGroup: "eu_required", pay: PAY,
   perks: "Housing and car", requirements: "Recent video and CV", timing: "Arrive early January", archived: false, published: null, ...patch,
 });
 

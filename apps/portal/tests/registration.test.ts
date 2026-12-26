@@ -52,19 +52,19 @@ test("age and the under-18 rule; the currency starts from the country", () => {
   assert.deepEqual(["US", "GB", "AU", "CA", "DE", "PH", ""].map(defaultCurrency), ["USD", "GBP", "AUD", "CAD", "EUR", "EUR", "EUR"]);
 });
 
-test("route and target country are suggested from the country and the passports", () => {
-  assert.deepEqual(suggestRoute("US", "USA, Italy"), { route: "north_america_to_europe", targetCountry: "IT" });
-  assert.deepEqual(suggestRoute("CA", "Canada"), { route: "north_america_to_oceania", targetCountry: "AU" });
-  assert.deepEqual(suggestRoute("GB", "British, Irish"), { route: "uk_to_europe", targetCountry: "IE" });
-  assert.deepEqual(suggestRoute("ES", "Spain"), { route: "europe_to_europe", targetCountry: "" });
-  assert.deepEqual(suggestRoute("AU", "Australia"), { route: "other", targetCountry: "" });
-  assert.deepEqual(suggestRoute("", ""), { route: "", targetCountry: "" });
+test("the route is suggested from the country and the passports", () => {
+  assert.equal(suggestRoute("US", "USA, Italy"), "north_america_to_europe");
+  assert.equal(suggestRoute("CA", "Canada"), "north_america_to_oceania");
+  assert.equal(suggestRoute("GB", "British, Irish"), "uk_to_europe");
+  assert.equal(suggestRoute("ES", "Spain"), "europe_to_europe");
+  assert.equal(suggestRoute("AU", "Australia"), "other");
+  assert.equal(suggestRoute("", ""), "");
 });
 
 test("'Why this pathway' is written from the program and the route", () => {
-  assert.match(pathwayText("two_window", "north_america_to_europe", "IT"), /^Your goal is two steps, not one\..* Your route is North America to Europe, starting with Italy\.$/);
-  assert.match(pathwayText("one_window", "other", ""), /^One focused push/);
-  assert.equal(pathwayText("", "other", ""), "");
+  assert.match(pathwayText("two_window", "north_america_to_europe", ["target_southern_europe", "target_nordics"]), /^Your goal is two steps, not one\..* Your route is North America to Europe, starting with Southern Europe and Nordics\.$/);
+  assert.match(pathwayText("one_window", "other", []), /^One focused push/);
+  assert.equal(pathwayText("", "other", []), "");
 });
 
 test("lead search: a WhatsApp number goes to GHL, anything else to the search engine", () => {
@@ -180,7 +180,7 @@ test("editing the prefilled email keeps the stored GHL contact ID: the offer sto
     const plan = await database.prepare("SELECT lead_contact_id, payer_kind, payer_email, eu_home, expiry_preset, target_country, goal_key, profile_json, settlement_currency, offer_zone, offer_expires_time FROM payment_plans WHERE submission_id = ?")
       .bind(id).first<Record<string, string>>();
     assert.deepEqual({ ...plan, profile_json: JSON.parse(plan!.profile_json) }, {
-      lead_contact_id: "lead-77", payer_kind: "player", payer_email: "paul.new@example.test", eu_home: "no", expiry_preset: "72h", target_country: "SE", goal_key: "first_abroad",
+      lead_contact_id: "lead-77", payer_kind: "player", payer_email: "paul.new@example.test", eu_home: "no", expiry_preset: "72h", target_country: null, goal_key: "first_abroad",
       profile_json: { dateOfBirth: "2004-05-06", passports: "", positions: ["ST", "RW"] }, settlement_currency: "USD", offer_zone: "America/New_York", offer_expires_time: "23:59",
     });
     await quietly(() => activatePlan(flow, id));

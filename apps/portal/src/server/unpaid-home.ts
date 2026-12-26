@@ -27,7 +27,7 @@ import { readWelcomeVideo } from "./welcome-video";
  * The unpaid Home (issue #179): what a new-flow player who has not paid sees in place of the gated pages. Blocks (issue #234 reorders them to the pack): the spot held, the welcome video, the locked
  * journey (four tiles), the market line and days to the window, the draft CV preview and the recent opportunities, with FXP players' results in the same block (issue #184). Read only; every part may be empty (no tier: no opportunity; no target country: the "All other leagues" rows).
  * Issue #201: the countdown and results follow the player's ticked target regions when saved (player_goals.regions_json only); older plans keep the target country.
- * Issue #202: the opportunities rank the ticked regions first (same mapping, same read); no regions: newest first. Issue #243: the pack's 8 regions.
+ * Issue #202: the opportunities rank the ticked regions first (same mapping, same read); no regions: newest first.
  */
 export type DraftCv = { name: string; position: string | null; nationality: string | null; level: string | null };
 /**
@@ -51,7 +51,7 @@ export type UnpaidHome = { welcomeVideo: HomeWelcomeVideo | null; countdown: Win
 /** The parts of the payment screen the unpaid Home reads (issue #234): the layout already loads it, so no second read. */
 export type UnpaidOffer = { deadlineMs?: number; expiresText: string; expired: boolean; timed?: boolean; packageLabel: string };
 
-/** The plan fields the journey reads. `target_country` and `profile_json` come from the closer form (#194, migration 0044); both are NULL on older plans. */
+/** The plan fields the journey reads. `target_country` and `profile_json` come from the closer form (#194, migration 0044); both are NULL on older plans, and `target_country` on every plan since issue #790. */
 export type JourneyPlan = { answers_json: string; playing_level: string | null; offer_zone: string | null; target_country: string | null; profile_json: string | null;
   /** Issue #201: the ticked target regions (player_goals, migration 0055), NULL on older plans. Only this column of player_goals is read: never the struggles. */
   regions_json: string | null;
@@ -60,7 +60,7 @@ export type JourneyPlan = { answers_json: string; playing_level: string | null; 
 /** The closer form's lead profile (`profile_json`): passports (comma separated), up to three positions and (issue #231) the registration date of birth. Every part optional; bad JSON reads as empty. Issue #658: a `nationality` stored by an older plan is left in the JSON and never read. */
 type PlanProfile = { passports: string[]; positions: string[]; dateOfBirth: string };
 
-/** The player's target country (ISO alpha-2) for the countdown, or null (an older plan): the countdown then uses the "All other leagues" rows. */
+/** The target country (ISO alpha-2) of a plan from before issue #790, or null. The countdown uses it only when the plan has no saved regions. */
 export const targetCountryOf = (plan: JourneyPlan | null): string | null => { const code = (plan?.target_country ?? "").trim().toUpperCase(); return /^[A-Z]{2}$/.test(code) ? code : null; };
 
 export function planProfile(json: string | null | undefined): PlanProfile {
@@ -88,7 +88,7 @@ export function homePathway(row: PlanPathwayRow | null, plan: Pick<JourneyPlan, 
   return { label: LETTER_PACKAGE_LABEL[plan.package ?? ""] ?? "Your pathway", windows: plan.windows ?? "", steps: windowSteps(path),
     target: plan.package === "two_window" ? targetSentence(path.window2.level) : "" };
 }
-/** Issue #234: "Your market: Scandinavia, Asia and Oceania", or null with no region. */
+/** Issue #234: "Your market: Nordics, Baltics and Asia", or null with no region. */
 export const marketLine = (regions: readonly string[]): string | null => { const text = regionListText(regions); return text ? `Your market: ${text}` : null; };
 
 export const JOURNEY_PLAN_SQL = `SELECT s.answers_json, p.playing_level, p.offer_zone, p.target_country, p.profile_json, g.regions_json,
@@ -113,8 +113,8 @@ export async function unpaidHome(deps: { database: D1Database; zone: string; now
     countryRegions(database),
     plan?.submission_id ? database.prepare("SELECT * FROM plan_pathway WHERE submission_id = ?").bind(plan.submission_id).first<PlanPathwayRow>().catch(() => null) : Promise.resolve(null),
   ]);
-  // Results (#184, #201): the ticked regions (issue #243: the pack's 8). No regions saved (older plans): the target country's region.
-  // No country, or one outside the eight regions: FXP's strongest overall.
+  // Results (#184, #201): the ticked regions. No regions saved (older plans): the target country's region.
+  // No country, or one in no region: FXP's strongest overall.
   const resultRegions = homeRegions(regions, country ? mapping(country) : null);
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }

@@ -347,7 +347,6 @@ async function phaseCloser({ browser, state, staffPassword }: Run): Promise<void
     await pick("The move", "Move abroad for the first time");
     await tick("What it's for", ["Get regular men's minutes"]);
     await form.getByRole("checkbox", { name: "Western Europe", exact: true }).check();
-    await pick("Target country", "Germany");
     await form.getByRole("checkbox", { name: /^I confirmed the route/ }).check();
     await form.getByRole("checkbox", { name: /has agreed to the privacy statement/ }).check();
     await snap(page, "form-filled");

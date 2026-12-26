@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { phoneCountries } from "@fxp/design-system/phone";
 import { POSITIONS } from "./field-lists";
-import { REGIONS } from "./regions";
+import { regionLabel as labelOfRegion } from "./regions";
 import type { Region } from "./regions";
 import { OPPORTUNITY_POSITIONS_MAX, blankOpportunityDraft } from "./opportunities";
 import type { OpportunityDraft, OpportunityStatus, PassportRequirement } from "./opportunities";
@@ -38,7 +38,7 @@ export type BankRow = {
   /** Issue #482. Optional so the seed rows and older callers need not set it; the page reads null as not published. */ published?: BankPublished | null;
 };
 
-export const regionLabel = (region: Region | null) => REGIONS.find(item => item.value === region)?.label ?? "No region";
+export const regionLabel = (region: Region | null) => labelOfRegion(region) || "No region";
 /** "Any" for an empty list, else the codes: "ST, CB". */
 export const bankPositionsText = (positions: readonly string[]) => positions.length ? positions.join(", ") : "Any";
 

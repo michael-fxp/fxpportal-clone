@@ -40,7 +40,7 @@ test("admins and Recruitment staff list, add, edit, archive and restore; there i
     const { id } = await created.json() as { id: string };
     assert.equal(id, "bank-new-1");
     const row = (await listBank(database)).find(item => item.id === id)!;
-    assert.deepEqual(row, { id, country: "SE", region: "scandinavia", league: "Division 2 Norra", positions: ["ST", "RW"], passportRule: "Open", passportGroup: "open_non_eu",
+    assert.deepEqual(row, { id, country: "SE", region: "target_nordics", league: "Division 2 Norra", positions: ["ST", "RW"], passportRule: "Open", passportGroup: "open_non_eu",
       pay: "SEK 15000/month", perks: "Housing; car", requirements: null, timing: null, archived: false, published: null });
     assert.deepEqual(await database.prepare("SELECT created_by, updated_by, created_at FROM opportunity_bank WHERE id = ?").bind(id).first(), { created_by: "staff-rec", updated_by: "staff-rec", created_at: new Date(NOW).toISOString() });
 
