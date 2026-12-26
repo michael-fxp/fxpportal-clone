@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { STRUGGLES, goalPrefill, goalsOfRow, savedRegions, toggleKey, validateGoals } from "../src/lib/player-goals";
+import { STRUGGLES, goalPrefill, goalsOfRow, savedRegions, validateGoals } from "../src/lib/player-goals";
 import { LEGACY_STRUGGLES, mapLegacyStruggles } from "../src/lib/struggles";
-import { LEGACY_REGION_TICKS, REGIONS, mapLegacyOverride, mapLegacyRegions, regionMapping, regionOf } from "../src/lib/regions";
+import { OLD_REGIONS, REGIONS } from "../src/lib/regions";
 import type { GoalAnswers } from "../src/lib/player-goals";
 import { leadPrefill, prefillPatches } from "../src/lib/registration";
 import { handleOnboarding } from "../src/server/onboarding";
@@ -17,9 +17,9 @@ import { applyMigrationFile, openPortalDb } from "./portal-db";
 import { LETTER_SETUP, validAnswers, seedTestPriceList } from "./onboarding-fixtures";
 
 /* Issue #198 (Addendum A1): the goal in two parts, the target regions and the struggles. The limits, the prefill from partial GHL data, and no struggle reaching the player.
-   Issue #243: the pack's 8 regions and 7 struggles, and the mapping of the Addendum A records. */
+   Issue #243: the pack's 7 struggles, and the mapping of the Addendum A records. The regions are in target-regions-790.test.ts. */
 const goals = (patch: Partial<GoalAnswers> = {}): GoalAnswers => ({
-  goalMove: "step_up", goalMoveOther: "", goalPurposes: "regular_minutes", goalPurposeOther: "", targetRegions: "central_europe", struggles: "", struggleOther: "", ...patch,
+  goalMove: "step_up", goalMoveOther: "", goalPurposes: "regular_minutes", goalPurposeOther: "", targetRegions: "target_central_eastern_europe", struggles: "", struggleOther: "", ...patch,
 });
 
 test("limits: the move is one and required, 1 or 2 purposes, any number of the 7 struggles (optional), each Other needs its own words, unknown and old keys and repeats refused", () => {
@@ -44,30 +44,7 @@ test("limits: the move is one and required, 1 or 2 purposes, any number of the 7
   assert.deepEqual([other?.moveOther, other?.struggleOther, other?.purposeOther], ["Play in Sweden", "Coach left", null]);
 });
 
-test("regions, issue #243: the pack's 8 in pack order, at least one; Open to anywhere and the Addendum A keys are gone; ticks keep their order", () => {
-  assert.deepEqual(REGIONS.map(item => item.label), ["Scandinavia", "Central Europe", "Eastern Europe", "Western Europe", "UK and Ireland", "North America", "Asia", "Oceania"]);
-  assert.deepEqual(validateGoals(goals({ targetRegions: REGIONS.map(item => item.value).join(",") })).goals?.regions.length, 8);
-  assert.deepEqual(validateGoals(goals({ targetRegions: "uk_ireland,asia" })).goals?.regions, ["uk_ireland", "asia"]);
-  for (const old of ["anywhere", "europe", "nordic_baltic"]) assert.equal(validateGoals(goals({ targetRegions: old })).errors.targetRegions, "Choose from the list.", old);
-  assert.ok(validateGoals(goals({ targetRegions: "" })).errors.targetRegions, "at least one");
-  assert.equal(toggleKey("scandinavia", "asia", true), "scandinavia,asia");
-  assert.equal(toggleKey("scandinavia,asia", "asia", true), "scandinavia,asia", "each once");
-  assert.equal(toggleKey("scandinavia,asia", "scandinavia", false), "asia");
-});
-
-test("the 8-region resolver: every country in one region (Baltics in Scandinavia, the TW split of Europe); an admin override wins, also to no region", () => {
-  const expect: Record<string, string | null> = {
-    SE: "scandinavia", NO: "scandinavia", EE: "scandinavia", LV: "scandinavia", LT: "scandinavia", GB: "uk_ireland", IE: "uk_ireland", JE: "uk_ireland", FR: "western_europe",
-    ES: "western_europe", PT: "western_europe", IT: "western_europe", NL: "western_europe", DE: "central_europe", PL: "central_europe", CH: "central_europe", HU: "central_europe",
-    HR: "eastern_europe", GR: "eastern_europe", RO: "eastern_europe", TR: "eastern_europe", UA: "eastern_europe", US: "north_america", MX: "north_america", AU: "oceania",
-    NZ: "oceania", JP: "asia", SA: "asia", BR: null, ZA: null,
-  };
-  for (const [country, region] of Object.entries(expect)) assert.equal(regionOf(country.toLowerCase()), region, country);
-  const mapping = regionMapping(new Map([["DE", null], ["BR", "western_europe"], ["EE", "eastern_europe"]]));
-  assert.deepEqual(["DE", "BR", "EE", "FR"].map(mapping), [null, "western_europe", "eastern_europe", "western_europe"]);
-});
-
-test("mapping of old records, issue #243: every Addendum A struggle and region has a defined result; order kept, repeats removed, unknown keys dropped", () => {
+test("mapping of old records, issue #243: every Addendum A struggle has a defined result; order kept, repeats removed, unknown keys dropped", () => {
   // Struggles: the issue table; Injury or a break and Age dropped; Other kept (old plans keep their words and lines).
   assert.deepEqual(Object.fromEntries(LEGACY_STRUGGLES.map(item => [item.value, mapLegacyStruggles([item.value])])), {
     no_cv_video: ["weak_video"], no_game_time: ["no_mens_minutes"], unsure_leagues: ["unsure_level"], passport_visa: ["passport_limits"], without_club: ["free_agent"],
@@ -75,18 +52,8 @@ test("mapping of old records, issue #243: every Addendum A struggle and region h
   });
   assert.deepEqual(mapLegacyStruggles(["let_down", "age", "other", "no_cv_video", "weak_video", "nope"]), ["bad_experience", "other", "weak_video"]);
   for (const item of STRUGGLES) assert.deepEqual(mapLegacyStruggles([item.value]), [item.value], "a pack key stays");
-  // Regions: Europe → the 4 European regions, Scandinavia and the Baltics → Scandinavia, Australia and NZ (oceania) → Oceania, anywhere → all 8.
-  assert.deepEqual(Object.fromEntries(Object.keys(LEGACY_REGION_TICKS).map(key => [key, mapLegacyRegions([key])])), {
-    nordic_baltic: ["scandinavia"], europe: ["central_europe", "eastern_europe", "western_europe", "uk_ireland"], north_america: ["north_america"], oceania: ["oceania"],
-    asia: ["asia"], anywhere: REGIONS.map(item => item.value),
-  });
-  assert.deepEqual(mapLegacyRegions(["asia", "europe", "nordic_baltic", "central_europe", "mars"]), ["asia", "central_europe", "eastern_europe", "western_europe", "uk_ireland", "scandinavia"]);
   // Reading a stored row maps an Addendum A key that is still there.
-  assert.deepEqual(savedRegions('["anywhere"]').length, 8);
   assert.deepEqual(goalsOfRow({ move_key: "step_up", move_other: null, purposes_json: '["get_seen"]', purpose_other: null, regions_json: '["nordic_baltic"]', struggles_json: '["age","let_down"]', struggle_other: null }).struggles, ["bad_experience"]);
-  // Admin overrides: Europe → the country's own European region, else Central Europe; NULL stays NULL.
-  assert.deepEqual([["FR", "europe"], ["GB", "europe"], ["RO", "europe"], ["DE", "europe"], ["SE", "europe"], ["BR", "europe"], ["EE", "nordic_baltic"], ["BR", "asia"], ["DE", null]]
-    .map(([country, region]) => mapLegacyOverride(country!, region)), ["western_europe", "uk_ireland", "eastern_europe", "central_europe", "central_europe", "central_europe", "scandinavia", "asia", null]);
 });
 
 test("migration 0059 maps saved records the same way, keeps every old value in the backup tables, deactivates the 9 old rows and rebuilds country_regions for the 8 values", async () => {
@@ -112,14 +79,14 @@ test("migration 0059 maps saved records the same way, keeps every old value in t
     const after = (await database.prepare("SELECT submission_id, regions_json, struggles_json, struggle_other FROM player_goals ORDER BY 1").all()).results;
     assert.deepEqual(after, [
       { submission_id: "a", regions_json: '["central_europe","eastern_europe","western_europe","uk_ireland","asia"]', struggles_json: '["no_mens_minutes","weak_video"]', struggle_other: null },
-      { submission_id: "b", regions_json: JSON.stringify(REGIONS.map(item => item.value)), struggles_json: '["bad_experience"]', struggle_other: null },
+      { submission_id: "b", regions_json: JSON.stringify(OLD_REGIONS.map(item => item.value)), struggles_json: '["bad_experience"]', struggle_other: null },
       { submission_id: "c", regions_json: '["scandinavia","oceania"]', struggles_json: '["other"]', struggle_other: "Coach left" },
       { submission_id: "d", regions_json: '["north_america"]', struggles_json: "[]", struggle_other: null },
     ]);
     // The SQL and the pure mapping agree.
     for (const row of before as { regions_json: string; struggles_json: string }[]) {
       const mapped = after.find(item => (item as { submission_id: string }).submission_id === (row as unknown as { submission_id: string }).submission_id) as { regions_json: string; struggles_json: string };
-      assert.deepEqual(JSON.parse(mapped.regions_json), mapLegacyRegions(JSON.parse(row.regions_json)));
+      if (!row.regions_json.includes("anywhere")) assert.deepEqual(savedRegions(mapped.regions_json).sort(), savedRegions(row.regions_json).sort(), "read the same before and after");
       assert.deepEqual(JSON.parse(mapped.struggles_json), mapLegacyStruggles(JSON.parse(row.struggles_json)));
     }
     assert.deepEqual((await database.prepare("SELECT submission_id, regions_json, struggles_json FROM player_goals_addendum_backup ORDER BY 1").all()).results, before, "every old value backed up");
@@ -144,13 +111,13 @@ test("goal prefill transform with partial data: each value on its own; a missing
   // Move by label (case and spaces ignored), one purpose matched plus one in the player's words, an unknown region dropped, an old region label mapped (#243), no struggles
   // field filled, the old Goal ignored.
   assert.deepEqual(lead({ "f-move": "  step UP a   level ", "f-why": "Earn a living from football; play with my brother", "f-reg": ["Asia", "Mars", "Scandinavia and the Baltics", "UK and Ireland"], "f-old": "Old words" }), {
-    goalMove: "step_up", goalMoveOther: "", goalPurposes: "earn_living,other", goalPurposeOther: "play with my brother", targetRegions: "asia,scandinavia,uk_ireland", struggles: "", struggleOther: "",
+    goalMove: "step_up", goalMoveOther: "", goalPurposes: "earn_living,other", goalPurposeOther: "play with my brother", targetRegions: "target_asia,target_middle_east,target_nordics,target_baltics,target_western_europe", struggles: "", struggleOther: "",
   });
-  // Several struggles in one text (by new label, old label or key), no limit; an old label maps (#243) and Age is dropped; Open to anywhere is all 8; a move nobody listed is
+  // Several struggles in one text (by new label, old label or key), no limit; an old label maps (#243) and Age is dropped; Open to anywhere is all ten; a move nobody listed is
   // Other with its words.
   assert.deepEqual(lead({ "f-move": "Become a coach", "f-str": "Age, Clubs don't reply; no_mens_minutes; Free agent or released, Weak or no video", "f-reg": "Europe, Open to anywhere" }), {
     goalMove: "other", goalMoveOther: "Become a coach", goalPurposes: "", goalPurposeOther: "", struggleOther: "",
-    targetRegions: "central_europe,eastern_europe,western_europe,uk_ireland,scandinavia,north_america,asia,oceania", struggles: "no_network,no_mens_minutes,free_agent,weak_video",
+    targetRegions: "target_western_europe,target_southern_europe,target_central_eastern_europe,target_nordics,target_baltics,target_north_america,target_central_america,target_middle_east,target_asia,target_australia_new_zealand", struggles: "no_network,no_mens_minutes,free_agent,weak_video",
   });
   // No Goal Move value: the old "Goal" field fills the move as Other with its words. Nothing else filled.
   assert.deepEqual(lead({ "f-old": "Play abroad in Europe" }), { goalMove: "other", goalMoveOther: "Play abroad in Europe", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "" });
@@ -181,7 +148,7 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     form.set("answers", JSON.stringify(validAnswers({ playerEmail: "gia@example.test", firstName: "Gia", program: "" })));
     form.set("setup", JSON.stringify({
       package: "two_window", windows: "Summer 2027", paymentOption: "full", priceRowId: "pr-test-two", offerExpiresOn: "2026-11-30", country: "GB", payerIsPlayer: "yes", ...LETTER_SETUP,
-      goalMove: "back_up", goalPurposes: "get_seen,other", goalPurposeOther: "Make my family proud", targetRegions: "scandinavia,central_europe,eastern_europe,western_europe,uk_ireland,north_america,asia,oceania", struggles: "weak_video,other", struggleOther: SECRET,
+      goalMove: "back_up", goalPurposes: "get_seen,other", goalPurposeOther: "Make my family proud", targetRegions: REGIONS.map(item => item.value).join(","), struggles: "weak_video,other", struggleOther: SECRET,
       // Issue #200: an "Other" struggle needs the closer's problem and fix lines (approved wording, never the player's words).
       struggleProblemLine: "agents have not replied to you", struggleFixLine: "we go to clubs directly",
     }));
@@ -192,7 +159,7 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     assert.equal(saved.status, 200, await saved.clone().text());
     const { id } = await saved.json() as { id: string };
     const row = await database.prepare("SELECT move_key, move_other, purposes_json, purpose_other, regions_json, struggles_json, struggle_other FROM player_goals WHERE submission_id = ?").bind(id).first();
-    assert.deepEqual(row, { move_key: "back_up", move_other: null, purposes_json: '["get_seen","other"]', purpose_other: "Make my family proud", regions_json: '["scandinavia","central_europe","eastern_europe","western_europe","uk_ireland","north_america","asia","oceania"]', struggles_json: '["weak_video","other"]', struggle_other: SECRET });
+    assert.deepEqual(row, { move_key: "back_up", move_other: null, purposes_json: '["get_seen","other"]', purpose_other: "Make my family proud", regions_json: JSON.stringify(REGIONS.map(item => item.value)), struggles_json: '["weak_video","other"]', struggle_other: SECRET });
     // The letter headline keeps the move until the letter sentence (#200).
     const plan = await database.prepare("SELECT goal_key, letter_goal, profile_json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ goal_key: string; letter_goal: string; profile_json: string }>();
     assert.deepEqual([plan?.goal_key, plan?.letter_goal], ["back_up", "Get back to a higher level"]);
@@ -209,12 +176,12 @@ test("the goals are saved in player_goals and shown to staff; no struggle label,
     const player = { id: account, role: "player", status: "active" };
     const stored = await database.prepare("SELECT s.answers_json, p.profile_json, p.letter_snapshot_json FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.id = ?").bind(id).first();
     const events = await database.prepare("SELECT detail_json FROM plan_events WHERE submission_id = ? AND kind != 'setup_saved'").bind(id).all();
-    // Issue #201: the unpaid Home reads the ticked regions (all 8): the soonest window of every country in Window Dates, not the target country (GB).
+    // Issue #201: the unpaid Home reads the ticked regions (all ten): the soonest window of every country in Window Dates.
     await database.prepare("INSERT INTO window_dates(id, country, window_name, opens_on, closes_on, status, created_at, updated_at, updated_by) VALUES ('gb', 'GB', 'Winter', '2027-01-01', '2027-02-01', 'confirmed', 'x', 'x', 'test'), ('jp', 'JP', 'Winter', '2027-01-01', '2027-01-15', 'confirmed', 'x', 'x', 'test')").run();
     const home = await unpaidHome({ database, zone: "Asia/Manila", now: () => NOW }, { id: account, name: "Gia" }, { positions: [], passports: [], passportRegion: "" });
     assert.equal(home.countdown.text, "58 days until the January window closes in Japan.");
-    // Issue #234: the market line names the saved regions (all 8: three then "and 5 more"), the days to that window; no offer passed: no spot held, no program.
-    assert.equal(home.marketLine, "Your market: Scandinavia, Central Europe, Eastern Europe and 5 more");
+    // Issue #234: the market line names the saved regions (all ten: three then "and 7 more"), the days to that window; no offer passed: no spot held, no program.
+    assert.equal(home.marketLine, "Your market: Western Europe, Southern Europe, Central and Eastern Europe and 7 more");
     assert.deepEqual(home.daysToWindow, { days: 58, label: "Days until the January window closes" });
     assert.equal(home.spotHeld, null);
     assert.equal(home.program, null);

@@ -8,7 +8,7 @@ import { longDate } from "@/lib/dates";
 
 /**
  * Issue #141: the admin's "Windows" card on /players/<contact id>, for Double Window registrations only (`players.windows`). One block per eligible registration, named when
- * siblings share the contact: "First window ends on" and "Program ends on" (editable, Save; either may be cleared), the closer's planned window 2, and the player's preferred
+ * siblings share the contact: "First window ends on" and "Program ends on" (editable, Save; either may be cleared), the closer's ideal level of window 2, and the player's preferred
  * next window with its answer date. The program end is pre-filled with activation + 18 months until the first save. The result or the error shows under Save.
  */
 export function WindowsAdminCard({ contactId, blocks }: { contactId: string; blocks: AdminWindowBlock[] }) {
@@ -50,7 +50,7 @@ function WindowsBlock({ contactId, block, named }: { contactId: string; block: A
       </FormField>
       {end && <div><Button type="button" variant="clear" size="small" onClick={() => setEnd("")} disabled={busy}>Clear program end</Button></div>}
       <PropertyList>
-        <PropertyRow label="Planned window 2">{block.plannedLabel ?? "Not planned"}</PropertyRow>
+        <PropertyRow label="Window 2 ideal level">{block.window2Level || "Not set"}</PropertyRow>
         <PropertyRow label="Preferred next window">{block.preferredLabel}</PropertyRow>
         <PropertyRow label="Answered on">{block.answeredAt ? longDate(block.answeredAt) : "No answer yet"}</PropertyRow>
       </PropertyList>

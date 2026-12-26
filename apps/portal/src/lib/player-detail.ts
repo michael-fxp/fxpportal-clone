@@ -3,6 +3,7 @@ import type { FilmingGuideStatus } from "./filming-guide";
 import { managerTitle } from "./manager-title";
 import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
+import type { LevelTier } from "./levels";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
 import { cvAwaitsPlayer, cvNeedsAdmin } from "./cv";
@@ -194,8 +195,9 @@ export type NextAction = { kind: "approval" | "payment" | "assets" | "none"; tit
 const cvMissing = (cv: Pick<PlayerCv, "status"> | null | undefined, player: Pick<Player, "cvUrl">) => (cv ? false : !player.cvUrl);
 
 /** One task for the admin, first match: a registration waiting for approval, a payment still owed, a CV in the workflow (plan 0075), a missing CV or video; else nothing. */
-export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId" | "held" | "portalFlow" | "revisionBy"> | null }): NextAction {
-  const { submission, payment, player, cv } = state;
+export function nextActionFor(state: { submission: { id: string; status: ApprovalStatus } | null; payment: PaymentLabel; player: Pick<Player, "cvUrl" | "videoUrl">; cv?: Pick<PlayerCv, "status" | "contactId" | "held" | "portalFlow" | "revisionBy"> | null; cvRemoved?: boolean }): NextAction {
+  // Issue #727: a removed CV waits on nobody, and nobody is asked to add it again.
+  const { submission, payment, player, cvRemoved } = state, cv = cvRemoved ? null : state.cv;
   if (submission?.status === "pending_review") return { kind: "approval", title: "Registration awaiting approval", description: "Review the registration and the payment receipt.", action: { label: "Review in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (submission?.status === "awaiting_payment") return { kind: "payment", title: "Awaiting payment", description: "No payment receipt yet. The payment link is sent from the registration's review page.", action: { label: "Open in Approvals", href: `/approvals/${encodeURIComponent(submission.id)}` } };
   if (payment === "Awaiting payment" || payment === "Deposit paid") return { kind: "payment", title: payment === "Deposit paid" ? "Balance outstanding" : "Awaiting payment", description: "Verified payments do not cover the program price yet.", action: { label: "View payments", tab: "payments" } };
@@ -203,7 +205,7 @@ export function nextActionFor(state: { submission: { id: string; status: Approva
   if (cv && !cv.held && cvAwaitsPlayer(cv.status, cv.revisionBy)) return { kind: "assets", title: "Waiting for the player's reply about the CV", description: "The team asked for a change. When the player replies in Messages, update the CV from CV Review; it stays in the queue until then.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
   if (cv && !cv.held && cvNeedsAdmin(cv.status, cv.portalFlow)) return { kind: "assets", title: "CV to review", description: "This player's CV is waiting on an admin.", action: { label: "Open CV Review", href: `/cv-review/${encodeURIComponent(cv.contactId ?? "")}` } };
   if (cv && (cv.status === "ready_for_player" || cv.status === "own_failed")) return { kind: "assets", title: "Waiting on the player", description: "The player answers next, from their Player Portal." };
-  const noCv = cvMissing(cv, player), missing = [noCv && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
+  const noCv = !cvRemoved && cvMissing(cv, player), missing = [noCv && "CV", !player.videoUrl && "highlight video"].filter(Boolean);
   if (missing.length) return { kind: "assets", title: `${missing.join(" and ").replace(/^./, letter => letter.toUpperCase())} missing`, description: noCv ? "The player adds their CV from their Player Portal." : "It shows here once it is on the player's GHL record.", action: { label: "View assets", tab: "assets" } };
   return { kind: "none", title: "No pending action", description: "Nothing needs your attention for this player." };
 }
@@ -217,6 +219,7 @@ const NOT_APPROVED_YET: readonly RegistrationStatus[] = ["pending_review", "awai
  */
 export const nextActionLocked = (state: { held: boolean; registration: RegistrationStatus | null | undefined }) => state.held || (!!state.registration && NOT_APPROVED_YET.includes(state.registration));
 
+export type PlayerLevels = { set: LevelTier | null; plan: LevelTier | null };
 /** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
 export type PlayerDetail = {
   player: PlayerDetailFields;
@@ -237,6 +240,8 @@ export type PlayerDetail = {
   doneVideoUrl?: string;
   /** The CV workflow's record in D1 (plan 0075); null when the player has made no choice yet. */
   cv: PlayerCv | null;
+  /** Issue #727, staff only: the player was anonymised, so the portal holds no CV of theirs. `cv.status` still names the last step it reached. Never in the player's own view. */
+  cvRemoved?: true;
   activity: ActivityEvent[];
   nextAction: NextAction;
   /** When the profile was copied from GHL into D1 (plan 0084), for the admin's "Copied from GHL" line; null or absent when it was read from GHL live. Never in the player's own view. */
@@ -245,6 +250,8 @@ export type PlayerDetail = {
   portalOnly?: boolean;
   /** Admin only: the Edit player modal's fields and current values. Never in the player's own view. */
   edit?: EditForm;
+  /** Issue #763: `player.level` before the two are merged, for the Shortlist card: `set` is the GHL tier an admin can change, `plan` the closer's. Absent for a portal-only player. Never in the player's own view. */
+  levels?: PlayerLevels;
   /** The football intake field map (plan 0086), built on the server for the audience: three collections for staff, CV + highlights and Shortlist for the player. */
   intake?: IntakeCollection[];
   /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the newest payment link while it can be used; `linkState` is that link's state, null when no link was made yet. */
@@ -274,13 +281,13 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
 
 /**
  * The page's data as a player may see it (plan 0073), applied on the server because `PlayerDetail` is a client component and everything passed to it reaches the browser.
- * No partners, no raw Program Status (the Players list stays, for the badge), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
+ * No partners, no raw Program Status (the Players list stays, for the badge), no level (an admin's is internal, issue #763), no pause reason, no registration ID, no guardian, and the staff name from the submitter's account name only, never an email.
  * Of the CV (plan 0075): status, source, the latest note and whether a PDF exists; for an own CV the player may delete, its file ID (issue #163). No CV review link, event actors or history.
  */
 export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
   const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
   return {
-    player: { ...detail.player, partners: [], programStatus: "", balance: undefined },
+    player: { ...detail.player, partners: [], programStatus: "", balance: undefined, level: undefined },
     submission: null,
     closer: staff && !staff.includes("@") ? { name: staff } : null,
     payment: detail.payment,

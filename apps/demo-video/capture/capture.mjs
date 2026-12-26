@@ -797,8 +797,7 @@ try {
     await choice(p, "commitment", "Committed Two Window", "Commitment");
     await choice(p, "window1", "Summer 2027", "Window 1");
     await choice(p, "window1Level", "Semi pro", "Window 1 level");
-    await choice(p, "window2Months", "6 months later", "Window 2 timing");
-    await choice(p, "window2Level", "Low pro", "Window 2 level");
+    await choice(p, "window2Level", "Low pro", "Window 2 ideal level");
     // The why lines are picked for the windows (#705); the closer only reads them.
     await wait("why lines", () => p.waitForFunction(() => !/Choose the (window|timing) first/.test(document.querySelector("#pathway")?.textContent ?? ""), null, { timeout: 15000 }));
     tempo = 1;
@@ -809,7 +808,7 @@ try {
     await choice(p, "goalMove", "Sign my first paid contract", "The move");
     const purpose = p.locator("input[name=goalPurposes]").first();
     if (!(await p.locator("input[name=goalPurposes]:checked").count())) await tick(p, purpose, "What it's for");
-    for (const v of ["scandinavia", "central_europe"]) await tick(p, p.locator(`input[name=targetRegions][value="${v}"]`), `Region: ${v}`);
+    for (const v of ["target_nordics", "target_central_eastern_europe"]) await tick(p, p.locator(`input[name=targetRegions][value="${v}"]`), `Region: ${v}`);
     for (const v of ["no_mens_minutes", "weak_video"]) await tick(p, p.locator(`input[name=struggles][value="${v}"]`), `Struggle: ${v}`);
     tempo = 1;
     // The letter's copy and route sit in the "Edit acceptance letter & route" modal.
@@ -820,17 +819,14 @@ try {
     await hover(p, lm.locator("textarea[name=letterOpening]"), "Letter opening", 1400);
     tempo = 0.5;
     if (!(await value(p, "route"))) await chooseNth(p, "route", 0, "Route"); else await hover(p, await trigger(p, "route"), "Suggested route", 700);
-    if ((await value(p, "targetCountry")) === "") await choose(p, "targetCountry", "Germany", "Target country", true);
     const storyId = await p.locator("select[name=caseStudy]").getAttribute("id");
     await wait("case studies", () => p.waitForFunction(i => !document.getElementById(`${i}-trigger`)?.disabled, storyId));
     if (!(await value(p, "caseStudy"))) await chooseNth(p, "caseStudy", 0, "Case study"); else await hover(p, await trigger(p, "caseStudy"), "Case study", 600);
-    if (!(await lm.locator("textarea[name=pathway]").inputValue()).trim()) await type(p, lm.locator("textarea[name=pathway]"), "Semi-pro minutes first, then a step up six months later.", "Why this pathway");
+    if (!(await lm.locator("textarea[name=pathway]").inputValue()).trim()) await type(p, lm.locator("textarea[name=pathway]"), "Semi-pro minutes first, then a second window that builds on them.", "Why this pathway");
     else await hover(p, lm.locator("textarea[name=pathway]"), "Why this pathway", 600);
     tempo = 1;
     await click(p, lm.getByRole("button", { name: "Save changes" }), "Save letter copy");
     await lm.waitFor({ state: "hidden" });
-    await tick(p, p.locator("input[name=routeConfirmed]"), "Route confirmed");
-    await tick(p, p.locator("input[name=consent]"), "Consent");
     tempo = 1;
     if (process.env.REHEARSE) {
       // Rehearsal: every write from the closer page is aborted and the save shows what the form refuses; nothing reaches staging.
@@ -905,6 +901,7 @@ try {
     await hover(p, p.getByRole("heading", { name: new RegExp(`welcome`, "i") }).first(), "First-name welcome", 1600);
     await type(p, p.locator("input[name=password]"), PLAYER_PASS, "Password");
     await type(p, p.locator("input[name=confirmPassword]"), PLAYER_PASS, "Confirm password");
+    await tick(p, p.locator("input[name=privacyTick]"), "Privacy Policy");
     await click(p, p.getByRole("button", { name: /Set password/i }), "Set password");
     await wait("set password", async () => { await p.waitForURL(u => !u.pathname.startsWith("/accept-invite"), { timeout: 30000 }); await settle(p, 1200); });
     if (!p.url().includes("/player/home")) await wait("home", () => go(p, "/player/home"));

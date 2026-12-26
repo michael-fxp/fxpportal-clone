@@ -38,7 +38,7 @@ const pay = `${BASE}/pay/${token}`, invite = `${BASE}/accept-invite?token=${toke
 const answers = withDefaults({ firstName: "Christian", lastName: "Pecson", program: "Two Window", currency: "EUR", totalPrice: "2500", amountPaid: "2300" });
 const notice = { submissionId: "11111111-2222-3333-4444-555555555555", answers, closer: "Casey", resubmitted: false, baseUrl: BASE };
 const letter = {
-  playerName: "Christian Pecson", firstName: "Christian", package: "two_window", windows: "Summer 2027 and January 2028", offerExpiresOn: "2026-11-30", deadlineOn: "2026-11-30", reference: "FXP-TRGYT4",
+  playerName: "Christian Pecson", firstName: "Christian", package: "two_window", windows: "Mid 2027 (Jun to Sep) and window 2", offerExpiresOn: "2026-11-30", deadlineOn: "2026-11-30", reference: "FXP-TRGYT4",
   paymentOption: "full", btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null, baseUrl: BASE,
 };
 const reminder = { playerName: "Christian Pecson", amount: "€2,500.00", date: "2026-11-30", baseUrl: BASE, reference: "FXP-TRGYT4", program: "Two Window" };
@@ -115,7 +115,7 @@ export const MAIL_SAMPLES: MailSample[] = [
   // Not in the design: the Black Card look, today's words.
   { file: "x-parent-set-password.html", design: null, to: "parent", mail: parentInviteMail({ to: PARENT, parentName: "Pat Pecson", playerName: "Christian Pecson", link: invite, packAttached: true }) },
   { file: "x-partner-invite.html", design: null, to: "partner", mail: playerInviteMail({ to: "partner@example.test", firstName: "Sam", link: invite, intro: PARTNER_INVITE_INTRO, subject: PARTNER_INVITE_SUBJECT, preheader: PARTNER_INVITE_PREHEADER }) },
-  { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: PLAYER, playerName: "Christian Pecson", program: "Two Window", windows: "Summer 2027 and January 2028", price: "€2,500.00", full: true, heldUntilOn: "2026-11-30", baseUrl: BASE }) },
+  { file: "x-package-upgraded.html", design: null, to: "player", mail: packageUpgradedMail({ to: PLAYER, playerName: "Christian Pecson", program: "Two Window", windows: "Mid 2027 (Jun to Sep) and window 2", price: "€2,500.00", full: true, heldUntilOn: "2026-11-30", baseUrl: BASE }) },
   // Issue #602 (R3.1 spec 6.3): the two stand-alone Welcome Pack emails stay as templates but are switched off; the pack goes attached to 16, 17 and the parent set-password email.
   { file: "x-welcome-pack.html", design: null, to: "player", mail: welcomePackMail({ to: PLAYER, playerName: "Christian Pecson", parent: false, baseUrl: BASE }), off: true },
   { file: "x-welcome-pack-parent.html", design: null, to: "parent", mail: welcomePackMail({ to: PARENT, playerName: "Christian Pecson", parent: true, baseUrl: BASE }), off: true },

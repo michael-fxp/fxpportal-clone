@@ -337,20 +337,16 @@ async function phaseCloser({ browser, state, staffPassword }: Run): Promise<void
     await form.getByRole("radio", { name: "72 hours" }).check();
     await form.getByRole("radio", { name: "Yes", exact: true }).check();
     await form.getByRole("radio", { name: "Committed Two Window" }).check();
-    await pick("Window 1 \\*", "January 2027");
+    await pick("Window 1 \\*", "Early 2027 (Jan to Mar)");
     await pick("Window 1 level", "Semi pro");
     await pick("Why window 1", "Regular game time is the fastest way to raise your level.");
-    await pick("Window 2 timing", "12 months later");
-    await pick("Window 2 level", "Low pro");
+    await pick("Window 2 ideal level", "Low pro");
     await form.getByRole("combobox", { name: /^Why window 2/ }).click();
     await page.getByRole("option").first().click();
     await pick("Current level", "Semi pro");
     await pick("The move", "Move abroad for the first time");
     await tick("What it's for", ["Get regular men's minutes"]);
     await form.getByRole("checkbox", { name: "Western Europe", exact: true }).check();
-    await pick("Target country", "Germany");
-    await form.getByRole("checkbox", { name: /^I confirmed the route/ }).check();
-    await form.getByRole("checkbox", { name: /has agreed to the privacy statement/ }).check();
     await snap(page, "form-filled");
 
     assertNothingBlocked("closer, before saving");
@@ -460,6 +456,7 @@ async function phaseAccount({ browser, state }: Run): Promise<void> {
     await page.getByRole("heading", { level: 1 }).waitFor();
     await snap(page, "invite", { settleMs: 1000 });
     for (const field of await page.locator('input[type="password"]').all()) await field.fill(state.password);
+    await page.locator("input[name=privacyTick]").check();
     await snap(page, "password-filled");
     await page.getByRole("button", { name: "Set password" }).click();
     await page.waitForURL(url => !url.pathname.startsWith("/accept-invite"), { timeout: 60_000 });

@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Launch the FutXPerform portal (Next.js on Cloudflare D1, apps/portal) and drive it like a user with Playwright to prove a change works. One entry point for launch, doctor, drive, evidence and cleanup, on the local dev server (seeded admin and payment-flow players) or read-mostly on staging. Player pages at 390 px, staff pages at 1280 px, 2x screenshots with ARIA snapshots and request logs. Use to verify a bug fix or feature in the real app (for example epic #632), before a PR or a QA report. Refuses production.
+description: Launch the FutXPerform portal (Next.js on Cloudflare D1, apps/portal) and drive it like a user with Playwright to prove a change works. One entry point for launch, doctor, drive, evidence and cleanup, on the local dev server (seeded admin and payment-flow players) or read-mostly on staging. Player pages at 390 px, staff pages at 1280 px, 2x screenshots with ARIA snapshots and request logs. Use for your own headless check of a bug fix or feature in the real app (for example epic #632), before a PR. It is not the independent QA: that is fxp-qa. Refuses production.
 ---
 
 # verify
@@ -70,7 +70,7 @@ await s.close();
 - Side effects: `MAIL_CAPTURE=text` makes local mail print `{"event":"local_mail_captured","subject":...}` in `server.log` and send nothing. Mail to an `@example.test` seed player is refused by the guard (`{"event":"payment_mail_refused"}`). That line proves an email was attempted, not what it said. For email content, use `fxp-email-r3-verify` or `pnpm --filter @fxp/portal mail:preview`.
 - Open every PNG before you report it. Known noise: the React hydration-mismatch console error on `/approvals/[id]` and `/messages`, and `GET /api/notifications failed net::ERR_ABORTED` when a page navigates away while the bell polls.
 - A failing journey stays failing. If a precondition is missing, report FAIL with the reason and add the reason to that feature's Gotchas. Proof through one entry point does not prove another entry point that the map lists.
-- To post on a PR, follow `fxp-qa` run steps 6 and 7 and its report format.
+- This is the developer's self-check. It posts no QA report on a PR: the independent `fxp-qa` run does that, on the final SHA. Give your results in the PR description or your hand-off.
 
 ## Cleanup
 

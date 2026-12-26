@@ -8,6 +8,7 @@ import { RETENTION_RULES, retentionDue, retentionRule } from "../src/lib/retenti
 import { emailLayout, emailLogoUrl, emailParagraph, emailText } from "../src/lib/email-layout";
 import { breadcrumbsFor, buildNav } from "../src/lib/nav";
 import { anonymiseRoute, deletionRequestRoute, exportPlayerData, exportRoute, listDeletionRequests, personalPrefixes } from "../src/server/privacy";
+import { saveNextWindow } from "../src/server/next-window-admin";
 import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
 import { issuePaymentLink, uploadReceipt } from "../src/server/payment-links";
@@ -23,7 +24,7 @@ import { openPortalDb } from "./portal-db";
 /*
  * Issue #279: GDPR basics. The player's export holds only their own data (never another player's, staff notes or internal flags) and only for a signed-in player; the
  * deletion request is one per player, logged and announced to the admins; the admin's "Anonymise player" removes personal fields and R2 files but keeps ledger amounts and
- * invoices; both consent ticks write a consent row with the current version. Local D1 and R2, a fixed clock, no network.
+ * invoices; the payment link's consent tick writes a consent row with the current version. Local D1 and R2, a fixed clock, no network.
  */
 Object.assign(globalThis, { React });
 const ORIGIN = "https://portal.test", NOW = Date.parse("2026-11-26T10:00:00Z"), AT = new Date(NOW).toISOString();
@@ -134,6 +135,17 @@ test("export: player A's file holds A's data and nothing of player B, no staff n
   } finally { await proxy.dispose(); }
 });
 
+test("issue #760: the export lists the player's video files but never the CapCut one", async () => {
+  const { proxy, database } = await seeded();
+  try {
+    for (const kind of ["final", "capcut", "ig_reel"]) await database.prepare("INSERT INTO player_video_files(id, video_id, kind, url, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(`vf-${kind}`, `video-${A}`, kind, `https://drive.example.test/${kind}`, AT).run();
+    const data = await exportPlayerData(database, `seed-pay-${A}`, NOW);
+    assert.ok(!JSON.stringify(data).toLowerCase().includes("capcut"));
+    assert.deepEqual(data!.files.filter(file => file.kind.startsWith("video ")).map(file => file.kind).sort(), ["video clip", "video final", "video ig_reel"]);
+  } finally { await proxy.dispose(); }
+});
+
 test("export: signed out 401; admin, closer and a must-change-password player 403; another site or no same-origin signal 403; rate limited per player per hour", async () => {
   const { proxy, database } = await seeded();
   try {
@@ -232,6 +244,29 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
     assert.deepEqual(await exportPlayerData(database, `seed-pay-${B}`, NOW), bBefore);
     for (const prefix of personalPrefixes([seedSubmissionId(B)], [seedContactId(B)])) assert.equal((await keys(prefix)).length, 1, `B's ${prefix} kept`);
     assert.equal(await count(database, "SELECT COUNT(*) n FROM session WHERE userId = ?", `seed-pay-${B}`), 1);
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #794: the export holds the player's next-window settings; the anonymise removes them and their values in the edit log, whose rows stay", async () => {
+  const { proxy, database, files } = await seeded();
+  try {
+    const save = (state: SeedState, body: object) => saveNextWindow(new Request(`${ORIGIN}/api/players/x/next-window`, { method: "PUT", headers: { host: "portal.test", origin: ORIGIN }, body: JSON.stringify(body) }), { database, now: () => NOW }, ADMIN, seedContactId(state));
+    for (const [state, priceMinor] of [[A, 91_100], [B, 92_200]] as const) assert.equal((await save(state, { placed: "placed", priceMinor })).status, 200);
+    await database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES ('other-edit', 'admin-1', 'player.edited', 'admin-1', ?)").bind(JSON.stringify({ contactId: seedContactId(A), fields: ["Club"], from: "x", to: "y" })).run();
+    const settings = async (state: SeedState) => (await exportPlayerData(database, `seed-pay-${state}`, NOW))!.nextWindow;
+    assert.deepEqual(await settings(A), { placed: "placed", priceMinor: 91_100, updatedAt: AT });
+    const log = async (state: SeedState) => (await database.prepare("SELECT metadata_json FROM audit_events WHERE action = 'player.edited' AND json_extract(metadata_json, '$.contactId') = ? ORDER BY rowid").bind(seedContactId(state)).all<{ metadata_json: string }>())
+      .results.map(row => { const { fields, from, to } = JSON.parse(row.metadata_json) as Record<string, unknown>; return { fields, from, to }; });
+    const values = (price: number) => [{ fields: ["Next window: placed"], from: "stage", to: "placed" }, { fields: ["Next window: price"], from: null, to: price }];
+    assert.deepEqual([await log(A), await log(B)], [[...values(91_100), { fields: ["Club"], from: "x", to: "y" }], values(92_200)]);
+
+    await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    const request = (await listDeletionRequests(database))[0];
+    assert.equal((await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id)).status, 200);
+    assert.equal(await settings(A), null);
+    const gone = { from: undefined, to: undefined };
+    assert.deepEqual(await log(A), [{ fields: ["Next window: placed"], ...gone }, { fields: ["Next window: price"], ...gone }, { fields: ["Club"], from: "x", to: "y" }], "the rows stay");
+    assert.deepEqual([await settings(B), await log(B)], [{ placed: "placed", priceMinor: 92_200, updatedAt: AT }, values(92_200)], "player B is untouched");
   } finally { await proxy.dispose(); }
 });
 
@@ -344,11 +379,11 @@ test("the On hold purge still blanks only old On hold rows through the shared st
   } finally { await proxy.dispose(); }
 });
 
-test("consent: the closer's tick and the payment link's tick each write a row with the current version and the time; a guardian registration records the guardian agreed", async () => {
+test("consent: a registration writes no consent row (issue #791 removed the closer's tick), also from a form opened before the release that still sends it; the payment link's tick writes one with the current version and the time", async () => {
   const { proxy, database, files } = await openPortalDb();
   try {
     const actor: OnboardingActor = { id: "admin-1", email: "admin@example.com", role: "admin", status: "active", mustChangePassword: false };
-    const submit = async (id: string, answers: ReturnType<typeof validAnswers>) => {
+    const submit = async (id: string, answers: Record<string, unknown>) => {
       const form = new FormData(); form.set("answers", JSON.stringify(answers));
       const encoded = new Response(form), body = new Uint8Array(await encoded.arrayBuffer());
       const request = new Request(`${ORIGIN}/api/onboarding`, { method: "POST", body, headers: { "content-type": encoded.headers.get("content-type")!, "content-length": String(body.byteLength), origin: ORIGIN, host: "portal.test" } });
@@ -356,14 +391,9 @@ test("consent: the closer's tick and the payment link's tick each write a row wi
     };
     assert.equal((await submit("11111111-2222-3333-4444-555555555555", validAnswers())).status, 200);
     assert.equal((await submit("22222222-2222-3333-4444-555555555555", validAnswers({ playerEmail: "kid@example.com", respondentRole: "guardian", parentName: "Pat Parent", guardianEmail: "pat@example.com" }))).status, 200);
-    const rows = (await database.prepare("SELECT submission_id, kind, version, accepted_at, actor_account_id, respondent, guardian_agreed FROM privacy_consents ORDER BY submission_id").all()).results;
-    assert.deepEqual(rows, [
-      { submission_id: "11111111-2222-3333-4444-555555555555", kind: "closer_tick", version: PRIVACY_VERSION, accepted_at: AT, actor_account_id: "admin-1", respondent: "player", guardian_agreed: 0 },
-      { submission_id: "22222222-2222-3333-4444-555555555555", kind: "closer_tick", version: PRIVACY_VERSION, accepted_at: AT, actor_account_id: "admin-1", respondent: "guardian", guardian_agreed: 1 },
-    ]);
-    const refused = await submit("33333333-2222-3333-4444-555555555555", { ...validAnswers({ playerEmail: "no@example.com" }), consent: false });
-    assert.equal(refused.status, 400);
-    assert.equal(await count(database, "SELECT COUNT(*) n FROM privacy_consents"), 2, "no tick, no row");
+    assert.equal((await submit("33333333-2222-3333-4444-555555555555", { ...validAnswers({ playerEmail: "old.form@example.com" }), consent: true })).status, 200, "the removed tick is accepted and ignored");
+    assert.equal(await database.prepare("SELECT json_extract(answers_json, '$.consent') c FROM onboarding_submissions WHERE player_email = 'old.form@example.com'").first("c"), null, "and not stored");
+    assert.equal(await count(database, "SELECT COUNT(*) n FROM privacy_consents"), 0);
 
     // The payment link's receipt form (plan 0067): the tick goes in with the upload.
     const sent: { text: string }[] = [];

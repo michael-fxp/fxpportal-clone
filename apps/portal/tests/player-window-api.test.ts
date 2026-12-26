@@ -84,7 +84,7 @@ test("player window API (local D1)", async t => {
 
     await t.test("before the dates: the admin card pre-fills, the player sees no alert", async () => {
       const [block] = await adminWindows(database, FUNDS_CONTACT);
-      assert.deepEqual([block.programEndsOn, block.prefilled, block.plannedLabel, block.preferredLabel], ["2027-11-10", true, "Summer 2027", "No answer yet"]);
+      assert.deepEqual([block.programEndsOn, block.prefilled, block.window2Level, block.preferredLabel], ["2027-11-10", true, "Low pro", "No answer yet"]);
       assert.equal(await playerWindowAlert(database, player("funds_received").id, NOW), null);
       assert.deepEqual(await adminWindows(database, seedContactId("funds_received_split")), [], "Single Window: no card");
     });
@@ -94,14 +94,15 @@ test("player window API (local D1)", async t => {
       assert.equal((await put(FUNDS_CONTACT, { submissionId: FUNDS, ...DATES })).status, 200, "the same dates again");
       assert.deepEqual(await events(FUNDS, "window_dates_set"), [{ firstWindowEndsOn: "2027-01-31", programEndsOn: "2027-03-17" }], "an unchanged save is not logged again");
       const alert = (await playerWindowAlert(database, player("funds_received").id, NOW))!;
-      assert.deepEqual([alert.state, alert.days, alert.selected, alert.submissionId], ["ask", 44, "2027-07", FUNDS], "44 days, the planned window pre-selected");
-      assert.equal((await windowRow(FUNDS))!.preferred_window, null, "the pre-selection saves nothing");
+      assert.deepEqual([alert.state, alert.days, alert.selected, alert.submissionId], ["ask", 44, "", FUNDS], "44 days; issue #789: no planned date, so nothing is pre-selected");
+      assert.equal((await windowRow(FUNDS))!.preferred_window, null);
       assert.equal((await post(CLOSER, { submissionId: FUNDS, window: "2027-07" })).status, 403);
       assert.equal((await post(PARENT, { submissionId: FUNDS, window: "2027-07" })).status, 403);
       assert.equal((await post({ ...player("funds_received"), mustChangePassword: true }, { submissionId: FUNDS, window: "2027-07" })).status, 403);
       assert.equal((await post(null, { submissionId: FUNDS, window: "2027-07" })).status, 401);
-      assert.equal((await post(player("funds_received"), { submissionId: FUNDS, window: "2027-01" })).status, 400, "an ended window");
+      assert.equal((await post(player("funds_received"), { submissionId: FUNDS, window: "2026-07" })).status, 400, "an ended window");
       assert.equal((await post(player("funds_received"), { submissionId: FUNDS, window: "2029-07" })).status, 400, "not one of today's options");
+      assert.equal((await post(player("funds_received"), { submissionId: FUNDS, window: "2027-01" })).status, 400, "the first window that is done, although Early 2027 is open until 31 March");
       assert.equal((await post(player("funds_received"), { submissionId: "legacy-sub", window: "2027-07" })).status, 400, "another registration");
       assert.equal((await windowRow(FUNDS))!.preferred_window, null);
       const sent = await post(player("funds_received"), { submissionId: FUNDS, window: "2027-07" });
@@ -115,13 +116,13 @@ test("player window API (local D1)", async t => {
       assert.equal((await put(FUNDS_CONTACT, { submissionId: FUNDS, firstWindowEndsOn: "2027-01-31", programEndsOn: "2027-04-01" })).status, 200);
       assert.equal((await windowRow(FUNDS))!.preferred_window, "2027-07");
       const [block] = await adminWindows(database, FUNDS_CONTACT);
-      assert.deepEqual([block.firstWindowEndsOn, block.programEndsOn, block.preferredLabel, block.prefilled], ["2027-01-31", "2027-04-01", "Summer 2027", false]);
+      assert.deepEqual([block.firstWindowEndsOn, block.programEndsOn, block.preferredLabel, block.prefilled], ["2027-01-31", "2027-04-01", "Mid 2027 (Jun to Sep)", false]);
     });
 
     await t.test("program ended: read only, POST 400; a cleared program end stays empty and hides the alert", async () => {
       await put(FUNDS_CONTACT, { submissionId: FUNDS, firstWindowEndsOn: "2026-12-01", programEndsOn: "2027-01-15" });
       const alert = (await playerWindowAlert(database, player("funds_received").id, NOW))!;
-      assert.deepEqual([alert.state, alert.days, alert.preferredLabel], ["closed", 0, "Summer 2027"]);
+      assert.deepEqual([alert.state, alert.days, alert.preferredLabel], ["closed", 0, "Mid 2027 (Jun to Sep)"]);
       assert.equal((await post(player("funds_received"), { submissionId: FUNDS, window: "2028-01" })).status, 400);
       assert.equal((await windowRow(FUNDS))!.preferred_window, "2027-07");
       assert.equal((await put(FUNDS_CONTACT, { submissionId: FUNDS, firstWindowEndsOn: "2027-01-31", programEndsOn: null })).status, 200);

@@ -1,5 +1,6 @@
 import { CONTACT_TEAM_HREF } from "./shortlist";
 import { LAUNCH_SUPPORT } from "./launch";
+import { LEVEL_BLOCK_MESSAGE } from "./levels";
 
 /**
  * Issue #502 PR A (epic #500): what a migrated player (imported from GHL, no new-flow registration) needs before Apply, pure and client-safe. The player pages, Home's
@@ -7,7 +8,7 @@ import { LAUNCH_SUPPORT } from "./launch";
  * - Decision 3: Apply is locked until the player has an approved CV (`player_cvs.status = 'approved'`) and a linked video (a `player_video_youtube.url`, or a GHL highlight
  *   video link in the contact copy, #502 build-note decision 1). Home lists only what is missing, each with a link.
  * - Decision 4: a Paused or Completed membership (`player_contacts.status`) keeps the live tabs read-only: Apply, the CV update request and new footage are refused.
- *   Messages stays open, so the player can ask the team to reactivate.
+ *   Messages stays open, so the player can ask the team to reactivate. Issue #793: Completed does so for every player, not only a migrated one.
  */
 export const MIGRATED_LOCK_REASONS = ["membership_paused", "membership_completed", "level_missing", "cv_missing", "video_missing"] as const;
 export type MigratedLockReason = typeof MIGRATED_LOCK_REASONS[number];
@@ -31,7 +32,7 @@ export const MIGRATED_LOCKS: Record<MigratedLockReason, { title: string; message
     staff: "Requests locked: membership completed", staffBody: "The player is Completed, so their portal is read-only. Renew them to open requests again.",
   },
   level_missing: {
-    title: "Playing level", message: "Apply opens once the team records your playing level.", href: CONTACT_TEAM_HREF, action: "Message the team",
+    title: "Playing level", message: LEVEL_BLOCK_MESSAGE.level_missing, href: CONTACT_TEAM_HREF, action: "Message the team",
     staff: "Requests locked: no playing level", staffBody: "The player has no playing level, so no opportunity fits. Set it with Set level on Players, or Application Playing Level in Edit player.",
   },
   cv_missing: {

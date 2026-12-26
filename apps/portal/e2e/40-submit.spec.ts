@@ -24,7 +24,6 @@ test("a registration is saved with the required details, with no payment method 
   await choose(page, "currency", /USD/);
   await field(page, "totalPrice").fill(testPlayer.totalPrice);
   await field(page, "amountPaid").fill(testPlayer.amountPaid);
-  await page.getByRole("checkbox").check();
   await form(page).getByRole("button", { name: "Save registration" }).click();
   // Straight to the detail page, with no confirmation screen (plan 0079): a closer's player page, or Approvals for an admin. Send payment link is looked at, never clicked.
   await expect(page).toHaveURL(actorRole() === "admin" ? /\/approvals\/[A-Za-z0-9-]+$/ : /\/closers\/[A-Za-z0-9-]+$/, { timeout: 30_000 });

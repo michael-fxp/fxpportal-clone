@@ -46,6 +46,8 @@ const EXPECTED: Record<Action, Person[]> = {
   "players.stage": [...ADMINS, ...withHub("recruitment")],
   "players.market": [...ADMINS, ...withHub("creatives")],
   "players.windows": ADMINS,
+  "players.nextWindow": ADMINS,
+  "referrals.manage": ADMINS,
   "opportunities.manage": [...ADMINS, ...withHub("recruitment")],
   "checkins.manage": [...ADMINS, ...withHub("recruitment")],
   "cv.review": [...ADMINS, ...withHub("creatives")],
@@ -115,7 +117,7 @@ test("issue #274: the sidebar shows an item only when can() allows its page", ()
     "/players": "players.list", "/cv-review": "cv.review", "/video": "videos.manage", "/video/editing": "videos.edit", "/opportunities": "opportunities.manage", "/opportunity-bank": "opportunities.manage",
     "/results": "results.manage", "/window-dates": "windowDates.manage", "/line-library": "lineLibrary.manage", "/users": "users.manage", "/price-book": "priceBook.manage",
     "/activity": "activity.view", "/privacy-requests": "privacy.requests", "/manual": "manual.view", "/partners": "partners.manage", "/messages": "messages.inbox",
-    "/checkins": "checkins.manage", "/flags": "flags.manage",
+    "/checkins": "checkins.manage", "/flags": "flags.manage", "/referrals": "referrals.manage",
   };
   for (const [person, user] of Object.entries(PEOPLE)) {
     const shown = items({ ...user, hubs: user.hubs ?? [] });

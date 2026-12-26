@@ -4,6 +4,7 @@ import type { PlanActionBody } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import { resolveShortPaymentFlags } from "./admin-flags";
 import { paymentRecordedMails, shortPaymentNotices } from "./event-mails";
+import { recordReferralReward } from "./referral-rewards";
 import { APPROVER_ONLY, dueOf, eurTolerance, isFundsApprover, judgedOf, judgedPartOf, loadPlan, nameOf, paidInFullStatements, readTolerance, reviewerGate, runPlanAction, staffReview, toleranceCheck } from "./payment-flow";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
@@ -36,17 +37,17 @@ const claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
 
 export const TASK_KIND_LABEL: Record<PaymentTaskKind, string> = {
   short_payment: "Short payment", over_payment: "Over payment", convert: "Convert to EUR", unmatched: "Unmatched deposit", expired_offer: "Money after the offer expired", card_link: "Money from a card link player",
-  not_due: "Instalment not due yet", check_deposit: "Check deposit", plan_change_request: "Plan change request",
+  not_due: "Instalment not due yet", check_deposit: "Check deposit", plan_change_request: "Plan change request", second_date: "Agree a payment date", call_payer: "Call the payer",
 };
 export const TASK_OUTCOME_LABEL: Record<string, string> = {
   balance_requested: "Balance requested", overridden: "Accepted as paid in full (override)", refund: "Refund (sent by hand)", credit: "Kept as credit", converted: "EUR amount entered", paid: "Paid within the tolerance",
-  matched: "Matched to a player", handled: "Handled by hand", plan_changed: "Plan changed",
+  matched: "Matched to a player", handled: "Handled by hand", plan_changed: "Plan changed", date_set: "Video approved or date set", balance_paid: "Balance paid", flagged: "Added to the 28-day overdue flag",
 };
 /** Issue #344, PR B: the tasks of one Airwallex deposit. Each can be marked handled; all but `unmatched` take the EUR amount and record the payment. */
 export const DEPOSIT_TASK_KINDS: readonly PaymentTaskKind[] = ["unmatched", "convert", "expired_offer", "card_link", "not_due", "check_deposit"];
 export const RECORD_TASK_KINDS: readonly PaymentTaskKind[] = ["convert", "expired_offer", "card_link", "not_due", "check_deposit"];
-/** Issue #359: the tasks a funds reviewer can mark handled with a note: the deposit tasks and the player's plan change request (when staff decide not to change the plan). */
-const RESOLVE_TASK_KINDS: readonly PaymentTaskKind[] = [...DEPOSIT_TASK_KINDS, "plan_change_request"];
+/** Issue #359: the tasks a funds reviewer can mark handled with a note: the deposit tasks, the player's plan change request (when staff decide not to change the plan) and issue #758's two follow-ups. */
+export const RESOLVE_TASK_KINDS: readonly PaymentTaskKind[] = [...DEPOSIT_TASK_KINDS, "plan_change_request", "second_date", "call_payer"];
 export const TASK_DONE = "This task is already done. Reload the page.";
 export const TASK_STALE = "This payment changed since you opened the page. Reload and try again.";
 
@@ -73,6 +74,8 @@ const instalment = (seq: number | null) => !seq || seq === 1 ? "the first paymen
 /** What to do, in one line, from the task's numbers and the tolerance. */
 function todoOf(row: TaskRow, tolerance: ToleranceRule): string {
   const due = row.due_minor ?? 0, eur = row.eur_minor ?? 0, money = row.amount_minor !== null && row.currency ? moneyMinor(row.amount_minor, row.currency) : "The deposit";
+  if (row.kind === "second_date") return "The second payment has no date and the highlight video is 6 weeks late. Agree one with the payer and set it on the registration (Set date closes this task).";
+  if (row.kind === "call_payer") return "The second payment reminders have ended and it is not paid. Call the payer, then mark this handled with a note.";
   if (row.kind === "plan_change_request") return "The player asked to change their plan. Contact them, then change the plan on the registration (Change plan closes this task), or mark it handled with a note.";
   if (row.kind === "unmatched") return `${money} arrived with an FXP reference that matches no player with a payment due, or several. It is not converted. Match it to a player's payment reference, or mark it handled.`;
   if (row.kind === "expired_offer") return `${money} arrived after the offer expired, so it was not accepted. Record it with the EUR amount, or mark it handled (for example after a refund).`;
@@ -208,7 +211,7 @@ async function resolve(deps: FlowDeps, actor: string, task: TaskRow, note: strin
   if (closed.meta.changes !== 1) return json({ error: TASK_DONE }, 409);
   if (task.submission_id) await database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,'payment_task_closed',?,?)")
     .bind(crypto.randomUUID(), task.submission_id, at, actor, JSON.stringify({ taskId: task.id, kind: task.kind, seq: task.seq, depositId: task.deposit_id, outcome: "handled", reason: note })).run().catch(() => log("payment_task_log_failed"));
-  return listed(task.kind === "plan_change_request" ? "Marked as handled. The plan did not change." : "Marked as handled. No payment was recorded.", task.submission_id);
+  return listed(task.kind === "plan_change_request" ? "Marked as handled. The plan did not change." : task.kind === "second_date" || task.kind === "call_payer" ? "Marked as handled." : "Marked as handled. No payment was recorded.", task.submission_id);
 }
 const claimEvent = (database: D1Database, input: { eventId: string; submissionId: string; at: string; kind: string; actor: string; detail: Record<string, unknown> }, where: string, binds: unknown[]) =>
   database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? WHERE ${where}`)
@@ -242,6 +245,7 @@ async function override(deps: FlowDeps, actor: string, plan: PlanRow, task: Task
   if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
   await later(deps, resolveShortPaymentFlags(database, id, seq, actor, at));
   await later(deps, paymentRecordedMails(deps, plan, { seq, accepted: true }));
+  await later(deps, recordReferralReward(database, id));
   return answer(`Accepted as paid in full. ${seq === (plan.schedule_json ? (JSON.parse(plan.schedule_json) as unknown[]).length : 2) ? "The plan is fully paid." : "The next instalment is open."}`);
 }
 
@@ -350,6 +354,7 @@ async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, ta
   if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
   if (check.accepted) await later(deps, resolveShortPaymentFlags(database, id, seq, actor, at));
   await later(deps, paymentRecordedMails(deps, plan, { seq, accepted: check.accepted }));
+  if (check.accepted) await later(deps, recordReferralReward(database, id));
   if (check.task === "short_payment") await later(deps, shortPaymentNotices(deps, plan, { seq, dueMinor: due, eurMinor: total, currency: task.currency }));
   if (seq === 1 && check.accepted) {
     const fresh = await loadPlan(database, id);

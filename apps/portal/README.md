@@ -68,7 +68,7 @@ pnpm secrets:upload --env staging   # or production; uploads only DOTENV_PRIVATE
 
 APIs enforce role, status and ownership on every request. Writes require the same origin unless explicitly machine-authenticated. Player Approver is a separate flag assigned to active admins in User Details. The last active admin and last active approver are protected.
 
-Admins have a User Manual at `/manual` (plans 0099, 0101, 0102): a table of manuals (User management, Onboarding, CV Review); a click on a row or on Open shows the manual in a modal, and `/manual?open=<id>` links to it. Text is ASD-STE100 Simplified Technical English. Content: [`src/data/manual/`](src/data/manual/) (`index.ts` is the registry). Update it when account rules or the onboarding flow change.
+Admins have a User Manual at `/manual` (plans 0099, 0101, 0102): a table of manuals (User management, Onboarding, CV Review, Line library, Shortlist form, Referrals); a click on a row or on Open shows the manual in a modal, and `/manual?open=<id>` links to it. Text is ASD-STE100 Simplified Technical English. Content: [`src/data/manual/`](src/data/manual/) (`index.ts` is the registry). Update it when account rules or the onboarding flow change.
 
 ### Manual screenshots
 
@@ -101,6 +101,61 @@ Production sync runs daily at **02:30 Manila** through the private contact-sync 
 The `/players` list (issue #153, plan 0115) keeps its whole view in the URL: tab (All by default), search, filters, sort and page. `parsePlayerQuery` in `src/lib/player-query.ts` reads it for both the page and `GET /api/players`; unknown or bad values fall back to their defaults. The tabs show counts, Onboarding lists open flow 1 and flow 2 registrations, and each row's actions follow its own status. Export (`POST /api/players/export`, CSV of the visible columns) and Copy (`POST /api/players/copy`) take `{ query, ids? }`: the whole filtered set, or the selected rows that still match. Saved views (`/api/players/views`, table `player_views`, migration 0077) belong to one admin each, 20 at most.
 
 `POST /api/webhooks/ghl/contact-sync` currently echoes valid JSON and returns 400 for invalid JSON. It does not update D1.
+
+#### Referral links (issue #795)
+
+Each Active or Completed player has a personal link, `/r/<code>`. It forwards to the GHL application form with `?referral_code=<code>`. For a player under 18, or with no date of birth on record, only the guardian sees the link.
+
+- **Settings**: `REFERRAL_FORM_URL` and `REFERRAL_WEBHOOK_SECRET`. The form address must be the form's own GHL address, `https://<GHL host>/widget/form/<form ID>`: the portal takes the form ID from it and counts only submissions of that form. An address without a form ID counts as not set. While one of the two is not set, Home shows no link, and the webhook refuses every notice and records nothing. With only the form address set, `/r/<code>` forwards without the code. The contact sync is not used.
+- **GHL token**: the private integration needs the read-only scope `forms.readonly`.
+- **How an application arrives**: a GHL workflow waits 5 minutes and sends `{ "contact_id": "..." }` to `POST /api/webhooks/ghl/referral-application` with the secret in `x-fxp-referral-secret`. This is only a notice. The portal reads the contact's form submissions from GHL (read only) and stores one row in `referral_applications` for each submission with a code, under the submission's own ID. The code, email, phone and `applied_at` are those of the submission. A row is written once; only an erasure removes its email and phone.
+- **Attribution**: decided as things were when the friend submitted the form. A row with `rejected_reason` is kept but not attributed. The order is `unknown_code`, `own_link`, `earlier_link`, `existing_player`, `existing_lead` (GHL added the contact more than 5 minutes before the submission, or the contact sent the form without a code before it), `referrer_not_eligible` (the referrer was not Active or Completed at that time, from the status history).
+- **The first link wins, and credit never moves.** The first link is the earliest submission that the portal knows when it records one. If an even earlier submission arrives later from another contact, it is kept as `earlier_link`. The same friend is the same GHL contact, email or phone. Two phones are the same when they are equal, or when one ends with the other and the shorter has at least 8 digits (typed without its country).
+- **A failed notice** (a 4xx or 5xx in the GHL execution log) is not recorded. Send it again within 30 days of the submission. The time of the notice changes nothing. The portal accepts 5 notices in 10 seconds, to stay under GHL's limit of 100 requests in 10 seconds; a 429 has `retry-after`.
+- **A friend with no account** who asks for a copy or an erasure: see `docs/1-operations-and-portal-specs/data-retention.md`.
+- **Who sees the referrer**: admins only, on Player Detail.
+
+#### Referral rewards (issue #796)
+
+A reward starts when the friend's plan is paid in full. The rules are in [`lib/referral-rewards.ts`](src/lib/referral-rewards.ts). The portal only shows and records rewards. It never pays, invoices or refunds anything.
+
+- **Amounts**: €100 for one window, €150 for two. A later upgrade adds €50 once, when an admin records it as paid in full. A mistake can be undone.
+- **Paid in full**: every instalment has recorded money of its own, and that money covers it or staff accepted it. No Revolut payment waits for its EUR amount. The `club_outreach_started_at` stamp is not used, because a void does not clear it.
+- **The day it was paid**: the first moment at which the money covers the plan, in the order it arrived. A payment counts from the time it was recorded. If staff dated the money to an earlier day, it counts from the start of that day (UTC). A later small transfer does not move the day. A short payment that staff approved counts from the approval.
+- **Cash or credit**: decided by the referrer's status on that day and then stored. Active is cash. Completed is credit. Paused or onboarding is held until the first change to Active (cash) or Completed (credit).
+- **The 90 days**: a period starts with an application (`applied_at`) and lasts exactly 90 × 24 hours. Its last moment is just before the end. An application at the end starts the next period. A payment at the end is too late to count for the 5, but the friend still earns the normal amount.
+- **5 friends in one period**: the kind of the fifth friend's reward decides the bonus. Cash gives €200 on top. Credit gives the next window free, and the five credit amounts are not given. Amounts of the five that were already cash stay owed. Each period gives one bonus.
+- **Credit used before the free window**: the player pays back what they already used of the five credits, at most their price. After €400 of used credit, the free window costs €400. A used window closes only the reward parts that exist then. A later upgrade of a friend gives €50 of normal credit.
+- **Paid again after a void**: a reward that was already paid out or used keeps its day, amount and kind. The new payment day decides whether the friend still counts for the 5.
+- **Expiry**: credit and an unused free window end 12 months after they were earned. Cash does not expire.
+- **To confirm**: when the friend is found only by a shared family contact, the reward does not count until an admin confirms it.
+- **A void or a refund**: the referral stops counting. Cash that was already paid out stays recorded, and nothing is taken back. A void is seen from the payments. For a refund, an admin removes the reward.
+- **Who is paid**: the parent, when the player was not proven to be 18 on the day the friend paid. This does not change at 18. The card shows the two amounts apart.
+- **One price**: for a viewer who sees the referral card, the next window card and its message (#794) show the price after credit. Without the referral settings, or when the rewards cannot be read, they show the price without credit.
+- **Load order**: `payment-flow.ts` imports `referral-rewards.ts`, so that module must import only leaf modules.
+
+| Table | One row for | Written by |
+| --- | --- | --- |
+| `referral_rewards` | A friend whose plan was paid in full | The payment, or the next read if that failed |
+| `referral_settlements` | Cash paid out, or credit or a window used | An admin |
+| `membership_upgrade_payments` | A paid upgrade of a One Window plan (an undone one stays as history) | An admin |
+
+The totals, the periods and the bonus are not stored. `readReferralStanding` works them out at each read. The admin functions are in [`server/referral-admin.ts`](src/server/referral-admin.ts). Their page is Referrals.
+
+#### Referrals page (issue #797)
+
+Admins open it at `/referrals` (permission `referrals.manage`). It shows what `readReferralStanding` says and works out no amount itself. An action only records. It never sends, takes or refunds money.
+
+- **The list**: every application that has a referrer, the newest first, also one that is not paid yet. Without a filter, a page reads the standing of the referrers on that page only, 10 or 25 rows at a time.
+- **Not counted**: each application that was not attributed, with its reason. It also lists the second application of a friend who applied twice with two emails.
+- **One referrer**: `/referrals?referrer=<accountId>` has the totals, the friends, the bonus, the free windows, the actions and the history. The history shows who made each change, when, and the reason.
+- **Actions**: `POST /api/referrals` takes `{ "action": "...", ... }` and calls the function behind it in `server/referral-admin.ts`. When something changed meanwhile, it answers 409. The page then says so and shows the new state. Each request must name what the admin saw: the plan (`submissionId`), the upgrade record (`paymentId`), the parents (`paidTo`) or the effect of a removal (`removal`).
+- **Filters on the rewards**: SQL finds the referrers that can match, and the ledger decides. One request reads at most 50 referrers. When there are more, the page says so. A search also reads the referrers with a payment that has no reward yet.
+- **Shared contact**: a reward found only by a shared contact names two people, who applied and who paid. A confirmation is for the payer that was shown.
+- **Removal**: `removalOf` compares the ledger with and without the reward. The dialog shows what goes, what comes in its place, what changes on an open free window and what stays.
+- **Who was paid**: the audit row of a cash payment keeps the account ids of the linked parents at that time. The history reads the names from these ids. With two linked parents, it says that one of them got the cash.
+- **Without the referral settings**: the page still opens and shows what is stored.
+- **Referred by, on Player Detail**: the player's own email comes before the contact, so a brother or sister on a shared contact never shows the other's referrer.
 
 See [import/sync design](../../docs/prd/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).
 

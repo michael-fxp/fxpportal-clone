@@ -16,24 +16,30 @@ import { ONBOARDING_ACTION } from "@/lib/onboard-by";
 import { CONTACT_TEAM_LABEL } from "@/lib/shortlist";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { settleCard } from "./shortlist";
-import { shortlistFormAccess } from "./shortlist-form";
-import { ownContactId } from "./own-contact";
-import type { ShortlistFormState } from "@/lib/shortlist-form";
+import { ownShortlistCard } from "./shortlist-form";
+import type { ShortlistCardData } from "@/lib/shortlist-form";
 import type { SettleCard } from "./shortlist";
 import type { LockReason } from "./opportunity-requests";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readMigratedLiveAt, readPlayerStage, stageSince } from "./player-stage";
+import { onePayButton, readPayRest } from "./pay-early";
+import type { PayRest } from "./pay-early";
 import { accountTier } from "./player-tier";
 import { MIGRATED_LOCKS, UNLOCK_REASONS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import type { UnlockItem } from "@fxp/design-system";
+import { accountCompleted } from "./migrated-access";
+import { nextWindowCard } from "@/lib/next-window";
+import type { NextWindowCardData } from "@/lib/next-window";
+import { ownNextWindow } from "./next-window";
 import { feedbackForOneThing } from "./market";
 import { checkinOneThing } from "./checkins";
 
 /**
  * The live player's Home (issue #229, Premium Directions screen 08): greeting, status, one thing today, two stat tiles and one FXP network result.
  * Every block fails alone: a failed read hides that block (null) and logs its event name; the page never errors.
+ * Issue #793: a completed player, live or not, gets this Home without its live-market parts (the opportunities tile, feedback to act on, the unpaid line, the Shortlist form).
  * Issue #231: the opportunities tile counts the open opportunities that fit the player (`fitsOpportunity`) and that they have not requested yet. Issue #230: "One thing today" takes the newest open club feedback with an action first. Issue #264: an overdue payment that locks requests comes before both.
  */
 export type PaidHome = {
@@ -44,10 +50,14 @@ export type PaidHome = {
   /** Issue #502: the "To unlock Apply" card's rows, only what is missing (approved CV, linked video), each with its link; [] or missing: no card. */ unlock?: UnlockItem[];
   /** Issue #502 QA fix: why the unlock rows have no links (the read-only membership line); missing otherwise. */ unlockNote?: string;
   /**
-   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlistFormAccess`: `shortlist_v1` on, paid, and the #701 YouTube link saved when the player
-   * has a portal video), in all three states: not stored yet, submitted, or grandfathered. Missing: no card.
+   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlistFormAccess`: `shortlist_v1` on and, issue #769, the portal video approved; with no
+   * portal video, paid in full). Missing: no card.
    */
-  shortlist?: { form: ShortlistFormState };
+  shortlist?: ShortlistCardData;
+  /** Issue #762: "Pay the rest now" on a split or Custom plan with money left (`readPayRest`); missing: no card. */
+  payRest?: PayRest;
+  /** Issue #794: a completed player's way back for another window; missing for anyone else. No price set: no price in here. */
+  nextWindow?: NextWindowCardData;
   oneThing: OneThing | null;
   window: { days: number; label: string } | null;
   opportunities: number | null;
@@ -69,7 +79,7 @@ const guard = <T>(event: string, work: () => Promise<T>): Promise<T | null> => w
 
 export async function paidHome(deps: { database: D1Database; zone: string; now?: () => number }, account: { id: string; name: string },
   profile: { positions: readonly string[]; passports: readonly string[] }, steps: readonly WizardStep[] | undefined): Promise<PaidHome> {
-  const database = deps.database, nowMs = (deps.now ?? Date.now)();
+  const database = deps.database, nowMs = (deps.now ?? Date.now)(), completed = await accountCompleted(database, account.id);
   const plan = await guard("paid_home_plan_failed", () => database.prepare(JOURNEY_PLAN_SQL).bind(account.id).first<JourneyPlan>());
   const zone = plan?.offer_zone || deps.zone, today = todayIn(zone, nowMs);
   const regions = savedRegions(plan?.regions_json), country = targetCountryOf(plan);
@@ -79,13 +89,14 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
   const tier = await accountTier(database, account.id, plan?.playing_level);
 
+  const payRest = readPayRest(database, account.id, { zone: deps.zone, nowMs });
   const [status, window, opportunities, result, feedback, lock, checkin, shortlist] = await Promise.all([
     guard("paid_home_status_failed", async () => {
       const live = await readLiveState(database, account.id), stage = await readPlayerStage(database, account.id, stageSince(live));
-      return { stage, unpaid: live.newFlow && !live.fullyPaid };
+      return live.newFlow && !live.liveAt ? null : { stage, unpaid: live.newFlow && !live.fullyPaid && !completed };
     }),
     guard("paid_home_window_failed", async () => windowTile(regionCountdown({ today, rows: await listWindows(database), regions, mapping, targetCountry: country }), today)),
-    guard("paid_home_opportunities_failed", () => newFitCountFor(database, account.id, {
+    completed ? null : guard("paid_home_opportunities_failed", () => newFitCountFor(database, account.id, {
       player: { positions, passport: getPassportRegion(passports), tier, age: ageOn(lead.dateOfBirth, today) ?? null }, regions, mapping,
     })),
     guard("paid_home_result_failed", async () => {
@@ -94,11 +105,12 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
       const first = pickResults(await permittedResults(database), wanted, mapping)[0];
       return first ? resultCard(first) : null;
     }),
-    guard("paid_home_feedback_failed", () => feedbackForOneThing(database, account.id)),
+    completed ? null : guard("paid_home_feedback_failed", () => feedbackForOneThing(database, account.id)),
     guard("paid_home_lock_failed", () => requestLock({ database, zone: deps.zone, now: () => nowMs }, account.id)),
     guard("paid_home_checkin_failed", () => checkinOneThing(database, account.id)),
-    guard("paid_home_shortlist_failed", () => shortlistCardFor({ database, zone: deps.zone, now: () => nowMs }, account.id)),
+    guard("paid_home_shortlist_failed", () => ownShortlistCard({ database, zone: deps.zone, now: () => nowMs }, account.id).then(card => (completed && card ? { ...card, readOnly: true as const } : card))),
   ]);
+  const nextWindow = completed ? await guard("paid_home_next_window_failed", () => ownNextWindow(database, account.id)) : null;
   // Issue #502 decision 2: a migrated player never sees the onboarding steps, so their CV and video steps are not "one thing today" (the unlock card lists them).
   const migrated = !!(await guard("paid_home_migrated_failed", () => readMigratedLiveAt(database, account.id)));
   // Issue #501: a migrated player's balance is an unlock-card item (its line has the amount and the due date), so there is no settle-date card for them.
@@ -107,7 +119,11 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const onCard = (reason: LockReason) => (UNLOCK_REASONS as readonly string[]).includes(reason) || (migrated && reason === "balance_outstanding");
   const reasons = lock?.locked ? lock.reasons : [], unlock = reasons.filter(item => onCard(item.reason));
   // Issue #598: a plan not fully paid locks requests (Opportunities says why) but never replaces the step the player is on: the CV and video are covered by the first payment.
-  const first = reasons.find(item => !unlock.includes(item) && item.reason !== "plan_not_paid"), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
+  // Issue #793: an open settle-date question keeps its own title; the completed membership leads otherwise.
+  const first = (settle?.canSet && reasons.find(item => item.reason === "balance_outstanding")) || reasons.find(item => !unlock.includes(item) && item.reason !== "plan_not_paid"), readOnly = reasons.find(item => item.reason === "membership_paused" || item.reason === "membership_completed");
+  // Issue #769: one ask per payment. A balance the lock or the settle-date card already shows gets no second card, and an overdue instalment keeps its one button.
+  const balanceShown = !!settle || reasons.some(item => item.reason === "balance_outstanding");
+  const shown = onePayButton(await payRest, shortlist && (shortlist.balance?.kind === "other" && balanceShown ? { ...shortlist, balance: undefined } : shortlist), first?.reason);
   let name = account.name;
   try { const answers = JSON.parse(plan?.answers_json ?? "{}") as { firstName?: string; lastName?: string }; name = applicantName({ firstName: answers.firstName ?? "", lastName: answers.lastName ?? "" }) || name; } catch { /* the account name */ }
   return {
@@ -124,15 +140,9 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     unlock: unlock.map(item => ({ title: item.title, description: item.message, icon: UNLOCK_ICON[item.reason as keyof typeof UNLOCK_ICON],
       ...(readOnly ? {} : { href: item.href, action: item.reason === "balance_outstanding" ? BALANCE_UNLOCK_ACTION : MIGRATED_LOCKS[item.reason as MigratedLockReason].action }) })),
     ...(readOnly && unlock.length ? { unlockNote: readOnly.message } : {}),
-    ...(shortlist ? { shortlist } : {}),
+    ...(shown.shortlist ? { shortlist: shown.shortlist } : {}),
+    ...(shown.payRest ? { payRest: shown.payRest } : {}),
+    ...(nextWindow ? { nextWindow: nextWindowCard(nextWindow) } : {}),
     window, opportunities, result,
   };
-}
-
-/** Issue #702: Home's Shortlist card with the form's state, or null while the form is not open to the player (`shortlistFormAccess`, the page's and the API's check). */
-async function shortlistCardFor(deps: { database: D1Database; zone: string; now: () => number }, accountId: string): Promise<{ form: ShortlistFormState } | null> {
-  const contactId = await ownContactId(deps.database, accountId);
-  if (!contactId) return null;
-  const access = await shortlistFormAccess(deps, accountId, contactId);
-  return access.open ? { form: access.form } : null;
 }

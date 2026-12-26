@@ -38,21 +38,25 @@ export type Server = { sent: Sent[]; restore: () => void };
 export const LEAD = {
   id: "lead-1", firstName: "Ana", lastName: "Player", email: "ana.player@example.test", phoneCountry: "gb", whatsappNational: "7700900123", country: "GB", dateOfBirth: "2001-04-05",
   passports: "IT", positions: "CM, LW", level: "College or academy", levelDetail: "", unmapped: { positions: [], passports: [] },
-  goals: { goalMove: "first_abroad", goalMoveOther: "", goalPurposes: "regular_minutes,get_seen", goalPurposeOther: "", targetRegions: "scandinavia,western_europe", struggles: "no_mens_minutes,no_network", struggleOther: "" },
+  goals: { goalMove: "first_abroad", goalMoveOther: "", goalPurposes: "regular_minutes,get_seen", goalPurposeOther: "", targetRegions: "target_nordics,target_western_europe", struggles: "no_mens_minutes,no_network", struggleOther: "" },
 };
 
 /**
  * A fetch that answers the form's requests: the case studies for a route and package, the lead, the contact search and the save. `save` is the answer to the POST (default: saved).
  */
 export type CaseStudies = { choices: { id: string; name: string; text: string; match: boolean }[]; preselect: string };
-export function fakeServer(options: { lead?: Record<string, unknown>; save?: { status: number; body: Record<string, unknown> }; /** The case studies for a route (default: one story, `cs-1`). */ caseStudies?: (route: string) => CaseStudies } = {}): Server {
+export function fakeServer(options: { lead?: Record<string, unknown>; /** Issue #792: the lead's own answers. */ application?: unknown[]; save?: { status: number; body: Record<string, unknown> }; /** The case studies for a route (default: one story, `cs-1`). */ caseStudies?: (route: string) => CaseStudies } = {}): Server {
   const sent: Sent[] = [], original = globalThis.fetch;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   globalThis.fetch = (async (input: string | URL | Request, init?: { method?: string; body?: unknown }) => {
     const url = String(input), method = init?.method ?? "GET";
     sent.push({ url, method, form: init?.body instanceof FormData ? init.body : undefined });
     if (url.includes("/api/onboarding/case-studies")) return json(options.caseStudies?.(new URL(url, "https://portal.test").searchParams.get("route") ?? "") ?? { choices: [{ id: "cs-1", name: "Robert", text: "Signed in Spain.", match: true }], preselect: "cs-1" });
-    if (url.includes("/api/onboarding/contacts/lead")) return json({ lead: options.lead ?? LEAD });
+    if (url.includes("/api/onboarding/contacts/lead")) {
+      // As the server: the region keys only for a form that asks for today's (issue #790).
+      const lead = (options.lead ?? LEAD) as { goals?: Record<string, unknown> };
+      return json({ lead: url.includes("regions=target") ? lead : { ...lead, goals: { ...lead.goals, targetRegions: undefined } }, application: options.application ?? [] });
+    }
     if (url.includes("/api/onboarding/contacts/")) return json({ matches: [{ id: "lead-1", firstName: "Ana", lastName: "Player", email: "ana.player@example.test", phone: "" }] });
     if (url === "/api/onboarding" && method === "POST") return json(options.save?.body ?? { ok: true, id: "sub-1" }, options.save?.status ?? 200);
     return json({});
@@ -190,27 +194,25 @@ async function firstWhys(page: Page) {
     if (first) await page.choose(name, first.value);
   }
 }
-/** The pathway answers the calls without their own share: not in the EU, undecided, window 1 January 2027 and window 2 six months on. */
+/** The pathway answers the calls without their own share: not in the EU, undecided, window 1 Early 2027 and window 2 at a higher level. */
 async function plainPathway(page: Page) {
   await page.choose("euHome", "no");
   await page.choose("commitment", "undecided");
   await page.choose("window1", "2027-01"); await page.choose("window1Level", "Low semi pro");
-  await page.choose("window2Months", "6"); await page.choose("window2Level", "Semi pro");
+  await page.choose("window2Level", "Semi pro");
   await firstWhys(page);
   await page.settle(150);
 }
 
 /**
- * A closer's calls, as the same list of steps for the old form and the new one (the steps name the fields, and `choose` and `withModal` find the control each form draws). It returns
- * what the steps saw that the payload does not hold (`confirmedAfterRoute`: whether the route confirmation was still ticked after the route changed).
+ * A closer's calls, as the same list of steps for the old form and the new one (the steps name the fields, and `choose` and `withModal` find the control each form draws).
  * - `full`: the lead, Two Window at its full price, the player pays.
  * - `split`: Two Window split in two, a parent pays, a 7 day deadline, a proven spender, other goals.
  * - `custom`: a custom amount of 2,000 with a split of 1,200 and 800, and a custom onboard-by date. The amount is typed with spaces and a comma, then left (the old form tidies it when the box loses focus).
  * - `minor`: a player under 18, so a parent pays: the payer's name and email typed with spare spaces and capitals.
  * - `other`: one program in full, someone else pays, and the letter edited (route changed, level detail, countries tried, answer and opening typed).
  */
-export async function completeForm(page: Page, scenario: Scenario): Promise<{ confirmedAfterRoute?: boolean }> {
-  const seen: { confirmedAfterRoute?: boolean } = {};
+export async function completeForm(page: Page, scenario: Scenario): Promise<void> {
   await page.pickLead();
   if (scenario === "full") {
     await page.choose("package", "two_window");
@@ -218,7 +220,7 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
     await page.choose("euHome", "no");
     await page.choose("commitment", "undecided");
     await page.choose("window1", "2027-01"); await page.choose("window1Level", "Low semi pro");
-    await page.choose("window2Months", "6"); await page.choose("window2Level", "Semi pro");
+    await page.choose("window2Level", "Semi pro");
   } else if (scenario === "split") {
     await page.choose("package", "two_window");
     await page.pick("priceRowId", "\u20ac2,500 in full, or \u20ac1,500 + \u20ac1,200");
@@ -235,10 +237,10 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
     await page.choose("commitment", "leaning_one");
     await page.tick("provenSpender", true);
     await page.choose("window1", "2027-07"); await page.choose("window1Level", "Semi pro");
-    await page.choose("window2Months", "12"); await page.choose("window2Level", "Low pro");
+    await page.choose("window2Level", "Low pro");
     await page.choose("playingLevel", "Mid pro");
     await page.choose("goalMove", "step_up");
-    await page.tickValue("targetRegions", "north_america", true); await page.tickValue("targetRegions", "scandinavia", false);
+    await page.tickValue("targetRegions", "target_north_america", true); await page.tickValue("targetRegions", "target_nordics", false);
     await page.tickValue("struggles", "no_network", false); await page.tickValue("struggles", "free_agent", true);
   } else if (scenario === "custom") {
     await page.choose("package", "two_window");
@@ -275,7 +277,6 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
     });
     await page.choose("currency", "EUR");
     await plainPathway(page);
-    await page.tick("routeConfirmed", true);
     await page.withModal("Edit copy & route", async () => {
       await page.type(page.field("playingLevelDetail"), "NCAA Division II ");
       await page.type(page.field("countriesTried"), "Spain");
@@ -284,13 +285,19 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
       await page.type(page.field("letterOpening"), "My own opening.");
     });
     await page.settle(150);
-    seen.confirmedAfterRoute = page.field("routeConfirmed")?.checked;
   }
   if (scenario === "full" || scenario === "split") { await firstWhys(page); await page.settle(150); }
-  await page.tick("routeConfirmed", true);
-  await page.tick("consent", true);
-  return seen;
 }
 
 /** Issue #686: setup keys the form sends that the #705 capture predates. Billing details stay empty unless the closer opens that section, which no capture step does. */
+/**
+ * What the form sends today for a setup the old form sent. Issue #789 removed the Window 2 timing: no `window2Months`, and the why lines no longer depend on it, so the steps pick
+ * the first line of the whole list. Issue #791 removed the route tick: no `routeConfirmed`.
+ */
+export function setupToday(captured: Record<string, unknown>): Record<string, unknown> {
+  const rest = Object.fromEntries(Object.entries(captured).filter(([key]) => !["window2Months", "routeConfirmed"].includes(key)));
+  return { ...rest, window2Why: "full_season", ...SETUP_ADDED_SINCE_CAPTURE };
+}
+/** The answers of a captured call as the form sends them today. Issue #791 removed the consent tick: no `consent`. */
+export const answersToday = (captured: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(captured).filter(([key]) => key !== "consent"));
 export const SETUP_ADDED_SINCE_CAPTURE = { billingStreet: "", billingCity: "", billingPostcode: "", billingCountry: "" } as const;

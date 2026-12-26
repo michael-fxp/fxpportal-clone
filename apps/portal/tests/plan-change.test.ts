@@ -129,7 +129,7 @@ test("a closer changes their own plan: a new version with its own letter PDF, th
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.version, 2); assert.equal(saved.body.letterStored, true);
     const after = (await w.plan())!;
-    assert.equal(after.package, "two_window"); assert.equal(after.windows, "January 2027 and January 2028"); assert.equal(after.payment_option, "full");
+    assert.equal(after.package, "two_window"); assert.equal(after.windows, "Early 2027 (Jan to Mar) and window 2"); assert.equal(after.payment_option, "full");
     assert.equal(after.split_first_minor, null); assert.equal(after.split_second_minor, null); assert.equal(after.bt_price_minor, 250000); assert.equal(after.price_row_id, "pr-up-two");
     assert.equal(after.offer_expires_on, before.offer_expires_on, "the deadline stays"); assert.equal(after.reference, before.reference, "the reference stays");
     assert.equal(after.offer_deadline_at, before.offer_deadline_at);

@@ -1,5 +1,6 @@
 import { actorIdOf } from "@/lib/portal-context";
-import { PLAYER_RULES, RULES_VERSION, WELCOME_VIDEO_SETTING, playerTaskSchema, welcomeVideoUrl } from "@/lib/player-tasks";
+import { PLAYER_RULES, RULES_VERSION, WELCOME_VIDEO_SETTING, playerTaskSchema } from "@/lib/player-tasks";
+import { videoEmbedUrl } from "@/lib/video-link";
 import type { PlayerTask, PlayerTasksView } from "@/lib/player-tasks";
 import { NEW_FLOW_OPEN } from "@/lib/player-wizard";
 import { workOpen } from "@/lib/invoice";
@@ -18,9 +19,9 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 const json = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const TASK_KEY: Record<PlayerTask, "details" | "rules"> = { confirm_details: "details", rules: "rules" };
 
-/** The welcome video's embed link (the `welcome_video_url` setting, https only), or null: the unpaid Home and the welcome step both read it here (issue #179). Never throws. */
+/** The welcome video's embed address (the `welcome_video_url` setting), or null: the welcome step reads it here (issue #179), the Homes in `server/welcome-video.ts`. Never throws. */
 export async function readWelcomeVideoUrl(database: D1Database): Promise<string | null> {
-  try { return welcomeVideoUrl((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(WELCOME_VIDEO_SETTING).first<{ value: string }>())?.value); }
+  try { return videoEmbedUrl((await database.prepare("SELECT value FROM portal_settings WHERE key = ?").bind(WELCOME_VIDEO_SETTING).first<{ value: string }>())?.value); }
   catch { log("welcome_video_read_failed"); return null; }
 }
 

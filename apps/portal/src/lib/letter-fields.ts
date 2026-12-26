@@ -1,8 +1,9 @@
-import { TERMS_PATH, TERMS_VERSION, addDays, eurAccountFor, euro, fullPriceMinor, secondDueText } from "./payment-plan";
+import { TERMS_PATH, TERMS_VERSION, addDays, eurAccountFor, euro, fullPriceMinor, secondDueText, videoDue } from "./payment-plan";
 import type { BankDetails } from "./payment-plan";
 import { dateOk } from "./onboarding";
 import { playerDate } from "./dates";
-import { OFFER_END_TIME, countryCode, tierOk } from "./registration";
+import { OFFER_END_TIME, tierOk } from "./registration";
+import { allRegionsText } from "./regions";
 import { emptyGoalAnswers, moveText, validateGoals } from "./player-goals";
 import type { GoalAnswers, PlayerGoals } from "./player-goals";
 import { FIX_GROUP_DEFAULT, OPENING_MAX, letterOpening, midSentence, openingText } from "./letter-opening";
@@ -14,7 +15,6 @@ import { pathwaySnapshot } from "./pathway";
 import { INCLUDED_EVERY, INCLUDED_TWO_WINDOW, focusParagraphs, guaranteeSection, letterPrograms, pathwaySection, struggleRows } from "./letter-sections";
 import type { LetterGuarantee, LetterPathway, StruggleRow } from "./letter-sections";
 import type { PathwaySnapshot, PlanPathwayRow } from "./pathway";
-import { phoneCountries } from "@fxp/design-system/phone";
 import { fullNameOf, letterHeader, nextSteps, parentNameOf, paymentSection, playerTable } from "./letter-header";
 import type { LetterHeader, LetterNextSteps, LetterPayment, LetterPlayer, PlanMinors } from "./letter-header";
 
@@ -44,9 +44,13 @@ export const routeLabel = (value: string) => ROUTES.find(route => route.value ==
 /** Row 5 (Owner question 3): the letter's package labels. */
 export const LETTER_PACKAGE_LABEL: Record<string, string> = { one_window: "One Window Pathway", two_window: "Two Window Pathway" };
 
-/** Row 10 (Owner question 4): the default "Why this pathway" text. One Window has none until the owner supplies it: the closer writes it. */
+/**
+ * Row 10 (Owner question 4): the default "Why this pathway" text. One Window has none until the owner supplies it: the closer writes it. Issue #789: Two Window says "move up"
+ * (`two_window_higher`) only when the window 2 level is strictly above window 1.
+ */
 export const DEFAULT_PATHWAY: Record<string, string> = {
-  two_window: "Your goal is two steps, not one. Window one gets you senior minutes. Window two uses them to move up, with your profile rebuilt from real club feedback in between.",
+  two_window: "Your goal is two steps, not one. Window one gets you senior minutes. Window two builds on them, with your profile rebuilt from real club feedback in between.",
+  two_window_higher: "Your goal is two steps, not one. Window one gets you senior minutes. Window two uses them to move up, with your profile rebuilt from real club feedback in between.",
   one_window: "",
 };
 
@@ -56,7 +60,7 @@ export const DEFAULT_PATHWAY: Record<string, string> = {
  */
 /**
  * What the closer types for the letter. Strings, like the rest of the setup. Issue #198: the goal is the four fields of Addendum A1 (`GoalAnswers`); `playingLevel` is
- * the tier dropdown; `targetCountry` and the route are suggested from country and passport and confirmed (`routeConfirmed`). `offerExpiresTime` and `offerZone` are not typed any
+ * the tier dropdown; the route is suggested from country and passport. `offerExpiresTime` and `offerZone` are not typed any
  * more: the setup sets them from the player's country (23:59 there).
  */
 export type LetterAnswers = GoalAnswers & {
@@ -66,12 +70,12 @@ export type LetterAnswers = GoalAnswers & {
    * line, fix line and fix group ("1", "2" or "3"; empty means 2).
    */
   letterOpening: string; struggleProblemLine: string; struggleFixLine: string; struggleFixGroup: string;
-  route: string; targetCountry: string; routeConfirmed: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
+  route: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
   /** Issue #334: "Countries you've already tried" (filled from the pre-call page) and the closer's answer to the player's call question. Optional; blank prints nothing. */
   countriesTried: string; callAnswer: string;
 };
 export const emptyLetterAnswers = (): LetterAnswers => ({
-  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
+  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "", route: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
   countriesTried: "", callAnswer: "",
 });
 /** The letter part of the setup as the server stores it. `caseStudy` is resolved later against the library (it needs the database). */
@@ -84,8 +88,8 @@ export type LetterSetup = {
   /** Issue #200: the opening the letter prints, the "Other" struggle's lines (null without it) and whether Jaden must review it (an "Other" struggle). */
   opening: string; otherLines: OtherLines | null; needsReview: boolean;
   strategyCallOn: string; goal: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; pathway: string; route: string;
-  /** ISO alpha-2 (upper case); it drives the window countdown. `targetLevel` is its name, the letter's "Target for your first move". */
-  targetCountry: string; targetLevel: string;
+  /** Issue #790: the ticked target regions by name (`payment_plans.target_level`; `personalised` needs it). There is no target country any more. */
+  targetLevel: string;
   caseStudy: string; offerExpiresTime: string; offerZone: string; deadlineMs: number;
   /** Issue #334: the two pre-call letter fields, whitespace collapsed ("" when blank). */
   countriesTried: string; callAnswer: string;
@@ -245,9 +249,6 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   if (countriesTried.length > LETTER_ANSWER_LIMITS.countriesTried) errors.countriesTried = `Keep this under ${LETTER_ANSWER_LIMITS.countriesTried} characters.`;
   if (callAnswer.length > LETTER_ANSWER_LIMITS.callAnswer) errors.callAnswer = `Keep this under ${LETTER_ANSWER_LIMITS.callAnswer} characters.`;
   if (!ROUTES.some(route => route.value === s.route)) errors.route = "Choose the player's route.";
-  const target = countryCode(s.targetCountry);
-  if (!target) errors.targetCountry = "Choose the target country.";
-  if (s.routeConfirmed !== "yes") errors.routeConfirmed = "Confirm the route, target country and case study with the player.";
   if (!s.caseStudy) errors.caseStudy = "Choose a case study, or No case study.";
   let deadlineMs = 0;
   if (!zoneOk(s.offerZone)) errors.offerZone = "Choose the player's time zone.";
@@ -264,7 +265,7 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
     errors,
     setup: {
       goals: checked.goals!, opening, otherLines, needsReview: !!otherLines, strategyCallOn: s.strategyCallOn, goal: checked.goals!.move, letterGoal: moveText(checked.goals!), playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail,
-      targetCountry: target, targetLevel: phoneCountries.find(country => country.iso === target.toLowerCase())?.name ?? target, pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
+      targetLevel: allRegionsText(checked.goals!.regions), pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
       countriesTried, callAnswer,
     },
   };
@@ -356,6 +357,8 @@ export type LetterPlanRow = {
   standard_price_minor?: number; saving_minor?: number; schedule_json?: string | null;
   /** Issue #186: 1 when the player picks the second date in the portal (the letter then says so instead of the 28-day default). */
   second_due_pick_required?: number;
+  /** Issue #758: the second date follows the video approval (see `videoDue`). */
+  second_due_after_video?: number; video_approved_at?: string | null; country?: string;
   split_due_date: string | null; first_funds_on: string | null; offer_expires_on: string; offer_deadline_at: string | null; offer_zone: string | null;
   strategy_call_on: string | null; letter_goal: string | null; playing_level: string | null; playing_level_detail: string | null; target_level: string | null; first_move: string | null;
   pathway_text: string | null; case_study_choice: string | null; case_study_name: string | null; case_study_text: string | null; case_study_url: string | null; case_study_match: number | null;
@@ -363,17 +366,17 @@ export type LetterPlanRow = {
   letter_opening?: string | null;
   /** Issue #223: the plan's pathway (`plan_pathway`, joined as `pw_*`); NULL or missing on a plan saved before it. */
   pw_commitment?: string | null; pw_proven_spender?: number | null; pw_window1?: string | null; pw_window1_level?: string | null; pw_window1_why?: string | null;
-  pw_window2_months?: number | null; pw_window2_level?: string | null; pw_window2_why?: string | null; pw_letter_version?: string | null;
+  pw_window2_level?: string | null; pw_window2_why?: string | null; pw_letter_version?: string | null;
   pw_one_window_minor?: number | null; pw_two_window_minor?: number | null;
   /** Issue #334: the plan's pre-call letter fields (`plan_letter_answers`, joined as `la_*`); NULL or missing on a plan without a row. */
   la_countries_tried?: string | null; la_call_answer?: string | null;
 };
 /** Issue #223: the pathway columns of a plan as a `plan_pathway` row, or null when the plan has none. */
 export function pathwayRowOf(plan: LetterPlanRow): PlanPathwayRow | null {
-  if (!plan.pw_commitment || !plan.pw_window1 || !plan.pw_window2_months || !plan.pw_letter_version) return null;
+  if (!plan.pw_commitment || !plan.pw_window1 || !plan.pw_letter_version) return null;
   return {
     commitment: plan.pw_commitment, proven_spender: plan.pw_proven_spender ?? 0, window1: plan.pw_window1, window1_level: plan.pw_window1_level ?? "", window1_why: plan.pw_window1_why ?? "",
-    window2_months: plan.pw_window2_months, window2_level: plan.pw_window2_level ?? "", window2_why: plan.pw_window2_why ?? "", letter_version: plan.pw_letter_version,
+    window2_level: plan.pw_window2_level ?? "", window2_why: plan.pw_window2_why ?? "", letter_version: plan.pw_letter_version,
     one_window_minor: plan.pw_one_window_minor ?? null, two_window_minor: plan.pw_two_window_minor ?? null,
   };
 }
@@ -413,12 +416,12 @@ export function letterSchedule(json: string | null | undefined): { amountMinor: 
  * Issue #174: the full price is the Price Book's (`fullPriceMinor`: `standard_price_minor` on a plan with no saving), and a Custom schedule is the `custom` kind, one line per
  * instalment with its due date in DD/MM/YYYY ("by 01/12/2026").
  */
-export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_price_minor" | "split_first_minor" | "split_second_minor" | "split_due_date" | "first_funds_on" | "standard_price_minor" | "saving_minor" | "schedule_json" | "second_due_pick_required">): LetterPlanShape {
+export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_price_minor" | "split_first_minor" | "split_second_minor" | "split_due_date" | "first_funds_on" | "standard_price_minor" | "saving_minor" | "schedule_json" | "second_due_pick_required" | "second_due_after_video" | "video_approved_at" | "offer_zone" | "country">): LetterPlanShape {
   const schedule = plan.payment_option === "split" ? letterSchedule(plan.schedule_json) : null;
   if (schedule) return { kind: "custom", lines: schedule.map(item => ({ amount: euro(item.amountMinor), when: `by ${playerDate(item.dueOn)}` })) };
   const fullMinor = fullPriceMinor({ bt_price_minor: plan.bt_price_minor, standard_price_minor: plan.standard_price_minor ?? 0, saving_minor: plan.saving_minor ?? 0 });
   if (plan.payment_option !== "split" || !plan.split_first_minor || !plan.split_second_minor) return { kind: "full", lines: [{ amount: euro(plan.bt_price_minor), when: "" }] };
-  const second = secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on, pickRequired: plan.second_due_pick_required === 1 }, playerDate);
+  const second = secondDueText({ splitSecondMinor: plan.split_second_minor, splitDueDate: plan.split_due_date, firstFundsOn: plan.first_funds_on, pickRequired: plan.second_due_pick_required === 1, ...videoDue(plan) }, playerDate);
   const saving = plan.split_first_minor + plan.split_second_minor - fullMinor;
   return {
     kind: "split",

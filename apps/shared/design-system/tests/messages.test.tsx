@@ -382,3 +382,8 @@ test("the member picker limits the search box when it has a maxLength (issue #64
   assert.match(renderToStaticMarkup(createElement(MemberPicker, { ...base, maxLength: 60 })), /<input[^>]*maxLength="60"/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(MemberPicker, base)), /maxLength/);
 });
+
+test("portal issue 794: the player composer shows every line of a prefilled message, two at least and seven at most", () => {
+  const rows = (value: string) => renderToStaticMarkup(createElement(MessageComposer, { variant: "player", value, onChange: () => undefined, onSend: () => undefined })).match(/rows="(\d+)"/)?.[1];
+  assert.deepEqual([rows(""), rows("One line"), rows("1\n2\n3\n4\n5"), rows("\n".repeat(20))], ["2", "2", "5", "7"]);
+});

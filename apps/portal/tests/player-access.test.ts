@@ -33,8 +33,9 @@ test.after(() => { globalThis.fetch = realFetch; });
 const PUBLIC = [/^auth\//, /^health\//, /^pay\//, /^launch\//, /^webhooks\/ghl\/contact-sync\//, /^cv-generator\//];
 /** The cron entries (the nightly sync, plan 0083 PR C; the payment jobs, plan 0108): no session at all, their only credential is the shared secret in x-fxp-cron, so anyone without it (a player included) gets 401. Tested in player-sync-api and payment-flow-cron. */
 // Issue #344 (PR B): the Airwallex webhook has no session either; its only credential is the signature (AIRWALLEX_WEBHOOK_SECRET), so anyone without it gets 401 (503 with no secret). Tested in airwallex-webhook.
+// Issue #795: the GHL workflow that reports an application; its only credential is REFERRAL_WEBHOOK_SECRET (401 without it, 503 with none set). Tested in referral-795.
 // Issue #702: the Shortlist grandfathering run on demand takes the same x-fxp-cron secret (tested in shortlist-form-702).
-const MACHINE = [/^players\/sync\/cron\//, /^payment-flow\/cron\//, /^webhooks\/airwallex\//, /^shortlist\/grandfather\//];
+const MACHINE = [/^players\/sync\/cron\//, /^payment-flow\/cron\//, /^webhooks\/airwallex\//, /^webhooks\/ghl\/referral-application\//, /^shortlist\/grandfather\//];
 /** The routes a player may use besides sign-in: their own account's sign-in history on the Settings page (it lists the signed-in account's rows only, for every role) their own guardian (plan 0073, tested in player-guardian-api), their own video (plan 0076, tested in player-video-api) and their own CV (plan 0075, tested in player-cv-api) and their own terms and payment screen (plan 0108, tested in payment-flow-api) and their own Steps 1 to 5 tasks (plan 0108, tested in payment-flow-review-fixes) and their own contacts card's WhatsApp tap log (issue #181, tested in player-contacts) and their own stored Acceptance Letter (issue #225) and their own extra clips for a club feedback card (issue #230, tested in market) and their own opportunity requests (issue #231, tested in opportunity-requests) and their own message thread with the FXP team (issue #266, tested in messages) and their own privacy data export and deletion request (issue #279) and their own settle date (issue #297, tested in shortlist), their own check-in (issue #265, tested in checkins). */
 const OWN_ACCOUNT = [/^player\/check-in\//, /^player\/letter\//, /^player\/market\//, /^player\/opportunities\//, /^sign-in-sessions\//, /^player\/payment\//, /^player\/guardian\//, /^player\/video/, /^player\/cv\//, /^player\/tasks\//, /^player\/invoice-details\//, /^player\/contacts\//, /^player\/invoices\//, /^player\/membership\//, /^player\/messages\//, /^player\/privacy\//, /^player\/window\//, /^player\/settle-date\//, /^notifications\//,
   // Issue #375: the live-messages socket ticket is for players and staff alike; a player gets only their own rooms (their thread, their groups, their inbox): tested in group-messages.
@@ -44,7 +45,9 @@ const OWN_ACCOUNT = [/^player\/check-in\//, /^player\/letter\//, /^player\/marke
   // Issue #536: every signed-in role on the 10 PRD #535 pages (four are player pages) reports its page load's web-vitals; the row holds no user id: tested in web-vitals.
   /^web-vitals\//,
   // Issue #702: the player's own Shortlist form (their account's contact only; 404 with shortlist_v1 off): tested in shortlist-form-702.
-  /^player\/shortlist\//];
+  /^player\/shortlist\//,
+  // Issue #761: the signed-in person closes the welcome video for their own account only; the request names no record: tested in welcome-video-761.
+  /^player\/welcome-video\/close\//];
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 async function withBindings<T>(env: { DB: D1Database; PORTAL_FILES: R2Bucket }, run: () => Promise<T>) {

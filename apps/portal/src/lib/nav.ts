@@ -62,6 +62,8 @@ const GROUPS: GroupSpec[] = [
     { label: "Activity", icon: "clock", href: "/activity", action: "activity.view" },
     // Issue #592: the admin flags (short payment, missed check-ins, declines, late payments), each with the player, what happened and when.
     { label: "Flags", icon: "flag", href: "/flags", action: "flags.manage" },
+    // Issue #797: who referred whom and what they earned: cash paid, credit used, removed rewards.
+    { label: "Referrals", icon: "share", href: "/referrals", action: "referrals.manage" },
     { label: "Privacy requests", icon: "shield", href: "/privacy-requests", action: "privacy.requests" }] },
   // Plans 0099 and 0103: the User Manual, in its own pinned group directly above Workspaces. The page layout also refuses everyone else.
   { pinned: true, items: [{ label: "User Manual", icon: "book", href: "/manual", action: "manual.view" }] },
@@ -156,6 +158,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string, 
   if (path === "/partners") return [home, { label: "Partners" }];
   if (path === "/activity") return [home, { label: "Activity" }];
   if (path === "/flags") return [home, { label: "Flags" }];
+  if (path === "/referrals") return [home, { label: "Referrals" }];
   if (path === "/privacy-requests") return [home, { label: "Privacy requests" }];
   if (path === "/manual") return [home, { label: "User Manual" }];
   if (path.startsWith("/manual/")) return [home, { label: "User Manual", href: "/manual" }, { label: title?.trim() || "Manual" }];

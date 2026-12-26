@@ -8,17 +8,17 @@ import type { LeadPrefill, ParentPrefill } from "./registration";
  *
  * - A pick or "Not this lead" clears the form first (`resetForLead`, `LEAD_RESET_PATCH`), so lead B never keeps lead A's values, also after a restored draft.
  * - `LeadSession` numbers each pick: a slow answer for an earlier pick, or one that lands after "Not this lead", is stale and changes nothing.
- * - While a lead loads, the keys the closer edits are kept (`edited`): the lead's answer and the soft derived values (currency, offer expiry, route, target country, pathway,
+ * - While a lead loads, the keys the closer edits are kept (`edited`): the lead's answer and the soft derived values (currency, offer expiry, route, pathway,
  *   letter opening, case study) never overwrite them. The hard rules always apply: a minor date of birth makes a parent the payer, an invalid case study is replaced and the
- *   route confirmation resets when the route or the target country changes.
+ *   route confirmation resets when the route changes.
  */
 
 export type FormState = { answers: OnboardingAnswers; setup: SetupAnswers };
 
 /** Issue #334: the derived values a user edit of a key frees again (the transitive closure), once the lead has loaded. */
 const DOWNSTREAM: Readonly<Record<string, readonly string[]>> = {
-  country: ["route", "targetCountry", "pathway", "caseStudy", "currency", "offerExpiresOn"], passports: ["route", "targetCountry", "pathway", "caseStudy"],
-  route: ["caseStudy", "pathway"], package: ["caseStudy", "pathway"], targetCountry: ["pathway"],
+  country: ["route", "pathway", "caseStudy", "currency", "offerExpiresOn"], passports: ["route", "pathway", "caseStudy"],
+  route: ["caseStudy", "pathway"], package: ["caseStudy", "pathway"], targetRegions: ["pathway"],
   goalMove: ["letterOpening"], goalMoveOther: ["letterOpening"], goalPurposes: ["letterOpening"], goalPurposeOther: ["letterOpening"], struggles: ["letterOpening"],
   struggleProblemLine: ["letterOpening"], struggleFixLine: ["letterOpening"], struggleFixGroup: ["letterOpening"],
 };

@@ -50,11 +50,11 @@ test("text and groups are checked; only admins and staff use the inbox; only adm
   assert.deepEqual(messageText("x".repeat(MESSAGE_MAX + 1)), { ok: false, error: MESSAGE_ERRORS.long });
   assert.deepEqual(parseAudience({ kind: "live" }), { kind: "live" });
   assert.deepEqual(parseAudience({ kind: "window", window: "2027-01" }), { kind: "window", window: "2027-01" });
-  assert.equal(parseAudience({ kind: "window", window: "2027-03" }), null, "January or Summer only");
+  assert.equal(parseAudience({ kind: "window", window: "2027-03" }), null, "Early (01) or Mid (07) only");
   assert.deepEqual(parseAudience({ kind: "stage", stage: 3 }), { kind: "stage", stage: 3 });
   assert.equal(parseAudience({ kind: "stage", stage: 6 }), null);
   assert.equal(parseAudience({ kind: "everyone" }), null);
-  assert.equal(audienceLabel("window", "2027-07"), "Players for Summer 2027");
+  assert.equal(audienceLabel("window", "2027-07"), "Players for Mid 2027 (Jun to Sep)");
   assert.equal(audienceLabel("stage", "2"), "Players at stage 2: Actively being presented");
   assert.equal(audienceLabel("live", null), "All live players");
 

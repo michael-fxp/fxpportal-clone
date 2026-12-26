@@ -37,7 +37,7 @@ const quietly = async <T>(work: () => Promise<T>) => { const error = console.err
 const PAY = "SEK 99999 per month secret";
 
 const bankRow = (patch: Partial<BankRow> = {}): BankRow => ({
-  id: "bank-x", country: "SE", region: "scandinavia", league: "Division 2 Norra", positions: ["ST", "RW"], passportRule: "EU only", passportGroup: "eu_required", pay: PAY,
+  id: "bank-x", country: "SE", region: "target_nordics", league: "Division 2 Norra", positions: ["ST", "RW"], passportRule: "EU only", passportGroup: "eu_required", pay: PAY,
   perks: "Housing and car", requirements: "Recent video and CV", timing: "Arrive early January", archived: false, published: null, ...patch,
 });
 
@@ -249,7 +249,7 @@ test("the live player's card shows Perks and Requirements and never pay, in the 
     const card = page.all.find(item => item.id === id)!;
     assert.equal(card.title, "Sweden · Division 2 Norra");
     assert.equal(card.detail, "Striker or right winger · Trial · Arrive early Jan");
-    assert.deepEqual(card.chips, ["EU only", "Semi pro"]);
+    assert.deepEqual(card.chips, ["EU only", "Minimum level: Semi pro"]);
     assert.deepEqual(card.facts, [{ label: "Perks", text: "Housing and car" }, { label: "Requirements", text: "Recent video and CV" }]);
     assert.ok(card.fits);
     assert.ok(!JSON.stringify(page).includes("99999") && !/"pay"|bank/i.test(JSON.stringify(page)), "no pay and no bank id in the player's JSON");

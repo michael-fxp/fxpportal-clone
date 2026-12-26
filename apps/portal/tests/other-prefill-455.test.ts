@@ -7,7 +7,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { INVOICE_COUNTRY_HINT, invoiceFill } from "../src/lib/invoice";
 import type { InvoicePrefill } from "../src/lib/invoice";
 import { GUARDIAN_PHONE_HINT, guardianPhonePrefill } from "../src/lib/guardian";
-import { YOUTUBE_PREFILL_HINT, youtubePrefill } from "../src/lib/shortlist";
 import { missingSources, slotsOf } from "../src/lib/prefill-sources";
 import type { GhlField } from "../src/lib/players";
 import { invoiceGhlValues, invoicePrefill } from "../src/server/invoice-details";
@@ -17,10 +16,9 @@ import type { GhlConfig } from "../src/server/ghl";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { InvoiceDetailsScreen } from "../src/components/invoice-details-screen";
 import { GuardianCard } from "../src/components/guardian-card";
-import { YoutubeLinkField } from "../src/components/youtube-link-field";
 import { openPortalDb } from "./portal-db";
 
-/* Issue #455 PR 4: the invoice address (player payer) and parent country (parent payer), the guardian phone and the YouTube link, from GHL. Read only: nothing is written to GHL. */
+/* Issue #455 PR 4: the invoice address (player payer) and parent country (parent payer), and the guardian phone, from GHL. Read only: nothing is written to GHL. */
 Object.assign(globalThis, { React });
 
 type FixtureField = { key: string; name: string; type: string };
@@ -37,7 +35,6 @@ const quietly = async <T>(work: () => Promise<T> | T) => { const warn = console.
 test("the new slots are in the sources table and the field list has every GHL name", () => {
   assert.deepEqual(slotsOf("invoice"), ["invoiceStreet", "invoiceCity", "invoicePostcode", "parentCountry"]);
   assert.deepEqual(slotsOf("guardian"), ["parentPhone"]);
-  assert.ok(slotsOf("footage").includes("youtubeLink"));
   for (const form of ["invoice", "guardian", "footage"] as const) assert.deepEqual(missingSources(FIELDS, form), [], form);
 });
 
@@ -195,23 +192,4 @@ test("guardian phone: a saved guardian is never overwritten", () => {
   const html = renderToStaticMarkup(createElement(GuardianCard, { state: { access: "eligible", saved: { name: "Saved", email: "s@example.test", phone: "+639171234567", relationship: "Parent" }, prefill: { name: "", email: "", phone: "+447700900123" } } }));
   assert.match(html, /value="9171234567"/);
   assert.doesNotMatch(html, /7700900123|from application/);
-});
-
-/* ---------- YouTube link ---------- */
-
-test("YouTube: the application's link fills the box normalised when it passes the rule; any other link leaves it empty with the hint; a saved link wins", () => {
-  assert.deepEqual(youtubePrefill("", "https://youtu.be/dQw4w9WgXcQ"), { url: "", prefill: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
-  assert.deepEqual(youtubePrefill("", "https://vimeo.com/123"), { url: "", invalid: true });
-  assert.deepEqual(youtubePrefill("", "  "), { url: "" });
-  const saved = "https://www.youtube.com/watch?v=aaaaaaaaaaa";
-  assert.deepEqual(youtubePrefill(saved, "https://youtu.be/dQw4w9WgXcQ"), { url: saved }, "never over a saved link");
-
-  const filled = renderToStaticMarkup(createElement(YoutubeLinkField, { url: "", prefill: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }));
-  assert.match(filled, /value="https:\/\/www.youtube.com\/watch\?v=dQw4w9WgXcQ"/);
-  assert.match(filled, /from application/);
-  const hinted = renderToStaticMarkup(createElement(YoutubeLinkField, { url: "", invalid: true }));
-  assert.match(hinted, new RegExp(YOUTUBE_PREFILL_HINT.slice(0, 40)));
-  assert.match(hinted, /value=""/);
-  const kept = renderToStaticMarkup(createElement(YoutubeLinkField, { url: saved }));
-  assert.doesNotMatch(kept, /from application|Unrecognised/);
 });

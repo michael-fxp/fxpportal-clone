@@ -1,28 +1,30 @@
 import { actorIdOf } from "@/lib/portal-context";
 import {
-  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus,
+  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus, levelHint,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
 } from "@/lib/opportunities";
-import type { FitPlayer, LiveOpportunityCard, RequestStatus } from "@/lib/opportunities";
+import type { FitPlayer, LiveOpportunityCard, OpportunityPlayer, RequestStatus } from "@/lib/opportunities";
 import { ageOn } from "@/lib/registration";
 import { getPassportRegion } from "@/lib/passport-region";
 import { savedRegions } from "@/lib/player-goals";
 import { addDays, countryName, todayIn } from "@/lib/payment-plan";
 import { regionOf } from "@/lib/regions";
 import type { RegionMapping } from "@/lib/regions";
-import { countryRegions, openOpportunityRows } from "./journey-admin";
+import { rolePreview } from "@/lib/role-preview";
+import type { RolePreview } from "@/lib/role-preview";
+import { countryRegions, openOpportunityRows, previewRoles } from "./journey-admin";
 import { moveStageAfter } from "./player-stage";
 import { JOURNEY_PLAN_SQL, planProfile } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { accountForContact } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
-import { instalmentTitle, offerToday, playerPlan, secondPayment } from "./payment-flow";
+import { instalmentTitle, playerPlan, secondPayment, secondZone } from "./payment-flow";
 import { secondPaymentOverdue } from "@/lib/payment-plan";
 import { ONBOARDING_HREF, ONBOARDING_LOCK_MESSAGE, ONBOARDING_OVERDUE, STAFF_ONBOARDING_LOCK_LINE } from "@/lib/onboard-by";
 import { onboardState } from "./onboard-by";
 import { MATCHED_WAITING_LABEL, MATCHED_WAITING_STAFF_LABEL, requestStage, stageLabel } from "@/lib/opportunity-responses";
-import { matchedOpportunityIds, playerDeclines, playerPresentations, readGuarantee } from "./opportunity-record";
+import { matchedOpportunityIds, OPPORTUNITY_CHANGED, playerDeclines, playerPresentations, readGuarantee, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
 import type { AdminDecline } from "./opportunity-record";
 import type { PresentationRow } from "@/lib/opportunity-presentations";
 import type { GuaranteeState } from "@/lib/opportunity-decline";
@@ -37,8 +39,9 @@ import { clubOutreachRefusal } from "@/lib/ghl-balance";
 import { accountNotFullyPaid, submissionNotFullyPaid } from "./plan-paid";
 import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
-import { migratedLocks } from "./migrated-access";
+import { accountCompleted, migratedLocks } from "./migrated-access";
 import { accountTier } from "./player-tier";
+import { LEVEL_BLOCK_MESSAGE } from "@/lib/levels";
 import type { SettleCard } from "./shortlist";
 
 /**
@@ -109,7 +112,17 @@ export const lockMessage = (lock: RequestLock) => (lock.locked ? lock.reasons.ma
  * (`migratedLocks`). Every reason that holds is returned (`reasons`), so the 409, Home, Opportunities and the staff lines list them all: the membership first, then the
  * balance, then what is missing. Computed, with no event.
  */
-export async function requestLock(deps: { database: D1Database; zone?: string; now?: () => number }, accountId: string): Promise<RequestLock> {
+type LockDeps = { database: D1Database; zone?: string; now?: () => number };
+/** Issue #793: a completed player is locked however they were onboarded, with or without a payment plan; the membership leads, any other reason follows. */
+export async function requestLock(deps: LockDeps, accountId: string): Promise<RequestLock> {
+  const [lock, completed] = await Promise.all([planLock(deps, accountId), accountCompleted(deps.database, accountId)]);
+  const reasons = lock.locked ? lock.reasons.filter(item => completed || item.reason !== "membership_completed") : [];
+  if (!completed || reasons.some(item => item.reason === "membership_completed")) return lockOf(reasons);
+  const { title, message, href } = MIGRATED_LOCKS.membership_completed;
+  return lockOf([{ reason: "membership_completed", title, message, href }, ...reasons]);
+}
+/** Every other reason: the payment, the onboarding date, the balance and what a migrated player misses. */
+async function planLock(deps: LockDeps, accountId: string): Promise<RequestLock> {
   const database = deps.database, plan = await playerPlan(database, accountId);
   const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? "Asia/Manila";
   const balance = async (): Promise<LockItem[]> => { const lock = await balanceLock({ database, zone, now: () => nowMs }, accountId); return lock ? [{ reason: lock.reason, message: lock.message, title: lock.title, href: lock.href }] : []; };
@@ -119,7 +132,7 @@ export async function requestLock(deps: { database: D1Database; zone?: string; n
     return lockOf([...membership, ...owed, ...migrated.filter(item => !membership.includes(item))]);
   }
   const second = await secondPayment(database, plan);
-  const today = offerToday(plan, zone, nowMs);
+  const today = todayIn(secondZone(plan, plan.offer_zone ?? zone), nowMs);
   if (!second || !secondPaymentOverdue({ second: { dueOn: second.dueOn, recorded: !!second.recordedAt } }, today)) {
     const onboarding = await onboardState(database, accountId, zone, nowMs);
     // Issue #598: a paid split or Custom plan that is not fully paid is locked too; the onboarding reason (or the balance) stays first, so its tests and Home read as before.
@@ -170,18 +183,24 @@ const titleOf = (row: { country: string; division: string | null }) => [countryN
 export async function playerOpportunities(database: D1Database, accountId: string, context: FitContext, lockDeps: { zone?: string; now?: () => number } = {}): Promise<PlayerOpportunities> {
   const [rows, requests, pause, lock, matched] = await Promise.all([openOpportunityRows(database), playerRequests(database, accountId), readPause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
     matchedOpportunityIds(database, accountId)]);
-  const statusOf = new Map(requests.map(request => [request.opportunity_id, request.status]));
+  const nowMs = (lockDeps.now ?? Date.now)(), statusOf = new Map(requests.map(request => [request.opportunity_id, request.status]));
   const all = openOpportunities(rows, context.regions, context.mapping).map(row => liveOpportunityCard(row, context.player, context.regions, context.mapping, statusOf.get(row.id) ?? null, matched.has(row.id)));
-  // The Requested tab reads each requested row, open or not.
+  const requested = await requestedCards(database, requests, matched, nowMs);
+  const settle = lock.locked && lock.reasons.some(item => item.reason === "balance_outstanding")
+    ? await settleCard({ database, zone: lockDeps.zone, now: () => nowMs }, accountId).catch(() => { log("opportunity_settle_card_failed"); return null; }) : null;
+  return { fits: all.filter(card => card.fits), all, requested, pause, lock, settle };
+}
+
+/** The player's requests as cards, each from its own opportunity row, open or not. */
+async function requestedCards(database: D1Database, requests: readonly RequestRow[], matched: ReadonlySet<string>, nowMs: number): Promise<RequestedCard[]> {
   const ids = requests.map(request => request.opportunity_id), responses = await readResponses(database, requests.map(request => request.id));
-  const nowMs = (lockDeps.now ?? Date.now)();
   const known = new Map<string, { country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null }>();
   if (ids.length) {
     const found = await database.prepare(`SELECT id, country, division, positions_json, position, kind, timing FROM opportunities WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids)
       .all<{ id: string; country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null }>();
     for (const row of found.results) known.set(row.id, row);
   }
-  const requested = requests.flatMap(request => {
+  return requests.flatMap(request => {
     const row = known.get(request.opportunity_id);
     const response = responses.get(request.id) ?? null, stage = requestStage(request.status, response, nowMs);
     return row ? [{
@@ -190,15 +209,36 @@ export async function playerOpportunities(database: D1Database, accountId: strin
       opportunityId: request.opportunity_id, matched: matched.has(request.opportunity_id),
     }] : [];
   });
-  const settle = lock.locked && lock.reasons.some(item => item.reason === "balance_outstanding")
-    ? await settleCard({ database, zone: lockDeps.zone, now: () => nowMs }, accountId).catch(() => { log("opportunity_settle_card_failed"); return null; }) : null;
-  return { fits: all.filter(card => card.fits), all, requested, pause, lock, settle };
+}
+
+/** Issue #793: a request as a completed player's history shows it: its lines and its status, nothing to answer. */
+export type PastRequest = Pick<RequestedCard, "id" | "title" | "detail" | "matched" | "statusLabel"> & { sent: boolean };
+export type CompletedOpportunities = RolePreview & { requests: PastRequest[] };
+/**
+ * Issue #793: what a completed player's Opportunities page holds in place of the live roles: the locked preview (country and level of the matching roles of the last 30 days)
+ * and their own requests, read only. No live role row leaves this function: a request reads as the role was when the player was shown it (`opportunity_presentations.shown`), so a
+ * later edit by staff stays out; one from before that log names the country only.
+ */
+export async function completedOpportunities(database: D1Database, accountId: string, player: OpportunityPlayer, nowMs: number): Promise<CompletedOpportunities> {
+  const [roles, requests, matched, shown] = await Promise.all([previewRoles(database, nowMs), playerRequests(database, accountId), matchedOpportunityIds(database, accountId),
+    database.prepare("SELECT opportunity_id, shown FROM opportunity_presentations WHERE account_id = ?").bind(accountId).all<{ opportunity_id: string; shown: string }>()
+      .then(({ results }) => new Map(results.map(row => [row.opportunity_id, row.shown])))]);
+  const cards = await requestedCards(database, requests, matched, nowMs);
+  const words = (card: RequestedCard) => { const [title, ...detail] = (shown.get(card.opportunityId) ?? card.title.split(" · ")[0]).split(": "); return { title, detail: detail.join(": ") }; };
+  return {
+    ...rolePreview(roles, player),
+    // "Club responded" for a match no club has answered would be wrong, and "Waiting for your answer" asks for an answer the player can no longer give.
+    requests: cards.map(card => ({ id: card.id, ...words(card), matched: card.matched, sent: card.status === "sent_to_club",
+      statusLabel: card.stage === "club_responded" ? stageLabel(card.matched ? "sent_to_club" : "club_responded") : card.statusLabel })),
+  };
 }
 
 const newestSubmission = (database: D1Database, accountId: string) =>
   database.prepare("SELECT id FROM onboarding_submissions WHERE player_account_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(accountId).first<{ id: string }>();
-const planEvent = (database: D1Database, submissionId: string, at: string, kind: string, actorId: string, detail: Record<string, unknown>) =>
-  database.prepare("INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(), submissionId, at, kind, actorId, JSON.stringify(detail));
+/** `requestId`: write the event only when that request row was written. */
+const planEvent = (database: D1Database, submissionId: string, at: string, kind: string, actorId: string, detail: Record<string, unknown>, requestId?: string) =>
+  database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,?,?,? ${requestId ? WITH_REQUEST : ""}`)
+    .bind(crypto.randomUUID(), submissionId, at, kind, actorId, JSON.stringify(detail), ...(requestId ? [requestId] : []));
 const notice = (database: D1Database, accountId: string, title: string, body: string | null, at: string) =>
   database.prepare("INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(), accountId, "opportunity_request", title, body, "/player/opportunities?tab=requested", at);
@@ -212,7 +252,7 @@ export const requestAdminHref = (requestId: string) => `/opportunities?request=$
 const adminRequestNotice = (database: D1Database, requestId: string, title: string, at: string) => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
   SELECT lower(hex(randomblob(16))), a.id, ?1, 'New opportunity request from ' || coalesce(nullif(p.name, ''), 'a player'), ?2, ?3, ?4
   FROM account a LEFT JOIN account p ON p.id = (SELECT account_id FROM opportunity_requests WHERE id = ?5)
-  WHERE a.role = 'admin' AND a.status = 'active'`).bind(REQUEST_ADMIN_NOTICE_KIND, title, requestAdminHref(requestId), at, requestId);
+  WHERE a.role = 'admin' AND a.status = 'active' AND EXISTS (SELECT 1 FROM opportunity_requests WHERE id = ?5)`).bind(REQUEST_ADMIN_NOTICE_KIND, title, requestAdminHref(requestId), at, requestId);
 
 export const REQUEST_MESSAGES = {
   paused: "Your requests are paused. Contact the FXP team to talk it through.",
@@ -238,15 +278,19 @@ export async function requestOpportunity(deps: { database: D1Database; zone?: st
   const id = typeof input.opportunityId === "string" && ID.test(input.opportunityId) ? input.opportunityId : null;
   const row = id ? (await openOpportunityRows(database)).find(item => item.id === id) : undefined;
   if (!row) return { ok: false, status: 404, error: REQUEST_MESSAGES.missing };
+  const block = levelHint(row, context.player);
+  if (block) return { ok: false, status: 409, error: LEVEL_BLOCK_MESSAGE[block] };
   if (!fitsOpportunity(row, context.player)) return { ok: false, status: 409, error: REQUEST_MESSAGES.notFit };
   if (await database.prepare("SELECT 1 FROM opportunity_requests WHERE opportunity_id = ? AND account_id = ?").bind(row.id, accountId).first()) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };
   const requestId = crypto.randomUUID(), at = new Date((deps.now ?? Date.now)()).toISOString(), submission = await newestSubmission(database, accountId);
   try {
-    await database.batch([
-      database.prepare("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by, requested_by) VALUES (?,?,?,'requested',?,?,?,?)").bind(requestId, row.id, accountId, at, at, actorId, actorId),
-      ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", actorId, { requestId, opportunityId: row.id, country: row.country })] : []),
+    const [written] = await database.batch([
+      database.prepare(`INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by, requested_by) SELECT ?,?,?,'requested',?,?,?,? ${STILL_AS_JUDGED}`)
+        .bind(requestId, row.id, accountId, at, at, actorId, actorId, row.id, row.levelTier),
+      ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", actorId, { requestId, opportunityId: row.id, country: row.country }, requestId)] : []),
       adminRequestNotice(database, requestId, titleOf(row), at),
     ]);
+    if (written!.meta.changes !== 1) return { ok: false, status: 409, error: OPPORTUNITY_CHANGED };
   } catch (error) {
     if (String(error).includes("UNIQUE")) return { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate };
     throw error;

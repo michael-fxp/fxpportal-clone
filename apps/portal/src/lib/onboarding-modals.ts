@@ -13,7 +13,7 @@ export const MODAL_FIELDS: Record<ModalId, readonly string[]> = {
   custom: ["customAmount", "offerExpiresOn", "offerExpiresTime"],
   payer: ["payerKind", "payerName", "payerEmail", "payerPhoneCountry", "payerWhatsappNational"],
   why: ["window1Why", "window2Why"],
-  letter: ["strategyCallOn", "playingLevelDetail", "countriesTried", "callAnswer", "route", "targetCountry", "caseStudy", "letterOpening", "pathway"],
+  letter: ["strategyCallOn", "playingLevelDetail", "countriesTried", "callAnswer", "route", "caseStudy", "letterOpening", "pathway"],
 };
 
 export const MODAL_TITLE: Record<ModalId, string> = {
@@ -28,10 +28,9 @@ export const PAGE_ORDER: readonly string[] = [
   "leadContactId", "firstName", "lastName", "playerEmail", "phoneCountry", "whatsappNational", "country", "dateOfBirth", "passports", "positions",
   "package", "priceRowId", "paymentOption", "customAmount", "splitFirst", "splitSecond", "instalments", "expiryPreset", "offerExpiresOn", "offerExpiresTime", "euHome", "currency",
   "payerIsPlayer", "payerKind", "payerName", "payerEmail", "payerPhoneCountry", "payerWhatsappNational", "billingStreet", "billingCity", "billingPostcode", "billingCountry",
-  "commitment", "provenSpender", "window1", "window1Level", "window1Why", "window2Months", "window2Level", "window2Why",
-  "strategyCallOn", "route", "targetCountry", "caseStudy", "playingLevelDetail", "countriesTried", "callAnswer", "routeConfirmed", "letterOpening", "pathway",
+  "commitment", "provenSpender", "window1", "window1Level", "window1Why", "window2Level", "window2Why",
+  "strategyCallOn", "route", "caseStudy", "playingLevelDetail", "countriesTried", "callAnswer", "letterOpening", "pathway",
   "playingLevel", "goalMove", "goalMoveOther", "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "struggleProblemLine", "struggleFixLine", "struggleFixGroup",
-  "consent",
 ];
 const baseKey = (key: string) => key.split(".")[0];
 const rank = (key: string) => { const at = PAGE_ORDER.indexOf(baseKey(key)); return at < 0 ? PAGE_ORDER.length : at; };

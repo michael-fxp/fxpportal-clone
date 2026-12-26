@@ -256,11 +256,11 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
     ...(slots.readiness ? [{ value: "readiness", title: STAFF_READINESS_TITLE, summary: summaries.readiness, description: "The score the player sees on their Home: the four parts, the onboard-by date and when the profile went live.",
       body: <div className="player-section__card">{slots.readiness}</div> }] : []),
     { value: "market", title: "Market & Opportunities", summary: summaries.requests, description: "What the player sees on their Market tab, their opportunity requests, Shortlist and windows.",
-      body: cardsOr([slots.market, slots.requests, slots.shortlist, slots.windows].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>), "Nothing here yet: the player has no portal account.") },
+      body: cardsOr([slots.market, slots.requests, slots.shortlist, slots.windows, slots.nextWindow].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>), "Nothing here yet: the player has no portal account.") },
     { value: "management", title: "Management & Operations", summary: summaries.holds, description: "Check-ins, profile holds, and assigned player manager.",
       // The Stitch container card: Check-ins and Manager side by side, Holds under them.
-      body: slots.checkins || slots.manager || slots.pilot || slots.vsl || slots.holds ? <>
-        {(slots.checkins || slots.manager || slots.pilot || slots.vsl) && <div className="player-ops">{[slots.checkins, slots.manager, slots.pilot, slots.vsl].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>)}</div>}
+      body: slots.checkins || slots.manager || slots.pilot || slots.vsl || slots.referral || slots.holds ? <>
+        {(slots.checkins || slots.manager || slots.pilot || slots.vsl || slots.referral) && <div className="player-ops">{[slots.checkins, slots.manager, slots.pilot, slots.vsl, slots.referral].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>)}</div>}
         {slots.holds && <div className="player-section__card">{slots.holds}</div>}
       </> : none("Nothing here yet: the player has no portal account.") },
     // The Stitch container card: a "Latest events" line with View all (the Activity tab) above the compact feed.
@@ -303,6 +303,7 @@ const linkOrMissing = (url: string, open: string) => (url ? <a className="player
 /**
  * The asset link rows: label and value. The CV row is the admin's only (the player's CV is all in the CV card).
  * Plan 0075: for an admin an approved CV in D1 wins over the GHL link; until then the GHL link stays. Plan 0113: it opens the original (admins' file route), not the partner copy.
+ * Issue #727: an anonymised player's CV says it was removed, with no link.
  * Plan 0076: GHL's video link wins; without one, a finished portal video's final link from D1 (`doneVideoUrl`). Nothing is written to GHL.
  * Issue #542: a GHL value shows as typed through `LinkText`, each link in it in place (`assetText`; `cvUrl`, `videoUrl` and `tmUrl` when it is not there).
  */
@@ -312,7 +313,7 @@ function assetRows(detail: Detail, withCv: boolean): [string, ReactNode][] {
   const shown = (value: string) => (value ? <LinkText text={value} /> : missing);
   const cvText = text(typed?.cv, player.cvUrl), video = text(typed?.video, player.videoUrl), tm = text(typed?.tm, player.tmUrl);
   const videoRow = !findLinks(video).length && detail.doneVideoUrl ? linkOrMissing(detail.doneVideoUrl, "Open video") : shown(video);
-  const value: Record<string, ReactNode> = { "CV": cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText), "Highlight video": videoRow, "Transfermarkt": shown(tm) };
+  const value: Record<string, ReactNode> = { "CV": detail.cvRemoved ? <span className="player-info__empty">CV removed</span> : cv?.status === "approved" ? linkOrMissing(cvReviewFile(player.id), "Open CV") : shown(cvText), "Highlight video": videoRow, "Transfermarkt": shown(tm) };
   return sectionOf("assets").rows.filter(row => withCv || row.label !== "CV").map(row => [row.label, value[row.label]]);
 }
 
@@ -325,7 +326,7 @@ function Assets({ detail, zone }: { detail: Detail; zone?: string }) {
         {/* Issue #228: when the player watched the filming guide (staff only; the player's own view never carries it). */}
         {detail.filmingGuide && <div><dt>{GUIDE_STAFF_LABEL}</dt><dd>{filmingGuideText(detail.filmingGuide, zone)}</dd></div>}
       </dl>
-      <CvAdminSummary cv={detail.cv} contactId={detail.player.id} />
+      <CvAdminSummary cv={detail.cv} contactId={detail.player.id} removed={detail.cvRemoved} />
     </div>
   );
 }

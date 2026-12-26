@@ -46,7 +46,7 @@ export async function membershipState(deps: Deps, account: { id: string; name: s
     kind: "member",
     view: membershipView({
       name: nameOf(plan) || account.name, reference: plan.reference, fundsReceivedAt: plan.funds_received_at, zone: plan.offer_zone || deps.zone,
-      package: plan.package, window1: plan.pw_window1, window2Months: plan.pw_window2_months, windows: plan.windows, oneWindowMinor: plan.pw_one_window_minor, twoWindowMinor: plan.pw_two_window_minor,
+      package: plan.package, window1: plan.pw_window1, window2Level: plan.pw_window2_level, windows: plan.windows, oneWindowMinor: plan.pw_one_window_minor, twoWindowMinor: plan.pw_two_window_minor,
       ...parts,
       invoices: invoices.map(row => ({ paymentId: row.payment_id, number: row.invoice_number, issuedAt: row.issued_at, seq: row.seq })),
       upgradeRequestedAt: request?.requested_at ?? null,

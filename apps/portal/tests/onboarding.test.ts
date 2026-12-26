@@ -12,8 +12,8 @@ const errorsOf = (patch: Parameters<typeof validAnswers>[0]): Record<string, str
 const PAYMENT_KEYS = ["amountPaid", "currency", "paymentDate", "paymentNotes", "paymentPlan", "totalPrice"];
 const GUARDIAN = { respondentRole: "guardian", parentName: "Pat Parent", guardianEmail: "parent@example.com" };
 
-test("the answers are the first step plus the payment details: contact details, parent name, payment details and consent (no payment method since plan 0067, and no receipt: the player uploads it)", () => {
-  assert.deepEqual(Object.keys(onboardingSchema.shape).sort(), [...PAYMENT_KEYS, "consent", "firstName", "guardianEmail", "lastName", "parentName", "phoneCountry", "playerEmail", "program", "respondentRole", "whatsappNational"].sort());
+test("the answers are the first step plus the payment details: contact details, parent name, and payment details (no payment method since plan 0067, and no receipt: the player uploads it)", () => {
+  assert.deepEqual(Object.keys(onboardingSchema.shape).sort(), [...PAYMENT_KEYS, "firstName", "guardianEmail", "lastName", "parentName", "phoneCountry", "playerEmail", "program", "respondentRole", "whatsappNational"].sort());
   assert.equal(PAYMENT_SECTION.title, "Payment details");
   assert.deepEqual(Object.keys(emptyAnswers()).sort(), Object.keys(onboardingSchema.shape).sort());
   assert.equal(FORM_SECTION.title, "Onboarding");
@@ -29,7 +29,7 @@ test("payment method (plan 0067): the form no longer has it, an old stored answe
   assert.equal(validateAll({ ...validAnswers(), paymentChannel: "wise" }).ok, false, "the strict schema refuses a key it does not know");
   const stored = withDefaults({ ...validAnswers(), paymentChannel: "wise" } as never);
   assert.equal("paymentChannel" in stored, false, "an old row's payment method is not carried into the form");
-  assert.equal(validateAll({ ...stored, consent: true }).ok, true, "so an old row can be corrected and sent again");
+  assert.equal(validateAll(stored).ok, true, "so an old row can be corrected and sent again");
 });
 
 test("a complete submission passes the whole schema", () => {
@@ -43,7 +43,7 @@ test("an empty form reports every required field at once", () => {
   const result = validateAll(emptyAnswers());
   assert.ok(!result.ok);
   const errors = result.ok ? {} : result.errors;
-  for (const key of ["firstName", "lastName", "program", "playerEmail", "whatsappNational", "consent"]) assert.ok(errors[key], key);
+  for (const key of ["firstName", "lastName", "program", "playerEmail", "whatsappNational"]) assert.ok(errors[key], key);
   assert.equal(errors.guardianEmail, undefined, "guardian email is optional for a player");
   assert.equal(errors.parentName, undefined, "parent name is optional for a player");
   for (const key of PAYMENT_KEYS) assert.equal(errors[key], undefined, `${key} is optional`);
@@ -82,8 +82,12 @@ test("names, emails, phone, program and role", () => {
   assert.equal(whatsappNumber({ phoneCountry: "ph", whatsappNational: "" }), "");
 });
 
-test("consent is required", () => {
-  assert.match(errorsOf({ consent: false }).consent, /privacy/i);
+test("issue #791: there is no consent answer; a form opened before the release that still sends the tick is accepted and the tick is dropped", () => {
+  for (const consent of [true, false]) {
+    const result = validateAll({ ...validAnswers(), consent });
+    assert.ok(result.ok, String(consent));
+    assert.equal("consent" in result.answers, false);
+  }
 });
 
 test("payment details are optional; amounts, the plan, the currency and the date are checked only when given", () => {
@@ -151,13 +155,13 @@ test("normalizeAnswers trims, lower-cases emails, and drops the parent name and 
   assert.equal(guardian.parentName, "Pat Parent");
 });
 
-test("drafts: round trip, version and shape checks, consent never restored", () => {
-  const draft = JSON.stringify({ version: DRAFT_VERSION, answers: validAnswers() });
+test("drafts: round trip, version and shape checks, an old draft's consent tick dropped", () => {
+  const draft = JSON.stringify({ version: DRAFT_VERSION, answers: { ...validAnswers(), consent: true } });
   const parsed = parseDraft(draft);
   assert.deepEqual(Object.keys(parsed ?? {}).sort(), ["answers", "version"]);
   assert.equal(parsed?.answers.firstName, "Test");
   assert.equal(parsed?.answers.program, "Single Window");
-  assert.equal(parsed?.answers.consent, false);
+  assert.equal("consent" in (parsed?.answers ?? {}), false);
   assert.equal(DRAFT_KEY, "fxp-onboarding-draft");
   assert.equal(parseDraft(null), undefined);
   assert.equal(parseDraft("{not json"), undefined);

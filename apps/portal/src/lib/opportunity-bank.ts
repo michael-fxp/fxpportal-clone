@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { phoneCountries } from "@fxp/design-system/phone";
 import { POSITIONS } from "./field-lists";
-import { REGIONS } from "./regions";
+import { regionLabel as labelOfRegion } from "./regions";
 import type { Region } from "./regions";
 import { OPPORTUNITY_POSITIONS_MAX, blankOpportunityDraft } from "./opportunities";
 import type { OpportunityDraft, OpportunityStatus, PassportRequirement } from "./opportunities";
@@ -38,7 +38,7 @@ export type BankRow = {
   /** Issue #482. Optional so the seed rows and older callers need not set it; the page reads null as not published. */ published?: BankPublished | null;
 };
 
-export const regionLabel = (region: Region | null) => REGIONS.find(item => item.value === region)?.label ?? "No region";
+export const regionLabel = (region: Region | null) => labelOfRegion(region) || "No region";
 /** "Any" for an empty list, else the codes: "ST, CB". */
 export const bankPositionsText = (positions: readonly string[]) => positions.length ? positions.join(", ") : "Any";
 
@@ -110,7 +110,7 @@ export const countryLabel = (code: string) => phoneCountries.find(country => cou
 export const bankPassport = (group: BankPassportGroup): PassportRequirement => (group === "eu_required" ? "eu" : "any");
 /**
  * The Opportunities log form's draft for "Publish to players": country, league as the division, the first 4 positions (owner decision 5 of 8 Dec 2026: the cap of 4 stays;
- * an Any position row opens with none ticked, so staff pick), the passport (decision 9), timing, perks and requirements, dated today. Level tier, age range, trial or signing
+ * an Any position row opens with none ticked, so staff pick), the passport (decision 9), timing, perks and requirements, dated today. Minimum level, age range, trial or signing
  * and salary are left for staff. Pay is never copied (decision 2): the draft has no field for it.
  */
 export function draftFromBank(row: BankRow, today: string): OpportunityDraft {

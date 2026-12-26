@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, FormField, Item, ItemGroup, Modal, RecordDataTable, StatusBadge, Textarea } from "@fxp/design-system";
-import { OPPORTUNITY_KINDS, PASSPORT_REQUIREMENTS, ageChip, blankOpportunityDraft, opportunityBody } from "@/lib/opportunities";
+import { MINIMUM_LEVEL_LABEL, OPPORTUNITY_KINDS, PASSPORT_REQUIREMENTS, ageChip, blankOpportunityDraft, opportunityBody } from "@/lib/opportunities";
 import type { AdminRequestStatus, LiveOpportunity, OpportunityDraft } from "@/lib/opportunities";
 import type { AdminRequest, RequestQueue } from "@/server/opportunity-requests";
 import { countryName } from "@/lib/payment-plan";
@@ -95,7 +95,7 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight
   return (
     <div className="admin-grid">
       <h1>Opportunities log</h1>
-      <p className="muted">Unpaid players see up to 3 opportunities from the last 60 days that match their position, level tier and passport. Live players see the open ones and can request those that fit them. Never enter a club name. A salary shows only to live players and is locked once a player requests the role.</p>
+      <p className="muted">Unpaid players see up to 3 opportunities from the last 60 days that match their position and passport and whose minimum level they reach. Live players see the open ones and can request those that fit them. Never enter a club name. A salary shows only to live players and is locked once a player requests the role.</p>
       <RecordDataTable label="Opportunities log" rows={rows} rowKey={row => row.id} recordNoun={["opportunity", "opportunities"]}
         onAdd={() => { setError(""); setEditing({ id: null, draft: blank() }); }} addLabel="Add opportunity"
         pageSize={pageSize} onPageSizeChange={size => { setPageSize(size); setPage(1); }} page={page} pages={pages} total={initial.length} onPageChange={setPage}
@@ -103,7 +103,7 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight
         columns={[
           { key: "date", header: "Date", render: row => row.opportunityOn },
           { key: "country", header: "Country", render: row => countryName(row.country) },
-          { key: "level", header: "Level tier", render: row => row.levelTier },
+          { key: "level", header: MINIMUM_LEVEL_LABEL, render: row => row.levelTier },
           { key: "division", header: "Division", render: row => row.division ?? "" },
           { key: "position", header: "Positions", render: row => row.positions.map(positionName).join(", ") },
           { key: "kind", header: "Trial or signing", render: row => label(OPPORTUNITY_KINDS, row.kind) },

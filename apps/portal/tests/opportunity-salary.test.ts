@@ -80,7 +80,7 @@ test("unpaid Home: a stored salary never reaches the cards or the blurred modal"
   assert.ok(!JSON.stringify(card).includes("1,500"), "the card is built from its five fields only");
   const market = { count: 1, regionsText: "Scandinavia", cards: [card] };
   const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: {
-    videoUrl: null, countdown: windowMessage({ today: "2026-11-25", country: null, rows: [] }),
+    welcomeVideo: null, countdown: windowMessage({ today: "2026-11-25", country: null, rows: [] }),
     cv: { name: "Sam Player", position: "Striker", nationality: "Canada", level: "Semi pro" }, opportunities: [card], market,
     likeYou: [], pathway: null, spotHeld: null, marketLine: null, daysToWindow: null, program: null,
   } }));

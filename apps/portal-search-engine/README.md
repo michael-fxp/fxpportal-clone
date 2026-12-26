@@ -16,7 +16,7 @@ All behind `Authorization: Bearer <SEARCH_ENGINE_TOKEN>` (missing or wrong: 401)
 
 | Route | Does |
 |---|---|
-| `GET /health` | `{ "ready": true, "version": "0.1.0" }` with `Cache-Control: no-store`: `ready` is true when `SELECT 1` on D1 works. Otherwise `503 { "ready": false, "version" }`. `version` is the `version` in this app's `package.json` (edited by hand, plan 0048). Behind the token like every route, since the Worker has no public address. |
+| `GET /health` | `{ "ready": true, "version": "1.0.0" }` with `Cache-Control: no-store`: `ready` is true when `SELECT 1` on D1 works. Otherwise `503 { "ready": false, "version" }`. `version` is the `version` in this app's `package.json` (edited by hand, plan 0048). Behind the token like every route, since the Worker has no public address. |
 | `GET /suggest?q=` | `q` is 2 to 100 characters in up to 3 words (400 otherwise). Every word must start the first name, the last name or the email (case-insensitive). Answers `{ "matches": [{ id, email, firstName, lastName }] }`, at most 5: Customers (the configured type) before Leads, each ordered by first name then last name (0.3.0). |
 | `GET /status` | Returns `{ run, lastSuccess, contacts }`. `run` includes `status`, `pagesDone`, `contactsIndexed` and `failures`. `lastSuccess` includes `finishedAt` and `contactsIndexed` for the last successful run. `contacts` counts searchable contacts. |
 | `POST /seed` | Starts a full load of every GHL contact of the configured type and every Lead now: the same start as the cron (`trigger = 'seed'`). `202 { runId }`, or `409` while a run is still going. |

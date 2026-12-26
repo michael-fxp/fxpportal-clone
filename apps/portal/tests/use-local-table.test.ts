@@ -33,28 +33,28 @@ test("sorting is ascending or descending and stable; no sort or an unknown key k
 });
 
 const bank = (patch: Partial<BankRow>): BankRow => ({
-  id: "r", country: "SE", region: "scandinavia", league: "Ettan", positions: ["ST"], passportRule: "Open", passportGroup: "open_non_eu", pay: "SEK 1", perks: null, requirements: null,
+  id: "r", country: "SE", region: "target_nordics", league: "Ettan", positions: ["ST"], passportRule: "Open", passportGroup: "open_non_eu", pay: "SEK 1", perks: null, requirements: null,
   timing: null, archived: false, ...patch,
 });
 test("the Opportunity Bank's filters: Status defaults to Active, Any position passes every position, region, group and country match", () => {
   const rows = [
-    bank({ id: "se" }), bank({ id: "au", country: "AU", region: "oceania", positions: [], passportGroup: "locals_only", league: "NPL", pay: "AUD 800/match" }),
-    bank({ id: "cz", country: "CZ", region: "central_europe", positions: ["GK"], archived: true, requirements: "Tall keeper" }),
+    bank({ id: "se" }), bank({ id: "au", country: "AU", region: "target_australia_new_zealand", positions: [], passportGroup: "locals_only", league: "NPL", pay: "AUD 800/match" }),
+    bank({ id: "cz", country: "CZ", region: "target_central_eastern_europe", positions: ["GK"], archived: true, requirements: "Tall keeper" }),
   ];
   const run = (values: Record<string, string>, search = "") => localTableRows(rows, { text: bankSearchText, filters: BANK_FILTERS, values: { ...BANK_DEFAULT_FILTERS, ...values }, search }).map(row => row.id);
   assert.deepEqual(run({}), ["se", "au"], "Active by default");
   assert.deepEqual(run({ status: "archived" }), ["cz"]);
   assert.deepEqual(run({ status: "all" }), ["se", "au", "cz"]);
   assert.deepEqual(run({ position: "GK", status: "all" }), ["au", "cz"], "Any position passes GK");
-  assert.deepEqual(run({ region: "oceania" }), ["au"]);
+  assert.deepEqual(run({ region: "target_australia_new_zealand" }), ["au"]);
   assert.deepEqual(run({ passportGroup: "locals_only" }), ["au"]);
   assert.deepEqual(run({ country: "SE" }), ["se"]);
   assert.deepEqual(run({ status: "all" }, "tall keeper"), ["cz"], "search reads requirements");
   assert.deepEqual(run({}, "australia"), ["au"], "search reads the country name");
-  assert.deepEqual(run({}, "oceania"), ["au"], "search reads the region label");
+  assert.deepEqual(run({}, "new zealand"), ["au"], "search reads the region label");
   assert.deepEqual(run({}, "locals only"), ["au"], "search reads the passport group label");
   const sorted = (key: keyof typeof BANK_SORTS, direction: "asc" | "desc") => localTableRows(rows, { text: bankSearchText, sorts: BANK_SORTS, sort: { key, direction } }).map(row => row.id);
   assert.deepEqual(sorted("country", "asc"), ["au", "cz", "se"], "Australia, Czech Republic, Sweden");
-  assert.deepEqual(sorted("region", "desc"), ["se", "au", "cz"], "Scandinavia, Oceania, Central Europe");
+  assert.deepEqual(sorted("region", "desc"), ["se", "cz", "au"], "Nordics, Central and Eastern Europe, Australia and New Zealand");
   assert.deepEqual(sorted("league", "asc"), ["se", "cz", "au"], "Ettan (twice, kept in order), NPL");
 });

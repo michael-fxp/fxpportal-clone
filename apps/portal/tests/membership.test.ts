@@ -3,6 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { targetSentence } from "../src/lib/pathway";
 import { MEMBERSHIP_COPY, UPGRADE_REQUEST_MESSAGES, investmentState, membershipUpgradePrice, membershipView, programBlock } from "../src/lib/membership";
 import type { MembershipFacts } from "../src/lib/membership";
 import { breadcrumbsFor } from "../src/lib/nav";
@@ -39,7 +40,7 @@ async function seeded(states: SeedState[]) {
 }
 
 const FACTS: MembershipFacts = {
-  name: "Pay Funds", reference: "FXP-QAFUND", fundsReceivedAt: "2026-11-22T10:00:00.000Z", zone: "UTC", package: "one_window", window1: "2027-01", window2Months: 6, windows: "January 2027",
+  name: "Pay Funds", reference: "FXP-QAFUND", fundsReceivedAt: "2026-11-22T10:00:00.000Z", zone: "UTC", package: "one_window", window1: "2027-01", window2Level: "Low pro", windows: "January 2027",
   oneWindowMinor: 160000, twoWindowMinor: 250000, split: false, parts: 1, paidParts: 1, next: null, invoices: [], upgradeRequestedAt: null,
   // Issue #363: the 3-day offer is open (it opened when the final video was delivered).
   upgradeOfferClosesAt: "2026-11-27T10:00:00.000Z",
@@ -56,11 +57,11 @@ test("the investment state: paid in full, part 1 of 2 paid with the next amount 
   assert.deepEqual(investmentState({ split: true, parts: 2, paidParts: 2, next: null }), { label: "All parts paid", next: null });
 });
 
-test("the program block: One Window shows window 1; Two Window adds window 2 (window 1 plus 6 or 12 months); a plan before #223 keeps its windows line", () => {
-  assert.deepEqual(programBlock(FACTS), { label: "One Window", window1: "January 2027", window2: null });
-  assert.deepEqual(programBlock({ ...FACTS, package: "two_window" }), { label: "Two Window", window1: "January 2027", window2: "Summer 2027" });
-  assert.deepEqual(programBlock({ ...FACTS, package: "two_window", window2Months: 12 }).window2, "January 2028");
-  assert.deepEqual(programBlock({ ...FACTS, window1: null, window2Months: null, windows: "Winter 2027" }), { label: "One Window", window1: "Winter 2027", window2: null });
+test("the program block: One Window shows window 1; Two Window adds the target of window 2, never a date; a plan before #223 keeps its windows line", () => {
+  assert.deepEqual(programBlock(FACTS), { label: "One Window", window1: "Early 2027 (Jan to Mar)", window2: null });
+  assert.deepEqual(programBlock({ ...FACTS, package: "two_window" }), { label: "Two Window", window1: "Early 2027 (Jan to Mar)", window2: targetSentence("Low pro") });
+  assert.deepEqual(programBlock({ ...FACTS, package: "two_window", window2Level: "" }).window2, null, "no ideal level: no window 2 row");
+  assert.deepEqual(programBlock({ ...FACTS, window1: null, window2Level: null, windows: "Winter 2027" }), { label: "One Window", window1: "Winter 2027", window2: null });
 });
 
 test("the member card view: member number is the payment reference, since the funds date; the upgrade card only for One Window with frozen prices and an open offer", () => {
@@ -109,7 +110,7 @@ test("the page markup: documents with the Player Agreement and the empty invoice
   // Screen 12: the upgrade CTA only for an eligible member (One Window with the 3-day offer open): no open offer, no next move card and no upgrade button.
   const closed = renderToStaticMarkup(createElement(MembershipPageView, { view: { ...membershipView(FACTS), upgrade: null }, invoicing: true }));
   assert.doesNotMatch(closed, /ds-upgrade/); assert.doesNotMatch(closed, new RegExp(MEMBERSHIP_COPY.upgradeButton));
-  assert.match(two, /Summer 2027/);
+  assert.match(two, /Your next target: Low pro\./);
 });
 
 test("the page state: paid in full, split part 1 paid, Two Window (no card), unpaid back to Home, no plan being set up", async () => {
@@ -121,7 +122,7 @@ test("the page state: paid in full, split part 1 paid, Two Window (no card), unp
     if (full.kind !== "member") return;
     assert.equal(full.view.memberNumber, "FXP-QAFUND");
     assert.deepEqual(full.view.investment, { label: "Paid in full", next: null });
-    assert.deepEqual(full.view.program, { label: "One Window", window1: "January 2027", window2: null });
+    assert.deepEqual(full.view.program, { label: "One Window", window1: "Early 2027 (Jan to Mar)", window2: null });
     assert.equal(full.view.upgrade, null, "issue #363: no offer yet (the final video is not delivered): no card");
     assert.deepEqual(full.view.invoices, []);
     await openOffer(database, "funds_received");
@@ -138,7 +139,7 @@ test("the page state: paid in full, split part 1 paid, Two Window (no card), unp
     await database.prepare("UPDATE payment_plans SET package = 'two_window' WHERE submission_id = ?").bind(seedSubmissionId("funds_received")).run();
     const two = await membershipState(deps, player("funds_received"));
     assert.equal(two.kind === "member" && two.view.upgrade, null, "Two Window: no upgrade card");
-    assert.equal(two.kind === "member" && two.view.program.window2, "Summer 2027");
+    assert.equal(two.kind === "member" && two.view.program.window2, targetSentence("Low pro"));
 
     assert.deepEqual(await membershipState(deps, player("awaiting_payment")), { kind: "unpaid" });
     assert.deepEqual(await membershipState(deps, { id: "nobody", name: "Old Flow" }), { kind: "setting_up" });

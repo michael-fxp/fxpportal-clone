@@ -100,8 +100,8 @@ export function PlayerConversationsView({ initial, data }: { initial: Conversati
  * the one editable sentence the composer starts with and `context` the screen the link came from, stored with the first message sent here. `back` (a player the payment gate holds):
  * the way back to the payment.
  */
-export function PlayerTeamThreadView({ initial, accountId, live = true, context = null, prefill = "", back = null }: { initial: Omit<PlayerMessages, "announcements">; accountId: string; live?: boolean;
-  context?: SupportContext | null; prefill?: string; back?: { href: string; label: string } | null }) {
+export function PlayerTeamThreadView({ initial, accountId, live = true, context = null, prefill = "", note = "", back = null }: { initial: Omit<PlayerMessages, "announcements">; accountId: string; live?: boolean;
+  context?: SupportContext | null; prefill?: string; /** Issue #794: why the composer is empty. */ note?: string; back?: { href: string; label: string } | null }) {
   const zone = useZone(), refresh = useBadgeAfterRead();
   const [messages, setMessages] = useState(initial.messages), [draft, setDraft] = useState(prefill), [error, setError] = useState(""), [sending, setSending] = useState(false);
   const sentFrom = useRef(context);
@@ -140,6 +140,7 @@ export function PlayerTeamThreadView({ initial, accountId, live = true, context 
       </MessageBox>
       <MessageComposer variant="player" value={draft} onChange={value => { setDraft(value); setError(""); }} onSend={() => void submit()} sending={sending} error={error} maxLength={MESSAGE_MAX}
         label={`Message to the ${PLAYER_TEAM_NAME}`} placeholder={`Write to the ${PLAYER_TEAM_NAME}`} />
+      {note && <Alert tone="warning">{note}</Alert>}
     </div>
   );
 }
@@ -370,7 +371,7 @@ export function NewGroupModal({ onClose }: { onClose: () => void }) {
   return (
     <Modal open onClose={() => { if (!busy) onClose(); }} title="New group" size="lg" description="Players are added at once, see the whole history and get one notice. You can add a window or stage from Members later.">
       <form className="fxp-stack" onSubmit={event => { event.preventDefault(); if (name.trim() && !busy) void create(); }}>
-        <FormField label="Group name" help={`Up to ${GROUP_NAME_MAX} characters, for example “January 2027 intake”.`}>
+        <FormField label="Group name" help={`Up to ${GROUP_NAME_MAX} characters, for example “Early 2027 intake”.`}>
           <Input type="text" value={name} maxLength={GROUP_NAME_MAX} autoComplete="off" autoFocus onChange={event => setName(event.target.value)} />
         </FormField>
         <FormField label="Players">

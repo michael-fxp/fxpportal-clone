@@ -15,7 +15,7 @@ import { POST as videoCvPhoto } from "../src/app/api/player/video/cv-photo/route
 import { POST as videoDecision } from "../src/app/api/player/video/decision/route";
 import { POST as videoFilmingGuide } from "../src/app/api/player/video/filming-guide/route";
 import { POST as videoNewFootage } from "../src/app/api/player/video/new-footage/route";
-import { PUT as videoYoutube } from "../src/app/api/player/video/youtube/route";
+import { PUT as shortlistDraft } from "../src/app/api/player/shortlist/draft/route";
 import { POST as extraClips } from "../src/app/api/player/market/extra-clips/route";
 import { PUT as guardianPut } from "../src/app/api/player/guardian/route";
 import { POST as opportunityResponse } from "../src/app/api/player/opportunities/requests/[id]/response/route";
@@ -58,7 +58,7 @@ const COVERED: Record<string, [string, string, Route][]> = {
   footage: [
     ["/api/player/video", "POST", videoPost], ["/api/player/video", "DELETE", videoDelete], ["/api/player/video/upload", "POST", videoUpload],
     ["/api/player/video/cv-photo", "POST", videoCvPhoto], ["/api/player/video/decision", "POST", videoDecision], ["/api/player/video/filming-guide", "POST", videoFilmingGuide],
-    ["/api/player/video/new-footage", "POST", videoNewFootage], ["/api/player/video/youtube", "PUT", videoYoutube], ["/api/player/market/extra-clips", "POST", extraClips],
+    ["/api/player/video/new-footage", "POST", videoNewFootage], ["/api/player/shortlist/draft", "PUT", shortlistDraft], ["/api/player/market/extra-clips", "POST", extraClips],
   ],
   profile: [["/api/player/guardian", "PUT", guardianPut]],
   opportunities: [["/api/player/opportunities/requests/req-1/response", "POST", request => opportunityResponse(request, params)]],
@@ -93,6 +93,22 @@ for (const [family, routes] of Object.entries(COVERED)) {
     } finally { restore(); await s.proxy.dispose(); }
   });
 }
+
+test("issue #793, read-only guard: a player onboarded in the portal is refused every covered write once Completed, and none when Paused, Active or renewed", async () => {
+  const s = await paused(), restore = quiet();
+  try {
+    await s.database.prepare("UPDATE player_contacts SET migrated_live_at = NULL").run();
+    const line = MIGRATED_LOCKS.membership_completed.message, routes = Object.values(COVERED).flat();
+    await s.setStatus("completed");
+    for (const [path, method, route] of routes) assert.deepEqual(await s.call(path, method, route), { status: 409, body: { error: line, readOnly: "completed" } }, `completed: ${method} ${path}`);
+    assert.equal((await s.call("/api/player/cv/answers", "GET", cvAnswersGet)).body.readOnly, undefined, "reading stays open");
+    assert.equal((await s.call("/api/player/messages", "POST", messagesPost)).body.readOnly, undefined, "Messages stays open");
+    for (const status of ["paused", "active"]) {
+      await s.setStatus(status);
+      for (const [path, method, route] of routes) assert.equal((await s.call(path, method, route)).body.readOnly, undefined, `${status}: ${method} ${path} passes the guard`);
+    }
+  } finally { restore(); await s.proxy.dispose(); }
+});
 
 test("read-only guard: reading the CV form and sending a message stay open for a Paused player", async () => {
   const s = await paused(), restore = quiet();

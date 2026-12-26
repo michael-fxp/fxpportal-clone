@@ -2,6 +2,7 @@ import { MAX_PASSPORTS, PASSPORT_OPTIONS, fitPositions, isPositionCode, normaliz
 import type { PositionCode } from "./field-lists";
 import { isFreeAgent } from "./players";
 import { normalizeYoutubeUrl } from "./shortlist";
+import type { SettleCard } from "./shortlist";
 
 /**
  * Issue #702: the Shortlist form, client-safe. One parser (`parseShortlistAnswers`) for the browser (inline errors only) and the server (every save). The answers are stored in D1
@@ -9,6 +10,8 @@ import { normalizeYoutubeUrl } from "./shortlist";
  */
 
 export const SHORTLIST_FORM_HREF = "/player/shortlist";
+/** Issue #769: where the player's unfinished answers save themselves until the first submit. */
+export const SHORTLIST_DRAFT_ENDPOINT = "/api/player/shortlist/draft";
 export const FREE_AGENT_CLUB = "Free agent";
 export const MAX_COUNTRY_PREFERENCES = 10;
 const CLUB_MAX = 120, VISAS_MAX = 200, LINK_MAX = 500;
@@ -96,6 +99,14 @@ export function shortlistDraft(value: unknown): ShortlistAnswers {
     videoHighlight: text(input.videoHighlight, LINK_MAX), fullMatch: text(input.fullMatch, LINK_MAX), transfermarkt: text(input.transfermarkt, LINK_MAX),
   };
 }
+/**
+ * Issue #769: what a draft keeps of the browser's values: the lenient reading of `shortlistDraft` (text trimmed and capped, half-typed values kept), with the country lists cut to
+ * codes the pickers can send. Never a check of a submit.
+ */
+export function draftAnswers(value: unknown): ShortlistAnswers {
+  const answers = shortlistDraft(value), listed = (list: string[]) => list.filter(code => PASSPORT_CODES.has(code));
+  return { ...answers, passports: listed(answers.passports), countryPreferences: listed(answers.countryPreferences) };
+}
 /** The stored JSON as answers; bad JSON reads as empty answers. */
 export function storedAnswers(json: string | null | undefined): ShortlistAnswers {
   try { return shortlistDraft(JSON.parse(json ?? "{}")); } catch { return { ...EMPTY_ANSWERS }; }
@@ -153,6 +164,12 @@ export function parseShortlistAnswers(body: unknown): { ok: true; answers: Short
   } };
 }
 
+/** The fields a submit of these answers would refuse, in the form's order. */
+export function missingFields(answers: ShortlistAnswers): ShortlistField[] {
+  const parsed = parseShortlistAnswers(answers);
+  return parsed.ok ? [] : SHORTLIST_FIELDS.filter(field => parsed.errors[field]);
+}
+
 /** The names of the fields that differ (the event log keeps names, never values). No earlier answers: every field with a value. */
 export function changedFields(before: ShortlistAnswers | null, after: ShortlistAnswers): ShortlistField[] {
   const base = before ?? EMPTY_ANSWERS;
@@ -162,7 +179,7 @@ export function changedFields(before: ShortlistAnswers | null, after: ShortlistA
 /* ---------- The prefill ---------- */
 
 /**
- * Where a form with no saved answers starts. Onboarding first (the plan's positions, passports and target country), then the GHL contact. Raw values: this maps them.
+ * Where a form with no saved answers starts. Onboarding first (the plan's positions and passports, and the target country of a plan from before issue #790), then the GHL contact. Raw values: this maps them.
  * `youtube`: the #701 link ("" when none); the GHL video link (`ghl.videoUrl`) and the GHL Full Match Link (`ghl.fullMatch`) are the legacy links an older player gave in GHL.
  */
 export type ShortlistSources = {
@@ -195,24 +212,49 @@ export function shortlistPrefill(sources: ShortlistSources): ShortlistAnswers {
 /** The read-only part: the player's profile and the approved CV's portal link ("" when there is none). */
 export type ShortlistProfile = { firstName: string; lastName: string; email: string; dateOfBirth: string; whatsapp: string; residence: string; cvUrl: string };
 /**
- * `saved`: the answers come from a stored form (else from the prefill). `linksVideoStep`: the contact has a finished portal video, so a save also sets its #701 YouTube link;
- * false for an older player with no portal video (the link is kept in the answers only).
+ * `saved`: a stored form exists (a draft or the prefill is not one).
+ * Issue #769: `formKey` names what the answers were read for (the account, the contact and the video), sent back with every save. `newVideo` (the player only): the approved video has no
+ * link yet although their own form holds one, so the video highlight is empty and marked; `previousLink` is that link.
  */
 export type ShortlistView = {
-  profile: ShortlistProfile; answers: ShortlistAnswers; saved: boolean; submittedAt: string | null; grandfatheredAt: string | null; updatedAt: string | null; linksVideoStep: boolean;
+  profile: ShortlistProfile; answers: ShortlistAnswers; saved: boolean; submittedAt: string | null; grandfatheredAt: string | null; updatedAt: string | null;
+  formKey?: string; newVideo?: { previousLink: string };
+  /** Issue #769, staff only: the stored form and draft the Edit window opened with, sent back with its save. */
+  version?: ShortlistVersion;
 };
+export type ShortlistVersion = { form: string | null; draft: string | null };
 /** The form's state on the cards: not stored yet (null) or its two dates. */
 export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: string | null } | null;
 /** The form counts for the Shortlist once it was submitted, or when the player was grandfathered. */
 export const formCounts = (state: ShortlistFormState) => !!state && (!!state.submittedAt || !!state.grandfatheredAt);
 
+/**
+ * Issue #769 (Q16): what a submitted player still owes. `second`: a plain Split's second payment (#758), paid on the payment step, with no settle date question. `other`: every
+ * other balance: the settle-date question (`settle`), else the agreed date. `checking`: a payment proof is waiting, so nothing is asked. `owing`: the amount left, or null.
+ */
+export type ShortlistBalance =
+  | { kind: "second"; owing: string | null; dueOn: string | null; checking: boolean }
+  | { kind: "other"; owing: string | null; agreedOn: string | null; checking: boolean; settle: { card: SettleCard; question: string } | null };
+/**
+ * The Shortlist card on Home and the video step. `linkOnly`: an unsubmitted draft that misses only the YouTube link. `newVideo`: submitted, but the newly approved video has no
+ * link. `owing`: submitted with a balance, so not shortlisted until it is paid; `balance` is the card under it, left out where the page already shows that balance.
+ */
+export type ShortlistCardData = { form: ShortlistFormState; linkOnly?: true; newVideo?: true; owing?: true; /** Issue #793: a completed player: the balance only, no way into the form. */ readOnly?: true; balance?: ShortlistBalance; /** Home already has the button for the payment the balance card names. */ noPay?: true };
+
+export const SHORTLIST_OWING = "Submitted. You'll be shortlisted once your balance is paid";
+export const NEW_VIDEO_LINK = "Add the link of your new video";
 export const SHORTLIST_CARD = {
+  continueTitle: "Continue: add your YouTube link", continueLine: "Your other answers are saved.", continueAction: "Continue",
   title: "Fill in your Shortlist form", line: "Clubs see these answers. It takes about 5 minutes.", action: "Open the form",
   reviewTitle: "Review your Shortlist form", reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.",
   submittedTitle: "Shortlist form", submitted: "Submitted", edit: "View / Edit",
 } as const;
 export const SHORTLIST_SAVED = "Saved. The team can see your answers.";
 export const SHORTLIST_NOT_OPEN = "The Shortlist form opens once your payment is complete.";
+
+/** Issue #769: the staff lines for a draft (never submitted): what it is, then what a submit of it would refuse. */
+export const draftStatusLine = (state: ShortlistFormState) => (state?.grandfatheredAt ? "Draft, not submitted (shortlisted before the form, so not required)" : "Draft, not submitted");
+export const draftMissingLine = (missing: readonly ShortlistField[]) => (missing.length ? `Missing: ${missing.map(field => SHORTLIST_LABEL[field]).join(", ")}` : "Nothing missing: waiting for the player to submit");
 
 /** The staff line: "Submitted on 22 Dec 2026", grandfathered, or not submitted. */
 export function formStatusLine(state: ShortlistFormState): string {
@@ -233,3 +275,6 @@ export function answerRows(answers: ShortlistAnswers): { field: ShortlistField; 
   return SHORTLIST_FIELDS.filter(field => field !== "freeAgent" && field !== "noVisa" && !(answers.freeAgent && field === "contractExpiry") && !(answers.noVisa && field === "visaExpiry"))
     .map(field => ({ field, label: SHORTLIST_LABEL[field], text: value[field] }));
 }
+
+/** Where the bell notice (and issue #764's level link) opens: Player Detail with its Shortlist card open and in view. */
+export const shortlistNoticeHref = (contactId: string) => `/players/${encodeURIComponent(contactId)}?open=shortlist#shortlist`;

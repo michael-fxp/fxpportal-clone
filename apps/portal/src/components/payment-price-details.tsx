@@ -40,8 +40,7 @@ export function PriceDetails({ setup, errors, onChange, book = [], customNote = 
           {euroInput("splitFirst", "First payment", normalizeAmount(String(row.firstMinor / 100)), "Custom amount: enter both instalments.")}
           {euroInput("splitSecond", "Second payment", normalizeAmount(String(row.secondMinor / 100)))}
         </div>)}
-      {/* Issue #186: no closer date. The player picks the second payment date in the portal, within 6 weeks of the first payment. */}
-      {setup.paymentOption === "split" && <p className="muted">The player picks the second payment date in their portal when they send the first proof, up to 6 weeks out.</p>}
+      {setup.paymentOption === "split" && <p className="muted">The second payment is due 7 days after the player approves their highlight video.</p>}
       {setup.paymentOption === "custom" && (
         <fieldset className="fxp-stack" aria-describedby="instalments-help">
           <legend><strong>Instalments</strong></legend>

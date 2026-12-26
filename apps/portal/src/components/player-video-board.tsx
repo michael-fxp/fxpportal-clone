@@ -13,11 +13,10 @@ import type { LabelState, PlayerRevision, PlayerRevisionState, PlayerVideo, Play
 import { playerDate } from "@/lib/dates";
 import { BoardState, Notice, OpenLink, useBoard, useVideoAction } from "./video-boards";
 import { DeliveredFiles } from "./editor-deliverables";
-import { youtubeFiles } from "@/lib/video-deliverables";
 import { FootageStrip, footageKind } from "./video-card-modal";
 import { WithdrawButton } from "./withdraw-button";
 import { useJourneyLive } from "./journey-live";
-import { YoutubeStep } from "./youtube-step";
+import { ShortlistFormCard } from "./shortlist-form-card";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 import { FILMING_GUIDE_PATH, GUIDE_CAPTION, GUIDE_LOCKED_NOTE, GUIDE_RULES, GUIDE_TICK, GUIDE_TICK_FAILED, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState } from "@/lib/filming-guide";
 import type { FilmingGuideGate } from "@/lib/filming-guide";
@@ -686,6 +685,25 @@ export function RevisionHistory({ revisions }: { revisions: PlayerRevision[] }) 
   );
 }
 
+const FinalVideo = ({ url }: { url: string }) => (
+  <div><dt>Final video</dt><dd>{footageIdOf(url)
+    ? <MediaThumbnail kind="clip" url={url} label="Your final video" title="Play your final video" />
+    : <OpenLink href={url} label="Open final video" />}</dd></div>
+);
+
+/** Issue #793: a completed player's own video, view and download only, at whatever step it stopped: the same files as `PlayerVideoDetail`, with no form and nothing to answer. */
+export function CompletedVideo({ video, oldLink }: { video: PlayerVideo | null; oldLink: string }) {
+  if (!video) return oldLink ? <OpenLink href={oldLink} label="Open video" /> : <p>There is no video on your profile.</p>;
+  return (
+    <div className="video-player-card">
+      {video.finalUrl ? <dl className="player-info"><FinalVideo url={video.finalUrl} /></dl> : oldLink && <OpenLink href={oldLink} label="Open video" />}
+      {video.deliverables && <DeliveredFiles items={video.deliverables} />}
+      <section className="video-section" aria-label="Your footage"><h3 className="video-section__title">Your footage</h3><FootageStrip photos={video.photos} clips={video.clips} /></section>
+      <RevisionHistory revisions={video.revisions} />
+    </div>
+  );
+}
+
 /** The modal's body for the card: a portal video at its status, or a GHL video link (`complete`). Only what the server sent: no ID, editor or staff note exists here; the editor's files only from Player Review on (issue #699). */
 export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: PlayerVideoCardData; onDone: () => void; /** On Home: the footage form keeps its part in `?part=`. */ partInUrl?: boolean }) {
   if (card.state === "complete") return <div className="video-player-card"><p>Your highlight video is complete.</p><OpenLink href={card.videoUrl} label="Open video" /></div>;
@@ -694,13 +712,11 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
   return (
     <div className="video-player-card">
       {text && <p>{text}</p>}
-      {/* Issue #701 (after #297): once the video is approved and `shortlist_v1` is on, the player uploads it to their own YouTube channel and confirms with the link; then payment decides what follows. */}
-      {card.youtube && <YoutubeStep files={youtubeFiles(video.deliverables, video.finalUrl)} url={card.youtube.url} prefill={card.youtube.prefill} invalid={card.youtube.invalid} next={card.youtube.next} onChanged={onDone} />}
+      {/* Issue #769: once the video is approved and `shortlist_v1` is on, the Shortlist form is the next step; the YouTube upload and its link are part of the form. */}
+      {card.shortlist && <ShortlistFormCard {...card.shortlist} />}
       {(video.finalUrl || (video.status !== "done" && used > 0) || (!editable && (video.onScreenLabel || video.labelSuggestion || video.clipNote))) && (
         <dl className="player-info">
-          {video.finalUrl && <div><dt>Final video</dt><dd>{footageIdOf(video.finalUrl)
-            ? <MediaThumbnail kind="clip" url={video.finalUrl} label="Your final video" title="Play your final video" />
-            : <OpenLink href={video.finalUrl} label="Open final video" />}</dd></div>}
+          {video.finalUrl && <FinalVideo url={video.finalUrl} />}
           {video.status !== "done" && used > 0 && <div><dt>Revision requests</dt><dd>{used} of {MAX_REVISIONS} used</dd></div>}
           {!editable && video.onScreenLabel && <div><dt>On-screen label</dt><dd>{video.onScreenLabel}</dd></div>}
           {!editable && video.labelSuggestion && <div><dt>Suggested label</dt><dd>{video.labelSuggestion.text} <StatusBadge tone={SUGGESTION_TONE[video.labelSuggestion.state]}>{LABEL_STATE_TEXT[video.labelSuggestion.state]}</StatusBadge></dd></div>}

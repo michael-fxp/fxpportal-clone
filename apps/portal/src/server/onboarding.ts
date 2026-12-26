@@ -8,7 +8,6 @@ import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "@/lib/mail-guard";
 import type { AppEnvironment } from "@/lib/version";
 import type { ApprovalStatus } from "@/lib/player-approvals";
 import { requireSameOrigin } from "./security";
-import { consentStatement } from "./privacy-consent";
 import { openingLedger, postEntries } from "./payments-ledger";
 import type { OpeningLedger } from "./payments-ledger";
 import { PACKAGE_PROGRAM, todayIn, validateSetup } from "@/lib/payment-plan";
@@ -265,10 +264,7 @@ export async function handleOnboarding(request: Request, deps: OnboardingDeps): 
     const plan = setup ? await planStatements(deps.database, { submissionId: id, setup, story: story ?? null, at, actorId: actor.id, fxRates }) : [];
     // A correction replaces the submission it names, so a payment link that one still had open stops working (only once the new row exists).
     const revoke = replaces ? [deps.database.prepare("UPDATE payment_links SET revoked_at = ? WHERE submission_id = ? AND used_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)").bind(at, replaces, id)] : [];
-    // Issue #279: the closer's privacy tick, with the policy version and the time, only when the submission went in.
-    const consent = consentStatement(deps.database, { kind: "closer_tick", at, actorId: actor.id, submissionId: id, respondent: answers.respondentRole === "guardian" ? "guardian" : "player",
-      onlyIf: { sql: "EXISTS (SELECT 1 FROM onboarding_submissions WHERE id = ?)", binds: [id] } });
-    const posted = await postEntries(deps.database, ledger.entries, { before: [insert, ...plan, consent], after: [...ledger.after, ...revoke] });
+    const posted = await postEntries(deps.database, ledger.entries, { before: [insert, ...plan], after: [...ledger.after, ...revoke] });
     if (posted.conflict) throw new Error("ledger conflict");
     // The batch went through. Only a refused insert with no ledger line behind it leaves no row; a read that cannot say is taken as "saved", because the batch did commit.
     raced = !(await saved().catch(() => true));

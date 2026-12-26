@@ -99,13 +99,13 @@ test("5. Next Move Purpose fills what it's for; an answer off the list stays bla
 });
 
 test("6. Countries Preferred fills the target regions (Target Regions is not read, #455): region names, countries through the admin overrides, then the code map; others dropped", () => {
-  const overrides = regionMapping(new Map<string, Region | null>([["DE", "western_europe"], ["SE", null]]));
-  assert.deepEqual(preferredRegions("Spain, Germany; Asia, Sweden, Brazil", overrides), ["asia", "western_europe"], "DE and ES by override and map; SE set to no region; Brazil outside the 8");
-  assert.deepEqual(preferredRegions(["Japan", "UK"]), ["asia", "uk_ireland"]);
+  const overrides = regionMapping(new Map<string, Region | null>([["DE", "target_western_europe"], ["SE", null]]));
+  assert.deepEqual(preferredRegions("Spain, Germany; Asia, Sweden, Brazil", overrides), ["target_asia", "target_middle_east", "target_southern_europe", "target_western_europe"], "GHL's Asia is the older, wider one; ES by the table, DE by override; SE set to no region; Brazil in none");
+  assert.deepEqual(preferredRegions(["Japan", "UK"]), ["target_asia", "target_western_europe"]);
   const lead = leadPrefill(contactOf({ "f-pref": "Norway, Australia" }), FIELDS, undefined, { regions: overrides });
-  assert.equal(lead.goals.targetRegions, "scandinavia,oceania");
-  assert.equal(leadPrefill(contactOf({ "f-regions": "Asia", "f-pref": "Norway" }), FIELDS).goals.targetRegions, "scandinavia", "Target Regions is not read");
-  assert.equal(goalPrefill({ targetRegions: "Asia", countriesPreferred: "Norway", legacyGoal: "" }).targetRegions, "asia", "the transform still puts Target Regions first");
+  assert.equal(lead.goals.targetRegions, "target_nordics,target_australia_new_zealand");
+  assert.equal(leadPrefill(contactOf({ "f-regions": "Asia", "f-pref": "Norway" }), FIELDS).goals.targetRegions, "target_nordics", "Target Regions is not read");
+  assert.equal(goalPrefill({ targetRegions: "Asia", countriesPreferred: "Norway", legacyGoal: "" }).targetRegions, "target_asia,target_middle_east", "the transform still puts Target Regions first");
   assert.equal(goalPrefill({ goalMove: "", goalPurpose: "", targetRegions: "", struggles: "", legacyGoal: "", countriesPreferred: "Mars" }).targetRegions, "");
 });
 
@@ -131,12 +131,12 @@ test("7 and 8: the lead route loads the contact, the Line library and the countr
       const statement = prepare(sql);
       return new Proxy(statement, { get: (s, k) => (k === "all" ? () => slow(null).then(() => s.all()) : typeof (s as never)[k] === "function" ? ((s as never)[k] as (...a: unknown[]) => unknown).bind(s) : (s as never)[k]) });
     } : (target as never)[key]) }) as D1Database;
-    const get = new Request(`${ORIGIN}/api/onboarding/contacts/lead?id=lead-1`, { headers: { host: "portal.test", "sec-fetch-site": "same-origin" } });
+    const get = new Request(`${ORIGIN}/api/onboarding/contacts/lead?id=lead-1&regions=target`, { headers: { host: "portal.test", "sec-fetch-site": "same-origin" } });
     const body = await (await quietly(() => handleLeadPrefill(get, { database: db, session: async () => CLOSER, ghl: async () => config, now: () => NOW, zone: "Asia/Manila" }))).json() as { lead: Record<string, unknown> };
     assert.ok(peak >= 2, `parallel loads (peak ${peak})`);
     assert.equal(body.lead.strategyCallOn, "2026-11-17");
     assert.equal(body.lead.callQuestion, "Can I still study?");
-    assert.equal((body.lead.goals as Record<string, string>).targetRegions, "western_europe", "the D1 override maps Germany");
+    assert.equal((body.lead.goals as Record<string, string>).targetRegions, "target_western_europe", "the D1 override maps Germany");
   } finally { await proxy.dispose(); }
 });
 
@@ -201,6 +201,8 @@ test("3.3 and 3.4: countries tried and the closer's answer are checked, saved wi
     const values = buildSnapshot(plan!, { firstName: "Ana", issuedOn: TODAY, businessZone: "Asia/Manila", priceLine: "", baseUrl: ORIGIN }).personalised!;
     assert.deepEqual([values.countriesTried, values.callAnswer], ["Spain, Portugal", "Not at first: we go to the clubs directly."]);
     assert.ok(!JSON.stringify(values).includes("agent?"), "the question is not in the snapshot");
+    // Issue #791: a form opened before the release still sends the removed route tick: accepted and ignored.
+    await save({ routeConfirmed: "yes" }, "old.form@example.test");
     // Blank fields: the row is NULL and the letter prints neither line. A plan with no row (an older plan, and its resends) is unchanged.
     const blank = await save({}, "ben@example.test");
     assert.deepEqual(await database.prepare("SELECT countries_tried, call_answer FROM plan_letter_answers WHERE submission_id = ?").bind(blank).first(), { countries_tried: null, call_answer: null });
@@ -235,7 +237,7 @@ test("3.5 the player's story preselects the case study of that name (trimmed, an
 
 test("10. the lead reset clears every prefillable answer and setup key, the derived letter fields, currency, VAT, expiry and the payer; phone countries go back to us", () => {
   for (const key of ["country", "dateOfBirth", "passports", "positions", "playingLevel", "playingLevelDetail", "countriesTried", "callAnswer", "goalMove", "goalMoveOther",
-    "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "route", "targetCountry", "routeConfirmed", "caseStudy", "pathway", "letterOpening",
+    "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "route", "caseStudy", "pathway", "letterOpening",
     "struggleProblemLine", "struggleFixLine", "struggleFixGroup", "currency", "euHome", "offerExpiresOn", "payerKind", "payerName", "payerEmail", "payerWhatsappNational"]) {
     assert.equal((LEAD_RESET_PATCH.setup as Record<string, string>)[key], "", key);
   }
@@ -250,7 +252,7 @@ test("10. a restored draft of lead A, then a pick of lead B with blank fields: n
   const draft = parseDraft(JSON.stringify({ version: 1, answers: { ...emptyAnswers(), firstName: "Alice", lastName: "Alpha", playerEmail: "alice@example.test", phoneCountry: "gb", whatsappNational: "7700900123" } }));
   const session = new LeadSession();
   const leadA = leadPrefill(contactOf({ "f-tried": "Spain", [PLAYING_LEVEL_FIELD_ID]: "Semi pro", [RESIDENCE_FIELD_ID]: "United Kingdom" }, { id: "lead-a", firstName: "Alice" }), FIELDS, undefined, { today: TODAY });
-  let state = { answers: draft?.answers ?? emptyAnswers(), setup: { ...emptySetup(), strategyCallOn: TODAY, payerIsPlayer: "yes", expiryPreset: "48h", currency: "EUR", route: "uk_to_europe", caseStudy: "s-1", routeConfirmed: "yes" } as SetupAnswers };
+  let state = { answers: draft?.answers ?? emptyAnswers(), setup: { ...emptySetup(), strategyCallOn: TODAY, payerIsPlayer: "yes", expiryPreset: "48h", currency: "EUR", route: "uk_to_europe", caseStudy: "s-1" } as SetupAnswers };
   state = { answers: leadAnswers(state.answers, leadA, session), setup: leadSetup(state.setup, leadA, session, { nowMs: NOW, today: TODAY }) };
   assert.deepEqual([state.setup.countriesTried, state.setup.playingLevel, state.setup.country], ["Spain", "Semi pro", "GB"]);
   // Lead B: the pick resets first (also with no lead ID on the form), then B's blank answer fills nothing.
@@ -260,8 +262,8 @@ test("10. a restored draft of lead A, then a pick of lead B with blank fields: n
   assert.ok(session.finish(turn));
   state = { answers: leadAnswers(state.answers, leadB, session), setup: leadSetup(state.setup, leadB, session, { nowMs: NOW, today: TODAY }) };
   assert.deepEqual([state.answers.firstName, state.answers.lastName, state.answers.playerEmail, state.answers.phoneCountry, state.answers.whatsappNational], ["Bob", "", "", "us", ""]);
-  assert.deepEqual([state.setup.countriesTried, state.setup.playingLevel, state.setup.country, state.setup.currency, state.setup.route, state.setup.caseStudy, state.setup.routeConfirmed, state.setup.leadContactId],
-    ["", "", "", "", "", "", "", "lead-b"]);
+  assert.deepEqual([state.setup.countriesTried, state.setup.playingLevel, state.setup.country, state.setup.currency, state.setup.route, state.setup.caseStudy, state.setup.leadContactId],
+    ["", "", "", "", "", "", "lead-b"]);
   assert.equal(state.setup.strategyCallOn, TODAY);
   assert.deepEqual(leadFilled(leadB, session), ["firstName"], "only what lead B filled carries the tag");
 });
@@ -322,7 +324,7 @@ test("13. R2 §2.1: each field filled from the lead shows a small \"from applica
   const letter = renderToStaticMarkup(createElement(LetterSetupSection, { setup: { ...emptySetup(), ...LETTER_SETUP, countriesTried: "Spain" }, errors: {}, onChange: () => undefined, today: TODAY,
     filled: new Set(["strategyCallOn", "countriesTried", "targetRegions", "goalPurposes", "playingLevel", "goalMove"]) }));
   assert.equal(letter.split(tag).length - 1, 6);
-  assert.ok(letter.includes(`Countries already tried${tag}`) && letter.includes(`Target regions (required)${tag}`));
+  assert.ok(letter.includes(`Countries already tried${tag}`) && letter.includes(`Target Regions (required)${tag}`));
   // Issue #705: Current level and The move are tiles now (a choice group); the tag still follows their labels.
   assert.ok(letter.includes(`Current level (required)${tag}`), "Current level carries the tag");
   assert.ok(letter.includes(`The move (required)${tag}`), "The move carries the tag");

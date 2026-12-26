@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { deadlineText, playerDeadlineText, timedDeadlineText, zoneLabel } from "../src/lib/letter-fields";
 import { OPPORTUNITY_DAYS, opportunitiesLine, regionOpportunities } from "../src/lib/opportunities";
 import type { Opportunity } from "../src/lib/opportunities";
-import { LIKE_YOU_MAX, pickPlayersLikeYou, resultCard, resultSchema, routeText, videoEmbedUrl } from "../src/lib/results";
+import { LIKE_YOU_MAX, pickPlayersLikeYou, resultCard, resultSchema, routeText } from "../src/lib/results";
+import { videoEmbedUrl } from "../src/lib/video-link";
 import type { Result } from "../src/lib/results";
 import { pathwaySection, windowSteps } from "../src/lib/letter-sections";
 import { pathwaySnapshot } from "../src/lib/pathway";
@@ -51,9 +52,9 @@ test("the Opportunities card counts every live row of the last 90 days in the ta
     opportunity("old", { opportunityOn: "2026-08-19" }), opportunity("future", { opportunityOn: "2026-11-19" }), opportunity("archived", { archived: true }), opportunity("br", { country: "BR" }),
   ];
   const ids = (regions: string[], mapping = regionMapping(new Map())) => regionOpportunities(rows, regions, TODAY, mapping).map(row => row.id);
-  assert.deepEqual(ids(["scandinavia", "central_europe"]), ["de", "se", "edge"], "newest first, the 90-day edge in, day 91, the future and archived out");
+  assert.deepEqual(ids(["target_nordics", "target_central_eastern_europe"]), ["de", "se", "edge"], "newest first, the 90-day edge in, day 91, the future and archived out");
   assert.deepEqual(ids([]).sort(), ["br", "de", "edge", "se", "us"]);
-  assert.deepEqual(ids(["north_america"], regionMapping(new Map([["BR", "north_america"]]))), ["br", "us"], "an admin override counts");
+  assert.deepEqual(ids(["target_north_america"], regionMapping(new Map([["BR", "target_north_america"]]))), ["br", "us"], "an admin override counts");
   assert.equal(opportunitiesLine(23, "Central Europe and Scandinavia"), "23 opportunities in Central Europe and Scandinavia in the last 90 days");
   assert.equal(opportunitiesLine(1, "Asia"), "1 opportunity in Asia in the last 90 days");
   assert.equal(opportunitiesLine(4, null), "4 opportunities in the last 90 days");
@@ -65,11 +66,11 @@ const result = (id: string, patch: Partial<Result> = {}): Result => ({
 });
 
 test("Players like you: the same route first (route and level before route only), then the same level; strongest first; 2 or 3; fewer than 2: none", () => {
-  const player = { from: "north_america" as const, to: ["scandinavia", "central_europe"] as const, tier: "Semi pro" as const };
-  const route = { routeFrom: "north_america" as const, routeTo: "scandinavia" as const };
+  const player = { from: "target_north_america" as const, to: ["target_nordics", "target_central_eastern_europe"] as const, tier: "Semi pro" as const };
+  const route = { routeFrom: "target_north_america" as const, routeTo: "target_nordics" as const };
   const rows = [
     result("level", { levelTag: "Semi pro", outcome: "signed_paid" }), result("route", { ...route, outcome: "trial" }), result("both", { ...route, levelTag: "Semi pro", outcome: "trial" }),
-    result("route-de", { routeFrom: "north_america", routeTo: "central_europe" }), result("other-route", { routeFrom: "oceania", routeTo: "scandinavia", levelTag: "Mid pro" }),
+    result("route-de", { routeFrom: "target_north_america", routeTo: "target_central_eastern_europe" }), result("other-route", { routeFrom: "target_australia_new_zealand", routeTo: "target_nordics", levelTag: "Mid pro" }),
     result("hidden", { ...route, levelTag: "Semi pro", permissionConfirmed: false }), result("archived", { ...route, archived: true }),
   ];
   assert.deepEqual(pickPlayersLikeYou(rows, player).map(row => row.id), ["both", "route-de", "route"], "route matches, the one with the level first, then strongest");
@@ -87,10 +88,10 @@ test("a result's video plays from its embed address; only https; the card carrie
   assert.equal(videoEmbedUrl("https://vimeo.com/123456"), "https://player.vimeo.com/video/123456");
   assert.equal(videoEmbedUrl("https://cdn.example.test/clip.mp4"), "https://cdn.example.test/clip.mp4");
   for (const bad of ["http://youtu.be/x", "javascript:alert(1)", "", null]) assert.equal(videoEmbedUrl(bad), null, String(bad));
-  assert.equal(routeText("north_america", "scandinavia"), "North America to Scandinavia");
-  assert.equal(routeText("north_america", null), null);
-  assert.deepEqual(resultCard(result("r", { routeFrom: "oceania", routeTo: "uk_ireland", videoUrl: "https://youtu.be/dQw4w9WgXcQ", permissionConfirmedBy: "secret-admin" })), {
-    id: "r", label: "R", country: "Sweden", level: "Low pro", outcome: "Signed", month: "October 2026", route: "Oceania to UK and Ireland", videoUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+  assert.equal(routeText("target_north_america", "target_nordics"), "North America to Nordics");
+  assert.equal(routeText("target_north_america", null), null);
+  assert.deepEqual(resultCard(result("r", { routeFrom: "target_australia_new_zealand", routeTo: "target_western_europe", videoUrl: "https://youtu.be/dQw4w9WgXcQ", permissionConfirmedBy: "secret-admin" })), {
+    id: "r", label: "R", country: "Sweden", level: "Low pro", outcome: "Signed", month: "October 2026", route: "Australia and New Zealand to Western Europe", videoUrl: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
   });
 });
 
@@ -99,29 +100,29 @@ test("admin Results: the video link, route and level tag are optional; https onl
   const old = resultSchema.safeParse(base);
   assert.ok(old.success);
   assert.deepEqual([old.data.videoUrl, old.data.routeFrom, old.data.routeTo, old.data.levelTag], [null, null, null, null]);
-  const tagged = resultSchema.safeParse({ ...base, videoUrl: " https://youtu.be/dQw4w9WgXcQ ", routeFrom: "north_america", routeTo: "scandinavia", levelTag: "Semi pro" });
+  const tagged = resultSchema.safeParse({ ...base, videoUrl: " https://youtu.be/dQw4w9WgXcQ ", routeFrom: "target_north_america", routeTo: "target_nordics", levelTag: "Semi pro" });
   assert.ok(tagged.success);
-  assert.deepEqual([tagged.data.videoUrl, tagged.data.routeFrom, tagged.data.routeTo, tagged.data.levelTag], ["https://youtu.be/dQw4w9WgXcQ", "north_america", "scandinavia", "Semi pro"]);
+  assert.deepEqual([tagged.data.videoUrl, tagged.data.routeFrom, tagged.data.routeTo, tagged.data.levelTag], ["https://youtu.be/dQw4w9WgXcQ", "target_north_america", "target_nordics", "Semi pro"]);
   const blank = resultSchema.safeParse({ ...base, videoUrl: "", routeFrom: "", routeTo: "", levelTag: "" });
   assert.ok(blank.success && blank.data.videoUrl === null && blank.data.levelTag === null);
   const error = (patch: Record<string, unknown>) => { const parsed = resultSchema.safeParse({ ...base, ...patch }); return parsed.success ? "" : parsed.error.issues[0]!.message; };
   assert.equal(error({ videoUrl: "http://youtu.be/x" }), "Enter a video link that starts with https://.");
-  assert.equal(error({ routeFrom: "mars", routeTo: "asia" }), "Choose the from region.");
-  assert.equal(error({ routeFrom: "asia" }), "Choose both route regions, or neither.");
+  assert.equal(error({ routeFrom: "mars", routeTo: "target_asia" }), "Choose the from region.");
+  assert.equal(error({ routeFrom: "target_asia" }), "Choose both route regions, or neither.");
   assert.equal(error({ levelTag: "Top flight" }).length > 0, true);
 });
 
 test("Your pathway shows the letter's Window 1 and Window 2 steps, word for word", () => {
-  const row: PlanPathwayRow = { commitment: "undecided", proven_spender: 0, window1: "2027-01", window1_level: "Semi pro", window1_why: "game_time", window2_months: 6, window2_level: "Low pro",
+  const row: PlanPathwayRow = { commitment: "undecided", proven_spender: 0, window1: "2027-01", window1_level: "Semi pro", window1_why: "game_time", window2_level: "Low pro",
     window2_why: "half_season", letter_version: "full", one_window_minor: 250000, two_window_minor: 400000 };
-  const plan = { playing_level: "Amateur", windows: "January 2027 and Summer 2027", package: "two_window", offer_expires_on: "2026-11-30" };
+  const plan = { playing_level: "Amateur", windows: "Early 2027 (Jan to Mar) and window 2", package: "two_window", offer_expires_on: "2026-11-30" };
   const home = homePathway(row, plan)!;
   const letter = pathwaySection(pathwaySnapshot(row, plan.playing_level, plan.offer_expires_on), "Ana", "")!;
   assert.deepEqual(home.steps, letter.steps.slice(1), "the same steps as the letter's section 3, without Now");
-  assert.deepEqual(home.steps.map(step => [step.label, step.level]), [["Window 1 · January 2027", "SEMI PRO"], ["Window 2 · 6 months later", "LOW PRO"]]);
+  assert.deepEqual(home.steps.map(step => [step.label, step.level]), [["Window 1 · Early 2027 (Jan to Mar)", "SEMI PRO"], ["Window 2", "LOW PRO"]]);
   assert.deepEqual(windowSteps(pathwaySnapshot(row, "", "")), home.steps);
   assert.equal(home.label, "Two Window Pathway");
-  assert.equal(home.windows, plan.windows, "the letter's Window(s) line names both dates");
+  assert.equal(home.windows, plan.windows, "the letter's Window(s) line");
   assert.equal(homePathway(null, plan), null, "a plan without a pathway: none");
 });
 
@@ -166,15 +167,15 @@ test("admin Results keep older rows unchanged; the tags save, and an edit withou
     let next = 0;
     const deps = { database: w.database, now: () => NOW, newId: () => `r${++next}` };
     const send = (method: string, path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method, body: JSON.stringify(body), headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" } });
-    const tagged = { label: "J.D.", country: "SE", levelTier: "Low pro", outcome: "signed", month: "2026-10", permissionConfirmed: true, videoUrl: "https://youtu.be/dQw4w9WgXcQ", routeFrom: "north_america", routeTo: "scandinavia", levelTag: "Semi pro" };
+    const tagged = { label: "J.D.", country: "SE", levelTier: "Low pro", outcome: "signed", month: "2026-10", permissionConfirmed: true, videoUrl: "https://youtu.be/dQw4w9WgXcQ", routeFrom: "target_north_america", routeTo: "target_nordics", levelTag: "Semi pro" };
     assert.equal((await resultsRoute(send("POST", "/api/results", tagged), deps, admin)).status, 201);
     assert.equal((await resultsRoute(send("POST", "/api/results", { ...tagged, videoUrl: "http://example.test/clip" }), deps, admin)).status, 400, "https only");
     // Edit without the tags (an older client): they are kept.
     const untagged = Object.fromEntries(Object.entries(tagged).filter(([key]) => !["videoUrl", "routeFrom", "routeTo", "levelTag"].includes(key)));
     assert.equal((await resultRoute(send("PATCH", "/api/results/r1", { ...untagged, label: "J.D.2" }), deps, admin, "r1")).status, 200);
     const saved = (await listResults(w.database)).find(row => row.id === "r1")!;
-    assert.deepEqual([saved.label, saved.videoUrl, saved.routeFrom, saved.routeTo, saved.levelTag], ["J.D.2", "https://youtu.be/dQw4w9WgXcQ", "north_america", "scandinavia", "Semi pro"]);
-    // The player: from the US, Scandinavia, Semi pro. One match: the card is hidden.
+    assert.deepEqual([saved.label, saved.videoUrl, saved.routeFrom, saved.routeTo, saved.levelTag], ["J.D.2", "https://youtu.be/dQw4w9WgXcQ", "target_north_america", "target_nordics", "Semi pro"]);
+    // The player: from the US, the Nordics, Semi pro. One match: the card is hidden.
     await w.sql("UPDATE payment_plans SET country = 'US', target_country = 'SE', playing_level = 'Semi pro' WHERE submission_id = ?", w.id);
     await w.sql("DELETE FROM player_goals WHERE submission_id = ?", w.id);
     const home = () => unpaidHome({ database: w.database, zone: "UTC", now: () => NOW }, { id: w.player.id, name: "Pay awaiting" }, { positions: ["CM"], passports: [], passportRegion: "" });
@@ -183,7 +184,7 @@ test("admin Results keep older rows unchanged; the tags save, and an edit withou
     // A second match (same level only): both show, the route first, with Watch on the one with a video.
     assert.equal((await resultsRoute(send("POST", "/api/results", { ...untagged, label: "K.L.", levelTag: "Semi pro" }), deps, admin)).status, 201);
     const shown = await home();
-    assert.deepEqual(shown.likeYou.map(card => [card.label, card.route, card.videoUrl]), [["J.D.2", "North America to Scandinavia", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"], ["K.L.", null, null]]);
+    assert.deepEqual(shown.likeYou.map(card => [card.label, card.route, card.videoUrl]), [["J.D.2", "North America to Nordics", "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"], ["K.L.", null, null]]);
     const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: shown }));
     assert.ok(html.includes("Players like you"));
     assert.ok(renderToStaticMarkup(createElement(LikeYouList, { cards: shown.likeYou, onPlay: () => undefined })).includes(">Watch</button>"), "Watch, in the tile's modal");

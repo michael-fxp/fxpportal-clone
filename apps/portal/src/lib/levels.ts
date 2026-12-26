@@ -5,6 +5,9 @@
 export const LEVEL_TIERS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"] as const;
 export type LevelTier = typeof LEVEL_TIERS[number];
 export const tierOk = (value: string): value is LevelTier => (LEVEL_TIERS as readonly string[]).includes(value);
+/** Issue #764: the Level filter's "No level" choice (no admin level and no plan level). */
+export const NO_LEVEL = "none";
+export type LevelFilter = LevelTier | typeof NO_LEVEL | "";
 /** The tier a free-text level names (case and spaces ignored), or null: an older plan's free text that is not a tier matches no opportunity (issue #179). */
 export function levelTier(value: string | null | undefined): LevelTier | null {
   const text = (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -49,3 +52,21 @@ export function levelRank(tier: string | null | undefined): number | null {
  * no tier; else null. Free text that is not a tier counts as none on both sides (issue #179). The club card and the acceptance letter keep the plan's level.
  */
 export const playerTier = (ghlLevel: string | null | undefined, planLevel: string | null | undefined): LevelTier | null => levelTier(ghlLevel) ?? levelTier(planLevel);
+
+/**
+ * Issue #764: THE "at or above" rule of an opportunity's minimum level, read by the player's list, both Homes, the request, the role alert and staff matching. College or
+ * academy counts the same as Low semi pro. Not `levelRank`, which is the Players list's sort order.
+ */
+const REQUIREMENT_STEP: Readonly<Record<LevelTier, number>> = { Amateur: 1, "Low semi pro": 2, "College or academy": 2, "Semi pro": 3, "Low pro": 4, "Mid pro": 5 };
+export type LevelBlock = "level_missing" | "below_level";
+/** Why a player's level keeps them from a role with this minimum, or null when it does not. A minimum that names no tier lets nobody through. */
+export function levelBlock(tier: LevelTier | null, minimum: string): LevelBlock | null {
+  if (!tier) return "level_missing";
+  const required = levelTier(minimum);
+  return required && REQUIREMENT_STEP[tier] >= REQUIREMENT_STEP[required] ? null : "below_level";
+}
+/** What the player reads, on the card and from the API. Neither line names the player's own level: it is internal. */
+export const LEVEL_BLOCK_MESSAGE: Readonly<Record<LevelBlock, string>> = {
+  level_missing: "The team is still checking your level. Keep an eye on the opportunities page.",
+  below_level: "You are not qualified for this opportunity. Keep an eye on the opportunities page.",
+};

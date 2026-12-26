@@ -18,6 +18,7 @@
     "build": "pnpm --filter @fxp/design-system build && pnpm --filter @fxp/portal build",
     "lint": "pnpm --filter @fxp/design-system lint && pnpm --filter @fxp/portal lint && pnpm --filter @fxp/portal-search-engine lint && pnpm --filter @fxp/welcome-pdf lint && pnpm --filter @fxp/cv-info-redact lint && pnpm --filter @fxp/portal-chat lint && pnpm --filter @fxp/ghl-contact-sync lint && pnpm --filter @fxp/demo-slides lint",
     "typecheck": "pnpm --filter @fxp/design-system typecheck && pnpm --filter @fxp/portal typecheck && pnpm --filter @fxp/portal-search-engine typecheck && pnpm --filter @fxp/welcome-pdf typecheck && pnpm --filter @fxp/cv-info-redact typecheck && pnpm --filter @fxp/portal-chat typecheck && pnpm --filter @fxp/ghl-contact-sync typecheck && pnpm --filter @fxp/demo-slides typecheck",
-    "test": "pnpm --filter @fxp/portal test && pnpm --filter @fxp/portal-search-engine test && pnpm --filter @fxp/welcome-pdf test && pnpm --filter @fxp/cv-info-redact test && pnpm --filter @fxp/portal-chat test && pnpm --filter @fxp/ghl-contact-sync test && pnpm --filter @fxp/design-system test && pnpm --filter @fxp/demo-slides test"
+    "test": "pnpm --filter @fxp/portal test && pnpm --filter @fxp/portal-search-engine test && pnpm --filter @fxp/welcome-pdf test && pnpm --filter @fxp/cv-info-redact test && pnpm --filter @fxp/portal-chat test && pnpm --filter @fxp/ghl-contact-sync test && pnpm --filter @fxp/design-system test && pnpm --filter @fxp/demo-slides test && pnpm test:skills",
+    "test:skills": "node --test .agent/skills/fxp-full-send/scripts/*.test.mjs .agent/skills/fxp-lark-to-epic/scripts/*.test.mjs .agent/skills/fxp-to-epic/scripts/*.test.mjs"
   }
 }
