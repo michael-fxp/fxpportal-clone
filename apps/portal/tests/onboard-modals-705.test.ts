@@ -35,8 +35,8 @@ const CASES: Case[] = [
     edit: page => page.type(page.field("payerName", page.dialog()!), "Pat Parent"),
     shown: page => page.text(page.section("setup")).includes("Pat Parent") },
   { id: "why", title: "Edit staircase rationale",
-    // Window 1 and the timing are chosen first, so the form has picked the first fitting line for each; the modal changes the line for window 1.
-    setup: async page => { await page.choose("package", "two_window"); await page.choose("window1", "2027-01"); await page.choose("window2Months", "6"); },
+    // Window 1 is chosen first, so the form has picked the first line for each window; the modal changes the line for window 1.
+    setup: async page => { await page.choose("package", "two_window"); await page.choose("window1", "2027-01"); },
     open: page => page.press(page.button("Edit why lines", page.section("pathway"))),
     edit: page => page.pick("window1Why", "Regular game time is the fastest way to raise your level."),
     shown: page => page.text(page.section("pathway")).includes("Regular game time") },

@@ -9,7 +9,7 @@ import type { ResultCard } from "@/lib/results";
 import { windowSteps } from "@/lib/letter-sections";
 import type { LetterStep } from "@/lib/letter-sections";
 import { LETTER_PACKAGE_LABEL } from "@/lib/letter-fields";
-import { pathwaySnapshot } from "@/lib/pathway";
+import { pathwaySnapshot, targetSentence } from "@/lib/pathway";
 import type { PlanPathwayRow } from "@/lib/pathway";
 import { isRegion, regionListText } from "@/lib/regions";
 import type { Region } from "@/lib/regions";
@@ -42,7 +42,8 @@ export type SpotHeld = { deadlineMs: number | null; expiresText: string; timed: 
  * Window 1 and Window 2 steps and its "Window(s)" line, null on a plan without a pathway.
  */
 export type HomeMarket = { count: number; regionsText: string | null; cards: OpportunityCard[] };
-export type HomePathway = { label: string; windows: string; steps: LetterStep[] };
+/** Issue #789: `target` is the window 2 target sentence on the card itself: only for a Two Window plan with an ideal level, else empty. */
+export type HomePathway = { label: string; windows: string; steps: LetterStep[]; target: string };
 export type UnpaidHome = { welcomeVideo: HomeWelcomeVideo | null; countdown: WindowMessage; cv: DraftCv; opportunities: OpportunityCard[]; market: HomeMarket; likeYou: ResultCard[]; pathway: HomePathway | null;
   spotHeld: SpotHeld | null; marketLine: string | null; daysToWindow: { days: number; label: string } | null; program: string | null;
   /** Issue #272: the player's own values the portal preview's Me card shows, from the same reads (the position code, the first passport's flag, the passports). */
@@ -84,7 +85,8 @@ export const spotHeldOf = (offer: UnpaidOffer | null, nowMs: number): SpotHeld |
 export function homePathway(row: PlanPathwayRow | null, plan: Pick<JourneyPlan, "playing_level" | "windows" | "package" | "offer_expires_on"> | null): HomePathway | null {
   if (!row || !plan) return null;
   const path = pathwaySnapshot(row, plan.playing_level ?? "", plan.offer_expires_on ?? "");
-  return { label: LETTER_PACKAGE_LABEL[plan.package ?? ""] ?? "Your pathway", windows: plan.windows ?? "", steps: windowSteps(path) };
+  return { label: LETTER_PACKAGE_LABEL[plan.package ?? ""] ?? "Your pathway", windows: plan.windows ?? "", steps: windowSteps(path),
+    target: plan.package === "two_window" ? targetSentence(path.window2.level) : "" };
 }
 /** Issue #234: "Your market: Scandinavia, Asia and Oceania", or null with no region. */
 export const marketLine = (regions: readonly string[]): string | null => { const text = regionListText(regions); return text ? `Your market: ${text}` : null; };

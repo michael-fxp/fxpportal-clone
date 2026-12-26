@@ -3,6 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { targetSentence } from "../src/lib/pathway";
 import { matchOpportunities, opportunityCard } from "../src/lib/opportunities";
 import type { Opportunity } from "../src/lib/opportunities";
 import { PREPARATION_MESSAGE, SPRING_MESSAGE, regionCountdown, windowMessage } from "../src/lib/window-dates";
@@ -170,7 +171,8 @@ test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), 
 const NOW_MS = Date.parse("2026-11-23T10:00:00Z");
 const opportunity = (id: string) => opportunityCard(row(id, { opportunityOn: "2026-11-05" }));
 const result = (id: string, videoUrl: string | null = null) => ({ id, label: `Player ${id}`, outcome: "Signed", country: "Sweden", level: "Semi pro", month: "October 2026", route: "North America to Scandinavia", videoUrl });
-const PATHWAY = { label: "Two Window Pathway", windows: "January 2027 and Summer 2027", steps: [{ label: "Window 1 · January 2027", level: "SEMI PRO", why: "" }, { label: "Window 2 · 6 months later", level: "LOW PRO", why: "" }] };
+const PATHWAY = { label: "Two Window Pathway", windows: "January 2027 and window 2", target: targetSentence("Low pro"),
+  steps: [{ label: "Window 1 · January 2027", level: "SEMI PRO", why: "" }, { label: "Window 2", level: "LOW PRO", why: "The why line.", target: targetSentence("Low pro") }] };
 const fullHome = (patch: Partial<UnpaidHome> = {}): UnpaidHome => ({
   welcomeVideo: { url: "https://player.example.test/jay", closed: false }, countdown: { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
   cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [opportunity("o1"), opportunity("o2")],
@@ -222,9 +224,13 @@ test("#362 Waiting for you inside (screen 01: four tiles, 2 by 2): CV & Highligh
   assert.ok(likeYou.includes("Player r1 · Signed") && likeYou.includes("North America to Scandinavia · Sweden · Semi pro · October 2026"));
   assert.equal([...likeYou.matchAll(/>Watch<\/button>/g)].length, 1, "only the result with a video has Watch");
   // Your pathway: open; the windows line on the tile, the letter's steps in its modal.
-  assert.ok(!tile("Your pathway").includes(", locked.") && tile("Your pathway").includes("Two Window Pathway · January 2027 and Summer 2027"));
+  assert.ok(!tile("Your pathway").includes(", locked.") && tile("Your pathway").includes("Two Window Pathway · January 2027 and window 2. Your next target: Low pro. This is what we"));
   const pathway = renderToStaticMarkup(createElement(PathwaySteps, { pathway: PATHWAY }));
-  assert.ok(pathway.includes("Window 1 · January 2027") && pathway.includes("SEMI PRO") && pathway.includes("Window 2 · 6 months later") && pathway.includes("LOW PRO"));
+  assert.ok(pathway.includes("Window 1 · January 2027") && pathway.includes("SEMI PRO") && pathway.includes("Window 2") && pathway.includes("Your next target: Low pro. This is what we"));
+  // Issue #789: without an ideal level, window 2 shows its why line and no target sentence, on the tile and in the modal.
+  const none = { ...PATHWAY, target: "", steps: [PATHWAY.steps[0], { label: "Window 2", level: "", why: "The why line." }] };
+  const bare = renderToStaticMarkup(createElement(PathwaySteps, { pathway: none })) + render(fullHome({ pathway: none }));
+  assert.ok(bare.includes("Window 2") && bare.includes("The why line.") && !bare.includes("next target"));
 });
 
 test("#362 a card with nothing real to show is hidden: no opportunities, under 2 players like you, no pathway and no program", () => {

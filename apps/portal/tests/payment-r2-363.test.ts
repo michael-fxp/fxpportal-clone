@@ -75,6 +75,20 @@ async function world(state: SeedState = "awaiting_payment") {
 
 /* ---------- §5.2: plan changes ---------- */
 
+test("issue #789: a change asked before the release and approved after it names no second window date", async () => {
+  const w = await world();
+  try {
+    const asked = await w.change("kaz", { planVersion: 1, priceRowId: "pr-up-two", paymentOption: "split" });
+    const approval = asked.body.approval as { id: string }, old = "Early 2027 (Jan to Mar) and Early 2028 (Jan to Mar)";
+    await w.database.prepare("UPDATE plan_change_approvals SET change_json = json_set(change_json, '$.windows', ?1, '$.after.windows', ?1) WHERE id = ?2").bind(old, approval.id).run();
+    assert.equal((await w.decide("jaden", { approvalId: approval.id, decision: "approve" })).status, 200);
+    assert.equal((await w.plan())!.windows, "Early 2027 (Jan to Mar) and window 2");
+    const stored = await w.database.prepare("SELECT values_json FROM plan_versions WHERE submission_id = ? AND version = 2").bind(w.id).first<{ values_json: string }>();
+    assert.equal((JSON.parse(stored!.values_json) as { windows: string }).windows, "Early 2027 (Jan to Mar) and window 2");
+    assert.doesNotMatch(w.mails.map(mail => `${mail.text} ${mail.html ?? ""}`).join(" "), /2028/);
+  } finally { await w.proxy.dispose(); }
+});
+
 test("full to split by the closer waits for the funds approver (old and new total); approving makes version 2, voids version 1 and sends email 27; the deadline stays", async () => {
   const w = await world();
   try {

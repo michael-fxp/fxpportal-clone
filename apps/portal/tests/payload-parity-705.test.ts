@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { mock } from "node:test";
-import { SETUP_ADDED_SINCE_CAPTURE, completeForm, fakeServer, mount, savedBody, scenarioLead } from "./onboard-dom";
+import { completeForm, fakeServer, mount, savedBody, scenarioLead, setupToday } from "./onboard-dom";
 import type { Scenario } from "./onboard-dom";
 
 /*
@@ -31,7 +31,7 @@ for (const scenario of SCENARIOS) {
       const sent = savedBody(server);
       assert.ok(sent, `the form posted (errors: ${[...document.body.querySelectorAll(".field-error:not([hidden])")].map(item => item.textContent).join(" | ")})`);
       assert.deepEqual(sent.answers, golden[scenario].answers, "answers");
-      assert.deepEqual(sent.setup, { ...golden[scenario].setup, ...SETUP_ADDED_SINCE_CAPTURE }, "setup");
+      assert.deepEqual(sent.setup, setupToday(golden[scenario].setup), "setup");
       assert.equal(sent.from, golden[scenario].from, "from");
       assert.deepEqual(sent.fields, golden[scenario].fields, "form parts, in order");
       assert.deepEqual(seen, golden[scenario].seen ?? {}, "what the steps saw besides the payload");

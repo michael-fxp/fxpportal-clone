@@ -271,7 +271,7 @@ test("issue #155 item 7: the letter copy waits for the player letter and sends i
   try {
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(`seed-pay-awaiting_payment`).run();
     // A timed deadline, so the snapshot has a player wording and a parent wording that differ.
-    await database.prepare("UPDATE payment_plans SET offer_deadline_at = '2026-12-01T10:00:00.000Z', offer_zone = 'Europe/Lisbon', windows = ? WHERE submission_id = ?").bind(windowsText("one_window", "2027-01", ""), id).run();
+    await database.prepare("UPDATE payment_plans SET offer_deadline_at = '2026-12-01T10:00:00.000Z', offer_zone = 'Europe/Lisbon', windows = ? WHERE submission_id = ?").bind(windowsText("one_window", "2027-01"), id).run();
     // The letter fails: the copy is not requested.
     const mailer = flow.mailer!;
     flow.mailer = async () => { throw new Error("mail down"); };

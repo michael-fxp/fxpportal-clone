@@ -2,7 +2,7 @@ import { PDFDocument, PDFName, PDFString, StandardFonts, rgb } from "pdf-lib";
 import type { PDFFont, PDFImage, PDFPage, RGB } from "pdf-lib";
 import { LOGO_PNG_BASE64 } from "./logo-png";
 import { SIGNATURE_PNG_BASE64 } from "./signature-png";
-import type { LetterPathway, LetterPay, LetterPlan, LetterPriceCard, LetterValues } from "./types";
+import type { LetterPathway, LetterPay, LetterPlan, LetterPriceCard, LetterStep, LetterValues } from "./types";
 
 /**
  * The Acceptance Letter PDF (issues #152, #178), drawn with pdf-lib like the Welcome PDF: A4, the standard Helvetica fonts, no browser. Issue #178 puts it on the FXP letterhead:
@@ -365,7 +365,9 @@ function pathwaySection(w: Writer, p: LetterPathway) {
   const headHeight = w.height(head, headSize, headWidth, headLead) + (p.intro ? 2 + w.height(intro, 9, headWidth) : 0);
   const stair = Math.max(STEP.two, headHeight + 10 + STEP.one);
   const whySize = 8.5, whyLead = 12, whyWidth = colW - 14;
-  const whyHeight = Math.max(0, ...p.steps.map(step => (step.why ? w.height([{ text: step.why, font: "regular" }], whySize, whyWidth, whyLead) : 0)));
+  // Issue #789: the lines under a step: the window 2 target sentence in bold, then the why line.
+  const under = (step: LetterStep): Seg[][] => [...(step.target ? [[{ text: step.target, font: "bold" } as Seg]] : []), ...(step.why ? [[{ text: step.why, font: "regular" } as Seg]] : [])];
+  const whyHeight = Math.max(0, ...p.steps.map(step => under(step).reduce((sum, segs, index) => sum + (index ? 4 : 0) + w.height(segs, whySize, whyWidth, whyLead), 0)));
   const cardsHeight = two ? investmentCard(w, p.cards[0], p.extras, true)
     : Math.max(...p.cards.map(card => cardHeight(w, card, p.cards.length === 2 ? (card === p.cards[0] ? W * 0.4 : W * 0.6 - 12) : W)));
   const quoteHeight = p.quote ? 14 + w.height([{ text: p.quote, font: "italic" }], 11, W, 15) + 12 : 0;
@@ -380,13 +382,16 @@ function pathwaySection(w: Writer, p: LetterPathway) {
     w.page.drawRectangle({ x, y: base, width: colW, height: heights[index], color: fills[index] });
     w.y = base + heights[index] - 7;
     w.text([{ text: step.label.toUpperCase(), font: "regular" }], { size: 6.5, leading: 9, x: x + 8, width: colW - 16, color: dark ? C.onInk : C.bandText, keep: false });
+    if (!step.level) return;
     w.y -= 2;
     w.text([{ text: step.level.toUpperCase(), font: "bold" }], { size: 10.5, leading: 13, x: x + 8, width: colW - 16, color: dark ? C.white : C.ink, keep: false });
   });
   p.steps.forEach((step, index) => {
-    if (!step.why) return;
     w.y = base - 6;
-    w.text([{ text: step.why, font: "regular" }], { size: whySize, leading: whyLead, x: M.x + colW * index + (index ? 6 : 0), width: whyWidth, keep: false });
+    under(step).forEach((segs, at) => {
+      if (at) w.y -= 4;
+      w.text(segs, { size: whySize, leading: whyLead, x: M.x + colW * index + (index ? 6 : 0), width: whyWidth, keep: false });
+    });
   });
   w.y = base - 6 - whyHeight - 12;
   p.coverage.forEach((entry, index) => {

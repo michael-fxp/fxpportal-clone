@@ -40,8 +40,7 @@ export async function fillOnboardingForm(page, { first, last, email }) {
   await pick("Window 1 \\*", "Early 2027 (Jan to Mar)");
   await pick("Window 1 level", "Semi pro");
   await pick("Why window 1", "Clubs higher up sign players with men's minutes and stats. This window gets you them.");
-  await pick("Window 2 timing", "12 months later");
-  await pick("Window 2 level", "Low pro");
+  await pick("Window 2 ideal level", "Low pro");
   await form.getByRole("combobox", { name: /^Why window 2/ }).click();
   await page.getByRole("option").first().click();
   await pick("Current level", "Semi pro");
