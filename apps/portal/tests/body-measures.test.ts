@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BODY_MEASURES, cmFromFeetInches, entryOf, feetInchesFromCm, firstMeasure, formatMeasure, kgFromPounds, measureNumber, measureProblem, poundsFromKg, readHeight, readWeight, valueOfEntry,
+  BODY_MEASURES, cmFromFeetInches, entryOf, entryProblem, feetInchesFromCm, firstMeasure, formatMeasure, kgFromPounds, measureNumber, measureProblem, poundsFromKg, readHeight, readWeight, settledEntry, valueOfEntry,
 } from "../src/lib/body-measures";
+import type { MeasureUnit } from "../src/lib/body-measures";
 
 /* Issue #622: the one module for Height and Weight. Ranges, stored text, conversions and the readers of older free text. */
 
@@ -67,4 +68,42 @@ test("the form's inputs: metric and imperial entries store canonical text; switc
   assert.deepEqual(entryOf("height", "300 cm", "cm"), { unit: "cm", main: "300", inches: "" }, "the form's own out of range text comes back as typed");
   assert.deepEqual(entryOf("height", "tall", "cm"), { unit: "cm", main: "", inches: "" }, "legacy text: the input starts blank");
   assert.deepEqual(entryOf("weight", "", "kg"), { unit: "kg", main: "", inches: "" });
+});
+
+const typed = (unit: MeasureUnit, main: string, inches = "") => ({ unit, main, inches });
+
+test("issue #818: a value typed with its own unit is stored in metric, whichever unit is chosen", () => {
+  for (const text of [`5'11"`, "5'11", "5’11”", "5′ 11″", "5' 11''", "5ft 11in", "5 ft 11", "5 feet 11 inches", "5FT11IN", "5'11.0\"", "180 cm", "180cm", "1.80 m", "1,8m"]) {
+    for (const unit of ["cm", "ftin"] as const) assert.equal(valueOfEntry(typed(unit, text)), "180 cm", `${text} in ${unit}`);
+  }
+  assert.equal(valueOfEntry(typed("cm", "6'")), "183 cm"); assert.equal(valueOfEntry(typed("cm", "5'05\"")), "165 cm");
+  for (const text of ["170 lbs", "170lb", "170 pounds", "77 kg", "77kgs"]) for (const unit of ["kg", "lbs"] as const) assert.equal(valueOfEntry(typed(unit, text)), "77 kg", `${text} in ${unit}`);
+  for (const text of ["11 st 4", "11st4", "11 st 4 lbs", "11 stone 4", "11 stone 4 pounds"]) for (const unit of ["kg", "lbs"] as const) assert.equal(valueOfEntry(typed(unit, text)), "72 kg", `${text} in ${unit}`);
+  assert.equal(valueOfEntry(typed("kg", "11 st")), "70 kg"); assert.equal(valueOfEntry(typed("kg", "11.5 stone")), "73 kg");
+});
+
+test("issue #818: a plain number still means the chosen unit", () => {
+  assert.equal(valueOfEntry(typed("cm", "180")), "180 cm"); assert.equal(valueOfEntry(typed("ftin", "5", "11")), "180 cm"); assert.equal(valueOfEntry(typed("cm", "511")), "511 cm"); assert.equal(valueOfEntry(typed("cm", "5.11")), "5 cm");
+  assert.equal(valueOfEntry(typed("kg", "100")), "100 kg"); assert.equal(valueOfEntry(typed("lbs", "100")), "45 kg");
+  assert.equal(valueOfEntry(typed("ftin", "5'", '11"')), "180 cm", "each box may carry its own mark"); assert.equal(valueOfEntry(typed("ftin", `5'11"`, "0")), "180 cm", "a whole height in the feet box wins over the inches box");
+});
+
+test("issue #818: text that is not wholly a height or weight is refused, never read in part", () => {
+  for (const text of ["5'110", "5'12", "tall", "18x2", "-180", "1e3", "0x10", "5 11", "170 lbs", "12345", "11 st 4"]) { assert.equal(valueOfEntry(typed("cm", text)), "", text); assert.equal(entryProblem(typed("cm", text)), `"${text}" could not be read. Enter your height from 140 to 220 cm.`); }
+  for (const text of ["11 st 14", "11 st 4 5", "11 4", "5'11", "heavy"]) { assert.equal(valueOfEntry(typed("kg", text)), "", text); assert.match(entryProblem(typed("kg", text)), /could not be read\. Enter your weight from 40 to 130 kg\./); }
+  assert.ok(valueOfEntry(typed("ftin", "9999", "9999")).length <= 20, "a stored answer fits the draft's 20 characters, or no answer in the form would save");
+});
+
+test("issue #818: out of range is refused with what was typed and what it converts to; the limits themselves pass", () => {
+  assert.equal(entryProblem(typed("cm", "139")), "Height must be from 140 to 220 cm. You entered 139 cm."); assert.equal(entryProblem(typed("cm", "4'6\"")), "Height must be from 140 to 220 cm. You entered 4'6\", which is 137 cm.");
+  assert.equal(entryProblem(typed("ftin", "4", "6")), "Height must be from 140 to 220 cm. You entered 4 ft 6 in, which is 137 cm."); assert.equal(entryProblem(typed("ftin", "4'6\"", "0")), "Height must be from 140 to 220 cm. You entered 4'6\", which is 137 cm.");
+  assert.equal(entryProblem(typed("kg", "300 lbs")), "Weight must be from 40 to 130 kg. You entered 300 lbs, which is 136 kg."); assert.equal(entryProblem(typed("lbs", "300")), "Weight must be from 40 to 130 kg. You entered 300 lbs, which is 136 kg.");
+  assert.equal(entryProblem(typed("kg", "5 st")), "Weight must be from 40 to 130 kg. You entered 5 st, which is 32 kg.");
+  for (const entry of [typed("cm", "140"), typed("cm", "220"), typed("kg", "40"), typed("kg", "130"), typed("cm", `5'11"`), typed("cm", ""), typed("ftin", "", "")]) assert.equal(entryProblem(entry), "", JSON.stringify(entry));
+});
+
+test("issue #818: leaving the inputs shows a typed unit in the chosen unit; plain numbers, and text that is refused, stay as typed", () => {
+  assert.deepEqual(settledEntry(typed("cm", `5'11"`)), typed("cm", "180")); assert.deepEqual(settledEntry(typed("ftin", "180 cm")), typed("ftin", "5", "11")); assert.deepEqual(settledEntry(typed("ftin", `5'11"`, "0")), typed("ftin", "5", "11"));
+  assert.deepEqual(settledEntry(typed("kg", "11 st 4")), typed("kg", "72")); assert.deepEqual(settledEntry(typed("lbs", "11 st 4")), typed("lbs", "158"), "from the exact weight, not from 72 kg (159 lbs)"); assert.deepEqual(settledEntry(typed("lbs", "171 lbs")), typed("lbs", "171"));
+  for (const entry of [typed("lbs", "171"), typed("cm", "180.4"), typed("ftin", "5", ""), typed("kg", "300 lbs"), typed("cm", "5'110"), typed("cm", "")]) assert.deepEqual(settledEntry(entry), entry);
 });
