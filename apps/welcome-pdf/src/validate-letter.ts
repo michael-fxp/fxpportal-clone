@@ -113,8 +113,8 @@ function parsePathway(value: unknown): LetterPathway {
   if (body.version !== "full" && body.version !== "two_only") throw new ValidationError("pathwaySection.version must be full or two_only");
   const full = body.version === "full";
   const steps = list(body.steps, "pathwaySection.steps", 3, 3).map((item, index) => {
-    const step = record(item, `pathwaySection.steps.${index}`, ["label", "level", "why"]);
-    return { label: line(step.label, `pathwaySection.steps.${index}.label`, L.stepLabel), level: line(step.level, `pathwaySection.steps.${index}.level`, L.level), why: line(step.why ?? "", `pathwaySection.steps.${index}.why`, L.why, true) };
+    const step = record(item, `pathwaySection.steps.${index}`, ["label", "level", "why", "target"]), target = line(step.target ?? "", `pathwaySection.steps.${index}.target`, L.why, true);
+    return { label: line(step.label, `pathwaySection.steps.${index}.label`, L.stepLabel), level: line(step.level, `pathwaySection.steps.${index}.level`, L.level, index === 2), why: line(step.why ?? "", `pathwaySection.steps.${index}.why`, L.why, true), ...(target ? { target } : {}) };
   });
   const coverage = list(body.coverage, "pathwaySection.coverage", full ? 2 : 1, full ? 2 : 1).map((item, index) => {
     const entry = record(item, `pathwaySection.coverage.${index}`, ["label", "text"]);

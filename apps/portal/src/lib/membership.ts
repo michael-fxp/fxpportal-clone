@@ -1,5 +1,5 @@
 import { upgradeMinor } from "./package-upgrade";
-import { laterWindow, windowLabel } from "./pathway";
+import { targetSentence, windowLabel } from "./pathway";
 import { euro, packageLabel } from "./payment-plan";
 import { playerDate } from "./dates";
 
@@ -86,7 +86,7 @@ export type MembershipFacts = {
   zone: string | null;
   package: string;
   /** plan_pathway (NULL on a plan made before #223): the windows then come from `windows`, the letter's line. */
-  window1: string | null; window2Months: number | null; windows: string;
+  window1: string | null; /** Issue #789: the ideal level of window 2; empty or NULL without one. */ window2Level: string | null; windows: string;
   oneWindowMinor: number | null;
   /** Issue #363: the frozen Two Window price (the upgrade is the difference). */
   twoWindowMinor?: number | null;
@@ -124,12 +124,11 @@ export function investmentState(facts: Pick<MembershipFacts, "split" | "parts" |
   return { label: `Part ${facts.paidParts} of ${facts.parts} paid`, next: facts.next.dueOn ? `Next: ${amount} due on ${playerDate(facts.next.dueOn)}` : `Next: ${amount}` };
 }
 
-/** The program block: One Window or Two Window, window 1, and window 2 for Two Window (window 1 plus 6 or 12 months). */
-export function programBlock(facts: Pick<MembershipFacts, "package" | "window1" | "window2Months" | "windows">): MembershipView["program"] {
-  const two = facts.package === "two_window";
+/** The program block: One Window or Two Window, window 1, and for Two Window the target of window 2 when it has an ideal level (issue #789: never a date). */
+export function programBlock(facts: Pick<MembershipFacts, "package" | "window1" | "window2Level" | "windows">): MembershipView["program"] {
   if (!facts.window1) return { label: packageLabel(facts.package), window1: facts.windows, window2: null };
-  const later = two && facts.window2Months ? laterWindow(facts.window1, facts.window2Months) : "";
-  return { label: packageLabel(facts.package), window1: windowLabel(facts.window1), window2: later ? windowLabel(later) : null };
+  const target = facts.package === "two_window" ? targetSentence(facts.window2Level ?? "") : "";
+  return { label: packageLabel(facts.package), window1: windowLabel(facts.window1), window2: target || null };
 }
 
 /** "Invoice INV-000123"; before its number "Invoice, part 2" on a split, else "Invoice". Also the parent's view (issue #270). */

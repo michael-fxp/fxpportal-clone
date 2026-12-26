@@ -340,8 +340,7 @@ async function phaseCloser({ browser, state, staffPassword }: Run): Promise<void
     await pick("Window 1 \\*", "Early 2027 (Jan to Mar)");
     await pick("Window 1 level", "Semi pro");
     await pick("Why window 1", "Regular game time is the fastest way to raise your level.");
-    await pick("Window 2 timing", "12 months later");
-    await pick("Window 2 level", "Low pro");
+    await pick("Window 2 ideal level", "Low pro");
     await form.getByRole("combobox", { name: /^Why window 2/ }).click();
     await page.getByRole("option").first().click();
     await pick("Current level", "Semi pro");

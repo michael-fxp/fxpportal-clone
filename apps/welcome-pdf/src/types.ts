@@ -36,8 +36,11 @@ export type LetterPay = { currency: string; amount: string; bank: LetterBank; no
 
 /** Issue #224, letter section 2: one struggle row, "What we found" and "What we do about it", word for word from the Line library. */
 export type LetterStruggleRow = { found: string; fix: string };
-/** One staircase step: the small label ("NOW", "WINDOW 1 · JANUARY 2027"), the level in capitals and the why line (may be empty). */
-export type LetterStep = { label: string; level: string; why: string };
+/**
+ * One staircase step: the small label ("NOW", "WINDOW 1 · EARLY 2027 (JAN TO MAR)"), the level in capitals and the why line (may be empty). Issue #789: window 2 may have no level;
+ * with one, `target` is the sentence printed above its why line ("Your next target: Low pro. ...").
+ */
+export type LetterStep = { label: string; level: string; why: string; target?: string };
 /** A coverage line under the staircase: the program ("ONE WINDOW") and what it covers ("window 1"). */
 export type LetterCoverage = { label: string; text: string };
 /** A price card. `anchor` (crossed out) and `keep` (the saving tag) are empty when the saving is under 15% of the anchor; `note` may be empty. */

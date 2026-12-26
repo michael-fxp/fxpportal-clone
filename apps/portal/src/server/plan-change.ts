@@ -185,11 +185,11 @@ export async function changePlan(request: Request, deps: FlowDeps, user: Staff |
     const latest = await database.prepare("SELECT version, letter_key FROM plan_versions WHERE submission_id = ? ORDER BY version DESC LIMIT 1").bind(id).first<{ version: number; letter_key: string | null }>();
     if (seen !== undefined && seen !== (latest?.version ?? 1)) { log("plan_change_refused_stale"); return json({ error: PLAN_CHANGE_STALE }, 409); }
     const nowMs = (deps.now ?? Date.now)(), today = todayIn(deps.zone, nowMs);
-    const hasPathway = !!plan.pw_window1 && !!plan.pw_window2_months;
+    const hasPathway = !!plan.pw_window1;
     const result = validatePlanChange(body, today, await bookFor(database, user), { package: plan.package, letterVersion: plan.pw_letter_version, hasPathway });
     if (!result.ok) return json({ error: Object.values(result.errors)[0] ?? "Check the form and try again.", fields: result.errors }, 400);
     const change = result.change;
-    const windows = change.package === plan.package || !hasPathway ? plan.windows : windowsText(change.package, plan.pw_window1!, String(plan.pw_window2_months));
+    const windows = changedWindows(plan, change);
     const before = valuesOfPlan(plan), after = valuesOfChange(change, windows);
     // The same change again while the newest version has no stored letter (its PDF failed): draw and store that version's letter now, then email 27 under the same rules.
     if (sameValues(before, after) && latest && latest.version > 1 && !latest.letter_key) return await retryLetter(deps, user, id, latest.version, nowMs);
@@ -206,6 +206,8 @@ export async function changePlan(request: Request, deps: FlowDeps, user: Staff |
 }
 
 type Proposed = { change: PlanChange; windows: string; before: VersionValues; after: VersionValues };
+/** The windows line after a change: a new program names its windows again. Issue #789: an approval works it out again, so a change asked before the release names no second window date. */
+const changedWindows = (plan: PlanRow, change: PlanChange) => (change.package === plan.package || !plan.pw_window1 ? plan.windows : windowsText(change.package, plan.pw_window1));
 
 /**
  * Saves one change as the next plan version in one guarded batch, then draws its letter and sends email 27. The `plan_changed` event is the claim: Awaiting payment, unchanged since
@@ -374,7 +376,8 @@ export async function decidePlanChangeApproval(request: Request, deps: FlowDeps,
       log("plan_change_approval_replaced");
       return json({ error: closed ? PLAN_CHANGE_CLOSED : PLAN_CHANGE_STALE }, 409);
     }
-    const saved = await applyChange(deps, plan, { ...stored, latestVersion: latest?.version ?? 1 }, { actor: user.id, by: "approver", approval: { id: row.id, requestedBy: row.requested_by } }, nowMs);
+    const windows = changedWindows(plan, stored.change), after = { ...stored.after, windows };
+    const saved = await applyChange(deps, plan, { ...stored, windows, after, latestVersion: latest?.version ?? 1 }, { actor: user.id, by: "approver", approval: { id: row.id, requestedBy: row.requested_by } }, nowMs);
     if (!saved.done) return json({ error: PLAN_CHANGE_STALE }, 409);
     log("plan_change_approval_approved");
     return json({ ok: true, version: saved.version, letterStored: saved.letterStored, ...(await reviewAnswer(deps, user, id)) });

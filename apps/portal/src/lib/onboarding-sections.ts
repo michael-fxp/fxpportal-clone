@@ -18,7 +18,7 @@ const FIELDS: Record<SectionKey, readonly string[]> = {
     "package", "priceRowId", "paymentOption", "btPrice", "customAmount", "instalments", "splitFirst", "splitSecond", "offerExpiresOn", "offerExpiresTime", "offerZone", "expiryPreset", "euHome",
     "payerIsPlayer", "payerKind", "payerName", "payerEmail", "payerPhoneCountry", "payerWhatsappNational", "billingStreet", "billingCity", "billingPostcode", "billingCountry",
   ],
-  pathway: ["commitment", "provenSpender", "windows", "window1", "window1Level", "window1Why", "window2Months", "window2Level", "window2Why"],
+  pathway: ["commitment", "provenSpender", "windows", "window1", "window1Level", "window1Why", "window2Level", "window2Why"],
   letter: [
     "strategyCallOn", "playingLevel", "playingLevelDetail", "goalMove", "goalMoveOther", "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther",
     "struggleProblemLine", "struggleFixLine", "struggleFixGroup", "letterOpening", "route", "targetCountry", "caseStudy", "routeConfirmed", "pathway",

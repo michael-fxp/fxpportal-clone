@@ -170,8 +170,8 @@ test("issue #200: the optional opening replaces the quoted goal under Where you 
 /* Issue #224: sections 1 to 6 of the pack. The values as the portal words them (apps/portal/src/lib/letter-sections.ts). */
 const STEPS = [
   { label: "Now", level: "COLLEGE OR ACADEMY", why: "No men's minutes on your CV yet" },
-  { label: "Window 1 · January 2027", level: "SEMI PRO", why: "Clubs higher up sign players with men's minutes and stats. This window gets you them." },
-  { label: "Window 2 · 12 months later", level: "LOW PRO", why: "A full season of minutes, stats and footage makes you a proven player, not a prospect." },
+  { label: "Window 1 · Early 2027 (Jan to Mar)", level: "SEMI PRO", why: "Clubs higher up sign players with men's minutes and stats. This window gets you them." },
+  { label: "Window 2", level: "LOW PRO", why: "A full season of minutes, stats and footage makes you a proven player, not a prospect.", target: "Your next target: Low pro. This is what we'll be working towards with you." },
 ];
 const SECTIONS = {
   opening: "You want to play senior men's football for the first time, so you can get regular men's minutes.",
@@ -225,6 +225,22 @@ test("issue #224: Full and Two Window only render sections 1 to 6 in order; the 
     assert.ok(full.includes(part), part);
   for (const part of ["DANIEL, BOTH WINDOWS ARE LOCKED IN.", "YOUR TWO WINDOW PATHWAY", "YOUR INVESTMENT", "€1,250 a window", "CV and highlights refreshed between windows", "Two Window: you receive"]) assert.ok(two.includes(part), part);
   assert.ok(!two.includes("ONE WINDOW") && !two.includes("One Window: you receive") && !two.includes("Only €900"), "no One Window card or guarantee on Two Window only");
+});
+
+test("issue #789: window 2 prints its target sentence above its why line; without a level the step and the why line stay; a letter frozen before still renders", async () => {
+  const withStep = (step: object): LetterValues => ({ ...FULL, pathwaySection: { ...FULL.pathwaySection!, steps: [STEPS[0], STEPS[1], step as typeof STEPS[2]] } });
+  const flat = async (values: LetterValues) => (await textOf(parseLetterValues(JSON.parse(JSON.stringify(values))))).replace(/\s+/g, " ");
+  const { target, ...noTarget } = STEPS[2];
+  for (const values of [FULL, TWO_ONLY]) {
+    const text = await flat(values);
+    assert.ok(text.includes("WINDOW 2 LOW PRO") && text.includes(`${target} ${STEPS[2].why}`), "the sentence, then the why line");
+  }
+  const none = await flat(withStep({ ...noTarget, level: "" }));
+  assert.ok(none.includes("WINDOW 2") && none.includes(STEPS[2].why) && !none.includes("LOW PRO") && !none.includes("next target"));
+  const old = await flat(withStep({ ...noTarget, label: "Window 2 · 6 months later" }));
+  assert.ok(old.includes("WINDOW 2 · 6 MONTHS LATER LOW PRO") && old.includes(STEPS[2].why), "frozen snapshots are not rewritten");
+  const steps = (index: number) => STEPS.map((step, at) => (at === index ? { ...step, level: "" } : step));
+  for (const index of [0, 1]) assert.throws(() => parseLetterValues({ ...FULL, pathwaySection: { ...FULL.pathwaySection, steps: steps(index) } }), ValidationError, "only window 2 may have no level");
 });
 
 test("issue #224: section 2 draws at most 3 rows in the order sent; section 2 and 4 are left out without data; an old payload keeps the #200 layout", async () => {

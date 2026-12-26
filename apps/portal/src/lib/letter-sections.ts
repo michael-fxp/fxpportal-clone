@@ -1,4 +1,4 @@
-import { priceMaths } from "./pathway";
+import { priceMaths, targetSentence } from "./pathway";
 import type { PathwaySnapshot } from "./pathway";
 import { REGIONS } from "./regions";
 import { getPassportRegion } from "./passport-region";
@@ -12,7 +12,8 @@ import type { StruggleLine } from "./line-library";
 
 /** Section 2: one row per struggle, "What we found" and "What we do about it". */
 export type StruggleRow = { found: string; fix: string };
-export type LetterStep = { label: string; level: string; why: string };
+/** Issue #789: `level` is empty on a window 2 without an ideal level; `target` is the sentence of one with it. */
+export type LetterStep = { label: string; level: string; why: string; target?: string };
 export type LetterCoverage = { label: string; text: string };
 export type LetterPriceCard = { label: string; price: string; anchor: string; keep: string; note: string };
 /** Section 3: the same shape as `LetterPathway` in apps/welcome-pdf/src/types.ts. */
@@ -83,11 +84,12 @@ export function guaranteeSection(programs: readonly string[]): LetterGuarantee {
 /** The programs a letter speaks for: both on the Full letter, Two Window on Two Window only, else (no pathway) the plan's own program. */
 export const letterPrograms = (version: "full" | "two_only" | null, pkg: string): string[] => (version === "full" ? ["one_window", "two_window"] : version === "two_only" ? ["two_window"] : [pkg]);
 
-/** The letter's Window 1 and Window 2 steps (label with the date, target level, why). Issue #362: the unpaid Home's "Your pathway" card shows the same words. */
+/** The letter's Window 1 step (label with the date, target level, why) and Window 2 step (issue #789: no date; the ideal level and its target sentence when there is one). Issue #362: the unpaid Home's "Your pathway" card shows the same words. */
 export function windowSteps(path: Pick<PathwaySnapshot, "window1" | "window2">): LetterStep[] {
+  const target = targetSentence(path.window2.level);
   return [
     { label: `Window 1 · ${path.window1.label}`, level: path.window1.level.toUpperCase(), why: path.window1.why },
-    { label: `Window 2 · ${path.window2.months} months later`, level: path.window2.level.toUpperCase(), why: path.window2.why },
+    { label: "Window 2", level: path.window2.level.toUpperCase(), why: path.window2.why, ...(target ? { target } : {}) },
   ];
 }
 /**
