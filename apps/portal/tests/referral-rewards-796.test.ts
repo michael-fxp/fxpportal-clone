@@ -15,7 +15,8 @@ import type { SeedState } from "../src/server/payment-flow-seed";
 import { runPlayerWorkflow } from "../src/server/player-workflow";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { confirmReferralReward, markCashPaid, markCreditUsed, markFreeWindowUsed, recordUpgradePayment, removeReferralReward, undoSettlement } from "../src/server/referral-admin";
-import { ownReferralProgress, readReferralStanding, recordReferralReward } from "../src/server/referral-rewards";
+import { ownReferralProgress } from "../src/server/referral-progress";
+import { readReferralStanding, recordReferralReward } from "../src/server/referral-rewards";
 import { referralLink } from "../src/server/referrals";
 import { openPortalDb } from "./portal-db";
 

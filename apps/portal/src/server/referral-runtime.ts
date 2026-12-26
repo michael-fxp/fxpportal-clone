@@ -4,7 +4,7 @@ import { referralFormId } from "@/lib/referral";
 import { appBaseUrl } from "./approval-notice-runtime";
 import { db } from "./db";
 import { appEnvironment } from "./environment";
-import { ownReferralProgress } from "./referral-rewards";
+import { ownReferralProgress } from "./referral-progress";
 import type { ReferralProgress } from "@/lib/referral-rewards";
 import { referralLink } from "./referrals";
 import type { ReferralLink } from "./referrals";

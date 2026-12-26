@@ -1,7 +1,6 @@
-import { REWARD_MINOR, creditExpiry, paidMoment, referralProgress, referralStanding, rewardKind } from "@/lib/referral-rewards";
-import type { Payee, ReferralProgress, ReferralStanding, RewardFact, RewardKind, SettlementFact } from "@/lib/referral-rewards";
+import { REWARD_MINOR, creditExpiry, paidMoment, referralStanding, rewardKind } from "@/lib/referral-rewards";
+import type { Payee, ReferralStanding, RewardFact, RewardKind, SettlementFact } from "@/lib/referral-rewards";
 import { isOneWindow } from "@/lib/membership";
-import { ownNextWindow } from "./next-window";
 import { hasSecondPayment, instalmentCovered, scheduleOf } from "./payment-flow";
 import type { PlanRow } from "./payment-flow";
 import { referralOfSubmission, referrerAt, statusReturnedTo } from "./referrals";
@@ -10,6 +9,7 @@ import { referralOfSubmission, referrerAt, statusReturnedTo } from "./referrals"
  * Issue #796 (epic #787): the referral rewards of one referrer, from D1. `referral_rewards` holds one row per friend, written the first time the friend's plan is found paid in full;
  * the periods, the bonus, the expiry and the totals are worked out (`referralStanding`). Writing converges: the row is made from stored facts only (the payments, the referrer's
  * status history), so it is the same whether a payment writes it at once, a later read does, or both do. Nothing here pays, invoices or refunds.
+ * `payment-flow.ts` imports this module, so import only leaf modules here: one that leads to `videos.ts` or `cv.ts` changes the load order and breaks their SQL constants. The card's read is in `referral-progress.ts`.
  */
 
 type PaidPlan = Pick<PlanRow, "submission_id" | "status" | "package" | "payment_option" | "paid_in_full_card" | "paid_in_full_at" | "split_second_minor" | "next_seq" | "next_due_minor" | "next_due_allowance_minor" | "schedule_json"
@@ -126,12 +126,6 @@ export async function recordReferralReward(database: D1Database, submissionId: s
     const referral = await referralOfSubmission(database, submissionId);
     if (referral) await readReferralStanding(database, referral.referrerAccountId, now);
   } catch { console.error(JSON.stringify({ event: "referral_reward_failed" })); }
-}
-
-/** What the referral card shows for this player. The price is only their own (`ownNextWindow`): a completed player on a contact that may be a sibling's gets none. */
-export async function ownReferralProgress(database: D1Database, accountId: string, now: number, zone?: string): Promise<ReferralProgress> {
-  const [standing, offer] = await Promise.all([readReferralStanding(database, accountId, now), ownNextWindow(database, accountId)]);
-  return referralProgress(standing ?? referralStanding({ applications: [], rewards: [], settlements: [] }, now), offer?.priceMinor ?? null, now, zone);
 }
 
 /** The privacy export: the player's rewards as a referrer, with no friend and no application in it, and the upgrades they paid themselves. */
