@@ -286,7 +286,7 @@ export const completeSchema = z.strictObject({
   uploadId: z.string().min(1).max(2000), size: z.number().int().positive(),
   parts: z.array(z.strictObject({ partNumber: z.number().int().min(1).max(10000), etag: z.string().min(1).max(200) })).min(1).max(100),
 });
-export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 10, LABEL_MAX = 120, CLIP_TITLE_MAX = 120, TIMESTAMPS_MAX = 1000;
+export const PHOTOS_MIN = 2, PHOTOS_MAX = 3, CLIPS_MAX = 80, LABEL_MAX = 120, CLIP_TITLE_MAX = 120, TIMESTAMPS_MAX = 1000;
 /** A link of the player's own: a full http(s) link, or the portal link of a file they uploaded (issue #88) of the right kind. Whose file it is, is checked on the server when it is stored. */
 export const FOOTAGE_LINK_MAX = 2000;
 /**
@@ -317,13 +317,13 @@ export const footageClipSchema = z.preprocess(value => (typeof value === "string
   .transform((value): VideoClip => ({ url: value.url, title: value.title, timestamps: value.timestamps, durationSeconds: footageIdOf(value.url) && value.durationSeconds != null ? Math.floor(value.durationSeconds) : null }));
 
 /**
- * The clip rule (issue #88): an uploaded clip under 1 minute needs a title, one of 1 minute or longer needs timestamps. A link's length is unknown, so it needs a title (Senior Developer decision).
+ * The clip rule (issue #88): an uploaded clip of 1 minute or longer needs timestamps; one under 1 minute needs nothing (issue #820: without a title it is shown by its number).
+ * A link's length is unknown, so it needs a title (Senior Developer decision).
  * The length is the one the browser read from the file and sent; an upload sent without one counts as a link. Returns the problem in words, or "".
  */
 export function clipProblem(clip: VideoClip, number: number): string {
   if (clip.durationSeconds === null) return clip.title ? "" : `Clip ${number}: add a title.`;
-  if (clip.durationSeconds < ONE_MINUTE) return clip.title ? "" : `Clip ${number} is under 1 minute: add a title.`;
-  return clip.timestamps ? "" : `Clip ${number} is 1 minute or longer: add timestamps, such as "0:05 - 0:10 Good dribbling".`;
+  return clip.durationSeconds < ONE_MINUTE || clip.timestamps ? "" : `Clip ${number} is 1 minute or longer: add timestamps, such as "0:05 - 0:10 Good dribbling".`;
 }
 
 /* ---------- Issue #367 (R2 §7): the 2-minute footage minimum ---------- */
