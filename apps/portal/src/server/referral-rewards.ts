@@ -1,5 +1,5 @@
 import { REWARD_MINOR, creditExpiry, paidMoment, referralStanding, rewardKind } from "@/lib/referral-rewards";
-import type { Payee, ReferralStanding, RewardFact, RewardKind, SettlementFact } from "@/lib/referral-rewards";
+import type { Payee, ReferralFacts, ReferralStanding, RewardFact, RewardKind, SettlementFact } from "@/lib/referral-rewards";
 import { isOneWindow } from "@/lib/membership";
 import { dueOf, hasSecondPayment, instalmentCovered, judgedMinor, scheduleOf } from "./payment-flow";
 import type { PlanRow } from "./payment-flow";
@@ -126,7 +126,7 @@ async function writeRewards(database: D1Database, accountId: string, rows: reado
  * EUR amount, an instalment accepted or moved on, Funds received, a paid upgrade. It covers the same plans as the facts (`FRIENDS_PLANS`), also those with no reward yet. So an admin's write is refused
  * when anything it was worked out from changed after it was read. `account`: a numbered bind. The plans are looked for only when somebody applied through the referrer's link.
  */
-export type StoredStanding = ReferralStanding & { version: string };
+export type StoredStanding = ReferralStanding & { version: string; /** What it was worked out from, for the server only: it names applications. */ facts: ReferralFacts };
 export const VERSION_SQL = (account: string) => `(SELECT (SELECT count(*) || ':' || count(undone_at) FROM referral_settlements WHERE referrer_account_id = ${account})
   || '/' || (SELECT count(*) || ':' || count(confirmed_at) || ':' || count(removed_at) FROM referral_rewards WHERE referrer_account_id = ${account})
   || '/' || CASE WHEN EXISTS (SELECT 1 FROM referral_applications WHERE referrer_account_id = ${account}) THEN (SELECT json_group_array(state) FROM (
@@ -157,7 +157,8 @@ export async function readReferralStanding(database: D1Database, accountId: stri
     return [{ applicationId: row.application_id, paidAt: row.paid_at, amountMinor: row.amount_minor, upgradedAt: plan?.upgradedAt ?? null, kind: row.kind, payee: row.payee, confirmed: isFirm(row),
       fullSince: plan?.paidAt && !row.removed_at ? fromApplication(plan.paidAt, row.applied_at) : null }];
   });
-  return { ...referralStanding({ applications: rows.map(row => ({ id: row.application_id, appliedAt: row.applied_at })), rewards, settlements }, now), version };
+  const known: ReferralFacts = { applications: rows.map(row => ({ id: row.application_id, appliedAt: row.applied_at })), rewards, settlements };
+  return { ...referralStanding(known, now), version, facts: known };
 }
 
 /**

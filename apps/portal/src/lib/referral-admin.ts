@@ -8,7 +8,7 @@ import type { FreeWindow, Payee, RewardKind, RewardLine } from "./referral-rewar
  * Issue #797 (epic #787): the words and shapes of the admin's Referrals page. Pure, and safe for the browser. Every amount and state comes from `readReferralStanding`; this file only names them.
  */
 
-/** The list's filters. Each one is a stored fact, so a page is one query; what is owed is worked out per referrer and shown on the row. */
+/** The list's filters. What is owed, held or lost is decided by the ledger (`readReferralStanding`), never by the filter's own query. */
 export const REFERRAL_FILTERS = [
   { value: "all", label: "All referrals" },
   { value: "unpaid", label: "Applied, not paid yet" },
@@ -58,7 +58,7 @@ export const REJECTION_TEXT: Record<ReferralRejection, string> = {
 };
 /** An application that is credited to a referrer, but the plan on its contact already gave its one reward through another application. */
 export const DUPLICATE_TEXT = "The player on this GHL contact already has a reward through another application. One friend gives one reward. A brother or sister counts when they register with their own email.";
-export const SHARED_CONTACT_TEXT = "The email of the plan is not the email of the application. They only share a GHL contact, as families do. Confirm the reward if this is the friend who applied.";
+export const SHARED_CONTACT_TEXT = "The email of the plan is not the email of the application. They only share a GHL contact, as families do. Confirm the reward if the person who paid is the friend who applied.";
 
 export const KIND_LABEL: Record<RewardKind, string> = { cash: "Cash", credit: "Credit", held: "Held" };
 
@@ -87,22 +87,25 @@ export const windowStatus = (window: Pick<FreeWindow, "state">): ReferralStatus 
 export type PersonLink = { name: string; /** Player Detail, when the portal knows the contact. */ contactId: string | null };
 export type ReferralRow = {
   applicationId: string; appliedAt: string; referrer: PersonLink & { accountId: string }; /** What is open for this referrer in all, for the list: "€350 to pay". */ open: string;
-  friend: PersonLink; window: string | null; paidAt: string | null; payee: string | null; amountMinor: number | null; kind: RewardKind | null; status: ReferralStatus; /** Why it needs a look. */ note?: string;
+  friend: PersonLink; /** Who paid, when the portal knows them only by a shared contact: maybe not the friend. */ paidBy?: PersonLink; /** Both people, to compare. */ pair?: string; window: string | null; paidAt: string | null; payee: string | null; amountMinor: number | null; kind: RewardKind | null; status: ReferralStatus; /** Why it needs a look. */ note?: string;
 };
 export type RejectedRow = { applicationId: string; appliedAt: string; friend: PersonLink; /** Whose link it was; null for an unknown code. */ referrer: (PersonLink & { accountId: string }) | null; code: string; reason: string };
-export type ReferralList = { tab: "referrals"; rows: ReferralRow[]; total: number } | { tab: "not_counted"; rows: RejectedRow[]; total: number };
+export type ReferralList = ({ tab: "referrals"; rows: ReferralRow[] } | { tab: "not_counted"; rows: RejectedRow[] }) & { total: number; /** Not every referrer that can match was read. */ limited?: { read: number; of: number } };
+
+/** What a removal does, in words the server worked out: open amounts that end, what opens in their place, and what stays. */
+export type Removal = { goes: string[]; comes: string[]; stays: string[] };
 
 /** What an admin can do with one referral now. The server checks each one again. */
 export type ReferralActions = {
-  confirm: boolean; remove: boolean; /** Already paid out or used, so removing it takes nothing back. */ settled: boolean; /** Cash owed for this friend, 0 for none. */ cashMinor: number;
+  /** The plan to confirm. */ confirm: { submissionId: string } | null; removal: Removal | null; /** Cash owed for this friend, 0 for none. */ cashMinor: number; /** The accounts that get it. */ cashTo: string[];
   /** A One Window friend whose upgrade is not recorded. `priceMinor`: what the portal knows it costs. */ upgrade: { submissionId: string; priceMinor: number | null } | null;
 };
 export type ReferrerReferral = ReferralRow & { actions: ReferralActions };
-export type ReferrerBonus = { applicationId: string; kind: RewardKind; payee: string; amountMinor: number; openMinor: number; earnedAt: string; status: ReferralStatus };
+export type ReferrerBonus = { applicationId: string; kind: RewardKind; payee: string; amountMinor: number; openMinor: number; /** The accounts that get it. */ cashTo: string[]; earnedAt: string; status: ReferralStatus };
 export type ReferrerWindow = { applicationId: string; earnedAt: string; expiresAt: string; state: FreeWindow["state"]; status: ReferralStatus; friends: number; /** What the player pays for it now. */ priceMinor: number };
 /** One change on the page. `undo`: how to undo it, only while it stands. */
 export type ReferralChange = { id: string; at: string; by: string; text: string; /** The admin's own words. */ reason?: string; undo?: ReferralUndo };
-export type ReferralUndo = { action: "undo"; useId: string; what: string } | { action: "upgrade_undone"; submissionId: string; what: string };
+export type ReferralUndo = { action: "undo"; useId: string; what: string } | { action: "upgrade_undone"; paymentId: string; what: string };
 export type ReferrerView = {
   referrer: PersonLink & { accountId: string }; parent: string | null;
   cash: { payee: Payee; name: string; openMinor: number }[]; creditMinor: number; heldMinor: number; earnedMinor: number; period: { paid: number; endsAt: string } | null;

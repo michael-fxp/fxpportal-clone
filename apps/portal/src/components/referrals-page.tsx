@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { Button, Dropdown, FormField, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
+import { Alert, Button, Dropdown, FormField, RecordDataTable, StatusBadge, Tabs } from "@fxp/design-system";
 import type { DataTableColumn } from "@fxp/design-system";
 import { playerDate } from "@/lib/dates";
 import { euroText } from "@/lib/ghl-balance";
@@ -15,7 +15,7 @@ export const PersonName = ({ person }: { person: PersonLink }) => (person.contac
 
 /** What every table of referrals shows about one friend. */
 export const friendColumns = <T extends ReferralRow>(zone: string): DataTableColumn<T>[] => [
-  { key: "friend", header: "Friend", className: "referral-wrap", render: row => <><PersonName person={row.friend} /><br /><span className="muted">Applied {playerDate(row.appliedAt, zone)}</span></> },
+  { key: "friend", header: "Friend", className: "referral-wrap", render: row => <><PersonName person={row.friend} /><br /><span className="muted">Applied {playerDate(row.appliedAt, zone)}</span>{row.paidBy && <><br /><span className="muted">Paid by <PersonName person={row.paidBy} /></span></>}</> },
   { key: "window", header: "Window", className: "referral-wrap", render: row => row.window ?? dash },
   { key: "paid", header: "Paid on", render: row => (row.paidAt ? playerDate(row.paidAt, zone) : dash) },
   { key: "payee", header: "Payee", className: "referral-wrap", render: row => row.payee ?? dash },
@@ -48,6 +48,7 @@ export function ReferralsPage({ list, query, zone }: { list: ReferralList; query
     <div className="admin-grid">
       <h1>Referrals</h1>
       <p className="muted">Who referred whom, and what the referrer earned. The portal only records: it never sends, takes or refunds money.</p>
+      {list.limited && <Alert tone="warning" title="Some referrals can be missing">This view checked the rewards of {list.limited.read} of {list.limited.of} referrers, those with the newest applications. Search for a name or email to find the others.</Alert>}
       {list.tab === "referrals" ? (
         <RecordDataTable<ReferralRow> {...table} label="Referrals" rows={list.rows} rowKey={row => row.applicationId}
           filters={<FormField label="Show"><Dropdown name="show" options={REFERRAL_FILTERS} value={query.show} onChange={value => go({ show: value as ReferralFilter })} /></FormField>} activeFilters={query.show === "all" ? 0 : 1}

@@ -62,7 +62,7 @@ export function referralPeriods(applications: readonly ApplicationFact[]): Refer
 
 /**
  * `open`: owed (cash), usable (credit) or waiting for the referrer's status (held). `replaced`: the free window took its place. `withdrawn`: the friend's plan is no longer paid in
- * full, or an admin removed it; what was already settled stays with the referrer. `to_confirm`: not earned until an admin confirms it.
+ * full, or an admin removed it; what was already settled stays with the referrer. `to_confirm`: paid in full, but not earned until an admin confirms it.
  */
 export type RewardState = "open" | "settled" | "expired" | "replaced" | "withdrawn" | "to_confirm";
 export type RewardLine = { applicationId: string; part: RewardPart; kind: RewardKind; payee: Payee; amountMinor: number; settledMinor: number; openMinor: number; earnedAt: string; expiresAt: string | null; state: RewardState };
@@ -114,7 +114,7 @@ export function referralStanding({ applications, rewards, settlements }: Referra
   }
   for (const reward of rewards) {
     const { applicationId, kind, payee } = reward;
-    const blocked = (part: RewardPart) => (!reward.confirmed ? "to_confirm" : replaced.has(partOf(applicationId, part)) ? "replaced" : !reward.fullSince ? "withdrawn" : undefined);
+    const blocked = (part: RewardPart) => (!reward.confirmed ? (reward.fullSince ? "to_confirm" : "withdrawn") : replaced.has(partOf(applicationId, part)) ? "replaced" : !reward.fullSince ? "withdrawn" : undefined);
     const upgradeSettled = settledMinor(applicationId, "upgrade");
     lines.push(line({ applicationId, part: "base", kind, payee, amountMinor: reward.amountMinor, earnedAt: reward.paidAt }, blocked("base")));
     // The upgrade is the same friend's reward, so it is cash or credit as the first part is.

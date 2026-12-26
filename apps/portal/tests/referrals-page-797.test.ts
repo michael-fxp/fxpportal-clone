@@ -8,6 +8,7 @@ import { ReferralsPage } from "../src/components/referrals-page";
 import { ReferredByCard } from "../src/components/referred-by-card";
 import { REFERRAL_ACTIONS, REJECTION_TEXT, readReferralQuery, referralStatus, referralsHref, referrerHref } from "../src/lib/referral-admin";
 import type { ReferralQuery, ReferralRow, RejectedRow } from "../src/lib/referral-admin";
+import { SEARCH_CAP } from "../src/lib/search-term";
 import { adminReferral } from "../src/server/referrals";
 import { referralActionRoute } from "../src/server/referral-actions";
 import { listReferrals, readReferrer } from "../src/server/referral-list";
@@ -47,8 +48,8 @@ async function world() {
   const list = (query: Partial<ReferralQuery> = {}) => listReferrals(database, { ...ALL, ...query }, NOW);
   const rows = async (query: Partial<ReferralQuery> = {}) => (await list(query)).rows as ReferralRow[];
   const view = async (id = "rita") => (await readReferrer(database, id, NOW, ZONE))!;
-  const act = async (body: unknown, who: Parameters<typeof referralActionRoute>[2] = ADMIN, origin = ORIGIN) => {
-    const response = await referralActionRoute(new Request(`${ORIGIN}/api/referrals`, { method: "POST", headers: { origin, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) }), { database, now: () => NOW }, who);
+  const act = async (body: unknown, who: Parameters<typeof referralActionRoute>[2] = ADMIN, origin = ORIGIN, db = database) => {
+    const response = await referralActionRoute(new Request(`${ORIGIN}/api/referrals`, { method: "POST", headers: { origin, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) }), { database: db, now: () => NOW }, who);
     return { status: response.status, ...await response.json() as { changed?: boolean; error?: string } };
   };
   const html = async (id = "rita") => renderToStaticMarkup(createElement(ReferrerPageView, { view: await view(id), zone: ZONE, today: "2026-11-19", onChanged: () => undefined }));
@@ -149,7 +150,7 @@ withWorld("AC6, AC7 and AC8 for cash: a removal needs a reason, leaves the total
   await w.act({ action: "cash_paid", applicationId: "a", amountMinor: 10_000 });
   assert.equal((await w.act({ action: "remove", applicationId: "a", reason: "Refunded in full" })).changed, true);
   const after = await w.view(), a = after.referrals.find(row => row.applicationId === "a")!;
-  assert.deepEqual([after.period?.paid, after.cash[0].openMinor, after.earnedMinor, after.bonuses.length, a.status.label, a.actions.remove, a.actions.cashMinor], [4, 40_000, 50_000, 0, "Removed after payment", false, 0], "the paid €100 stays, nothing is taken off the others, the bonus is gone");
+  assert.deepEqual([after.period?.paid, after.cash[0].openMinor, after.earnedMinor, after.bonuses.length, a.status.label, a.actions.removal, a.actions.cashMinor], [4, 40_000, 50_000, 0, "Removed after payment", null, 0], "the paid €100 stays, nothing is taken off the others, the bonus is gone");
   const removal = after.changes.find(change => change.text.startsWith("Reward removed"))!; assert.deepEqual([removal.by, removal.reason, removal.undo], ["Jaden Admin", "Refunded in full", undefined]);
   await w.act({ action: "remove", applicationId: "b", reason: "Refunded" }); const two = await w.view();
   assert.deepEqual([two.period?.paid, two.cash[0].openMinor, two.referrals.find(row => row.applicationId === "b")!.status.label], [3, 30_000, "Removed"]);
@@ -178,11 +179,11 @@ withWorld("AC10: a paid upgrade is recorded once with its price, adds €50, and
   await w.database.prepare("INSERT INTO membership_upgrade_requests(submission_id, requested_at, requested_by, price_minor, currency) VALUES ('s-a', ?, 'x', 90000, 'EUR')").bind(ago(2)).run();
   const upgradeOf = async (id: string) => (await w.view()).referrals.find(row => row.applicationId === id)!.actions.upgrade;
   assert.deepEqual([await upgradeOf("a"), await upgradeOf("b"), await upgradeOf("two")], [{ submissionId: "s-a", priceMinor: 90_000 }, { submissionId: "s-b", priceMinor: null }, null]);
-  const record = { action: "upgrade_paid", submissionId: "s-a", amountMinor: 90_000, paidOn: "2026-11-18" };
-  assert.deepEqual([(await w.act({ ...record, amountMinor: 100 })).status, (await w.act({ ...record, submissionId: "s-b" })).status, (await w.act(record)).changed, (await w.act(record)).changed], [400, 400, true, false]);
+  const record = { action: "upgrade_paid", applicationId: "a", submissionId: "s-a", amountMinor: 90_000, paidOn: "2026-11-18" };
+  assert.deepEqual([(await w.act({ ...record, amountMinor: 100 })).status, (await w.act({ ...record, applicationId: "b", submissionId: "s-b" })).status, (await w.act(record)).changed, (await w.act(record)).changed], [400, 400, true, false]);
   const view = await w.view(), a = view.referrals.find(row => row.applicationId === "a")!;
   assert.deepEqual([a.amountMinor, a.window, a.actions.cashMinor, a.actions.upgrade, view.changes[0].text], [15_000, "One Window, upgraded", 15_000, null, "Paid upgrade: Friend A paid €900 on 18/11/2026."]);
-  assert.equal((await w.act({ action: "upgrade_undone", submissionId: "s-a" })).changed, true); assert.equal((await w.view()).referrals.find(row => row.applicationId === "a")!.amountMinor, 10_000);
+  assert.equal((await w.act({ action: "upgrade_undone", paymentId: (view.changes[0].undo as { paymentId: string }).paymentId })).changed, true); assert.equal((await w.view()).referrals.find(row => row.applicationId === "a")!.amountMinor, 10_000);
 });
 
 withWorld("to confirm: a reward found by a shared family contact says why, and counts once an admin confirms it", async w => {
@@ -190,13 +191,13 @@ withWorld("to confirm: a reward found by a shared family contact says why, and c
   const [row] = await w.rows({ show: "all" }); assert.deepEqual([row.status.label, (await w.rows({ show: "to_confirm" })).length], ["To confirm", 1]); assert.match(row.note!, /only share a GHL contact/);
   assert.equal((await w.view()).cash.length, 0); assert.ok((await w.html()).includes(">Confirm<"));
   assert.equal((await w.act({ action: "confirm", applicationId: "own" })).changed, true);
-  const view = await w.view(); assert.deepEqual([view.cash[0].openMinor, view.changes[0].by, view.changes[0].text, view.referrals[0].actions.confirm], [10_000, "Jaden Admin", "Reward confirmed: Friend BROTHER.", false]);
+  const view = await w.view(); assert.deepEqual([view.cash[0].openMinor, view.changes[0].by, view.changes[0].text, view.referrals[0].actions.confirm], [10_000, "Jaden Admin", "Reward confirmed. Applied: own@example.test, Paid: Friend BROTHER (brother@example.test).", null]);
 });
 
 withWorld("AC11: no action writes a payment, an invoice, a task or a message", async w => {
   await w.referrer("rita", "Rita Referrer"); await w.friend("a"); await w.view();
   const tables = ["plan_payments", "payment_tasks", "messages", "notifications"], count = () => Promise.all(tables.map(table => w.database.prepare(`SELECT count(*) AS n FROM ${table}`).first<number>("n"))), before = await count();
-  await w.act({ action: "upgrade_paid", submissionId: "s-a", amountMinor: 90_000, paidOn: "2026-11-18", isFullAmount: true }); await w.act({ action: "cash_paid", applicationId: "a", amountMinor: 15_000 }); await w.act({ action: "remove", applicationId: "a", reason: "Refunded" });
+  await w.act({ action: "upgrade_paid", applicationId: "a", submissionId: "s-a", amountMinor: 90_000, paidOn: "2026-11-18", isFullAmount: true }); await w.act({ action: "cash_paid", applicationId: "a", amountMinor: 15_000 }); await w.act({ action: "remove", applicationId: "a", reason: "Refunded" });
   assert.equal((await w.view()).changes.length, 3); assert.deepEqual(await count(), before);
 });
 
@@ -216,9 +217,143 @@ withWorld("Referred by: on a shared contact the player's own email decides, so a
   assert.ok(html.includes(`href="${referrerHref("rita")}"`) && html.includes("shared GHL contact only"));
 });
 
+/* ---------- The risk review of #809 ---------- */
+
+const voided = (w: World, id: string) => w.database.prepare("UPDATE plan_payments SET rejected_at = ?, voided_at = ? WHERE submission_id = ?").bind(ago(0), ago(0), `s-${id}`).run();
+const ids = async (w: World, query: Partial<ReferralQuery>) => { const list = await w.list(query); assert.equal(list.total, list.rows.length, "the count and the rows agree"); return list.rows.map(row => row.applicationId); };
+const rowOf = async (w: World, id: string) => (await w.view()).referrals.find(row => row.applicationId === id)!;
+
+withWorld("review 1: on a shared contact the page names who applied and who paid, in the row, the note, the actions and the history", async w => {
+  await w.referrer("rita", "Rita Referrer"); await w.apply("own", { contactId: "c-family" }); await w.register("brother", { contactId: "c-family" });
+  const both = "Applied: own@example.test, Paid: Friend BROTHER (brother@example.test)", [listed] = await w.rows(), row = await rowOf(w, "own");
+  for (const shown of [listed, row]) { assert.deepEqual([shown.friend.name, shown.paidBy?.name, shown.pair], ["own@example.test", "Friend BROTHER", both]); assert.ok(shown.note!.startsWith(`${both}. `)); }
+  const html = await w.html(); assert.ok(html.includes("Paid by Friend BROTHER") && html.includes(both));
+  assert.deepEqual([(await ids(w, { q: "own@" })), await ids(w, { q: "brother" })], [["own"], ["own"]], "found by either person");
+  await w.act({ action: "confirm", applicationId: "own", submissionId: "s-brother" }); await w.act({ action: "upgrade_paid", applicationId: "own", submissionId: "s-brother", amountMinor: 90_000, paidOn: "2026-11-18", isFullAmount: true });
+  await w.act({ action: "cash_paid", applicationId: "own", amountMinor: 15_000 }); await w.act({ action: "remove", applicationId: "own", reason: "Refunded" });
+  assert.deepEqual((await w.view()).changes.map(change => change.text).sort(), [`Cash paid: €150 to Rita Referrer. ${both}.`, "Paid upgrade: Friend BROTHER paid €900 on 18/11/2026.", `Reward confirmed. ${both}.`, `Reward removed. ${both}.`]);
+  await w.friend("same"); assert.equal((await rowOf(w, "same")).pair, undefined, "one person: one name");
+});
+withWorld("review 1: once the applicant registers too, they are named by their own registration, and the window shown is the payer's", async w => {
+  await w.referrer("rita", "Rita Referrer"); await w.apply("own", { contactId: "c-family" }); await w.register("brother", { contactId: "c-family", two: true }); await w.register("own", { contactId: "c-family", pay: null, name: "Ann Own" });
+  const row = await rowOf(w, "own"); assert.deepEqual([row.pair, row.window], ["Applied: Ann Own (own@example.test), Paid: Friend BROTHER (brother@example.test)", "Two Window"]);
+});
+withWorld("review 1: a confirmation is for the payer that was shown, and is refused when the reward was removed or moved to another plan meanwhile", async w => {
+  await w.referrer("rita", "Rita Referrer"); await w.apply("own", { contactId: "c-family" }); await w.register("brother", { contactId: "c-family" }); await w.view();
+  assert.equal((await w.act({ action: "confirm", applicationId: "own", submissionId: "s-other" })).status, 409);
+  await w.act({ action: "confirm", applicationId: "own", submissionId: "s-brother" });
+  await voided(w, "brother"); await w.register("own", { contactId: "c-family", name: "Ann Own" }); const view = await w.view();
+  assert.deepEqual([view.referrals[0].friend.name, view.referrals[0].pair], ["Ann Own", undefined]);
+  assert.equal(view.changes[0].text, "Reward confirmed. Applied: Ann Own (own@example.test), Paid: Friend BROTHER (brother@example.test).", "the history keeps who was confirmed then");
+});
+
+withWorld("review 2: undo of an upgrade names its record: an older one is refused and the corrected one stays", async w => {
+  await w.referrer("rita", "Rita Referrer"); await w.friend("a"); await w.view();
+  const record = (amountMinor: number) => w.act({ action: "upgrade_paid", applicationId: "a", submissionId: "s-a", amountMinor, paidOn: "2026-11-18", isFullAmount: true }), undoOf = async () => (await w.view()).changes.find(change => change.undo)!.undo as { action: string; paymentId: string };
+  await record(90_000); const old = await undoOf(); assert.deepEqual(Object.keys(old).sort(), ["action", "paymentId", "what"]);
+  const undo = (paymentId: string) => w.act({ action: "upgrade_undone", paymentId }, LORE);
+  assert.equal((await undo(old.paymentId)).changed, true); await record(95_000);
+  const late = await undo(old.paymentId); assert.equal(late.status, 409); assert.match(late.error!, /changed since you opened/);
+  assert.deepEqual([(await rowOf(w, "a")).amountMinor, await w.database.prepare("SELECT amount_minor FROM membership_upgrade_payments WHERE undone_at IS NULL").first("amount_minor")], [15_000, 95_000]);
+  assert.equal((await undo((await undoOf()).paymentId)).changed, true); assert.equal((await undo("nobody")).status, 404);
+});
+
+withWorld("review 3: a paid upgrade is recorded only while the application has its reward on that plan, checked in the write itself", async w => {
+  await w.referrer("rita", "Rita Referrer"); await w.friend("a"); await w.friend("b"); await w.register("stranger"); await w.view();
+  const body = (id: string, submissionId = `s-${id}`) => ({ action: "upgrade_paid", applicationId: id, submissionId, amountMinor: 90_000, paidOn: "2026-11-18", isFullAmount: true });
+  assert.equal((await w.act({ ...body("a"), applicationId: undefined })).status, 400);
+  assert.deepEqual([(await w.act(body("a", "s-stranger"))).status, (await w.act(body("a", "s-b"))).status, (await w.act(body("stranger"))).status], [409, 409, 409], "no referral, or another friend's plan");
+  await w.database.prepare("INSERT INTO membership_upgrade_requests(submission_id, requested_at, requested_by, price_minor, currency) VALUES ('s-a', ?, 'x', 90000, 'EUR')").bind(ago(2)).run();
+  // Another admin removes the reward after every check has passed, just before the write.
+  let writing = false, raced = false;
+  const racing = { prepare: (sql: string) => { writing ||= sql.startsWith("INSERT INTO plan_events"); return w.database.prepare(sql); }, batch: async (statements: D1PreparedStatement[]) => {
+    if (writing && !raced) { raced = true; await w.database.prepare("UPDATE referral_rewards SET removed_at = 't', removed_by = 'lore', removed_reason = 'x' WHERE application_id = 'a'").run(); }
+    return w.database.batch(statements);
+  } } as unknown as D1Database;
+  const answer = await w.act(body("a"), ADMIN, ORIGIN, racing);
+  assert.equal(raced, true); assert.equal(answer.status, 409); assert.equal(await w.database.prepare("SELECT count(*) AS n FROM membership_upgrade_payments").first("n"), 0);
+  assert.equal(await w.database.prepare("SELECT handled_at FROM membership_upgrade_requests").first("handled_at"), null, "the player's request stays open");
+});
+
+withWorld("review 4: the filters agree with the ledger: a voided payment leaves, a payment whose reward was not written comes in", async w => {
+  await w.referrer("rita", "Rita Referrer"); await w.referrer("cody", "Cody Completed", "completed"); await w.referrer("paul", "Paul Paused", "paused");
+  await w.friend("cash"); await w.friend("credit", { by: "cody" }); await w.friend("held", { by: "paul" }); await w.apply("own", { contactId: "c-family" }); await w.register("brother", { contactId: "c-family" });
+  const shows = async () => Object.fromEntries(await Promise.all((["unpaid", "cash_open", "credit", "held", "to_confirm"] as const).map(async show => [show, await ids(w, { show })])));
+  const paid = { unpaid: [], cash_open: ["cash"], credit: ["credit"], held: ["held"], to_confirm: ["own"] };
+  assert.equal(await w.database.prepare("SELECT count(*) AS n FROM referral_rewards").first("n"), 0, "no reward is written yet"); assert.deepEqual(await shows(), paid);
+  for (const id of ["cash", "credit", "held", "brother"]) await voided(w, id);
+  assert.deepEqual(await shows(), { unpaid: [], cash_open: [], credit: [], held: [], to_confirm: [] });
+  assert.deepEqual([(await rowOf(w, "own")).status.label, (await rowOf(w, "own")).actions.confirm], ["No longer paid in full", null]);
+  await w.database.prepare("UPDATE plan_payments SET rejected_at = NULL, voided_at = NULL").run(); assert.deepEqual(await shows(), paid);
+  await w.database.prepare("UPDATE player_contacts SET status = 'active' WHERE contact_id = 'c-paul'").run(); assert.deepEqual([await ids(w, { show: "held" }), (await ids(w, { show: "cash_open" })).sort()], [[], ["cash", "held"]], "a held reward that became cash");
+});
+withWorld("review 4: a referrer whose only open cash is the €200 bonus is in the cash filter, and the row says so", async w => {
+  await w.referrer("rita", "Rita Referrer"); await five(w, "rita"); await w.view();
+  for (const id of ["a", "b", "c", "d", "e"]) await w.act({ action: "cash_paid", applicationId: id, amountMinor: 10_000 });
+  const [row, ...others] = await w.rows({ show: "cash_open" }); assert.equal(others.length, 0);
+  assert.deepEqual([row.applicationId, row.open], ["a", "€200 cash to pay"]); assert.match(row.note!, /€200 bonus for 5 friends is not paid yet/);
+  await w.act({ action: "cash_paid", applicationId: "a", bonus: true, amountMinor: 20_000 }); assert.deepEqual(await ids(w, { show: "cash_open" }), []);
+  assert.equal((await ids(w, { show: "five" })).length, 5); await voided(w, "c"); assert.deepEqual(await ids(w, { show: "five" }), [], "4 are left");
+});
+withWorld("review 4: a filter reads a fixed number of referrers, pages through what it found and says when there are more; a search narrows it", async w => {
+  for (let index = 0; index < 4; index++) { await w.referrer(`r${index}`, `Ref ${index}`); await w.friend(`x${index}`, { by: `r${index}`, applied: ago(20 - index) }); await w.friend(`y${index}`, { by: `r${index}`, applied: ago(30 - index) }); }
+  const read = (query: Partial<ReferralQuery>, limit: number) => listReferrals(w.database, { ...ALL, show: "cash_open", ...query }, NOW, limit);
+  const cut = await read({}, 3); assert.deepEqual([cut.total, cut.rows.map(row => row.applicationId), cut.limited], [6, ["x3", "x2", "x1", "y3", "y2", "y1"], { read: 3, of: 4 }]);
+  const paged = await read({ size: 10, page: 7 }, 9); assert.deepEqual([paged.total, paged.page, paged.limited], [8, 1, undefined]);
+  assert.deepEqual([(await read({ q: "ref 0" }, 3)).total, (await read({ q: "ref 0" }, 3)).limited], [2, undefined]);
+  const html = renderToStaticMarkup(createElement(ReferralsPageAlone, { list: cut, query: ALL })); assert.ok(html.includes("3 of 4 referrers"));
+});
+
+withWorld("review 5: the history names the parent who was paid then, also after another guardian is linked; without an account it says parent or guardian", async w => {
+  await w.referrer("rita", "Kim Kid", "active", "2010-05-05"); await w.friend("a"); await w.friend("b"); await w.view();
+  const parent = (id: string, name: string) => w.database.prepare("INSERT INTO account(id, name, email, role, status, emailVerified) VALUES (?, ?, ?, 'parent', 'active', 1)").bind(id, name, `${id}@example.test`).run(), link = (id: string) => w.database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES (?, 'rita')").bind(id).run();
+  const pay = async (id: string) => { const { cashTo, cashMinor } = (await rowOf(w, id)).actions; return { action: "cash_paid", applicationId: id, amountMinor: cashMinor, paidTo: cashTo }; };
+  assert.equal((await w.act(await pay("b"))).changed, true);
+  await parent("mum", "Mia Mum"); await parent("dad", "Dan Dad"); await link("mum"); const seen = await pay("a"); assert.deepEqual(seen.paidTo, ["mum"]);
+  assert.equal((await w.act(seen)).changed, true);
+  await w.database.prepare("DELETE FROM parent_links").run(); await link("dad");
+  assert.deepEqual((await w.view()).changes.map(change => change.text).sort(), ["Cash paid: €100 to Mia Mum (parent) for Friend A.", "Cash paid: €100 to the parent or guardian of Kim Kid for Friend B."]);
+  assert.deepEqual(JSON.parse((await w.database.prepare("SELECT metadata_json FROM audit_events WHERE metadata_json LIKE '%\"a\"%'").first<string>("metadata_json"))!).parents, ["mum"], "ids only");
+  await w.friend("c"); await w.view(); assert.equal((await w.act({ action: "cash_paid", applicationId: "c", amountMinor: 10_000, paidTo: ["mum"] })).status, 409, "the dialog named another parent");
+});
+
+withWorld("review 6: the removal says what goes and what stays, and is refused when that changed", async w => {
+  await w.referrer("rita", "Rita Referrer", "completed"); await w.friend("a", { two: true }); await w.view();
+  await w.act({ action: "credit_used", accountId: "rita", amountMinor: 2_000, creditMinor: 15_000 });
+  const { removal } = (await rowOf(w, "a")).actions; assert.deepEqual(removal, { goes: ["€130 of open credit for this friend"], comes: [], stays: ["€20 of credit that was already used"] });
+  await w.act({ action: "credit_used", accountId: "rita", amountMinor: 1_000, creditMinor: 13_000 });
+  const late = await w.act({ action: "remove", applicationId: "a", reason: "Refunded", removal }); assert.equal(late.status, 409); assert.equal((await rowOf(w, "a")).status.label, "€120 still to use");
+  assert.equal((await w.act({ action: "remove", applicationId: "a", reason: "Refunded", removal: (await rowOf(w, "a")).actions.removal })).changed, true);
+  assert.equal((await rowOf(w, "a")).actions.removal, null);
+});
+withWorld("review 6: with exactly 5 cash friends the unpaid bonus goes too; a paid bonus stays; with 6 friends the bonus stays open", async w => {
+  await w.referrer("rita", "Rita Referrer"); await five(w, "rita"); const removal = async () => (await rowOf(w, "b")).actions.removal;
+  const own = "€100 of cash to pay for this friend", bonus = "bonus of €200 for 5 friends (cash for the player)";
+  assert.deepEqual(await removal(), { goes: [own, `The open ${bonus}`], comes: [], stays: [] });
+  await w.friend("f", { applied: ago(3), pay: ago(1) }); assert.deepEqual(await removal(), { goes: [own], comes: [], stays: [`The open ${bonus}: 5 other friends count`] });
+  await w.act({ action: "cash_paid", applicationId: "b", amountMinor: 10_000 }); await w.act({ action: "cash_paid", applicationId: "a", bonus: true, amountMinor: 20_000 });
+  assert.deepEqual(await removal(), { goes: [], comes: [], stays: ["€100 of cash that was already paid", "The bonus of €200 that was already paid"] });
+});
+withWorld("review 6: for a completed player the open free window goes and the other friends' credit comes back; a used window stays", async w => {
+  await w.referrer("rita", "Rita Referrer", "completed"); await five(w, "rita"); const removal = async () => (await rowOf(w, "b")).actions.removal;
+  assert.deepEqual(await removal(), { goes: ["The open free window for 5 friends"], comes: ["€400 of credit for the other friends"], stays: [] });
+  await w.act({ action: "window_used", applicationId: "a", priceMinor: 0 }); assert.deepEqual(await removal(), { goes: [], comes: [], stays: ["The free window that was already used"] });
+});
+
+withWorld("review 7: a player whose contact has an old email keeps the card through the linked account; a sibling on a shared contact still never shows the other's referrer", async w => {
+  await w.referrer("rita", "Rita Referrer"); await w.referrer("otto", "Otto Other"); await w.referrer("pia", "Pia Player");
+  await w.database.prepare("UPDATE player_contacts SET email = 'old@example.test' WHERE contact_id = 'c-pia'").run();
+  await w.friend("pia", { by: "rita" }); await w.database.prepare("UPDATE onboarding_submissions SET player_account_id = 'pia' WHERE id = 's-pia'").run();
+  const who = async () => { const found = await adminReferral(w.database, "c-pia"); return found && [found.referrerAccountId, found.emailMatches]; };
+  assert.deepEqual(await who(), ["rita", true]);
+  await w.register("old", { email: "old@example.test", contactId: "c-pia" }); assert.equal(await who(), null, "the contact's email is a sibling's: the linked account is not this player");
+  await w.apply("old", { by: "otto", email: "old@example.test", contactId: "c-elsewhere" }); assert.deepEqual(await who(), ["otto", true]);
+});
+
 test("the address holds the list's state; anything unknown is the default", () => {
   const read = (text: string) => readReferralQuery(new URLSearchParams(text));
   assert.deepEqual(read("show=x&tab=y&page=-1&size=9999"), ALL);
   for (const query of [ALL, { ...ALL, show: "held", q: "ann b", page: 3, size: 10 }, { ...ALL, tab: "not_counted", page: 2 }] as ReferralQuery[]) assert.deepEqual(read(referralsHref(query).split("?")[1] ?? ""), query);
+  assert.equal(read(`q=${"x".repeat(500)}`).q.length, SEARCH_CAP, "the shared cap of the staff lists");
   assert.equal(referralStatus({ lines: [], removed: false, duplicate: false }).label, "Applied, not paid yet");
 });
