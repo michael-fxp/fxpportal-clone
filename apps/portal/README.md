@@ -68,7 +68,7 @@ pnpm secrets:upload --env staging   # or production; uploads only DOTENV_PRIVATE
 
 APIs enforce role, status and ownership on every request. Writes require the same origin unless explicitly machine-authenticated. Player Approver is a separate flag assigned to active admins in User Details. The last active admin and last active approver are protected.
 
-Admins have a User Manual at `/manual` (plans 0099, 0101, 0102): a table of manuals (User management, Onboarding, CV Review); a click on a row or on Open shows the manual in a modal, and `/manual?open=<id>` links to it. Text is ASD-STE100 Simplified Technical English. Content: [`src/data/manual/`](src/data/manual/) (`index.ts` is the registry). Update it when account rules or the onboarding flow change.
+Admins have a User Manual at `/manual` (plans 0099, 0101, 0102): a table of manuals (User management, Onboarding, CV Review, Line library, Shortlist form, Referrals); a click on a row or on Open shows the manual in a modal, and `/manual?open=<id>` links to it. Text is ASD-STE100 Simplified Technical English. Content: [`src/data/manual/`](src/data/manual/) (`index.ts` is the registry). Update it when account rules or the onboarding flow change.
 
 ### Manual screenshots
 
@@ -140,7 +140,22 @@ A reward starts when the friend's plan is paid in full. The rules are in [`lib/r
 | `referral_settlements` | Cash paid out, or credit or a window used | An admin |
 | `membership_upgrade_payments` | A paid upgrade of a One Window plan (an undone one stays as history) | An admin |
 
-The totals, the periods and the bonus are not stored. `readReferralStanding` works them out at each read. The admin functions are in [`server/referral-admin.ts`](src/server/referral-admin.ts); their page is #797.
+The totals, the periods and the bonus are not stored. `readReferralStanding` works them out at each read. The admin functions are in [`server/referral-admin.ts`](src/server/referral-admin.ts). Their page is Referrals.
+
+#### Referrals page (issue #797)
+
+Admins open it at `/referrals` (permission `referrals.manage`). It shows what `readReferralStanding` says and works out no amount itself. An action only records. It never sends, takes or refunds money.
+
+- **The list**: every application that has a referrer, the newest first, also one that is not paid yet. Without a filter, a page reads the standing of the referrers on that page only, 10 or 25 rows at a time.
+- **Not counted**: each application that was not attributed, with its reason. It also lists the second application of a friend who applied twice with two emails.
+- **One referrer**: `/referrals?referrer=<accountId>` has the totals, the friends, the bonus, the free windows, the actions and the history. The history shows who made each change, when, and the reason.
+- **Actions**: `POST /api/referrals` takes `{ "action": "...", ... }` and calls the function behind it in `server/referral-admin.ts`. When something changed meanwhile, it answers 409. The page then says so and shows the new state. Each request must name what the admin saw: the plan (`submissionId`), the upgrade record (`paymentId`), the parents (`paidTo`) or the effect of a removal (`removal`).
+- **Filters on the rewards**: SQL finds the referrers that can match, and the ledger decides. One request reads at most 50 referrers. When there are more, the page says so. A search also reads the referrers with a payment that has no reward yet.
+- **Shared contact**: a reward found only by a shared contact names two people, who applied and who paid. A confirmation is for the payer that was shown.
+- **Removal**: `removalOf` compares the ledger with and without the reward. The dialog shows what goes, what comes in its place, what changes on an open free window and what stays.
+- **Who was paid**: the audit row of a cash payment keeps the account ids of the linked parents at that time. The history reads the names from these ids. With two linked parents, it says that one of them got the cash.
+- **Without the referral settings**: the page still opens and shows what is stored.
+- **Referred by, on Player Detail**: the player's own email comes before the contact, so a brother or sister on a shared contact never shows the other's referrer.
 
 See [import/sync design](../../docs/prd/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).
 

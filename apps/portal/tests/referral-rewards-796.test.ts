@@ -14,11 +14,11 @@ import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { runPlayerWorkflow } from "../src/server/player-workflow";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
-import { confirmReferralReward, markCashPaid, markCreditUsed, markFreeWindowUsed, recordUpgradePayment, removeReferralReward, undoSettlement, undoUpgradePayment } from "../src/server/referral-admin";
+import { confirmReferralReward, markCashPaid, markCreditUsed, markFreeWindowUsed, recordUpgradePayment, removalOf, removeReferralReward, undoSettlement, undoUpgradePayment } from "../src/server/referral-admin";
 import { PaidHomeView } from "../src/components/paid-home";
 import { cardWithCredit, nextWindowCard } from "../src/lib/next-window";
 import { openWindow } from "../src/lib/referral-rewards";
-import { nextWindowStart, ownNextWindow } from "../src/server/next-window";
+import { nextWindowStart, ownNextWindow, playerNextWindow } from "../src/server/next-window";
 import { ownReferralProgress } from "../src/server/referral-progress";
 import { readReferralStanding, recordReferralReward } from "../src/server/referral-rewards";
 import { referralLink } from "../src/server/referrals";
@@ -84,6 +84,9 @@ async function world(status = "active", { born = "2000-01-01" as string | null }
 }
 type World = Awaited<ReturnType<typeof world>>;
 const withWorld = (name: string, body: (w: World) => Promise<void>, status?: string, options?: { born?: string | null }) => test(name, async () => { const w = await world(status, options); try { await body(w); } finally { await w.proxy.dispose(); } });
+
+/** What the page sends to remove a reward now: its plan, and what the admin was told that it does. */
+const removalFor = async (w: World, applicationId: string, reason: string) => ({ applicationId, submissionId: `s-${applicationId}`, reason, removal: removalOf((await w.standing()).facts, applicationId, w.now(), (await playerNextWindow(w.database, REF)).priceMinor) });
 
 /* ---------- The payments ---------- */
 
@@ -164,7 +167,7 @@ for (const [first, kind] of [["unpause", "cash"], ["complete", "credit"]] as con
     await w.friend("a", { pay: ago(5) });
     const held = await w.standing();
     assert.deepEqual([held.heldMinor, held.cashOwedMinor, held.creditMinor], [10_000, 0, 0]);
-    assert.equal((await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 10_000 }))).error, "ConflictError", "held cannot be paid");
+    assert.equal((await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 10_000, paidTo: [REF] }))).error, "ConflictError", "held cannot be paid");
     await w.become(first); if (first === "unpause") await w.become("complete");
     const standing = await w.standing();
     assert.deepEqual([standing.heldMinor, kind === "cash" ? standing.cashOwedMinor : standing.creditMinor], [0, 10_000]);
@@ -187,7 +190,7 @@ withWorld("a friend found by a shared contact alone is to be confirmed: not earn
   const unsure = await w.standing();
   assert.deepEqual([unsure.earnedMinor, unsure.period!.paid, unsure.lines.map(line => line.state)], [0, 0, ["to_confirm"]]);
   assert.equal((await ownReferralProgress(w.database, REF, NOW)).earned, "€0");
-  assert.equal((await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "own", amountMinor: 10_000 }))).error, "ConflictError");
+  assert.equal((await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "own", amountMinor: 10_000, paidTo: [REF] }))).error, "ConflictError");
   await w.database.batch([
     w.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = 's-own'"), w.database.prepare("UPDATE payment_plans SET funds_received_at = ? WHERE submission_id = 's-own'").bind(ago(1)),
     w.database.prepare("INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, received_on, recorded_at, created_at) VALUES ('own-p1', 's-own', 1, 'bank_transfer', 160000, ?1, ?2, ?2)").bind(ago(1).slice(0, 10), ago(1)),
@@ -199,13 +202,13 @@ withWorld("a friend found by a shared contact alone is to be confirmed: not earn
 withWorld("an admin confirms it: earned from the day it was paid; a second click changes nothing; a friend anonymised after paying needs no confirmation", async w => {
   await w.friend("own", { email: "friend@example.test", contactId: "c-family", pay: null }); await w.friend("brother", { email: "brother@example.test", contactId: "c-family", submission: false });
   await w.friend("gone"); await w.standing();
-  assert.deepEqual(await w.admin(confirmReferralReward(w.deps, ADMIN, { applicationId: "own" })), { changed: true });
-  assert.deepEqual(await w.admin(confirmReferralReward(w.deps, LORE, { applicationId: "own" })), { changed: false });
+  assert.deepEqual(await w.admin(confirmReferralReward(w.deps, ADMIN, { applicationId: "own", submissionId: "s-brother" })), { changed: true });
+  assert.deepEqual(await w.admin(confirmReferralReward(w.deps, LORE, { applicationId: "own", submissionId: "s-brother" })), { changed: false });
   assert.equal((await w.standing()).earnedMinor, 20_000);
   await w.database.batch([w.database.prepare("UPDATE referral_applications SET email = NULL WHERE id = 'gone'"), w.database.prepare("UPDATE onboarding_submissions SET player_email = '', ghl_contact_id = NULL WHERE id = 's-gone'")]);
   assert.equal((await w.standing()).earnedMinor, 20_000);
   const audit = await w.database.prepare("SELECT actor_user_id, affected_user_id, metadata_json FROM audit_events WHERE action = 'referral.confirmed'").all();
-  assert.deepEqual(audit.results, [{ actor_user_id: "jaden", affected_user_id: REF, metadata_json: '{"applicationId":"own"}' }]);
+  assert.deepEqual(audit.results, [{ actor_user_id: "jaden", affected_user_id: REF, metadata_json: '{"applicationId":"own","submissionId":"s-brother"}' }]);
 });
 
 /* ---------- What the admin records ---------- */
@@ -214,7 +217,7 @@ withWorld("AC3: a paid upgrade is recorded once per One Window plan and adds €
   await w.friend("one"); await w.friend("two", { two: true }); await w.friend("unpaid", { pay: null });
   await w.database.prepare("INSERT INTO membership_upgrade_requests(submission_id, requested_at, requested_by, price_minor, currency) VALUES ('s-one', ?, 'x', 90000, 'EUR')").bind(ago(2)).run();
   assert.equal((await w.standing()).earnedMinor, 25_000, "asking for the upgrade earns nothing");
-  const record = (submissionId: string, more: object = {}, who = ADMIN) => w.admin(recordUpgradePayment(w.deps, who, { submissionId, amountMinor: 90_000, paidOn: TODAY, ...more }));
+  const record = (submissionId: string, more: object = {}, who = ADMIN) => w.admin(recordUpgradePayment(w.deps, who, { applicationId: submissionId.slice(2), submissionId, amountMinor: 90_000, paidOn: TODAY, ...more }));
   const both = await Promise.all([record("s-one"), record("s-one", { amountMinor: 95_000 }, LORE)]);
   assert.deepEqual(both.map(answer => answer.changed).sort(), [false, true]); assert.equal(both[0].amountMinor, both[1].amountMinor, "the first record stands");
   assert.deepEqual([(await w.standing()).earnedMinor, (await w.standing()).cashOwedMinor], [30_000, 30_000]);
@@ -227,13 +230,13 @@ withWorld("AC3: a paid upgrade is recorded once per One Window plan and adds €
 
 withWorld("cash: paid once for what is owed; an upgrade after it is owed on its own; undone and paid again; the bonus apart", async w => {
   for (const [index, id] of ["a", "b", "c", "d", "e"].entries()) await w.friend(id, { applied: ago(20 - index), pay: ago(9 - index) });
-  const pay = (body: object, who = ADMIN) => w.admin(markCashPaid(w.deps, who, body));
+  const pay = (body: object, who = ADMIN) => w.admin(markCashPaid(w.deps, who, { paidTo: [REF], ...body }));
   assert.equal((await w.standing()).cashOwedMinor, 70_000);
   const both = await Promise.all([pay({ applicationId: "a", amountMinor: 10_000 }), pay({ applicationId: "a", amountMinor: 10_000 }, LORE)]);
   assert.equal(both.filter(answer => answer.changed === true).length, 1); assert.equal(await w.total("referral_settlements"), 1);
   assert.equal((await pay({ applicationId: "a", amountMinor: 10_000 })).changed, false, "a repeat");
   assert.equal((await w.standing()).cashOwedMinor, 60_000);
-  await w.admin(recordUpgradePayment(w.deps, ADMIN, { submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
+  await w.admin(recordUpgradePayment(w.deps, ADMIN, { applicationId: "a", submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
   assert.equal((await pay({ applicationId: "a", amountMinor: 10_000 })).error, "ConflictError", "not the amount that is owed");
   const upgrade = await pay({ applicationId: "a", amountMinor: 5_000 }); assert.equal(upgrade.changed, true);
   assert.equal((await pay({ applicationId: "a", bonus: true, amountMinor: 20_000 })).changed, true); assert.equal((await pay({ applicationId: "a", bonus: true, amountMinor: 20_000 })).changed, false);
@@ -245,15 +248,15 @@ withWorld("cash: paid once for what is owed; an upgrade after it is owed on its 
 
 withWorld("a refund or a void after cash was paid out: no clawback, no longer of the 5, and a new payment gives no second reward; the reason stays out of the log", async w => {
   for (const [index, id] of ["a", "b", "c", "d", "e"].entries()) await w.friend(id, { applied: ago(20 - index), pay: ago(9 - index), split: "both" });
-  await w.standing(); await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 10_000 }));
+  await w.standing(); await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 10_000, paidTo: [REF] }));
   const voided = (at: string | null) => w.database.prepare("UPDATE plan_payments SET rejected_at = ?1, voided_at = ?1 WHERE id = 'a-p2'").bind(at).run();
   await voided(iso(NOW));
   const after = await w.standing(); assert.deepEqual([after.period!.paid, after.earnedMinor, after.cashOwedMinor], [4, 50_000, 40_000]);
   await voided(null); assert.deepEqual([(await w.standing()).period!.paid, (await w.standing()).cashOwedMinor, await w.total("referral_rewards")], [5, 60_000, 5]);
-  const remove = (applicationId: string, reason = "Sam Secret was refunded") => w.admin(removeReferralReward(w.deps, ADMIN, { applicationId, reason }));
+  const remove = async (applicationId: string, reason = "Sam Secret was refunded") => w.admin(removeReferralReward(w.deps, ADMIN, await removalFor(w, applicationId, reason)));
   assert.equal((await remove("b", " ")).error, "ValidationError"); assert.deepEqual([await remove("a"), await remove("a"), await remove("b")], [{ changed: true }, { changed: false }, { changed: true }]);
   const removed = await w.standing(); assert.deepEqual([removed.period!.paid, removed.earnedMinor, removed.cashOwedMinor], [3, 40_000, 30_000], "a was paid and is kept, b is gone");
-  assert.equal((await w.admin(confirmReferralReward(w.deps, ADMIN, { applicationId: "b" }))).error, "ConflictError");
+  assert.equal((await w.admin(confirmReferralReward(w.deps, ADMIN, { applicationId: "b", submissionId: "s-b" }))).error, "ConflictError");
   assert.ok(!JSON.stringify((await w.database.prepare("SELECT metadata_json FROM audit_events").all()).results).includes("Secret"));
 });
 
@@ -271,19 +274,19 @@ withWorld("credit: used in steps, the oldest first; two clicks use it once; the 
   const window = () => w.admin(markFreeWindowUsed(w.deps, ADMIN, { applicationId: "a", priceMinor: 0 }));
   assert.equal((await w.standing()).windows[0].state, "open"); assert.equal((await use(10_000, 60_000)).error, "ConflictError", "the window took the place of the credit");
   const used = await window(); assert.equal(used.changed, true); assert.equal((await window()).changed, false);
-  await w.admin(removeReferralReward(w.deps, ADMIN, { applicationId: "e", reason: "Refunded" }));
+  await w.admin(removeReferralReward(w.deps, ADMIN, await removalFor(w, "e", "Refunded")));
   assert.deepEqual([(await w.standing()).creditMinor, (await w.standing()).windows.map(item => item.state)], [0, ["used"]], "a used window is only recorded");
   await w.admin(undoSettlement(w.deps, ADMIN, { useId: used.useId })); assert.deepEqual([(await w.standing()).creditMinor, (await w.standing()).windows.length], [60_000, 0]);
 }, "completed");
 
 withWorld("only an active admin records anything; the database itself refuses a second payout", async w => {
   await w.friend("a"); await w.standing();
-  const actions = (who: Parameters<typeof markCashPaid>[1]) => [recordUpgradePayment(w.deps, who, { submissionId: "s-a", amountMinor: 1, paidOn: TODAY }), confirmReferralReward(w.deps, who, { applicationId: "a" }), removeReferralReward(w.deps, who, { applicationId: "a", reason: "x" }),
-    markCashPaid(w.deps, who, { applicationId: "a", amountMinor: 10_000 }), markCreditUsed(w.deps, who, { accountId: REF, amountMinor: 1, creditMinor: 1 }), markFreeWindowUsed(w.deps, who, { applicationId: "a", priceMinor: 0 }), undoUpgradePayment(w.deps, who, { submissionId: "s-a" }), undoSettlement(w.deps, who, { useId: "x" })];
+  const actions = (who: Parameters<typeof markCashPaid>[1]) => [recordUpgradePayment(w.deps, who, { applicationId: "a", submissionId: "s-a", amountMinor: 1, paidOn: TODAY }), confirmReferralReward(w.deps, who, { applicationId: "a", submissionId: "s-a" }), removeReferralReward(w.deps, who, { applicationId: "a", submissionId: "s-a", reason: "x", removal: { goes: [], comes: [], stays: [] } }),
+    markCashPaid(w.deps, who, { applicationId: "a", amountMinor: 10_000, paidTo: [REF] }), markCreditUsed(w.deps, who, { accountId: REF, amountMinor: 1, creditMinor: 1 }), markFreeWindowUsed(w.deps, who, { applicationId: "a", priceMinor: 0 }), undoUpgradePayment(w.deps, who, { paymentId: "x" }), undoSettlement(w.deps, who, { useId: "x" })];
   for (const who of [null, { ...ADMIN, status: "disabled" }]) for (const action of actions(who)) assert.equal((await w.admin(action)).error, "UnauthorizedError");
   for (const who of ["closer", "staff", "player", "parent"].map(role => ({ ...ADMIN, role })).concat({ ...ADMIN, mustChangePassword: true })) for (const action of actions(who)) assert.equal((await w.admin(action)).error, "ForbiddenError");
   assert.equal(await w.total("referral_settlements") + await w.total("membership_upgrade_payments"), 0);
-  await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 10_000 }));
+  await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 10_000, paidTo: [REF] }));
   await assert.rejects(w.database.prepare("INSERT INTO referral_settlements(id, use_id, referrer_account_id, application_id, part, kind, amount_minor, payee, settled_at, settled_by) VALUES ('x', 'x', 'referrer', 'a', 'base', 'cash', 10000, 'player', 't', 'x')").run(), /UNIQUE/);
 });
 
@@ -321,7 +324,7 @@ withWorld("AC15: under 18 the player gets no card, the guardian does; the cash i
 
 withWorld("privacy: the export has the player's rewards and no friend; anonymising either person keeps the amounts and drops the admin's words", async w => {
   await w.friend("samsecret"); await w.friend("b"); await w.standing();
-  await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "samsecret", amountMinor: 10_000 })); await w.admin(removeReferralReward(w.deps, ADMIN, { applicationId: "b", reason: "Bea Secret was refunded" }));
+  await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "samsecret", amountMinor: 10_000, paidTo: [REF] })); await w.admin(removeReferralReward(w.deps, ADMIN, await removalFor(w, "b", "Bea Secret was refunded")));
   const data = await exportPlayerData(w.database, REF, NOW), text = JSON.stringify(data!.referralRewards);
   const { rewards, settlements } = data!.referralRewards as { rewards: Record<string, unknown>[]; settlements: Record<string, unknown>[] };
   assert.deepEqual([rewards.length, rewards[0].amountMinor, settlements.length, settlements[0].kind], [2, 10_000, 1, "cash"]); assert.ok(!/secret|"b"|s-b/i.test(text), text);
@@ -379,7 +382,7 @@ const voidPart = (database: D1Database, id: string) => database.prepare("UPDATE 
 
 withWorld("review 3: the fifth friend's paid-out reward stays, but paying again after the 90 days does not open the €200", async w => {
   await addFive(w, { split: "both" }); assert.equal(bonusOf(await w.standing()).length, 1);
-  await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "e", amountMinor: 10_000 })); await voidPart(w.database, "e-p2"); w.tick(80 * DAY);
+  await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "e", amountMinor: 10_000, paidTo: [REF] })); await voidPart(w.database, "e-p2"); w.tick(80 * DAY);
   const late = iso(w.now()); await w.database.prepare("INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, received_on, recorded_at, created_at) VALUES ('e-p3', 's-e', 2, 'bank_transfer', 80000, ?, ?, ?)").bind(late.slice(0, 10), late, late).run();
   const after = await w.standing(); assert.equal(bonusOf(after).length, 0); assert.deepEqual([after.earnedMinor, after.cashOwedMinor], [50_000, 40_000]);
   assert.equal((await w.rows()).find(row => row.application_id === "e")!.paid_at, ago(5), "the money keeps its day");
@@ -391,7 +394,7 @@ const interrupted = (database: D1Database, position: number, change: () => Promi
   return { seen, database: { prepare: (sql: string) => database.prepare(sql), batch: async (statements: D1PreparedStatement[]) => { batches += 1; if (batches === position) await change(); return database.batch(statements); } } as unknown as D1Database };
 };
 for (const [status, name, action] of [
-  ["active", "cash", (deps: World["deps"]) => markCashPaid(deps, ADMIN, { applicationId: "e", amountMinor: 10_000 })],
+  ["active", "cash", (deps: World["deps"]) => markCashPaid(deps, ADMIN, { applicationId: "e", amountMinor: 10_000, paidTo: [REF] })],
   ["completed", "the free window", (deps: World["deps"]) => markFreeWindowUsed(deps, ADMIN, { applicationId: "a", priceMinor: 0 })],
 ] as const) withWorld(`review 4: ${name} is refused when the payment is voided at any moment before it is written`, async w => {
   await addFive(w, { split: "both" }); await w.standing();
@@ -408,8 +411,8 @@ for (const [status, name, action] of [
 
 withWorld("review 4: an upgrade recorded after the read refuses the write too", async w => {
   await w.friend("a"); await w.standing();
-  const cut = interrupted(w.database, 3, () => w.admin(recordUpgradePayment(w.deps, LORE, { submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true })));
-  assert.equal((await w.admin(markCashPaid({ ...w.deps, database: cut.database }, ADMIN, { applicationId: "a", amountMinor: 10_000 }))).error, "ConflictError"); assert.equal(await w.total("membership_upgrade_payments"), 1);
+  const cut = interrupted(w.database, 3, () => w.admin(recordUpgradePayment(w.deps, LORE, { applicationId: "a", submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true })));
+  assert.equal((await w.admin(markCashPaid({ ...w.deps, database: cut.database }, ADMIN, { applicationId: "a", amountMinor: 10_000, paidTo: [REF] }))).error, "ConflictError"); assert.equal(await w.total("membership_upgrade_payments"), 1);
 });
 
 withWorld("second review 2: credit is refused when the fifth friend's payment, its EUR amount or its acceptance lands after the read, although that plan has no reward yet; with no change in between it is written", async w => {
@@ -446,13 +449,15 @@ withWorld("second review 2: credit is refused when the fifth friend's payment, i
 withWorld("second review 2: a payment of somebody who is not this referrer's friend refuses nothing", async w => {
   await w.friend("a"); await w.standing(); await w.friend("stranger", { submission: false, pay: null });
   const cut = interrupted(w.database, 3, () => w.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = 's-stranger'").run());
-  assert.equal((await w.admin(markCashPaid({ ...w.deps, database: cut.database }, ADMIN, { applicationId: "a", amountMinor: 10_000 }))).changed, true); assert.ok(cut.seen() >= 3);
+  assert.equal((await w.admin(markCashPaid({ ...w.deps, database: cut.database }, ADMIN, { applicationId: "a", amountMinor: 10_000, paidTo: [REF] }))).changed, true); assert.ok(cut.seen() >= 3);
 });
+
+const liveUpgrade = async (w: World) => (await w.database.prepare("SELECT id FROM membership_upgrade_payments WHERE undone_at IS NULL").first<string>("id"))!;
 
 withWorld("review 5 and 6: with €400 of the credit used, the free window costs €400, on the card and in the record; an upgrade after it was used earns €50", async w => {
   await addFive(w, { two: true }); await w.database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-e'").run();
-  await w.database.prepare("UPDATE payment_plans SET package = 'one_window' WHERE submission_id IN ('s-a', 's-b')").run();
-  await w.admin(recordUpgradePayment(w.deps, ADMIN, { submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
+  await w.database.prepare("UPDATE payment_plans SET package = 'one_window' WHERE submission_id IN ('s-a', 's-b')").run(); await w.standing();
+  await w.admin(recordUpgradePayment(w.deps, ADMIN, { applicationId: "a", submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
   assert.equal((await w.standing()).creditMinor, 55_000);
   assert.equal((await w.admin(markCreditUsed(w.deps, ADMIN, { accountId: REF, amountMinor: 40_000, creditMinor: 55_000 }))).changed, true);
   await w.database.batch([w.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = 's-e'"), w.database.prepare("INSERT INTO player_next_window(account_id, placed, updated_at, updated_by) VALUES (?, 'placed', 't', 'x')").bind(REF)]);
@@ -463,16 +468,16 @@ withWorld("review 5 and 6: with €400 of the credit used, the free window costs
   assert.equal((await use(40_000)).changed, true);
   assert.equal(JSON.parse((await w.database.prepare("SELECT metadata_json FROM audit_events WHERE action = 'referral.window_used'").first<string>("metadata_json"))!).priceMinor, 40_000);
   assert.equal((await w.standing()).creditMinor, 0, "the upgrade that was there is closed with the window");
-  await w.admin(recordUpgradePayment(w.deps, ADMIN, { submissionId: "s-b", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
+  await w.admin(recordUpgradePayment(w.deps, ADMIN, { applicationId: "b", submissionId: "s-b", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
   assert.equal((await w.standing()).creditMinor, 5_000); assert.deepEqual((await card(w)).progress.price, { now: "€1,150", before: "€1,200" });
 }, "completed");
 
 withWorld("second review 3 and 4: with more credit used than their price, the free window costs their price; a used upgrade credit whose record was undone is part of that window, not of the amount earned", async w => {
   await addFive(w);
-  await w.database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-e'").run();
-  await w.admin(recordUpgradePayment(w.deps, ADMIN, { submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
+  await w.database.prepare("UPDATE onboarding_submissions SET status = 'awaiting_payment' WHERE id = 's-e'").run(); await w.standing();
+  await w.admin(recordUpgradePayment(w.deps, ADMIN, { applicationId: "a", submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
   assert.equal((await w.admin(markCreditUsed(w.deps, ADMIN, { accountId: REF, amountMinor: 45_000, creditMinor: 45_000 }))).changed, true);
-  await w.admin(undoUpgradePayment(w.deps, ADMIN, { submissionId: "s-a" })); assert.equal((await w.standing()).earnedMinor, 45_000, "no window yet: the credit they used stays earned");
+  await w.admin(undoUpgradePayment(w.deps, ADMIN, { paymentId: await liveUpgrade(w) })); assert.equal((await w.standing()).earnedMinor, 45_000, "no window yet: the credit they used stays earned");
   await w.database.batch([w.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = 's-e'"), w.database.prepare("INSERT INTO player_next_window(account_id, placed, price_minor, updated_at, updated_by) VALUES (?, 'placed', 30000, 't', 'x')").bind(REF)]);
   const { progress } = await card(w), before = await w.standing();
   assert.deepEqual([progress.price, progress.freeExcept, progress.earned], [{ now: "€300" }, "€300", "Free window"]);
@@ -484,23 +489,23 @@ withWorld("second review 3 and 4: with more credit used than their price, the fr
 
 withWorld("review 7: a paid upgrade needs a first window paid in full and the whole price; a mistake is undone, with no clawback", async w => {
   await w.friend("half", { split: "first" }); await w.friend("a"); await w.standing();
-  const record = (submissionId: string, amountMinor: number, more: object = {}) => w.admin(recordUpgradePayment(w.deps, ADMIN, { submissionId, amountMinor, paidOn: TODAY, ...more })), undo = (submissionId = "s-a") => w.admin(undoUpgradePayment(w.deps, LORE, { submissionId }));
+  const record = (submissionId: string, amountMinor: number, more: object = {}) => w.admin(recordUpgradePayment(w.deps, ADMIN, { applicationId: submissionId.slice(2), submissionId, amountMinor, paidOn: TODAY, ...more })), undo = async (paymentId?: string) => w.admin(undoUpgradePayment(w.deps, LORE, { paymentId: paymentId ?? await liveUpgrade(w) }));
   assert.equal((await record("s-half", 90_000, { isFullAmount: true })).error, "ConflictError");
-  assert.match(String((await record("s-a", 90_000)).message), /does not know the upgrade price/); assert.equal((await undo()).error, "NotFoundError");
+  assert.match(String((await record("s-a", 90_000)).message), /does not know the upgrade price/); assert.equal((await undo("nobody")).error, "NotFoundError");
   await w.database.prepare("INSERT INTO membership_upgrade_requests(submission_id, requested_at, requested_by, price_minor, currency) VALUES ('s-a', ?, 'x', 90000, 'EUR')").bind(ago(2)).run();
   assert.deepEqual([(await record("s-a", 30_000, { isFullAmount: true })).error, (await record("s-a", 30_000)).message], ["ValidationError", "The upgrade costs €900. Record it when it is paid in full."]);
   assert.equal((await record("s-a", 90_000)).changed, true); assert.equal((await w.standing()).cashOwedMinor, 15_000);
   const handled = () => w.database.prepare("SELECT handled_at FROM membership_upgrade_requests").first("handled_at"); assert.ok(await handled());
-  assert.deepEqual([await undo(), await undo()], [{ changed: true }, { changed: false }]); assert.equal((await w.standing()).earnedMinor, 10_000); assert.equal(await handled(), null, "the request is open again");
+  const first = await liveUpgrade(w); assert.deepEqual([await undo(first), (await undo(first)).error], [{ changed: true }, "ConflictError"]); assert.equal((await w.standing()).earnedMinor, 10_000); assert.equal(await handled(), null, "the request is open again");
   assert.equal((await record("s-a", 90_000)).changed, true, "it can be recorded again");
-  await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 15_000 })); await undo();
+  await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 15_000, paidTo: [REF] })); await undo();
   const kept = await w.standing(); assert.deepEqual([kept.earnedMinor, kept.cashOwedMinor], [15_000, 0]);
   assert.deepEqual((await w.database.prepare("SELECT kind, actor_user_id AS who FROM plan_events WHERE kind LIKE 'membership_upgrade_%' ORDER BY rowid").all()).results,
     [["paid", "jaden"], ["undone", "lore"], ["paid", "jaden"], ["undone", "lore"]].map(([kind, who]) => ({ kind: `membership_upgrade_${kind}`, who })));
 });
 
 withWorld("review 8: the export of a player under 18 has one line for the guardian and no reward; their own paid upgrade stays; at 18 it has the rewards", async w => {
-  await w.friend("a"); await w.standing(); await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 10_000 }));
+  await w.friend("a"); await w.standing(); await w.admin(markCashPaid(w.deps, ADMIN, { applicationId: "a", amountMinor: 10_000, paidTo: [REF] }));
   await w.database.batch([w.database.prepare("UPDATE onboarding_submissions SET player_account_id = ? WHERE id = 's-a'").bind(REF), w.database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = 'c-ref' WHERE id = 's-a'"),
     w.database.prepare("INSERT INTO membership_upgrade_payments(id, submission_id, amount_minor, paid_on, recorded_at, recorded_by) VALUES ('u', 's-a', 90000, ?1, ?1, 'x')").bind(TODAY)]);
   const read = async (now: number) => (await exportPlayerData(w.database, REF, now))!.referralRewards as Record<string, unknown>;
@@ -512,7 +517,7 @@ withWorld("review 9: the export leaves out a reward that waits for an admin", as
   await w.friend("own", { email: "friend@example.test", contactId: "c-family", pay: null }); await w.friend("brother", { email: "brother@example.test", contactId: "c-family", submission: false }); await w.standing();
   const rewards = async () => ((await exportPlayerData(w.database, REF, NOW))!.referralRewards as { rewards: unknown[] }).rewards;
   assert.deepEqual([await w.total("referral_rewards"), await rewards()], [1, []]);
-  await w.admin(confirmReferralReward(w.deps, ADMIN, { applicationId: "own" })); assert.equal((await rewards()).length, 1);
+  await w.admin(confirmReferralReward(w.deps, ADMIN, { applicationId: "own", submissionId: "s-brother" })); assert.equal((await rewards()).length, 1);
 });
 
 withWorld("review 10: the card names who the ledger owes, in the words of who looks", async w => {
@@ -539,7 +544,7 @@ withWorld("change 11: the next window card and the message show the referral car
 withWorld("AC17: earning, confirming, paying out and using a reward write no payment, invoice, refund, message or mail", async w => {
   for (const [index, id] of ["a", "b", "c", "d", "e"].entries()) await w.friend(id, { applied: ago(20 - index), pay: ago(9 - index) });
   const tables = ["plan_payments", "payments", "plan_invoices", "payment_tasks", "notifications", "messages", "payment_links", "card_links", "scheduled_sends"], counts = async () => Promise.all(tables.map(w.total)), before = await counts();
-  await w.standing(); await w.admin(markFreeWindowUsed(w.deps, ADMIN, { applicationId: "a", priceMinor: 0 })); await w.admin(recordUpgradePayment(w.deps, ADMIN, { submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
+  await w.standing(); await w.admin(markFreeWindowUsed(w.deps, ADMIN, { applicationId: "a", priceMinor: 0 })); await w.admin(recordUpgradePayment(w.deps, ADMIN, { applicationId: "a", submissionId: "s-a", amountMinor: 90_000, paidOn: TODAY, isFullAmount: true }));
   assert.deepEqual(await counts(), before); assert.deepEqual(w.mails, []);
   assert.equal(await w.total("referral_settlements"), 6);
 }, "completed");

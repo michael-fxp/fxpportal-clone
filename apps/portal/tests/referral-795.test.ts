@@ -291,7 +291,7 @@ test("AC11: the referrer shows to admins only, and the friend's export does not 
     await run(database, seedPlayerSql(FRIEND, { passwordHash: "hash", now: AT, offerExpiresOn: "2026-12-31" }));
 
     const referral = await adminReferral(database, seedContactId(FRIEND));
-    assert.deepEqual(referral, { referrer: "Rhea Player", referrerContactId: "c-Rhea", appliedAt: AT });
+    assert.deepEqual(referral, { referrer: "Rhea Player", referrerContactId: "c-Rhea", referrerAccountId: "Rhea", appliedAt: AT, emailMatches: true });
     assert.equal(await adminReferral(database, "c-Rhea"), null);
     const slots = (role: string, hubs: string[] = []) => playerAdminSlots({ user: { role, hubs }, contactId: "x", playerName: "Friend", today: TODAY, stage: null, market: null, requests: null, shortlist: null, checkins: null, windows: [], managed: null, referral }).slots;
     assert.match(renderToStaticMarkup(createElement("div", null, slots("admin").referral)), /Referred by.*Rhea Player/);
