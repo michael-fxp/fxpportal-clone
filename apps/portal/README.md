@@ -106,10 +106,13 @@ The `/players` list (issue #153, plan 0115) keeps its whole view in the URL: tab
 
 Each Active or Completed player has a personal link, `/r/<code>`. It forwards to the GHL application form with `?referral_code=<code>`. For a player under 18, or with no date of birth on record, only the guardian sees the link.
 
-- **Settings**: `REFERRAL_FORM_URL` (the form address) and `REFERRAL_WEBHOOK_SECRET`. While one of them is not set, Home shows no link and nothing is recorded. The contact sync is not used.
-- **How an application arrives**: a GHL workflow sends `{ "contact_id": "..." }` to `POST /api/webhooks/ghl/referral-application` with the secret in `x-fxp-referral-secret`. The portal reads the contact back from GHL (read only) and stores one row in `referral_applications`.
-- **Attribution**: decided once, when the application arrives. A row with `rejected_reason` is kept but not attributed. The order is `unknown_code`, `own_link`, `earlier_link`, `existing_player`, `existing_lead` (GHL added the contact more than 1 hour before), `referrer_not_eligible`.
-- **A failed notification** (a 4xx or 5xx in the GHL execution log) is not recorded. Send it again within 1 hour, or the friend counts as an existing lead.
+- **Settings**: `REFERRAL_FORM_URL` (the form address) and `REFERRAL_WEBHOOK_SECRET`. While one of them is not set, Home shows no link, and the webhook refuses every notice and records nothing. The contact sync is not used.
+- **GHL token**: the private integration needs the read-only scope `forms.readonly`.
+- **How an application arrives**: a GHL workflow sends `{ "contact_id": "...", "referral_code": "..." }` to `POST /api/webhooks/ghl/referral-application` with the secret in `x-fxp-referral-secret`. This is only a notice. The portal reads the contact's form submissions from GHL (read only) and stores one row in `referral_applications` for each code. The code and `applied_at` are those of the submission.
+- **Attribution**: decided as things were when the friend submitted the form. A row with `rejected_reason` is kept but not attributed. The order is `unknown_code`, `own_link`, `earlier_link`, `existing_player`, `existing_lead` (GHL added the contact more than 5 minutes before the submission), `referrer_not_eligible` (the referrer was not Active or Completed at that time, from the status history).
+- **The first link wins by submission time.** If the notice of an earlier link arrives late, that link takes the credit and the later row becomes `earlier_link`.
+- **A failed notice** (a 4xx or 5xx in the GHL execution log) is not recorded. Send it again within 30 days of the submission. The time of the notice changes nothing.
+- **A friend with no account** who asks for a copy or an erasure: see `docs/1-operations-and-portal-specs/data-retention.md`.
 - **Who sees the referrer**: admins only, on Player Detail.
 
 See [import/sync design](../../docs/prd/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).

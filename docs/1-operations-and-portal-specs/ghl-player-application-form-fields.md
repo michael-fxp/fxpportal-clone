@@ -182,4 +182,4 @@ These standard/custom controls are also present beneath the custom application U
 
 The portal forwards `/r/<code>` to this form with `?referral_code=<code>`. The form needs one hidden field, **Referral Code**, a single-line contact field with the key `contact.referral_code` and the query key `referral_code`. The field replaces the typed referral name question. The values already stored in **Application Referral Name** stay in GHL.
 
-A workflow ("Form submitted", this form) sends a Custom Webhook to `POST /api/webhooks/ghl/referral-application` with the body `{ "contact_id": "{{contact.id}}" }` and the header `x-fxp-referral-secret`. The portal then reads the contact from GHL. See the portal README, "Referral links".
+A workflow ("Form submitted", this form) sends a Custom Webhook to `POST /api/webhooks/ghl/referral-application` with the body `{ "contact_id": "{{contact.id}}", "referral_code": "{{contact.referral_code}}" }` and the header `x-fxp-referral-secret`. The portal then reads the contact and its form submissions from GHL. See the portal README, "Referral links".

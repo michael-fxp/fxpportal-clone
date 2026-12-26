@@ -3,7 +3,7 @@ import { ageOn } from "./registration";
 /**
  * Issue #795 (epic #787): the personal referral link. Pure parts shared by the server, the cards and the tests.
  * The link is `/r/<code>` on the portal. The code is random and holds no name or contact detail. The short link forwards to the GHL application form with the code in the
- * `REFERRAL_PARAM` URL parameter, which fills a hidden custom field of the same key; the portal reads that field back from GHL when the application arrives.
+ * `REFERRAL_PARAM` URL parameter, which fills a hidden custom field of the same key; the portal reads the form submission back from GHL when the application arrives.
  */
 export const REFERRAL_PARAM = "referral_code";
 /** The unique key GHL gives the hidden contact field. */
@@ -58,7 +58,9 @@ export const isReferrerStatus = (status: unknown): status is ReferrerStatus => (
 
 /** An email or phone as the referral tables compare it, or null when there is none. */
 export const referralEmail = (value: string | null | undefined) => value?.trim().toLowerCase() || null;
-export const referralPhone = (value: string | null | undefined) => value?.replace(/\D/g, "") || null;
+/** The digits with the country code first: "+44 (0)7700 900123" and "0044 7700 900123" are both 447700900123. `referralPhoneSql` is the same rule for a column. */
+export const referralPhone = (value: string | null | undefined) => value?.replaceAll("(0)", "").replace(/\D/g, "").replace(/^0+/, "") || null;
+export const referralPhoneSql = (column: string) => `ltrim(${["'(0)'", "' '", "'-'", "'('", "')'", "'.'", "'+'", "'/'", "char(160)"].reduce((sql, text) => `replace(${sql}, ${text}, '')`, `coalesce(${column}, '')`)}, '0')`;
 
 /** True only when a date of birth proves the player is 18 or over and none says otherwise. An unknown age is not an adult: the link then shows to the guardian only. */
 export function provenAdult(datesOfBirth: readonly (string | null | undefined)[], today: string): boolean {

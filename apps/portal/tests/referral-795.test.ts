@@ -11,7 +11,7 @@ import { POST as webhookRoute } from "../src/app/api/webhooks/ghl/referral-appli
 import type { GhlConfig } from "../src/server/ghl";
 import { resetFieldCache } from "../src/server/ghl";
 import { REFERRAL_SECRET_HEADER, referralApplicationWebhook } from "../src/server/referral-webhook";
-import { NEW_CONTACT_MS, adminReferral, recordReferredApplication, referralLink, referralOfSubmission } from "../src/server/referrals";
+import { LEAD_GRACE_MS, adminReferral, recordReferredApplication, referralLink, referralOfSubmission } from "../src/server/referrals";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { seedContactId, seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
@@ -47,14 +47,18 @@ const codeOf = async (database: D1Database, id: string, actorId = id) => (await 
 type Row = { code: string; referrer_account_id: string | null; ghl_contact_id: string; email: string | null; phone: string | null; applied_at: string; rejected_reason: string | null };
 const rows = async (database: D1Database) => (await database.prepare("SELECT code, referrer_account_id, ghl_contact_id, email, phone, applied_at, rejected_reason FROM referral_applications ORDER BY rowid").all<Row>()).results;
 const apply = (database: D1Database, code: string, contactId: string, friend: { email?: string; phone?: string; addedAt?: string } = {}, now = NOW) =>
-  recordReferredApplication(database, { contactId, code, email: friend.email ?? `${contactId}@example.test`, phone: friend.phone ?? null, addedAt: friend.addedAt ?? new Date(now - 5000).toISOString() }, now);
+  recordReferredApplication(database, { contactId, code, email: friend.email ?? `${contactId}@example.test`, phone: friend.phone ?? null, addedAt: friend.addedAt ?? new Date(now - 5000).toISOString(), submittedAt: new Date(now).toISOString() });
 const reasonOf = async (database: D1Database, contactId: string) => (await rows(database)).filter(row => row.ghl_contact_id === contactId).map(row => row.rejected_reason);
 
-/** GHL's two reads, from the given contacts. Counts the calls, so "nothing was asked" can be shown. */
-function stubGhl(contacts: Record<string, Record<string, unknown>>, fields: unknown[] = [FIELD]) {
+/** GHL's three reads, from the given contacts, each with one form submission at AT. Counts the calls, so "nothing was asked" can be shown. */
+function stubGhl(contacts: Record<string, { customFields?: unknown; [key: string]: unknown }>, fields: unknown[] = [FIELD]) {
   const calls: string[] = [];
   const fetchImpl = (async (input: unknown) => {
-    const path = new URL(String(input)).pathname; calls.push(path);
+    const url = new URL(String(input)), path = url.pathname; calls.push(path);
+    if (path === "/forms/submissions") {
+      const id = url.searchParams.get("q")!, contact = contacts[id], sent = contact.customFields as { id: string; value: string }[];
+      return Response.json({ submissions: [{ id: "s1", contactId: id, createdAt: AT, email: contact.email, others: { phone: contact.phone, ...Object.fromEntries(sent.map(field => [field.id, field.value])) } }] });
+    }
     if (path.endsWith("/customFields")) return Response.json({ customFields: fields });
     const contact = contacts[decodeURIComponent(path.split("/").pop()!)];
     return contact ? Response.json({ contact }) : Response.json({ message: "Contact not found" }, { status: 400 });
@@ -145,32 +149,32 @@ test("AC5, AC6 and AC14: the notification needs the secret, is read back from GH
     await addPlayer(database, { id: "ref", status: "active" });
     const code = await codeOf(database, "ref");
     const ghl = stubGhl({ friend: ghlContact("friend", code.toUpperCase()), plain: ghlContact("plain", null), elsewhere: ghlContact("elsewhere", code, { locationId: "loc-2" }), nobody: ghlContact("nobody", code, { email: "", phone: "" }) });
-    const send = (request: Request, secret: string | undefined = SECRET) => referralApplicationWebhook(request, { secret, config: ghl.config, database: async () => database, now: () => NOW });
+    const send = (request: Request, secret: string | undefined = SECRET) => referralApplicationWebhook(request, { secret, form: FORM, config: ghl.config, database: async () => database, now: () => NOW });
 
-    assert.equal((await send(notice({ contact_id: "friend" }), "")).status, 503, "not set up");
-    assert.equal((await send(notice({ contact_id: "friend" }, null))).status, 401);
-    assert.equal((await send(notice({ contact_id: "friend" }, "wrong"))).status, 401);
+    assert.equal((await send(notice({ contact_id: "friend", referral_code: "" }), "")).status, 503, "not set up");
+    assert.equal((await send(notice({ contact_id: "friend", referral_code: "" }, null))).status, 401);
+    assert.equal((await send(notice({ contact_id: "friend", referral_code: "" }, "wrong"))).status, 401);
     assert.equal((await send(notice("{", "wrong"))).status, 401, "the secret is checked before the body");
-    for (const body of ["{", "[]", {}, { contact_id: "" }, { contact_id: "../x" }, { contact_id: 5 }, { contact_id: "friend", pad: "x".repeat(20_000) }]) assert.equal((await send(notice(body))).status, 400);
+    for (const body of ["{", "[]", {}, { contact_id: "" }, { contact_id: "../x" }, { contact_id: 5 }, { contact_id: "friend" }, { contact_id: "friend", referral_code: "", pad: "x".repeat(20_000) }]) assert.equal((await send(notice(body))).status, 400);
     assert.deepEqual(ghl.calls, [], "GHL was not asked");
-    assert.equal((await withSettings({ APP_ENV: "production", DB: database }, () => webhookRoute(notice({ contact_id: "friend" })))).status, 503, "the real route with no setting");
-    for (const contactId of ["plain", "elsewhere", "nobody", "missing"]) assert.deepEqual(await (await quietly(() => send(notice({ contact_id: contactId })))).json(), { status: "ignored" }, contactId);
+    assert.equal((await withSettings({ APP_ENV: "production", DB: database }, () => webhookRoute(notice({ contact_id: "friend", referral_code: "" })))).status, 503, "the real route with no setting");
+    for (const contactId of ["plain", "elsewhere", "nobody", "missing"]) assert.deepEqual(await (await quietly(() => send(notice({ contact_id: contactId, referral_code: "" })))).json(), { status: "ignored" }, contactId);
     assert.deepEqual(await rows(database), []);
 
     // The body's own claims are not used.
-    const response = await send(notice({ contact_id: "friend", email: "forged@example.test", referral_code: "zzzzzzzzzz" }));
+    const response = await send(notice({ contact_id: "friend", referral_code: "", email: "forged@example.test", phone: "+1" }));
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { status: "recorded" }, "nothing about the referrer in the answer");
     const recorded = { code, referrer_account_id: "ref", ghl_contact_id: "friend", email: "friend@example.test", phone: "639170001111", applied_at: AT, rejected_reason: null };
     assert.deepEqual(await rows(database), [recorded]);
-    assert.equal((await send(notice({ contact_id: "friend" }))).status, 200);
+    assert.equal((await send(notice({ contact_id: "friend", referral_code: "" }))).status, 200);
     assert.deepEqual(await rows(database), [recorded], "GHL sent it twice: still one row, same time");
 
     const noField = stubGhl({ friend: ghlContact("friend", code) }, []);
-    assert.equal((await referralApplicationWebhook(notice({ contact_id: "friend" }), { secret: SECRET, config: noField.config, database: async () => database })).status, 503, "the hidden field is missing in GHL");
+    assert.equal((await referralApplicationWebhook(notice({ contact_id: "friend", referral_code: "" }), { secret: SECRET, form: FORM, config: noField.config, database: async () => database, now: () => NOW })).status, 503, "the hidden field is missing in GHL");
     const down = async (): Promise<GhlConfig> => ({ token: "t", locationId: LOCATION, contactType: "customer", once: true, fetchImpl: (async () => new Response("", { status: 500 })) as typeof fetch });
     resetFieldCache();
-    assert.equal((await quietly(() => referralApplicationWebhook(notice({ contact_id: "friend" }), { secret: SECRET, config: down, database: async () => database }))).status, 502);
+    assert.equal((await quietly(() => referralApplicationWebhook(notice({ contact_id: "friend", referral_code: "" }), { secret: SECRET, form: FORM, config: down, database: async () => database, now: () => NOW }))).status, 502);
     resetFieldCache();
   } finally { await proxy.dispose(); }
 });
@@ -204,7 +208,7 @@ test("AC8: the first link of an email or phone wins; an own link, an existing pl
     await apply(database, code, "registered-phone", { phone: "+1 202 555 0100" });
     for (const id of ["player-email", "player-phone", "registered-email", "registered-phone"]) assert.deepEqual(await reasonOf(database, id), ["existing_player"], id);
 
-    await apply(database, code, "old-lead", { addedAt: new Date(NOW - NEW_CONTACT_MS - 1).toISOString() });
+    await apply(database, code, "old-lead", { addedAt: new Date(NOW - LEAD_GRACE_MS - 1).toISOString() });
     await apply(database, code, "no-date", { addedAt: "" });
     for (const id of ["old-lead", "no-date"]) assert.deepEqual(await reasonOf(database, id), ["existing_lead"], id);
 

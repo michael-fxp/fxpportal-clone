@@ -91,7 +91,7 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
     let body: unknown;
     try { body = JSON.parse(await response.text()); } catch { body = undefined; }
     const code = ghlErrorCode(response.status, body);
-    console.error(JSON.stringify({ event: "ghl_request_failed", path: logPath(path), status: response.status, code }));
+    console.error(JSON.stringify({ event: "ghl_request_failed", path: logPath(path).replace(/^\/contacts\/(?!search\b)[^/]+/, "/contacts/:id"), status: response.status, code }));
     throw new GhlError(failure ?? "Player data could not be loaded.", response.status === 429 ? 503 : response.status === 404 ? 404 : 502, response.status, code);
   }
 }
@@ -347,4 +347,13 @@ export async function getLeadContact(config: GhlConfig, contactId: string): Prom
   try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The lead could not be loaded.") as typeof data; }
   catch (error) { if (error instanceof GhlError && (error.status === 404 || error.upstream === 400)) return undefined; throw error; }
   return data.contact?.id ? { contact: data.contact, fields } : undefined;
+}
+
+/** One form submission as GHL stored it. `others` holds the submitted values, the custom fields by their field ID. A later submission changes the contact, never this. */
+export type FormSubmission = { contactId?: string; createdAt?: string; email?: string; others?: Record<string, unknown> };
+/** Issue #795: the contact's form submissions between two days (YYYY-MM-DD, both included). Read only; the token needs the `forms.readonly` scope. */
+export async function getContactSubmissions(config: GhlConfig, contactId: string, from: string, to: string): Promise<FormSubmission[]> {
+  const query = new URLSearchParams({ locationId: config.locationId, q: contactId, startAt: from, endAt: to, limit: "100" });
+  const data = await ghl(config, `/forms/submissions?${query}`, {}, "The form submissions could not be loaded.") as { submissions?: FormSubmission[] };
+  return (data.submissions ?? []).filter(submission => submission.contactId === contactId);
 }

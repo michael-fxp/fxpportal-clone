@@ -6,7 +6,8 @@ CREATE TABLE referral_codes (
   created_at TEXT NOT NULL
 );
 -- One row per application (GHL contact) and code that reached the portal, kept for friends who never join too. rejected_reason NULL: attributed to the referrer.
--- referrer_account_id is NULL only for a code no player has. email is lower case and phone is digits only; both NULL once the friend is anonymised.
+-- applied_at is when the friend submitted the form (GHL's time), not when the portal heard of it.
+-- referrer_account_id is NULL only for a code no player has. email is lower case and phone is digits only, country code first; both NULL once the friend is anonymised.
 CREATE TABLE referral_applications (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL,
