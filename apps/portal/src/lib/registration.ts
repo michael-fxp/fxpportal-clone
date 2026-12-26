@@ -107,14 +107,17 @@ export function suggestRoute(country: string, passports: string): { route: strin
 /* ---------- Why this pathway (5.7) ---------- */
 
 const countryLabel = (iso: string) => phoneCountries.find(country => country.iso === iso.toLowerCase())?.name ?? "";
-/** "Why this pathway", written from the program and the route (and the target country when known). The closer can edit it afterwards. */
-export function pathwayText(pkg: string, route: string, targetCountry: string): string {
-  const base = DEFAULT_PATHWAY[pkg] || (pkg === "one_window" ? "One focused push in the next transfer window, aimed at the clubs that fit your level and your goal." : "");
+/** "Why this pathway", written from the program and the route (and the target country when known). The closer can edit it afterwards. `higher`: window 2 is strictly above window 1 (issue #789). */
+export function pathwayText(pkg: string, route: string, targetCountry: string, higher = false): string {
+  const base = DEFAULT_PATHWAY[higher && pkg === "two_window" ? "two_window_higher" : pkg] || (pkg === "one_window" ? "One focused push in the next transfer window, aimed at the clubs that fit your level and your goal." : "");
   if (!base) return "";
   const target = countryLabel(targetCountry);
   const routeLine = route && route !== "other" ? `Your route is ${routeLabel(route)}${target ? `, starting with ${target}` : ""}.` : target ? `We start with ${target}.` : "";
   return [base, routeLine].filter(Boolean).join(" ").slice(0, 400);
 }
+
+/** Issue #789: an edited "Why this pathway" keeps the closer's words, but its written "to move up" goes when window 2 is no longer above window 1. */
+export const withoutMoveUp = (text: string) => text.replace("Window two uses them to move up", "Window two builds on them");
 
 /* ---------- Lead search and prefill (5.1) ---------- */
 

@@ -1,4 +1,4 @@
-import { laterWindow, openWindows, windowLabel } from "./pathway";
+import { openWindows, windowLabel } from "./pathway";
 
 /**
  * Issue #141: the Double Window alert. Pure: the dates, the day count, the options, the alert state, the pre-fill and who is eligible. The server (`server/player-windows.ts`)
@@ -93,40 +93,32 @@ export function alertState(row: WindowRow | null, today: string): AlertState {
   return row.preferredWindow ? "answered" : "ask";
 }
 
-/** The closer's planned window 2 (`plan_pathway`): window 1 plus 6 or 12 months, or null without a pathway. */
-export function plannedWindow2(pathway: { window1: string; window2Months: number } | null | undefined): string | null {
-  if (!pathway || (pathway.window2Months !== 6 && pathway.window2Months !== 12)) return null;
-  return laterWindow(pathway.window1, pathway.window2Months) || null;
-}
-
-/** The player's alert, as the Home renders it. The options start after the finished first window: the plan's window 1, or without a pathway the month it ended. `selected` starts on the saved answer, else the planned window 2 when it is an option, else nothing. */
+/** The player's alert, as the Home renders it. The options start after the finished first window: the plan's window 1, or without a pathway the month it ended. `selected` starts on the saved answer when it is an option, else nothing (issue #789: window 2 has no planned date). */
 export type WindowAlert = {
   submissionId: string; state: Exclude<AlertState, "hidden">; days: number; daysText: string;
-  preferred: string | null; preferredLabel: string; planned: string | null; plannedLabel: string | null;
+  preferred: string | null; preferredLabel: string;
   options: { value: string; label: string }[]; selected: string;
 };
-export function windowAlert(submissionId: string, row: WindowRow | null, planned: string | null, today: string, window1: string | null = null): WindowAlert | null {
+export function windowAlert(submissionId: string, row: WindowRow | null, today: string, window1: string | null = null): WindowAlert | null {
   const state = alertState(row, today);
   if (state === "hidden" || !row?.programEndsOn || !row.firstWindowEndsOn) return null;
   const days = windowDays(row.programEndsOn, today), options = state === "closed" ? [] : windowOptions(today, window1 ?? row.firstWindowEndsOn.slice(0, 7));
-  const has = (value: string | null) => !!value && options.some(option => option.value === value);
   return {
     submissionId, state, days, daysText: daysText(days), preferred: row.preferredWindow, preferredLabel: preferredLabel(row.preferredWindow),
-    planned, plannedLabel: planned ? windowLabel(planned) : null, options,
-    selected: has(row.preferredWindow) ? row.preferredWindow! : has(planned) ? planned! : "",
+    options, selected: options.find(option => option.value === row.preferredWindow)?.value ?? "",
   };
 }
 
 /** One registration's block on the admin "Windows" card. The program end is pre-filled (activation + 18 months) only while no row is saved. */
 export type AdminWindowBlock = {
   submissionId: string; name: string; firstWindowEndsOn: string; programEndsOn: string; prefilled: boolean;
-  preferredLabel: string; answeredAt: string | null; plannedLabel: string | null;
+  preferredLabel: string; answeredAt: string | null; /** Issue #789: the closer's ideal level of window 2; empty without one. */ window2Level: string;
 };
-export function adminWindowBlock(input: { submissionId: string; name: string; row: WindowRow | null; activatedAt: string | null; planned: string | null }): AdminWindowBlock {
+export function adminWindowBlock(input: { submissionId: string; name: string; row: WindowRow | null; activatedAt: string | null; window2Level: string | null }): AdminWindowBlock {
   const prefill = input.row ? null : prefillProgramEnd(input.activatedAt);
   return {
     submissionId: input.submissionId, name: input.name, firstWindowEndsOn: input.row?.firstWindowEndsOn ?? "", programEndsOn: input.row ? input.row.programEndsOn ?? "" : prefill ?? "",
-    prefilled: !!prefill, preferredLabel: preferredLabel(input.row?.preferredWindow), answeredAt: input.row?.answeredAt ?? null, plannedLabel: input.planned ? windowLabel(input.planned) : null,
+    prefilled: !!prefill, preferredLabel: preferredLabel(input.row?.preferredWindow), answeredAt: input.row?.answeredAt ?? null, window2Level: input.window2Level ?? "",
   };
 }
 

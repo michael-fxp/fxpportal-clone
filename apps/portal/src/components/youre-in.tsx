@@ -12,6 +12,7 @@ export function YoureInView({ screen, playerName, embedded = false }: { screen: 
     <PaymentResult celebrate icon="check-circle" title={first ? `You're in, ${first}` : "You're in"} line={YOURE_IN_WELCOME} align="start"
       details={[
         { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` },
+        ...(screen.target ? [{ label: "Window 2", value: screen.target }] : []),
         { label: screen.split ? "First payment" : "Paid", value: screen.sent.amount },
         { label: "Reference", value: screen.reference },
       ]}

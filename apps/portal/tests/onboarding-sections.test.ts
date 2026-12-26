@@ -84,8 +84,8 @@ test("window 1 offers four labelled windows with the dates line under them (#788
 
 test("layout: segmented trays fill the row, tiles and checkbox tiles, label-row counters in the letter modal, horizontal stepper and split Consent footer", () => {
   const html = form();
-  // Segmented pill trays that fill the row: Payment option, Onboard by, EU home, Verbal commitment, Window 1, Window 1 level, Window 2 timing, Window 2 level (Program joins when the account has a price list).
-  assert.equal(html.match(/class="choice-field choice-field--segmented choice-field--fill"/g)?.length, 8);
+  // Segmented pill trays that fill the row: Payment option, Onboard by, EU home, Verbal commitment, Window 1, Window 1 level, Window 2 ideal level (Program joins when the account has a price list).
+  assert.equal(html.match(/class="choice-field choice-field--segmented choice-field--fill"/g)?.length, 7);
   // Current level and The move are tiles; What it's for, Target regions and Struggles are checkbox tiles (1, 2 and 2 columns).
   assert.match(html, /class="choice-field choice-field--tiles"[^]*?Current level/);
   assert.match(html, /class="choice-field choice-field--list"[^]*?The move/);

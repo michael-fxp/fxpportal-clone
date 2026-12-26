@@ -797,8 +797,7 @@ try {
     await choice(p, "commitment", "Committed Two Window", "Commitment");
     await choice(p, "window1", "Summer 2027", "Window 1");
     await choice(p, "window1Level", "Semi pro", "Window 1 level");
-    await choice(p, "window2Months", "6 months later", "Window 2 timing");
-    await choice(p, "window2Level", "Low pro", "Window 2 level");
+    await choice(p, "window2Level", "Low pro", "Window 2 ideal level");
     // The why lines are picked for the windows (#705); the closer only reads them.
     await wait("why lines", () => p.waitForFunction(() => !/Choose the (window|timing) first/.test(document.querySelector("#pathway")?.textContent ?? ""), null, { timeout: 15000 }));
     tempo = 1;
@@ -824,7 +823,7 @@ try {
     const storyId = await p.locator("select[name=caseStudy]").getAttribute("id");
     await wait("case studies", () => p.waitForFunction(i => !document.getElementById(`${i}-trigger`)?.disabled, storyId));
     if (!(await value(p, "caseStudy"))) await chooseNth(p, "caseStudy", 0, "Case study"); else await hover(p, await trigger(p, "caseStudy"), "Case study", 600);
-    if (!(await lm.locator("textarea[name=pathway]").inputValue()).trim()) await type(p, lm.locator("textarea[name=pathway]"), "Semi-pro minutes first, then a step up six months later.", "Why this pathway");
+    if (!(await lm.locator("textarea[name=pathway]").inputValue()).trim()) await type(p, lm.locator("textarea[name=pathway]"), "Semi-pro minutes first, then a second window that builds on them.", "Why this pathway");
     else await hover(p, lm.locator("textarea[name=pathway]"), "Why this pathway", 600);
     tempo = 1;
     await click(p, lm.getByRole("button", { name: "Save changes" }), "Save letter copy");

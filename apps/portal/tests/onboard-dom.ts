@@ -190,12 +190,12 @@ async function firstWhys(page: Page) {
     if (first) await page.choose(name, first.value);
   }
 }
-/** The pathway answers the calls without their own share: not in the EU, undecided, window 1 January 2027 and window 2 six months on. */
+/** The pathway answers the calls without their own share: not in the EU, undecided, window 1 Early 2027 and window 2 at a higher level. */
 async function plainPathway(page: Page) {
   await page.choose("euHome", "no");
   await page.choose("commitment", "undecided");
   await page.choose("window1", "2027-01"); await page.choose("window1Level", "Low semi pro");
-  await page.choose("window2Months", "6"); await page.choose("window2Level", "Semi pro");
+  await page.choose("window2Level", "Semi pro");
   await firstWhys(page);
   await page.settle(150);
 }
@@ -218,7 +218,7 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
     await page.choose("euHome", "no");
     await page.choose("commitment", "undecided");
     await page.choose("window1", "2027-01"); await page.choose("window1Level", "Low semi pro");
-    await page.choose("window2Months", "6"); await page.choose("window2Level", "Semi pro");
+    await page.choose("window2Level", "Semi pro");
   } else if (scenario === "split") {
     await page.choose("package", "two_window");
     await page.pick("priceRowId", "\u20ac2,500 in full, or \u20ac1,500 + \u20ac1,200");
@@ -235,7 +235,7 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
     await page.choose("commitment", "leaning_one");
     await page.tick("provenSpender", true);
     await page.choose("window1", "2027-07"); await page.choose("window1Level", "Semi pro");
-    await page.choose("window2Months", "12"); await page.choose("window2Level", "Low pro");
+    await page.choose("window2Level", "Low pro");
     await page.choose("playingLevel", "Mid pro");
     await page.choose("goalMove", "step_up");
     await page.tickValue("targetRegions", "north_america", true); await page.tickValue("targetRegions", "scandinavia", false);
@@ -293,4 +293,12 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
 }
 
 /** Issue #686: setup keys the form sends that the #705 capture predates. Billing details stay empty unless the closer opens that section, which no capture step does. */
+/**
+ * What the form sends today for a setup the old form sent. Issue #789 removed the Window 2 timing: no `window2Months`, and the why lines no longer depend on it, so the steps pick
+ * the first line of the whole list.
+ */
+export function setupToday(captured: Record<string, unknown>): Record<string, unknown> {
+  const rest = Object.fromEntries(Object.entries(captured).filter(([key]) => key !== "window2Months"));
+  return { ...rest, window2Why: "full_season", ...SETUP_ADDED_SINCE_CAPTURE };
+}
 export const SETUP_ADDED_SINCE_CAPTURE = { billingStreet: "", billingCity: "", billingPostcode: "", billingCountry: "" } as const;

@@ -44,9 +44,13 @@ export const routeLabel = (value: string) => ROUTES.find(route => route.value ==
 /** Row 5 (Owner question 3): the letter's package labels. */
 export const LETTER_PACKAGE_LABEL: Record<string, string> = { one_window: "One Window Pathway", two_window: "Two Window Pathway" };
 
-/** Row 10 (Owner question 4): the default "Why this pathway" text. One Window has none until the owner supplies it: the closer writes it. */
+/**
+ * Row 10 (Owner question 4): the default "Why this pathway" text. One Window has none until the owner supplies it: the closer writes it. Issue #789: Two Window says "move up"
+ * (`two_window_higher`) only when the window 2 level is strictly above window 1.
+ */
 export const DEFAULT_PATHWAY: Record<string, string> = {
-  two_window: "Your goal is two steps, not one. Window one gets you senior minutes. Window two uses them to move up, with your profile rebuilt from real club feedback in between.",
+  two_window: "Your goal is two steps, not one. Window one gets you senior minutes. Window two builds on them, with your profile rebuilt from real club feedback in between.",
+  two_window_higher: "Your goal is two steps, not one. Window one gets you senior minutes. Window two uses them to move up, with your profile rebuilt from real club feedback in between.",
   one_window: "",
 };
 
@@ -365,17 +369,17 @@ export type LetterPlanRow = {
   letter_opening?: string | null;
   /** Issue #223: the plan's pathway (`plan_pathway`, joined as `pw_*`); NULL or missing on a plan saved before it. */
   pw_commitment?: string | null; pw_proven_spender?: number | null; pw_window1?: string | null; pw_window1_level?: string | null; pw_window1_why?: string | null;
-  pw_window2_months?: number | null; pw_window2_level?: string | null; pw_window2_why?: string | null; pw_letter_version?: string | null;
+  pw_window2_level?: string | null; pw_window2_why?: string | null; pw_letter_version?: string | null;
   pw_one_window_minor?: number | null; pw_two_window_minor?: number | null;
   /** Issue #334: the plan's pre-call letter fields (`plan_letter_answers`, joined as `la_*`); NULL or missing on a plan without a row. */
   la_countries_tried?: string | null; la_call_answer?: string | null;
 };
 /** Issue #223: the pathway columns of a plan as a `plan_pathway` row, or null when the plan has none. */
 export function pathwayRowOf(plan: LetterPlanRow): PlanPathwayRow | null {
-  if (!plan.pw_commitment || !plan.pw_window1 || !plan.pw_window2_months || !plan.pw_letter_version) return null;
+  if (!plan.pw_commitment || !plan.pw_window1 || !plan.pw_letter_version) return null;
   return {
     commitment: plan.pw_commitment, proven_spender: plan.pw_proven_spender ?? 0, window1: plan.pw_window1, window1_level: plan.pw_window1_level ?? "", window1_why: plan.pw_window1_why ?? "",
-    window2_months: plan.pw_window2_months, window2_level: plan.pw_window2_level ?? "", window2_why: plan.pw_window2_why ?? "", letter_version: plan.pw_letter_version,
+    window2_level: plan.pw_window2_level ?? "", window2_why: plan.pw_window2_why ?? "", letter_version: plan.pw_letter_version,
     one_window_minor: plan.pw_one_window_minor ?? null, two_window_minor: plan.pw_two_window_minor ?? null,
   };
 }

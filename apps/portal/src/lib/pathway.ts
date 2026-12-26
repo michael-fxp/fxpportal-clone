@@ -25,9 +25,14 @@ export const letterVersion = (commitment: string, provenSpender: boolean): Lette
 export const WINDOW_LEVELS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro"] as const;
 export const WINDOW_LEVEL_OPTIONS = WINDOW_LEVELS.map(tier => ({ value: tier, label: tier }));
 export const levelRank = (value: string) => (WINDOW_LEVELS as readonly string[]).indexOf(value);
-/** Window 2 must be strictly above window 1 in tier order. */
+/** Issue #789: window 2 is a step up only when its level is strictly above window 1 ("higher tier" and "move up" are said only then). */
 export const window2Above = (window1Level: string, window2Level: string) => levelRank(window1Level) >= 0 && levelRank(window2Level) > levelRank(window1Level);
-export const WINDOW2_LEVEL_ERROR = "Window 2 must be a higher level than window 1.";
+/** Issue #789: the ideal level can be the level of window 1 or a higher one. With no window 1 level yet, every level can be ticked. */
+export const window2LevelOk = (window1Level: string, window2Level: string) => levelRank(window2Level) >= Math.max(0, levelRank(window1Level));
+export const WINDOW2_LEVEL_LIST_ERROR = "Choose the window 2 ideal level from the list.";
+export const WINDOW2_LEVEL_ERROR = "Window 2 must be the same level as window 1, or higher.";
+/** Issue #789: the player reads the ideal level as a target, not a promise, wherever window 2 shows. Empty without a level. */
+export const targetSentence = (level: string) => (level ? `Your next target: ${level}. This is what we'll be working towards with you.` : "");
 
 /** Pack ch.5 §5.2, word for word. A copy change is a PR. */
 export const WINDOW1_WHY = [
@@ -35,21 +40,20 @@ export const WINDOW1_WHY = [
   { value: "game_time", label: "Regular game time is the fastest way to raise your level." },
   { value: "first_pro", label: "Your first professional environment, so clubs see you at that level." },
 ] as const;
-/** Window 2 why lines and the timing each fits (both timings when `months` is empty). */
+/** Issue #789: the window 2 why lines no longer depend on a timing. `higher_tier` is offered only when window 2 is strictly above window 1. */
 export const WINDOW2_WHY = [
-  { value: "full_season", label: "A full season of minutes, stats and footage makes you a proven player, not a prospect.", months: ["12"] },
-  { value: "half_season", label: "Half a season of men's minutes and new footage is enough to take to clubs in the next window.", months: ["6"] },
-  { value: "higher_tier", label: "You go back to market at a higher tier, with better terms.", months: ["6", "12"] },
+  { value: "full_season", label: "A full season of minutes, stats and footage makes you a proven player, not a prospect." },
+  { value: "half_season", label: "Half a season of men's minutes and new footage is enough to take to clubs in the next window." },
+  { value: "higher_tier", label: "You go back to market at a higher tier, with better terms." },
 ] as const;
-export const WINDOW2_TIMINGS = [{ value: "6", label: "6 months later" }, { value: "12", label: "12 months later" }] as const;
-export const window2WhyOptions = (months: string) => WINDOW2_WHY.filter(item => (item.months as readonly string[]).includes(months)).map(({ value, label }) => ({ value, label }));
+export const window2WhyOptions = (window1Level: string, window2Level: string) => WINDOW2_WHY.filter(item => item.value !== "higher_tier" || window2Above(window1Level, window2Level));
 export const whyText = (list: readonly { value: string; label: string }[], value: string) => list.find(item => item.value === value)?.label ?? "";
 
 /* ---------- Window 1: the next Early and Mid windows ---------- */
 
 /**
- * A window is a month key: Early (`YYYY-01`) or Mid (`YYYY-07`), so window 2 is window 1 plus 6 or 12 months. Issue #788: the name, the month range and the last day the closer,
- * the player and the staff see; the stored keys did not change. The dates per country are in Window Dates (`lib/window-dates.ts`).
+ * A window is a month key: Early (`YYYY-01`) or Mid (`YYYY-07`). Issue #788: the name, the month range and the last day the closer, the player and the staff see; the stored keys
+ * did not change. The dates per country are in Window Dates (`lib/window-dates.ts`).
  */
 const WINDOW_PARTS = { "01": { name: "Early", months: "Jan to Mar", ends: "03-31" }, "07": { name: "Mid", months: "Jun to Sep", ends: "09-30" } } as const;
 const WINDOW_MONTHS = ["01", "07"] as const;
@@ -77,17 +81,8 @@ export function openWindows(today: string, count = 2, after = ""): { value: stri
   }
   return out;
 }
-/** The window `months` after window 1 (6 or 12). */
-export function laterWindow(window1: string, months: number): string {
-  if (!WINDOW_KEY.test(window1)) return "";
-  const index = Number(window1.slice(0, 4)) * 12 + Number(window1.slice(5)) - 1 + months;
-  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
-}
-/** The letter's "Window(s)" line, derived from window 1 (and window 2 for the Two Window program): "Early 2027 (Jan to Mar)" or "Early 2027 (Jan to Mar) and Mid 2027 (Jun to Sep)". */
-export function windowsText(pkg: string, window1: string, window2Months: string): string {
-  const first = windowLabel(window1);
-  return pkg === "two_window" && (window2Months === "6" || window2Months === "12") ? `${first} and ${windowLabel(laterWindow(window1, Number(window2Months)))}` : first;
-}
+/** The letter's "Window(s)" line: "Early 2027 (Jan to Mar)", or "Early 2027 (Jan to Mar) and window 2" for the Two Window program (issue #789: window 2 has no date). */
+export const windowsText = (pkg: string, window1: string) => (pkg === "two_window" ? `${windowLabel(window1)} and window 2` : windowLabel(window1));
 
 /* ---------- Prices (pack ch.5 §5.3) ---------- */
 
@@ -130,19 +125,19 @@ export function priceMaths(oneMinor: number, twoMinor: number): PriceMaths {
 
 /* ---------- Answers and validation ---------- */
 
-/** What the closer picks, as strings like the rest of the setup. `provenSpender` is "yes" when ticked. */
+/** What the closer picks, as strings like the rest of the setup. `provenSpender` is "yes" when ticked; `window2Level` is empty when no ideal level is ticked. */
 export type PathwayAnswers = {
-  commitment: string; provenSpender: string; window1: string; window1Level: string; window1Why: string; window2Months: string; window2Level: string; window2Why: string;
+  commitment: string; provenSpender: string; window1: string; window1Level: string; window1Why: string; window2Level: string; window2Why: string;
 };
-export const emptyPathwayAnswers = (): PathwayAnswers => ({ commitment: "", provenSpender: "", window1: "", window1Level: "", window1Why: "", window2Months: "", window2Level: "", window2Why: "" });
+export const emptyPathwayAnswers = (): PathwayAnswers => ({ commitment: "", provenSpender: "", window1: "", window1Level: "", window1Why: "", window2Level: "", window2Why: "" });
 
 /** The pathway as the server stores it (without the prices, which come from the Price Book). */
 export type Pathway = {
   commitment: Commitment; provenSpender: boolean; version: LetterVersion;
-  window1: string; window1Level: string; window1Why: string; window2Months: 6 | 12; window2Level: string; window2Why: string;
+  window1: string; window1Level: string; window1Why: string; window2Level: string; window2Why: string;
 };
 
-/** Checks the pathway picks. `pkg` is the program (Two Window only needs the Two Window program). Window 2 is required on every plan: the Full staircase always shows it. */
+/** Checks the pathway picks. `pkg` is the program (Two Window only needs the Two Window program). The window 2 why line is required on every plan: the Full staircase always shows it. Its level is optional (issue #789). */
 export function validatePathway(s: PathwayAnswers, today: string, pkg: string): { pathway?: Pathway; errors: Record<string, string> } {
   const errors: Record<string, string> = {};
   if (!commitmentOk(s.commitment)) errors.commitment = "Choose the player's verbal commitment.";
@@ -152,51 +147,49 @@ export function validatePathway(s: PathwayAnswers, today: string, pkg: string): 
   if (!upcomingWindows(today).some(item => item.value === s.window1)) errors.window1 = "Choose window 1 from the upcoming windows.";
   if (levelRank(s.window1Level) < 0) errors.window1Level = "Choose the window 1 target level.";
   if (!WINDOW1_WHY.some(item => item.value === s.window1Why)) errors.window1Why = "Choose why window 1.";
-  if (s.window2Months !== "6" && s.window2Months !== "12") errors.window2Months = "Choose 6 or 12 months.";
-  if (levelRank(s.window2Level) < 0) errors.window2Level = "Choose the window 2 target level.";
-  else if (levelRank(s.window1Level) >= 0 && !window2Above(s.window1Level, s.window2Level)) errors.window2Level = WINDOW2_LEVEL_ERROR;
-  if (!window2WhyOptions(s.window2Months).some(item => item.value === s.window2Why)) errors.window2Why = errors.window2Months ? "Choose the timing first." : "Choose why window 2.";
+  if (s.window2Level && levelRank(s.window2Level) < 0) errors.window2Level = WINDOW2_LEVEL_LIST_ERROR;
+  else if (s.window2Level && !window2LevelOk(s.window1Level, s.window2Level)) errors.window2Level = WINDOW2_LEVEL_ERROR;
+  if (!window2WhyOptions(s.window1Level, s.window2Level).some(item => item.value === s.window2Why)) errors.window2Why = "Choose why window 2.";
   if (Object.keys(errors).length) return { errors };
   return {
     errors,
     pathway: {
       commitment: s.commitment as Commitment, provenSpender: s.provenSpender === "yes", version, window1: s.window1, window1Level: s.window1Level, window1Why: s.window1Why,
-      window2Months: Number(s.window2Months) as 6 | 12, window2Level: s.window2Level, window2Why: s.window2Why,
+      window2Level: s.window2Level, window2Why: s.window2Why,
     },
   };
 }
 
 /* ---------- Stored row and the letter snapshot ---------- */
 
+/** A `plan_pathway` row as the portal reads it. Issue #789: `window2_months` is not here on purpose: a new row holds a placeholder in it, so nothing may read it. */
 export type PlanPathwayRow = {
-  commitment: string; proven_spender: number; window1: string; window1_level: string; window1_why: string; window2_months: number; window2_level: string; window2_why: string;
+  commitment: string; proven_spender: number; window1: string; window1_level: string; window1_why: string; window2_level: string; window2_why: string;
   letter_version: string; one_window_minor: number | null; two_window_minor: number | null;
 };
 /** What the letter snapshot freezes (`pathway`), for #224 to draw: the version, the staircase (Now, window 1, window 2 with the why lines as text), the prices and the onboard-by date. */
 export type PathwaySnapshot = {
   version: LetterVersion; commitment: string; provenSpender: boolean; nowLevel: string;
   window1: { month: string; label: string; level: string; why: string };
-  window2: { months: number; month: string; label: string; level: string; why: string };
+  window2: { level: string; why: string };
   oneWindowMinor: number | null; twoWindowMinor: number | null; onboardBy: string;
 };
 export function pathwaySnapshot(row: PlanPathwayRow, nowLevel: string, onboardBy: string): PathwaySnapshot {
-  const window2 = laterWindow(row.window1, row.window2_months);
   return {
     version: row.letter_version === "two_only" ? "two_only" : "full", commitment: row.commitment, provenSpender: row.proven_spender === 1, nowLevel,
     window1: { month: row.window1, label: windowLabel(row.window1), level: row.window1_level, why: whyText(WINDOW1_WHY, row.window1_why) },
-    window2: { months: row.window2_months, month: window2, label: windowLabel(window2), level: row.window2_level, why: whyText(WINDOW2_WHY, row.window2_why) },
+    window2: { level: row.window2_level, why: whyText(WINDOW2_WHY, row.window2_why) },
     oneWindowMinor: row.one_window_minor, twoWindowMinor: row.two_window_minor, onboardBy,
   };
 }
 /** The staff view on /approvals/[id]. */
 export type PathwayView = { version: string; commitment: string; provenSpender: boolean; window1: string; window2: string; oneWindowMinor: number | null; twoWindowMinor: number | null };
 export function pathwayView(row: PlanPathwayRow): PathwayView {
-  const window2 = laterWindow(row.window1, row.window2_months);
   return {
     version: LETTER_VERSION_LABEL[row.letter_version === "two_only" ? "two_only" : "full"], commitment: COMMITMENTS.find(item => item.value === row.commitment)?.label ?? row.commitment,
     provenSpender: row.proven_spender === 1,
     window1: `${windowLabel(row.window1)}, ${row.window1_level}. ${whyText(WINDOW1_WHY, row.window1_why)}`,
-    window2: `${windowLabel(window2)}, ${row.window2_months} months later, ${row.window2_level}. ${whyText(WINDOW2_WHY, row.window2_why)}`,
+    window2: `${row.window2_level ? `Ideal level: ${row.window2_level}` : "No ideal level"}. ${whyText(WINDOW2_WHY, row.window2_why)}`,
     oneWindowMinor: row.one_window_minor, twoWindowMinor: row.two_window_minor,
   };
 }
