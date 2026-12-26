@@ -808,7 +808,7 @@ try {
     await choice(p, "goalMove", "Sign my first paid contract", "The move");
     const purpose = p.locator("input[name=goalPurposes]").first();
     if (!(await p.locator("input[name=goalPurposes]:checked").count())) await tick(p, purpose, "What it's for");
-    for (const v of ["scandinavia", "central_europe"]) await tick(p, p.locator(`input[name=targetRegions][value="${v}"]`), `Region: ${v}`);
+    for (const v of ["target_nordics", "target_central_eastern_europe"]) await tick(p, p.locator(`input[name=targetRegions][value="${v}"]`), `Region: ${v}`);
     for (const v of ["no_mens_minutes", "weak_video"]) await tick(p, p.locator(`input[name=struggles][value="${v}"]`), `Struggle: ${v}`);
     tempo = 1;
     // The letter's copy and route sit in the "Edit acceptance letter & route" modal.
@@ -819,7 +819,6 @@ try {
     await hover(p, lm.locator("textarea[name=letterOpening]"), "Letter opening", 1400);
     tempo = 0.5;
     if (!(await value(p, "route"))) await chooseNth(p, "route", 0, "Route"); else await hover(p, await trigger(p, "route"), "Suggested route", 700);
-    if ((await value(p, "targetCountry")) === "") await choose(p, "targetCountry", "Germany", "Target country", true);
     const storyId = await p.locator("select[name=caseStudy]").getAttribute("id");
     await wait("case studies", () => p.waitForFunction(i => !document.getElementById(`${i}-trigger`)?.disabled, storyId));
     if (!(await value(p, "caseStudy"))) await chooseNth(p, "caseStudy", 0, "Case study"); else await hover(p, await trigger(p, "caseStudy"), "Case study", 600);

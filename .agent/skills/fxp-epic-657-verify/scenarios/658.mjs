@@ -7,7 +7,7 @@ export const scene = { id: "658", scopes: ["658"], rows: ["658-ac1", "658-ac2", 
 const FIELD_ORDER = ["Country", "Date of birth", "Passports", "Positions"];
 /**
  * Fills Onboard Player as the closer does and saves it (every control through its role and name; nothing is posted by hand). The values are the setup of `fixtures.mts`: a Two Window offer, a player
- * born 2001-04-09 with passports Nigeria and Ireland and positions ST and RW, a target of Sweden. The form's own rules (a price, a deadline, the windows) are met the way a closer meets them.
+ * born 2001-04-09 with passports Nigeria and Ireland and positions ST and RW, the target region Nordics. The form's own rules (a price, a deadline, the windows) are met the way a closer meets them.
  * Answers the response of the save (POST /api/onboarding).
  */
 export async function fillOnboardingForm(page, { first, last, email }) {
@@ -46,8 +46,7 @@ export async function fillOnboardingForm(page, { first, last, email }) {
   await pick("Current level", "Semi pro");
   await pick("The move", "Move abroad for the first time");
   await tick("What it's for", ["Get regular men's minutes"]);
-  await form.getByRole("checkbox", { name: "Scandinavia", exact: true }).check();
-  await pick("Target country", "Sweden");
+  await form.getByRole("checkbox", { name: "Nordics", exact: true }).check();
   await form.getByRole("checkbox", { name: /^I confirmed the route/ }).check();
   await form.getByRole("checkbox", { name: /has agreed to the privacy statement/ }).check();
   const saved = page.waitForResponse(res => /\/api\/onboarding$/.test(res.url()) && res.request().method() === "POST", { timeout: 60_000 });

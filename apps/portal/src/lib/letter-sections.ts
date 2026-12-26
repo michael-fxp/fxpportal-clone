@@ -1,6 +1,6 @@
 import { priceMaths, targetSentence } from "./pathway";
 import type { PathwaySnapshot } from "./pathway";
-import { REGIONS } from "./regions";
+import { allRegionsText } from "./regions";
 import { getPassportRegion } from "./passport-region";
 import type { StruggleLine } from "./line-library";
 
@@ -63,16 +63,14 @@ export function cardEuro(minor: number): string {
 /** Section 2 rows from the Line library rows the letter prints (`letterLines`: at most 3, library order). Only the pack's row text, never the struggle label. */
 export const struggleRows = (lines: readonly Pick<StruggleLine, "problemLine" | "fixLine">[]): StruggleRow[] => lines.slice(0, 3).map(line => ({ found: line.problemLine, fix: line.fixLine }));
 
-/** "A", "A and B", "A, B and C". */
-export const naturalList = (items: readonly string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
 /**
- * Section 4: "Based on your level, position and passport, we will start with [regions]. …" with the regions in pack order, then the passport line when no passport is EU. No
+ * Section 4: "Based on your level, position and passport, we will start with [regions]. …" with every region in list order, then the passport line when no passport is EU. No
  * regions: no section. No passport on record: no passport line.
  */
 export function focusParagraphs(regions: readonly string[], passports: readonly string[]): string[] {
-  const names = REGIONS.filter(region => regions.includes(region.value)).map(region => region.label);
-  if (!names.length) return [];
-  const first = `Based on your level, position and passport, we will start with ${naturalList(names)}. ${FOCUS_REST}`;
+  const names = allRegionsText(regions);
+  if (!names) return [];
+  const first = `Based on your level, position and passport, we will start with ${names}. ${FOCUS_REST}`;
   return getPassportRegion(passports) === "Non-EU" ? [first, PASSPORT_LINE] : [first];
 }
 

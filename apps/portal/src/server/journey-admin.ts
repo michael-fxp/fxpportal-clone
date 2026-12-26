@@ -7,8 +7,8 @@ import type { Result, ResultOutcome } from "@/lib/results";
 import type { LevelTier } from "@/lib/registration";
 import { windowSchema } from "@/lib/window-dates";
 import type { WindowName, WindowRow, WindowStatus } from "@/lib/window-dates";
-import { isRegion, regionMapping } from "@/lib/regions";
-import type { Region, RegionMapping } from "@/lib/regions";
+import { isOldRegion, isRegion, readOverride, regionMapping } from "@/lib/regions";
+import type { Region, RegionMapping, StoredRegion } from "@/lib/regions";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
 import type { Action } from "@/lib/permissions";
@@ -153,13 +153,18 @@ type ResultRecord = {
   permission_confirmed: number; permission_confirmed_at: string | null; permission_confirmed_by: string | null; archived_at: string | null;
   /** Issue #362 (migration 0090): all NULL on older rows. */
   video_url: string | null; route_from: string | null; route_to: string | null; level_tag: string | null;
+  /** Issue #790 (migration 0136): the route in today's regions, NULL when the older `route_from` and `route_to` hold it. */
+  target_from: string | null; target_to: string | null;
 };
+/** Issue #790: a route side as its two columns, today's key and the older one; the one it is not is NULL. And back. */
+const routeColumns = (region: StoredRegion | null) => [isRegion(region) ? region : null, isOldRegion(region) ? region : null] as const;
+const routeRegion = (now: string | null, old: string | null): StoredRegion | null => (isRegion(now) ? now : isOldRegion(old) ? old : null);
 const toResult = (row: ResultRecord): Result => ({
   id: row.id, label: row.label, country: row.country, levelTier: row.level_tier as LevelTier, outcome: row.outcome as ResultOutcome, month: row.result_month,
   permissionConfirmed: row.permission_confirmed === 1, permissionConfirmedAt: row.permission_confirmed_at, permissionConfirmedBy: row.permission_confirmed_by, archived: row.archived_at !== null,
-  videoUrl: row.video_url ?? null, routeFrom: isRegion(row.route_from) ? row.route_from : null, routeTo: isRegion(row.route_to) ? row.route_to : null, levelTag: (row.level_tag as LevelTier | null) ?? null,
+  videoUrl: row.video_url ?? null, routeFrom: routeRegion(row.target_from, row.route_from), routeTo: routeRegion(row.target_to, row.route_to), levelTag: (row.level_tag as LevelTier | null) ?? null,
 });
-const RESULT_COLUMNS = "id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, video_url, route_from, route_to, level_tag";
+const RESULT_COLUMNS = "id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, video_url, route_from, route_to, level_tag, target_from, target_to";
 /** Every row, newest month first (the admin page). */
 export async function listResults(database: D1Database): Promise<Result[]> {
   const { results } = await database.prepare(`SELECT ${RESULT_COLUMNS} FROM results ORDER BY result_month DESC, created_at DESC`).all<ResultRecord>();
@@ -181,9 +186,9 @@ export async function resultsRoute(request: Request, deps: JourneyDeps, user: Ac
     if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
     const input = parsed.data, at = new Date((deps.now ?? Date.now)()).toISOString(), id = (deps.newId ?? (() => crypto.randomUUID()))();
     await deps.database.prepare(`INSERT INTO results(id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, created_at, created_by, updated_at, updated_by,
-      video_url, route_from, route_to, level_tag)
-      VALUES (?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?)`).bind(id, input.label, input.country, input.levelTier, input.outcome, input.month, input.permissionConfirmed ? 1 : 0,
-      input.permissionConfirmed ? at : null, input.permissionConfirmed ? user!.id : null, at, user!.id, at, user!.id, input.videoUrl, input.routeFrom, input.routeTo, input.levelTag).run();
+      video_url, target_from, route_from, target_to, route_to, level_tag)
+      VALUES (?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?,?,?,?,?,?)`).bind(id, input.label, input.country, input.levelTier, input.outcome, input.month, input.permissionConfirmed ? 1 : 0,
+      input.permissionConfirmed ? at : null, input.permissionConfirmed ? user!.id : null, at, user!.id, at, user!.id, input.videoUrl, ...routeColumns(input.routeFrom), ...routeColumns(input.routeTo), input.levelTag).run();
     return json({ ok: true, id }, 201);
   } catch { log("results_route_failed"); return json({ error: "The Results list could not be saved. Try again." }, 500); }
 }
@@ -206,13 +211,16 @@ export async function resultRoute(request: Request, deps: JourneyDeps, user: Act
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
       const input = parsed.data, ticked = input.permissionConfirmed ? 1 : 0;
       // Issue #362: the video link, route and level tag are written only when the body has them, so an older client's edit keeps them.
-      const tags = (["videoUrl", "routeFrom", "routeTo", "levelTag"] as const).filter(key => body && key in body);
-      const column = { videoUrl: "video_url", routeFrom: "route_from", routeTo: "route_to", levelTag: "level_tag" } as const;
+      const columns: Record<string, string | null> = {}, sent = (key: keyof typeof input) => !!body && key in body;
+      if (sent("videoUrl")) columns.video_url = input.videoUrl;
+      if (sent("routeFrom")) [columns.target_from, columns.route_from] = routeColumns(input.routeFrom);
+      if (sent("routeTo")) [columns.target_to, columns.route_to] = routeColumns(input.routeTo);
+      if (sent("levelTag")) columns.level_tag = input.levelTag;
       result = await deps.database.prepare(`UPDATE results SET label = ?, country = ?, level_tier = ?, outcome = ?, result_month = ?,
         permission_confirmed_at = CASE WHEN ? = 0 THEN NULL WHEN permission_confirmed = 1 THEN permission_confirmed_at ELSE ? END,
         permission_confirmed_by = CASE WHEN ? = 0 THEN NULL WHEN permission_confirmed = 1 THEN permission_confirmed_by ELSE ? END,
-        permission_confirmed = ?, ${tags.map(key => `${column[key]} = ?, `).join("")}updated_at = ?, updated_by = ? WHERE id = ?`)
-        .bind(input.label, input.country, input.levelTier, input.outcome, input.month, ticked, at, ticked, user!.id, ticked, ...tags.map(key => input[key]), at, user!.id, id).run();
+        permission_confirmed = ?, ${Object.keys(columns).map(column => `${column} = ?, `).join("")}updated_at = ?, updated_by = ? WHERE id = ?`)
+        .bind(input.label, input.country, input.levelTier, input.outcome, input.month, ticked, at, ticked, user!.id, ticked, ...Object.values(columns), at, user!.id, id).run();
     }
     return result.meta.changes === 1 ? json({ ok: true }) : json({ error: "Result not found." }, 404);
   } catch { log("result_route_failed"); return json({ error: "The result could not be saved. Try again." }, 500); }
@@ -261,12 +269,13 @@ export async function windowRoute(request: Request, deps: JourneyDeps, user: Act
   } catch { log("window_route_failed"); return json({ error: "The window could not be saved. Try again." }, 500); }
 }
 
-/* ---------- Country regions (issue #201, migration 0058) ---------- */
+/* ---------- Country regions (issue #201, migrations 0058, 0059 and 0136) ---------- */
 
-/** The admin overrides, by country (region null: set to no region). */
+/** The admin overrides, by country (region null: set to no region). Issue #790: a change made since is in `country_target_regions` and wins; an older row is read as today's region and never written. */
 export async function countryRegionOverrides(database: D1Database): Promise<Map<string, Region | null>> {
-  const { results } = await database.prepare("SELECT country, region FROM country_regions").all<{ country: string; region: string | null }>();
-  return new Map(results.map(row => [row.country, isRegion(row.region) ? row.region : null]));
+  const { results } = await database.prepare("SELECT country, region, 1 AS older FROM country_regions UNION ALL SELECT country, region, 0 FROM country_target_regions ORDER BY older DESC")
+    .all<{ country: string; region: string | null; older: number }>();
+  return new Map(results.map(row => [row.country, row.older ? readOverride(row.country, row.region) : isRegion(row.region) ? row.region : null]));
 }
 /** The one country to region mapping (override, else the code map) for the countdown, the results pick and the opportunities (#202). No table yet: the code map. */
 export async function countryRegions(database: D1Database): Promise<RegionMapping> {
@@ -281,9 +290,10 @@ export async function countryRegionRoute(request: Request, deps: JourneyDeps, us
     const body = await request.json().catch(() => undefined) as { country?: unknown; region?: unknown } | undefined;
     const country = typeof body?.country === "string" ? body.country.trim().toUpperCase() : "";
     if (!/^[A-Z]{2}$/.test(country)) return json({ error: "Choose the country." }, 400);
+    if (isOldRegion(body?.region)) return json({ error: "The regions have changed. Reload the page and choose again." }, 409);
     if (body?.region !== "none" && !isRegion(body?.region)) return json({ error: "Choose the region." }, 400);
     const region = isRegion(body.region) ? body.region : null, at = new Date((deps.now ?? Date.now)()).toISOString();
-    await deps.database.prepare("INSERT INTO country_regions(country, region, updated_at, updated_by) VALUES (?,?,?,?) ON CONFLICT(country) DO UPDATE SET region = excluded.region, updated_at = excluded.updated_at, updated_by = excluded.updated_by")
+    await deps.database.prepare("INSERT INTO country_target_regions(country, region, updated_at, updated_by) VALUES (?,?,?,?) ON CONFLICT(country) DO UPDATE SET region = excluded.region, updated_at = excluded.updated_at, updated_by = excluded.updated_by")
       .bind(country, region, at, user!.id).run();
     return json({ ok: true });
   } catch { log("country_region_route_failed"); return json({ error: "The region could not be saved. Try again." }, 500); }

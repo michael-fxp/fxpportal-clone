@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { countryName } from "./payment-plan";
+import { regionListText } from "./regions";
 import type { RegionMapping } from "./regions";
 
 /**
@@ -48,9 +49,9 @@ export type WindowMessage = { rule: 1 | 2 | 3 | 4 | 5; text: string; date: { lab
  * 4. The next window (the first row that opens after today) is 90 days away or more, or there is none: the preparation message.
  * 5. Otherwise: "[X] days until the [window] window opens in [country]."
  */
-export function windowMessage(input: { today: string; country: string | null; rows: readonly WindowRow[] }): WindowMessage {
+export function windowMessage(input: { today: string; country: string | null; rows: readonly WindowRow[]; /** Issue #790: what to call the place when no country is known. */ unknown?: string | null }): WindowMessage {
   const { today } = input, rows = windowsFor(input.rows, input.country).sort(byOpens);
-  const place = input.country ? countryName(input.country) : UNKNOWN_COUNTRY;
+  const place = input.country ? countryName(input.country) : input.unknown || UNKNOWN_COUNTRY;
   const closes = (row: WindowRow) => ({ label: "Closes" as const, on: row.closesOn!, about: row.status === "estimate", window: row.window });
   const opens = (row: WindowRow) => ({ label: "Opens" as const, on: row.opensOn, about: row.status === "estimate", window: row.window });
 
@@ -77,7 +78,7 @@ export function windowMessage(input: { today: string; country: string | null; ro
 
 /**
  * Issue #201: the countries the countdown looks at for the player's ticked target regions: every Window Dates country whose region (the admin mapping) is ticked.
- * Never `ALL`. Sorted by code. Issue #243: the pack's 8 regions; "Open to anywhere" is gone (a saved one became all 8).
+ * Never `ALL`. Sorted by code.
  */
 export function candidateCountries(rows: readonly WindowRow[], regions: readonly string[], mapping: RegionMapping): string[] {
   const wanted = new Set(regions);
@@ -100,13 +101,14 @@ export function soonestWindow(messages: readonly { country: string; message: Win
 
 /**
  * Issue #201: the unpaid Home's countdown. No saved regions (an older plan): the target country, as in #179. Regions saved: `windowMessage` once per candidate country and
- * the soonest (`soonestWindow`); the message names that country. Regions with no Window Dates country: the "All other leagues" rows.
+ * the soonest (`soonestWindow`); the message names that country. Regions with no Window Dates country: the "All other leagues" rows, and the message
+ * names the regions.
  */
 export function regionCountdown(input: { today: string; rows: readonly WindowRow[]; regions: readonly string[]; mapping: RegionMapping; targetCountry: string | null }): WindowMessage {
   const { today, rows } = input;
   if (!input.regions.length) return windowMessage({ today, country: input.targetCountry, rows });
   const candidates = candidateCountries(rows, input.regions, input.mapping);
-  return soonestWindow(candidates.map(country => ({ country, message: windowMessage({ today, country, rows }) })))?.message ?? windowMessage({ today, country: null, rows });
+  return soonestWindow(candidates.map(country => ({ country, message: windowMessage({ today, country, rows }) })))?.message ?? windowMessage({ today, country: null, rows, unknown: regionListText(input.regions) });
 }
 
 /**

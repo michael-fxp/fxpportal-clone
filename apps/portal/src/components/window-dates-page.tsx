@@ -46,7 +46,7 @@ export function WindowDatesPage({ initial, regions }: { initial: WindowRow[]; re
   return (
     <div className="admin-grid">
       <h1>Window Dates</h1>
-      <p className="muted">The countdown on an unpaid player&apos;s Home uses the player&apos;s target regions: it shows the soonest window of the countries in those regions. A player with no target regions saved uses the target country. A country with no Summer row, or regions with no country here, use the {ALL_LEAGUES_LABEL} Summer row.</p>
+      <p className="muted">The countdown on an unpaid player&apos;s Home uses the player&apos;s target regions: it shows the soonest window of the countries in those regions. A player from before Target Regions uses the target country saved then. A country with no Summer row, or regions with no country here, use the {ALL_LEAGUES_LABEL} Summer row.</p>
       {error && !editing && !removing && <Alert tone="error">{error}</Alert>}
       <RecordDataTable label="Window Dates" rows={rows} rowKey={row => row.id} recordNoun={["window", "windows"]}
         onAdd={() => { setError(""); setEditing({ id: null, draft: blank() }); }} addLabel="Add window"

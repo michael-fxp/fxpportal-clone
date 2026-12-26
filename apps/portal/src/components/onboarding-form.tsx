@@ -176,14 +176,14 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     if (patch.package) update({ program: PACKAGE_PROGRAM[patch.package] ?? "" }); else setErrors(current => { const next = { ...current }; for (const key of Object.keys(patch)) delete next[key]; return next; });
   }
   /**
-   * Issue #334: a value the form works out itself (route, target country, pathway, letter opening, case study, a cleaned list). It never overwrites what the closer changed while
-   * the lead loaded. `hard` always applies (an invalid case study replaced); `confirmOnChange` resets the route confirmation when the route or the target country changes;
+   * Issue #334: a value the form works out itself (route, pathway, letter opening, case study, a cleaned list). It never overwrites what the closer changed while
+   * the lead loaded. `hard` always applies (an invalid case study replaced); `confirmOnChange` resets the route confirmation when the route changes;
    * `fill` marks the keys as filled from the lead.
    */
   function deriveSetup(patch: Partial<SetupAnswers>, options: { hard?: Partial<SetupAnswers>; confirmOnChange?: boolean; fill?: readonly string[] } = {}) {
     const kept = { ...lead.keep(patch), ...options.hard } as Partial<SetupAnswers>;
     setSetup(current => {
-      const moved = (kept.route !== undefined && kept.route !== current.route) || (kept.targetCountry !== undefined && kept.targetCountry !== current.targetCountry);
+      const moved = kept.route !== undefined && kept.route !== current.route;
       return nextSetup(current, options.confirmOnChange && moved ? { ...kept, routeConfirmed: "" } : kept, { nowMs: Date.now(), today, protect: lead.edited });
     });
     // The keys written here are tagged when `fill` names them, and lose the tag otherwise (a case study the player's story no longer picks).
@@ -203,7 +203,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     resetLead(contact.id);
     let prefill: LeadPrefill | undefined;
     try {
-      const response = await fetch(`/api/onboarding/contacts/lead?id=${encodeURIComponent(contact.id)}`, { headers: { accept: "application/json" } });
+      const response = await fetch(`/api/onboarding/contacts/lead?id=${encodeURIComponent(contact.id)}&regions=target`, { headers: { accept: "application/json" } });
       if (response.ok) prefill = ((await response.json()) as { lead?: LeadPrefill }).lead;
     } catch { prefill = undefined; }
     if (!lead.current(turn)) return null;

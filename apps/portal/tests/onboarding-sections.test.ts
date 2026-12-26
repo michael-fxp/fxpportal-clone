@@ -86,11 +86,11 @@ test("layout: segmented trays fill the row, tiles and checkbox tiles, label-row 
   const html = form();
   // Segmented pill trays that fill the row: Payment option, Onboard by, EU home, Verbal commitment, Window 1, Window 1 level, Window 2 ideal level (Program joins when the account has a price list).
   assert.equal(html.match(/class="choice-field choice-field--segmented choice-field--fill"/g)?.length, 7);
-  // Current level and The move are tiles; What it's for, Target regions and Struggles are checkbox tiles (1, 2 and 2 columns).
+  // Current level and The move are tiles; What it's for, Target Regions and Struggles are checkbox tiles (1, 2 and 2 columns).
   assert.match(html, /class="choice-field choice-field--tiles"[^]*?Current level/);
   assert.match(html, /class="choice-field choice-field--list"[^]*?The move/);
   assert.match(html, /fxp-checkbox-group--cols-1 fxp-checkbox-group--tiles[^]*?What it&#x27;s for/);
-  assert.match(html, /fxp-checkbox-group--cols-2 fxp-checkbox-group--tiles[^]*?Target regions/);
+  assert.match(html, /fxp-checkbox-group--cols-2 fxp-checkbox-group--tiles[^]*?Target Regions/);
   assert.match(html, /fxp-checkbox-group--cols-2 fxp-checkbox-group--tiles[^]*?Struggles/);
   // Right-aligned label counters for Letter opening (0/1200) and Why this pathway (0/400), in the letter modal.
   const letter = renderToStaticMarkup(createElement(LetterSetupSection, { setup: emptySetup(), errors: {}, onChange: () => undefined, today: "2026-12-02", modal: OPEN("letter") }));

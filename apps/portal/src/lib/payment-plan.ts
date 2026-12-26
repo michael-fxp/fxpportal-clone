@@ -10,7 +10,8 @@ import type { StruggleLine } from "./line-library";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
 import { MAX_INSTALMENTS, parseInstalments } from "./price-book";
 import type { PriceRow } from "./price-book";
-import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, presetExpiryDate, vatOk } from "./registration";
+import { LEAD_ID, OFFER_END_TIME, PAYER_KINDS, ageOn, countryZone, currencyOk, isExpiryPreset, presetExpiryDate, vatOk, withRegionsForCountry } from "./registration";
+import { keyList } from "./player-goals";
 import { passportsText, strictPassports, strictPositions } from "./field-lists";
 import { CARD_DECLINE_NOTE_MAX, CARD_DECLINE_REASON_VALUES } from "./card-decline";
 import { defaultEurAccount } from "./sepa";
@@ -391,9 +392,9 @@ export type Setup = {
 /**
  * Keys a browser may send that the server ignores (it recalculates them). Issue #186: `splitDueDate` (the closer's old "Second due date" field) is ignored, not rejected: the
  * player picks the second payment date in the portal (issue #758: a new registration has none to pick). Issue #198: `goal` and `letterGoal` (the old goal dropdown and "In their words", from a form opened before the release) are
- * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored. Issue #789: so is `window2Months` (the removed Window 2 timing).
+ * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored. Issue #789: so is `window2Months` (the removed Window 2 timing). Issue #790: so is `targetCountry` (the removed Target country).
  */
-export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality", "window2Months"];
+export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality", "window2Months", "targetCountry"];
 /** Issue #686: the Billing details country list, with "Not given" first so a picked country can be cleared. */
 export const BILLING_COUNTRY_OPTIONS = [{ value: "", label: "Not given" }, ...COUNTRIES];
 /** Issue #686: the setup key of each Billing details field. */
@@ -411,6 +412,7 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   const allowed = new Set(Object.keys(emptySetup()));
   if (Object.keys(raw).some(key => !allowed.has(key))) return { ok: false, errors: { setup: "Check the form and try again." } };
   const s = { ...emptySetup(), ...Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, typeof value === "string" ? value.trim() : ""])) } as SetupAnswers;
+  if (typeof sent.targetCountry === "string" && sent.targetCountry && s.targetRegions) s.pathway = withRegionsForCountry(s.pathway, countryName(sent.targetCountry), keyList(s.targetRegions));
   // Issue #173 (5.5, 5.6): the offer ends at 23:59 in the player's country; the zone comes from the country, never from the browser. A preset sets the date from now.
   const countryKnown = phoneCountries.some(country => country.iso === s.country.toLowerCase());
   if (countryKnown) { s.offerZone = countryZone(s.country); s.offerExpiresTime = OFFER_END_TIME; }

@@ -2,7 +2,8 @@ import { TERMS_PATH, TERMS_VERSION, addDays, eurAccountFor, euro, fullPriceMinor
 import type { BankDetails } from "./payment-plan";
 import { dateOk } from "./onboarding";
 import { playerDate } from "./dates";
-import { OFFER_END_TIME, countryCode, tierOk } from "./registration";
+import { OFFER_END_TIME, tierOk } from "./registration";
+import { allRegionsText } from "./regions";
 import { emptyGoalAnswers, moveText, validateGoals } from "./player-goals";
 import type { GoalAnswers, PlayerGoals } from "./player-goals";
 import { FIX_GROUP_DEFAULT, OPENING_MAX, letterOpening, midSentence, openingText } from "./letter-opening";
@@ -14,7 +15,6 @@ import { pathwaySnapshot } from "./pathway";
 import { INCLUDED_EVERY, INCLUDED_TWO_WINDOW, focusParagraphs, guaranteeSection, letterPrograms, pathwaySection, struggleRows } from "./letter-sections";
 import type { LetterGuarantee, LetterPathway, StruggleRow } from "./letter-sections";
 import type { PathwaySnapshot, PlanPathwayRow } from "./pathway";
-import { phoneCountries } from "@fxp/design-system/phone";
 import { fullNameOf, letterHeader, nextSteps, parentNameOf, paymentSection, playerTable } from "./letter-header";
 import type { LetterHeader, LetterNextSteps, LetterPayment, LetterPlayer, PlanMinors } from "./letter-header";
 
@@ -60,7 +60,7 @@ export const DEFAULT_PATHWAY: Record<string, string> = {
  */
 /**
  * What the closer types for the letter. Strings, like the rest of the setup. Issue #198: the goal is the four fields of Addendum A1 (`GoalAnswers`); `playingLevel` is
- * the tier dropdown; `targetCountry` and the route are suggested from country and passport and confirmed (`routeConfirmed`). `offerExpiresTime` and `offerZone` are not typed any
+ * the tier dropdown; the route is suggested from country and passport and confirmed (`routeConfirmed`). `offerExpiresTime` and `offerZone` are not typed any
  * more: the setup sets them from the player's country (23:59 there).
  */
 export type LetterAnswers = GoalAnswers & {
@@ -70,12 +70,12 @@ export type LetterAnswers = GoalAnswers & {
    * line, fix line and fix group ("1", "2" or "3"; empty means 2).
    */
   letterOpening: string; struggleProblemLine: string; struggleFixLine: string; struggleFixGroup: string;
-  route: string; targetCountry: string; routeConfirmed: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
+  route: string; routeConfirmed: string; caseStudy: string; offerExpiresTime: string; offerZone: string;
   /** Issue #334: "Countries you've already tried" (filled from the pre-call page) and the closer's answer to the player's call question. Optional; blank prints nothing. */
   countriesTried: string; callAnswer: string;
 };
 export const emptyLetterAnswers = (): LetterAnswers => ({
-  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "", route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
+  ...emptyGoalAnswers(), strategyCallOn: "", playingLevel: "", playingLevelDetail: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "", route: "", routeConfirmed: "", caseStudy: "", offerExpiresTime: "", offerZone: "",
   countriesTried: "", callAnswer: "",
 });
 /** The letter part of the setup as the server stores it. `caseStudy` is resolved later against the library (it needs the database). */
@@ -88,8 +88,8 @@ export type LetterSetup = {
   /** Issue #200: the opening the letter prints, the "Other" struggle's lines (null without it) and whether Jaden must review it (an "Other" struggle). */
   opening: string; otherLines: OtherLines | null; needsReview: boolean;
   strategyCallOn: string; goal: string; letterGoal: string; playingLevel: string; playingLevelDetail: string; pathway: string; route: string;
-  /** ISO alpha-2 (upper case); it drives the window countdown. `targetLevel` is its name, the letter's "Target for your first move". */
-  targetCountry: string; targetLevel: string;
+  /** Issue #790: the ticked target regions by name (`payment_plans.target_level`; `personalised` needs it). There is no target country any more. */
+  targetLevel: string;
   caseStudy: string; offerExpiresTime: string; offerZone: string; deadlineMs: number;
   /** Issue #334: the two pre-call letter fields, whitespace collapsed ("" when blank). */
   countriesTried: string; callAnswer: string;
@@ -249,9 +249,7 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
   if (countriesTried.length > LETTER_ANSWER_LIMITS.countriesTried) errors.countriesTried = `Keep this under ${LETTER_ANSWER_LIMITS.countriesTried} characters.`;
   if (callAnswer.length > LETTER_ANSWER_LIMITS.callAnswer) errors.callAnswer = `Keep this under ${LETTER_ANSWER_LIMITS.callAnswer} characters.`;
   if (!ROUTES.some(route => route.value === s.route)) errors.route = "Choose the player's route.";
-  const target = countryCode(s.targetCountry);
-  if (!target) errors.targetCountry = "Choose the target country.";
-  if (s.routeConfirmed !== "yes") errors.routeConfirmed = "Confirm the route, target country and case study with the player.";
+  if (s.routeConfirmed !== "yes") errors.routeConfirmed = "Confirm the route and case study with the player.";
   if (!s.caseStudy) errors.caseStudy = "Choose a case study, or No case study.";
   let deadlineMs = 0;
   if (!zoneOk(s.offerZone)) errors.offerZone = "Choose the player's time zone.";
@@ -268,7 +266,7 @@ export function validateLetterSetup(s: LetterAnswers & { expiresOn: string }, to
     errors,
     setup: {
       goals: checked.goals!, opening, otherLines, needsReview: !!otherLines, strategyCallOn: s.strategyCallOn, goal: checked.goals!.move, letterGoal: moveText(checked.goals!), playingLevel: s.playingLevel, playingLevelDetail: s.playingLevelDetail,
-      targetCountry: target, targetLevel: phoneCountries.find(country => country.iso === target.toLowerCase())?.name ?? target, pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
+      targetLevel: allRegionsText(checked.goals!.regions), pathway: s.pathway, route: s.route, caseStudy: s.caseStudy, offerExpiresTime: s.offerExpiresTime, offerZone: s.offerZone, deadlineMs,
       countriesTried, callAnswer,
     },
   };

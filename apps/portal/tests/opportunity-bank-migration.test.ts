@@ -74,9 +74,9 @@ test("migration 0097: 141 active rows that match the xlsx, region derived, and t
     });
     const byCountry = (code: string) => rows.filter(row => row.country === code);
     for (const code of ["US", "CZ", "HK", "MO"]) assert.ok(byCountry(code).length > 0, `${code} rows exist`);
-    assert.equal(byCountry("HK")[0].region, "asia");
-    assert.equal(byCountry("US")[0].region, "north_america");
-    assert.equal(byCountry("CZ")[0].region, "central_europe");
+    assert.equal(byCountry("HK")[0].region, "target_asia");
+    assert.equal(byCountry("US")[0].region, "target_north_america");
+    assert.equal(byCountry("CZ")[0].region, "target_central_eastern_europe");
     const anyRows = sheet.map((record, index) => [String(record.Positions), rows[index]] as const).filter(([positions]) => /^(any|all positions)$/i.test(positions));
     assert.ok(anyRows.length >= 2, "the export has Any and All positions rows");
     for (const [, row] of anyRows) assert.deepEqual(row.positions, []);
