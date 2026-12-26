@@ -102,8 +102,20 @@ test("the save refuses a lower level and the higher tier line without a higher l
     const lower = await w.save("bo@example.test", { window2Level: "Amateur" });
     assert.equal(lower.status, 400); assert.match(lower.body.fields!.window2Level, /same level as window 1, or higher/);
     for (const window2Level of ["Semi pro", ""]) assert.ok((await w.save("bo@example.test", { window2Level, window2Why: "higher_tier" })).body.fields!.window2Why);
+    const notText = await w.save("bo@example.test", { window2Level: 2 as unknown as string });
+    assert.equal(notText.status, 400); assert.match(notText.body.fields!.window2Level, /from the list/, "a value that is not text is not \"no level\"");
     const old = await w.save("bo@example.test", { window2Months: "12" });
     assert.equal(old.status, 200, JSON.stringify(old.body));
+  } finally { await w.proxy.dispose(); }
+});
+
+test("the opening the portal writes names no window timing; a closer's own words are printed as they typed them", async () => {
+  const w = await world();
+  try {
+    await w.save("di@example.test", { letterOpening: "" });
+    assert.doesNotMatch(await letterText(w.rendered[0]), SECOND_DATE);
+    await w.save("ed@example.test", { letterOpening: "We spoke about your plan for the summer." });
+    assert.ok((await letterText(w.rendered[1])).includes("We spoke about your plan for the summer."));
   } finally { await w.proxy.dispose(); }
 });
 

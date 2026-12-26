@@ -272,8 +272,26 @@ test.describe("the why lines", () => {
         await page.choose(...change); await page.settle(150);
         assert.ok(pathway(page).includes(WHY2.full), `${change.join(" ")}: back to the first line`);
         assert.doesNotMatch(document.body.textContent ?? "", /higher tier|move up/i, change.join(" "));
+        await page.press(page.button("Edit why lines", page.section("pathway")));
+        assert.doesNotMatch(document.body.textContent ?? "", /higher tier|move up/i, `${change.join(" ")}: the why lines modal`);
       } finally { await page.unmount(); }
     }
+  });
+
+  test("an edited Why this pathway keeps the closer's words, without move up once window 2 is not higher", async () => {
+    const page = await mount();
+    try {
+      await page.choose("package", "two_window");
+      await page.choose("window1", "2027-01"); await page.choose("window1Level", "Semi pro"); await page.choose("window2Level", "Low pro");
+      await page.press(page.button("Edit copy & route", page.section("letter")));
+      const field = () => page.field("pathway", page.dialog()!) as HTMLTextAreaElement | null;
+      await page.type(field(), `${field()!.value} You told us you are ready.`);
+      await page.press(page.button("Save changes", page.dialog()!));
+      assert.match(page.text(page.section("letter")), /to move up.*You told us you are ready\./);
+      await page.choose("window2Level", "Semi pro"); await page.settle(150);
+      assert.match(page.text(page.section("letter")), /Window two builds on them.*You told us you are ready\./);
+      assert.doesNotMatch(document.body.textContent ?? "", /move up/i);
+    } finally { await page.unmount(); }
   });
 });
 

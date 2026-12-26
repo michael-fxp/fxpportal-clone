@@ -9,7 +9,7 @@ import { DEFAULT_PATHWAY, LETTER_ANSWER_LIMITS, LETTER_LIMITS, NO_CASE_STUDY, RO
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
 import { window2Above } from "@/lib/pathway";
-import { LEVEL_OPTIONS, pathwayText, suggestRoute } from "@/lib/registration";
+import { LEVEL_OPTIONS, pathwayText, suggestRoute, withoutMoveUp } from "@/lib/registration";
 import { GOAL_MOVES, GOAL_PURPOSES, LETTER_STRUGGLES, MAX_PURPOSES, OTHER, OTHER_MAX, KNOWN_STRUGGLES, STRUGGLES, TARGET_REGIONS, keyList, toggleKey } from "@/lib/player-goals";
 import { FIX_GROUPS, LINE_MAX, struggleOptions } from "@/lib/line-library";
 import { FIX_GROUP_DEFAULT, OPENING_MAX, letterOpening } from "@/lib/letter-opening";
@@ -66,6 +66,7 @@ export function LetterSetupSection({ setup, errors, onChange, onDerived, today, 
   useEffect(() => {
     const text = pathwayText(setup.package, setup.route, setup.targetCountry, higher);
     if ((!setup.pathway || setup.pathway === written.current || Object.values(DEFAULT_PATHWAY).includes(setup.pathway)) && text !== setup.pathway) change.current({ pathway: text });
+    else if (!higher && withoutMoveUp(setup.pathway) !== setup.pathway) change.current({ pathway: withoutMoveUp(setup.pathway) });
     written.current = text;
   }, [setup.package, setup.route, setup.targetCountry, setup.pathway, higher]);
 

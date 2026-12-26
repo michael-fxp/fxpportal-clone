@@ -90,7 +90,7 @@ export function PathwaySetupSection({ setup, errors, onChange, today, book = [],
       )}
       {wrongProgram && <Alert tone="warning" title="Two Window only">This letter needs the Two Window program. Choose a Two Window price, or change the commitment.</Alert>}
       {row && version === "full" && !bothPrices && <Alert tone="warning" title="Missing price">{MISSING_PRICE_ERROR}</Alert>}
-      <EditModal id="why" control={modal} size="lg" description="The line printed for each window. The higher tier line needs a window 2 level above window 1.">
+      <EditModal id="why" control={modal} size="lg" description="The line printed for each window. A window 2 level above window 1 adds one more line to choose.">
         <FormField label="Why window 1" required error={err("window1Why")}>
           <Dropdown name="window1Why" options={WINDOW1_WHY} placeholder="Choose the line" value={setup.window1Why} onChange={value => onChange({ window1Why: value })} />
         </FormField>

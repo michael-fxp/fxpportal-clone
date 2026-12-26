@@ -67,6 +67,16 @@ test("both deploy workflows deploy the CV redaction Worker before the portal (pl
   }
 });
 
+// Issue #789: a new letter sends the PDF Worker a field that the last release's Worker refuses, so that Worker goes first.
+test("both deploy workflows deploy the welcome PDF Worker before the portal (issue #789)", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const file of ["deploy-staging.yml", "deploy-production.yml"]) {
+    const workflow = await readFile(new URL(`../../../.github/workflows/${file}`, import.meta.url), "utf8");
+    assert.match(workflow, /\n  deploy-welcome-pdf:\n/, `${file} has the job`);
+    assert.match(workflow, /\n  deploy-portal:\n    needs: \[[^\]]*\bdeploy-welcome-pdf\b[^\]]*\]/, "the portal waits for it");
+  }
+});
+
 // Issue #375: the chat Worker is deployed before the portal too, with its encrypted .env.<env> embedded (pnpm run deploy, not a bare wrangler deploy).
 test("both deploy workflows deploy the chat Worker before the portal, with its settings embedded (issue #375)", async () => {
   const { readFile } = await import("node:fs/promises");

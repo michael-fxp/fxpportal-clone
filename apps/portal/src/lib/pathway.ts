@@ -29,6 +29,7 @@ export const levelRank = (value: string) => (WINDOW_LEVELS as readonly string[])
 export const window2Above = (window1Level: string, window2Level: string) => levelRank(window1Level) >= 0 && levelRank(window2Level) > levelRank(window1Level);
 /** Issue #789: the ideal level can be the level of window 1 or a higher one. With no window 1 level yet, every level can be ticked. */
 export const window2LevelOk = (window1Level: string, window2Level: string) => levelRank(window2Level) >= Math.max(0, levelRank(window1Level));
+export const WINDOW2_LEVEL_LIST_ERROR = "Choose the window 2 ideal level from the list.";
 export const WINDOW2_LEVEL_ERROR = "Window 2 must be the same level as window 1, or higher.";
 /** Issue #789: the player reads the ideal level as a target, not a promise, wherever window 2 shows. Empty without a level. */
 export const targetSentence = (level: string) => (level ? `Your next target: ${level}. This is what we'll be working towards with you.` : "");
@@ -146,7 +147,7 @@ export function validatePathway(s: PathwayAnswers, today: string, pkg: string): 
   if (!upcomingWindows(today).some(item => item.value === s.window1)) errors.window1 = "Choose window 1 from the upcoming windows.";
   if (levelRank(s.window1Level) < 0) errors.window1Level = "Choose the window 1 target level.";
   if (!WINDOW1_WHY.some(item => item.value === s.window1Why)) errors.window1Why = "Choose why window 1.";
-  if (s.window2Level && levelRank(s.window2Level) < 0) errors.window2Level = "Choose the window 2 ideal level from the list.";
+  if (s.window2Level && levelRank(s.window2Level) < 0) errors.window2Level = WINDOW2_LEVEL_LIST_ERROR;
   else if (s.window2Level && !window2LevelOk(s.window1Level, s.window2Level)) errors.window2Level = WINDOW2_LEVEL_ERROR;
   if (!window2WhyOptions(s.window1Level, s.window2Level).some(item => item.value === s.window2Why)) errors.window2Why = "Choose why window 2.";
   if (Object.keys(errors).length) return { errors };

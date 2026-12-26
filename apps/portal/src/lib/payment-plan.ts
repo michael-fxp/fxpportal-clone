@@ -4,7 +4,7 @@ import { RECEIVABLE_CURRENCIES, invertRate, quoteUnits } from "./fx";
 import type { FixedQuotes, LockedRates, ReceivableCurrency } from "./fx";
 import { amountOk, dateOk, emailOk, normalizeAmount } from "./onboarding";
 import { emptyLetterAnswers, validateLetterSetup } from "./letter-fields";
-import { MISSING_PRICE_ERROR, emptyPathwayAnswers, listPrices, validatePathway, windowsText } from "./pathway";
+import { MISSING_PRICE_ERROR, emptyPathwayAnswers, WINDOW2_LEVEL_LIST_ERROR, listPrices, validatePathway, windowsText } from "./pathway";
 import type { Pathway, PathwayAnswers } from "./pathway";
 import type { StruggleLine } from "./line-library";
 import type { LetterAnswers, LetterSetup } from "./letter-fields";
@@ -445,6 +445,8 @@ export function validateSetup(input: unknown, today: string, nowMs: number, play
   // Issue #223: the Pathway section. The letter's "Window(s)" line is derived from window 1 and the program; a typed one is ignored. Two Window only needs the Two
   // Window program, and a Full letter needs both prices on the closer's list: the server copies them from the list, never from the browser.
   const path = validatePathway(s, today, s.package);
+  // Issue #789: the ideal level is optional, so a value that is not text must not pass as "no level".
+  if (raw.window2Level !== undefined && typeof raw.window2Level !== "string") errors.window2Level = WINDOW2_LEVEL_LIST_ERROR;
   for (const [key, message] of Object.entries(path.errors)) errors[key] ??= message;
   const prices = row && book ? listPrices(book, row) : { oneMinor: null, twoMinor: null };
   if (row && path.pathway?.version === "full" && (prices.oneMinor === null || prices.twoMinor === null)) errors.priceRowId ??= MISSING_PRICE_ERROR;

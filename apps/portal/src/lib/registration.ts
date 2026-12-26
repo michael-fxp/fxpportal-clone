@@ -116,6 +116,9 @@ export function pathwayText(pkg: string, route: string, targetCountry: string, h
   return [base, routeLine].filter(Boolean).join(" ").slice(0, 400);
 }
 
+/** Issue #789: an edited "Why this pathway" keeps the closer's words, but its written "to move up" goes when window 2 is no longer above window 1. */
+export const withoutMoveUp = (text: string) => text.replace("Window two uses them to move up", "Window two builds on them");
+
 /* ---------- Lead search and prefill (5.1) ---------- */
 
 /** A WhatsApp number typed in the lead search: 6 to 15 digits, with an optional + and spaces or dashes. Returns the digits (with + when typed), else undefined. */
