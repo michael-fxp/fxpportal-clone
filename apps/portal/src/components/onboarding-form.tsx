@@ -15,13 +15,16 @@ import { LetterSetupSection } from "./letter-setup-section";
 import { PathwaySetupSection } from "./pathway-setup-section";
 import type { StruggleLine } from "@/lib/line-library";
 import { RegistrationPlayerSection } from "./registration-player-section";
+import type { PlayerTab } from "./registration-player-section";
+import type { LeadContext } from "./lead-application-panel";
+import type { LeadApplicationSection } from "@/lib/lead-application";
 import { LEAD_RESET_PATCH, isMinor } from "@/lib/registration";
 import type { LeadPrefill, ParentPrefill } from "@/lib/registration";
 import { LeadSession, PARENT_PAYER_KEYS, leadAnswers, leadFilled, leadSetup, nextSetup, parentPayerTagged, resetLeadAnswers, resetLeadSetup, withParentPayer } from "@/lib/lead-prefill";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { FormFixedPrice, PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
-import { ONBOARDING_TITLE } from "@/lib/onboarding-sections";
+import { ONBOARDING_TITLE, sectionErrorCount } from "@/lib/onboarding-sections";
 import { firstErrorKey, modalOf } from "@/lib/onboarding-modals";
 import type { ModalId } from "@/lib/onboarding-modals";
 import { onboardingBody, sentAnswers } from "@/lib/onboarding-payload";
@@ -77,13 +80,16 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   const [lead] = useState(() => new LeadSession());
   const [filled, setFilled] = useState<ReadonlySet<string>>(() => new Set(prefilled ?? []));
   const [leadExtras, setLeadExtras] = useState<LeadExtras>(NO_EXTRAS);
+  // Issue #792: the picked lead's own answers, read only (null without a lead). They stay in this state: never in the answers or the setup, so never in the draft or the submission.
+  const [leadContext, setLeadContext] = useState<LeadContext | null>(null);
+  const [playerTab, setPlayerTab] = useState<PlayerTab>("confirm");
   // Issue #455 PR 2: the payer fields the closer edited since the lead pick; a parent payer never fills them again.
   const [payerTyped, setPayerTyped] = useState<ReadonlySet<string>>(() => new Set());
   const today = businessToday ?? localIsoDate();
   // The latest committed state, for the modal copy and the error routing (both run from handlers and frames that would otherwise see an older render).
   const current = useRef({ answers, setup, errors, filled, payerTyped });
   useEffect(() => { current.current = { answers, setup, errors, filled, payerTyped }; });
-  function openModal(id: ModalId) { if (!snapshot.current) snapshot.current = { ...current.current }; setEditing(id); }
+  function openModal(id: ModalId) { if (!snapshot.current) snapshot.current = { ...current.current }; if (id === "player") setPlayerTab("confirm"); setEditing(id); }
   function saveModal() { snapshot.current = null; setEditing(null); }
   function cancelModal() {
     const copy = snapshot.current;
@@ -149,6 +155,12 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     for (const key of keys) for (const existing of Object.keys(next)) if (existing === key || existing.startsWith(key + ".")) delete next[existing];
     return next;
   });
+  /** The errors of a refused save, then focus on the first one. Issue #792: an error in the Player section opens "Confirm details", which holds its fields. */
+  function showErrors(next: FieldErrors) {
+    setErrors(next);
+    if (sectionErrorCount(next, "player")) setPlayerTab("confirm");
+    setFocusTick(tick => tick + 1);
+  }
   function update(patch: Partial<OnboardingAnswers>) {
     // Issue #334: the closer's own edit, kept from a lead that is still loading.
     lead.userEdit(Object.keys(patch)); unfill(Object.keys(patch));
@@ -197,10 +209,10 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   async function pickLead(contact: { id: string; firstName?: string; lastName?: string; email?: string }): Promise<{ filled: boolean; unmapped: LeadPrefill["unmapped"] } | null> {
     const turn = lead.pick();
     resetLead(contact.id);
-    let prefill: LeadPrefill | undefined;
+    let prefill: LeadPrefill | undefined, application: LeadApplicationSection[] | undefined;
     try {
       const response = await fetch(`/api/onboarding/contacts/lead?id=${encodeURIComponent(contact.id)}&regions=target`, { headers: { accept: "application/json" } });
-      if (response.ok) prefill = ((await response.json()) as { lead?: LeadPrefill }).lead;
+      if (response.ok) ({ lead: prefill, application } = (await response.json()) as { lead?: LeadPrefill; application?: LeadApplicationSection[] });
     } catch { prefill = undefined; }
     if (!lead.current(turn)) return null;
     const source = prefill ?? { id: contact.id, firstName: contact.firstName, lastName: contact.lastName, email: contact.email };
@@ -210,6 +222,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     setFilled(new Set(keys));
     setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "", purposes: prefill?.unmapped?.purposes ?? [], regions: prefill?.unmapped?.regions ?? [],
       parent: prefill?.parent, parentHints: { email: prefill?.unmapped?.parentEmail ?? [], phone: prefill?.unmapped?.parentPhone ?? [] }, billingHint: prefill?.billingHint ?? "" });
+    setLeadContext(application ? { state: "ready", sections: application } : { state: "failed" });
     // The payer fields edited while the lead loaded stay the closer's.
     setPayerTyped(new Set(PARENT_PAYER_KEYS.filter(key => lead.edited.has(key))));
     lead.finish(turn);
@@ -221,6 +234,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     setAnswers(resetLeadAnswers);
     setSetup(current => resetLeadSetup(current, today, leadContactId));
     setFilled(new Set()); setLeadExtras(NO_EXTRAS); setPayerTyped(new Set());
+    setLeadContext(leadContactId ? { state: "loading" } : null); setPlayerTab("confirm");
     clearErrors([...Object.keys(LEAD_RESET_PATCH.answers), ...Object.keys(LEAD_RESET_PATCH.setup), "strategyCallOn", "leadContactId"]);
   }
 
@@ -244,9 +258,8 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     // Check the whole form at once; show every problem, then move to the first one on the page.
     const checked = validateAll(sentAnswers(answers, setup, newFlow)), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }, book, lines) : undefined;
     if (!checked.ok || (checkedSetup && !checkedSetup.ok)) {
-      setErrors({ ...(checked.ok ? {} : checked.errors), ...(checkedSetup && !checkedSetup.ok ? checkedSetup.errors : {}) });
+      showErrors({ ...(checked.ok ? {} : checked.errors), ...(checkedSetup && !checkedSetup.ok ? checkedSetup.errors : {}) });
       setFormError("Some answers need attention. Check the highlighted fields.");
-      setFocusTick(tick => tick + 1);
       return;
     }
     setErrors({});
@@ -274,7 +287,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
       // The same player is already registered (pending or approved): the message names the status and the closer, and an admin also gets the link to that submission.
       if (response.status === 409 && data.duplicate) { setFormError(data.error || "This player is already registered."); setFormLink(data.duplicate.reviewPath ?? ""); return; }
       if (response.status === 403) { setFormError("Only admins and closers can onboard players."); return; }
-      if ((response.status === 400 || response.status === 413 || response.status === 415) && data.fields && Object.keys(data.fields).length) { setErrors(data.fields); setFocusTick(tick => tick + 1); }
+      if ((response.status === 400 || response.status === 413 || response.status === 415) && data.fields && Object.keys(data.fields).length) showErrors(data.fields);
       setFormError(response.status === 429 ? "Too many submissions this hour. Try again later."
         : response.status === 413 && !data.fields ? "The request is too large."
         : data.error || "The application could not be sent. Try again.");
@@ -334,6 +347,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     setDraftStatus("");
     setFilled(new Set());
     setLeadExtras(NO_EXTRAS); setPayerTyped(new Set());
+    setLeadContext(null); setPlayerTab("confirm");
     setTyping(null);
     snapshot.current = null; setEditing(null);
     setResetKey(value => value + 1);
@@ -359,7 +373,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
       {replaces && <h2>Correct Player Onboarding</h2>}
       <form className="form-sections" noValidate onSubmit={submit} aria-label="Player Onboarding">
         {newFlow && <RegistrationPlayerSection key={`player-${resetKey}`} modal={modal} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} onDerived={deriveSetup} today={today}
-          filled={filled} onPickLead={pickLead} onClearLead={clearLead} />}
+          filled={filled} onPickLead={pickLead} onClearLead={clearLead} leadContext={leadContext} tab={playerTab} onTab={setPlayerTab} />}
         {!newFlow && <FormSection id="contact" card {...FORM_SECTION}>
           <div className="wizard-grid">
             {nameField("firstName", "First name", "Player's first name", "given-name")}

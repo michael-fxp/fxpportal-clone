@@ -1,10 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Alert, Button, ChipToggleGroup, CountryPicker, DatePicker, Dropdown, EmailLookupField, FormField, FormSection, Input, PhoneField, SourceTag, SummaryGrid, ToneChip } from "@fxp/design-system";
+import { Alert, Button, ChipToggleGroup, CountryPicker, DatePicker, Dropdown, EmailLookupField, FormField, FormSection, Input, PhoneField, SourceTag, SummaryGrid, Tabs, ToneChip } from "@fxp/design-system";
 import type { EmailMatch, SummaryItem } from "@fxp/design-system";
 import { phoneCountries } from "@fxp/design-system/phone";
 import { EditModal, NO_MODAL } from "./edit-modal";
 import type { ModalControl } from "./edit-modal";
+import { LeadApplicationPanel } from "./lead-application-panel";
+import type { LeadContext } from "./lead-application-panel";
+import { shortDate } from "@/lib/dates";
 import { sectionErrorCount } from "@/lib/onboarding-sections";
 import { COUNTRIES } from "@/lib/payment-plan";
 import type { SetupAnswers } from "@/lib/payment-plan";
@@ -27,18 +30,19 @@ const EU_TAGS: Readonly<Record<string, string>> = Object.fromEntries(PASSPORT_OP
 const POSITION_OPTIONS = POSITIONS.map(code => ({ value: code, label: code, title: POSITION_NAMES[code] }));
 /** "US +1 202 555 0147": the phone country and the number as the closer typed it. */
 const phoneText = (country: string, national: string) => (national.trim() ? `${country.toUpperCase()} ${phoneCountries.find(item => item.iso === country.toLowerCase())?.code ?? ""} ${national.trim()}`.replace(/\s+/g, " ") : "");
-/** "14 Mar 2007" from a YYYY-MM-DD date; anything else as it is. */
-const shortDate = (iso: string) => {
-  const [year, month, day] = iso.split("-").map(Number);
-  return year && month && day ? new Date(Date.UTC(year, month - 1, day)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : iso;
-};
+/** Issue #792: the sub-tabs of the Player section, shown while a lead is picked. */
+export type PlayerTab = "confirm" | "application";
+const PLAYER_TABS: { value: PlayerTab; label: string }[] = [{ value: "confirm", label: "Confirm details" }, { value: "application", label: "From their application" }];
+const TABS_ID = "player-lead";
 
 /**
  * Issue #173 (Brief 5.1): the player part of the new registration. The first field searches GHL contacts by name or email (the search engine) or by WhatsApp number (GHL); picking
  * a match loads that lead's details and fills the names, email, WhatsApp, country, date of birth, passports, positions, level and goal. The picked contact's ID is kept
  * on the setup (`leadContactId`) and stays when the email is edited afterwards; "Not this lead" clears it.
+ * Issue #792: while a lead is picked the section has two sub-tabs, "Confirm details" (the fields) and "From their application" (the lead's own answers, read only). Without a lead
+ * there are no tabs.
  */
-export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, onSetup, onDerived, today, filled, onPickLead, onClearLead, modal = NO_MODAL }: {
+export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, onSetup, onDerived, today, filled, onPickLead, onClearLead, modal = NO_MODAL, leadContext = null, tab = "confirm", onTab }: {
   answers: OnboardingAnswers; setup: SetupAnswers; errors: Record<string, string>; today: string;
   onAnswers: (patch: Partial<OnboardingAnswers>) => void; onSetup: (patch: Partial<SetupAnswers>) => void;
   /** Issue #334: a value the form works out itself (a cleaned list); it never overwrites what the closer changed while a lead loads. Defaults to `onSetup`. */
@@ -53,6 +57,8 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
   onClearLead?: () => void;
   /** Issue #705: the Edit player details modal (the form opens it, also for an error in one of its fields). */
   modal?: ModalControl;
+  /** Issue #792: the picked lead's own answers (null without a lead) and the open sub-tab, which the form owns: a save with an error in this section opens "Confirm details". */
+  leadContext?: LeadContext | null; tab?: PlayerTab; onTab?: (tab: PlayerTab) => void;
 }) {
   const err = (name: string) => errors[name] ?? "";
   const source = (key: string) => (filled?.has(key) ? "from application" : undefined);
@@ -114,6 +120,8 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
     { key: "dateOfBirth", label: labelled("dateOfBirth", "Date of birth"), value: setup.dateOfBirth ? shortDate(setup.dateOfBirth) : "", figure: true, error: err("dateOfBirth") },
   ];
   const noDetails = !answers.firstName && !answers.lastName && !answers.playerEmail && !answers.whatsappNational.trim() && !setup.country && !setup.dateOfBirth;
+  const shown: PlayerTab = leadContext ? tab : "confirm";
+  const panel = (value: PlayerTab) => (leadContext ? { id: value === shown ? `${TABS_ID}-panel` : undefined, role: "tabpanel", "aria-labelledby": `${TABS_ID}-tab-${value}`, hidden: value !== shown } : {});
   const edit = <Button type="button" variant="secondary" size="small" icon="edit" onClick={() => modal.onEdit("player")}>Edit</Button>;
   return (
     <FormSection id="contact" {...PLAYER_SECTION} card tag={<ToneChip tone="warning">Required</ToneChip>} action={edit} errorCount={sectionErrorCount(errors, "player")}>
@@ -123,25 +131,29 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
           onChange={value => { setQuery(value); setTyped(true); }} onSelectMatch={pick} matches={matches.map(contact => ({ id: contact.id, name: contactName(contact), email: contact.email }))}
           searching={searching} fillHint="Fills the form from this lead" />
       </FormField>
-      <SummaryGrid items={summary} columns={3} aria-label="Player details"
-        footer={noDetails ? <Button type="button" variant="secondary" size="small" icon="user-plus" onClick={() => modal.onEdit("player")}>Add player details</Button> : <span className="field-help">Under 18: a parent pays.</span>} />
-      <div className="wizard-grid">
-        <CountryPicker id="passports" name="passports" label="Passports" options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports} error={err("passports")}
-          help="Pick each passport country. An EU passport opens Europe routes." unrecognised={unmapped.passports} source={source("passports")} optionTags={EU_TAGS}
-          labelAside={`${passports.length} / ${MAX_PASSPORTS} max`} onChange={value => onSetup({ passports: joined(value) })} />
-        <div className="wizard-field">
-          <div className="wizard-field__head">
-            <span className="fxp-selection__label">Positions{source("positions") && <SourceTag>{source("positions")}</SourceTag>}</span>
-            <span className="wizard-field__aside">{choices.slots} / {MAX_POSITIONS} slots</span>
+      {leadContext && <Tabs tabs={PLAYER_TABS} active={shown} onChange={value => onTab?.(value as PlayerTab)} id={TABS_ID} panelId={`${TABS_ID}-panel`} label="Lead details" variant="underline" />}
+      <div className="form-fields" {...panel("confirm")}>
+        <SummaryGrid items={summary} columns={3} aria-label="Player details"
+          footer={noDetails ? <Button type="button" variant="secondary" size="small" icon="user-plus" onClick={() => modal.onEdit("player")}>Add player details</Button> : <span className="field-help">Under 18: a parent pays.</span>} />
+        <div className="wizard-grid">
+          <CountryPicker id="passports" name="passports" label="Passports" options={PASSPORT_OPTIONS} max={MAX_PASSPORTS} value={passports} error={err("passports")}
+            help="Pick each passport country. An EU passport opens Europe routes." unrecognised={unmapped.passports} source={source("passports")} optionTags={EU_TAGS}
+            labelAside={`${passports.length} / ${MAX_PASSPORTS} max`} onChange={value => onSetup({ passports: joined(value) })} />
+          <div className="wizard-field">
+            <div className="wizard-field__head">
+              <span className="fxp-selection__label">Positions{source("positions") && <SourceTag>{source("positions")}</SourceTag>}</span>
+              <span className="wizard-field__aside">{choices.slots} / {MAX_POSITIONS} slots</span>
+            </div>
+            <ChipToggleGroup<PositionCode> label="Positions" ordered places={choices.places} invalid={!!err("positions")} options={POSITION_OPTIONS} value={positions as PositionCode[]} disabledReasons={choices.reasons}
+              onChange={value => onSetup({ positions: joined(value) })} />
+            <p className="field-help">{POSITION_HELP}</p>
+            {err("positions") && <p className="field-error" role="alert">{err("positions")}</p>}
+            {!err("positions") && choices.problem && <Alert tone="warning" title="Fix these positions">{choices.problem}</Alert>}
+            {unmapped.positions.length > 0 && <Alert tone="warning" title="Unrecognised: pick from the list">Not on the list: {unmapped.positions.join(", ")}.</Alert>}
           </div>
-          <ChipToggleGroup<PositionCode> label="Positions" ordered places={choices.places} invalid={!!err("positions")} options={POSITION_OPTIONS} value={positions as PositionCode[]} disabledReasons={choices.reasons}
-            onChange={value => onSetup({ positions: joined(value) })} />
-          <p className="field-help">{POSITION_HELP}</p>
-          {err("positions") && <p className="field-error" role="alert">{err("positions")}</p>}
-          {!err("positions") && choices.problem && <Alert tone="warning" title="Fix these positions">{choices.problem}</Alert>}
-          {unmapped.positions.length > 0 && <Alert tone="warning" title="Unrecognised: pick from the list">Not on the list: {unmapped.positions.join(", ")}.</Alert>}
         </div>
       </div>
+      {leadContext && <div className="form-fields" {...panel("application")} tabIndex={0}><LeadApplicationPanel context={leadContext} /></div>}
       <EditModal id="player" control={modal} description="These details go on the registration and the acceptance letter.">
         <div className="wizard-grid">
           <FormField label="First name" required error={err("firstName")} source={source("firstName")}>
