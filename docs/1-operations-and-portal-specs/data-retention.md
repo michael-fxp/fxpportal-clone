@@ -24,6 +24,7 @@ A player can ask to delete their account from Settings ("Ask to delete my accoun
 "Anonymise player" removes:
 
 - Names, emails, phone numbers and registration answers.
+- The next window settings (placed, and the player's own price), and their values in the activity log. The log rows stay.
 - CV answers, guardian details, sign-in history, sessions and the password (the login stops working).
 - The email and phone on their applications through a referral link: the applications of their own GHL contacts and of the lead the closer picked for them. The code, the referrer and the time stay for the rewards.
 - Files in R2: receipts, the Acceptance Letter, CV files, CV photos and video files.

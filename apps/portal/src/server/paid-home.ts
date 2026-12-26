@@ -30,6 +30,9 @@ import { MIGRATED_LOCKS, UNLOCK_REASONS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import type { UnlockItem } from "@fxp/design-system";
 import { accountCompleted } from "./migrated-access";
+import { nextWindowCard } from "@/lib/next-window";
+import type { NextWindowCardData } from "@/lib/next-window";
+import { ownNextWindow } from "./next-window";
 import { feedbackForOneThing } from "./market";
 import { checkinOneThing } from "./checkins";
 
@@ -53,6 +56,8 @@ export type PaidHome = {
   shortlist?: ShortlistCardData;
   /** Issue #762: "Pay the rest now" on a split or Custom plan with money left (`readPayRest`); missing: no card. */
   payRest?: PayRest;
+  /** Issue #794: a completed player's way back for another window; missing for anyone else. No price set: no price in here. */
+  nextWindow?: NextWindowCardData;
   oneThing: OneThing | null;
   window: { days: number; label: string } | null;
   opportunities: number | null;
@@ -105,6 +110,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     guard("paid_home_checkin_failed", () => checkinOneThing(database, account.id)),
     guard("paid_home_shortlist_failed", () => ownShortlistCard({ database, zone: deps.zone, now: () => nowMs }, account.id).then(card => (completed && card ? { ...card, readOnly: true as const } : card))),
   ]);
+  const nextWindow = completed ? await guard("paid_home_next_window_failed", () => ownNextWindow(database, account.id)) : null;
   // Issue #502 decision 2: a migrated player never sees the onboarding steps, so their CV and video steps are not "one thing today" (the unlock card lists them).
   const migrated = !!(await guard("paid_home_migrated_failed", () => readMigratedLiveAt(database, account.id)));
   // Issue #501: a migrated player's balance is an unlock-card item (its line has the amount and the due date), so there is no settle-date card for them.
@@ -136,6 +142,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
     ...(readOnly && unlock.length ? { unlockNote: readOnly.message } : {}),
     ...(shown.shortlist ? { shortlist: shown.shortlist } : {}),
     ...(shown.payRest ? { payRest: shown.payRest } : {}),
+    ...(nextWindow ? { nextWindow: nextWindowCard(nextWindow) } : {}),
     window, opportunities, result,
   };
 }

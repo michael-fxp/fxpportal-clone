@@ -8,6 +8,7 @@ import { SettleDateCard } from "./settle-date-card";
 import { ShortlistHomeCards } from "./shortlist-form-card";
 import { WelcomeVideoCard } from "./welcome-video";
 import { PayRestCard } from "./pay-rest-card";
+import { NextWindowCard } from "./next-window-card";
 
 /**
  * The live player's Home (issue #229, Premium Directions screen 08): "Good morning JORDAN", YOUR STATUS (stage, "Stage x of 5 · updated today", dots), the gold ONE THING TODAY card,
@@ -31,6 +32,7 @@ export function PaidHomeView({ home, preview, header, welcomeVideo = null }: { h
       {home.oneThing && mark("oneThing", home.settle?.canSet
         ? <SettleDateCard card={home.settle} eyebrow="One thing today" title={home.oneThing.title} />
         : <ActionCard eyebrow="One thing today" title={home.oneThing.title} alert={home.oneThing.alert} action={<a className={actionCardButtonClass} href={home.oneThing.action.href}>{home.oneThing.action.label}</a>} />)}
+      {home.nextWindow && <NextWindowCard card={home.nextWindow} />}
       {home.settle && !home.settle.canSet && <SettleDateCard card={home.settle} />}
       {/* Issues #702 and #769: the Shortlist form and, once submitted with something owed, the balance. */}
       {home.shortlist && <ShortlistHomeCards data={home.shortlist} />}
