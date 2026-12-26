@@ -3,7 +3,7 @@ import { z } from "zod";
 import { euroText } from "@/lib/ghl-balance";
 import { isOneWindow, membershipUpgradePrice } from "@/lib/membership";
 import { usableCredit } from "@/lib/referral-rewards";
-import type { Payee, RewardPart } from "@/lib/referral-rewards";
+import type { FreeWindow, Payee, RewardPart } from "@/lib/referral-rewards";
 import { can } from "@/lib/permissions";
 import { ConflictError, ForbiddenError, NotFoundError, UnauthorizedError, ValidationError, parseWithZod } from "./effect-http";
 import type { AppError } from "./effect-http";
@@ -23,7 +23,7 @@ type Actor = { id: string; role: string; status: string; mustChangePassword?: bo
 type Done = { changed: boolean };
 type Write<T extends Done = Done> = Effect.Effect<T, AppError>;
 
-const CHANGED_MEANWHILE = "These rewards changed since you opened them. Reload and try again.";
+const CHANGED_MEANWHILE = "These rewards changed since you opened them. Check the new amounts and try again.";
 const NO_REWARD = "This referral has no reward.";
 const id = z.string().trim().min(1).max(200), amount = z.number("Enter an amount in cents.").int("Enter an amount in cents.").positive("Enter an amount above €0.").max(5_000_000, "Enter an amount up to €50,000.");
 const isoDay = z.iso.date("Enter the date the money arrived.");
@@ -43,9 +43,11 @@ const claim = (database: D1Database, row: { id: string; actorId: string; action:
   database.prepare(`INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json, created_at) SELECT ?, ?, ?, ?, ?, ? WHERE ${where}`).bind(row.id, row.actorId, row.action, row.accountId, JSON.stringify(row.detail), row.at, ...binds);
 
 const WRITTEN = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
-/** The upgrade price the portal knows for a plan, in EUR cents: what the player asked for, else their offer's, else Two Window minus One Window frozen on the plan. Null when it knows none. */
+/** The upgrade price the player was shown, in EUR cents: what they asked for, else their offer's. `submission`: an SQL expression. */
+export const ASKED_UPGRADE_PRICE_SQL = (submission: string) => `coalesce((SELECT price_minor FROM membership_upgrade_requests WHERE submission_id = ${submission}), (SELECT price_minor FROM upgrade_offers WHERE submission_id = ${submission}))`;
+/** The upgrade price the portal knows for a plan: the one the player was shown, else Two Window minus One Window frozen on the plan. Null when it knows none. */
 const upgradePrice = async (database: D1Database, plan: PlanRow) =>
-  await database.prepare("SELECT coalesce((SELECT price_minor FROM membership_upgrade_requests WHERE submission_id = ?1), (SELECT price_minor FROM upgrade_offers WHERE submission_id = ?1)) AS price").bind(plan.submission_id).first<number>("price")
+  await database.prepare(`SELECT ${ASKED_UPGRADE_PRICE_SQL("?1")} AS price`).bind(plan.submission_id).first<number>("price")
     ?? membershipUpgradePrice(plan.pw_one_window_minor, plan.pw_two_window_minor);
 
 /**
@@ -179,6 +181,12 @@ export const markCreditUsed = (deps: Deps, actor: Actor, input: unknown): Write<
   return yield* settle(deps, { accountId: body.accountId, actorId, action: "referral.credit_used", kind: "credit", standing, rows });
 });
 
+/** What the player pays for a free window now: 0, or the credit of the same friends that they already used, at most their price. */
+export async function freeWindowPrice(database: D1Database, accountId: string, window: FreeWindow): Promise<number> {
+  const { priceMinor } = await playerNextWindow(database, accountId);
+  return Math.min(priceMinor ?? window.creditUsedMinor, window.creditUsedMinor);
+}
+
 /**
  * Records that the free window was used. `applicationId` is its key (`FreeWindow`). `priceMinor` is what the player pays for it, and must be what it costs now: 0, or the credit of the same friends
  * that they already used, at most their price. The parts of the friends' rewards that exist now are closed with it, for good; a later upgrade earns its own credit.
@@ -188,7 +196,7 @@ export const markFreeWindowUsed = (deps: Deps, actor: Actor, input: unknown): Wr
   const accountId = yield* referrerOf(deps.database, body.applicationId), standing = yield* standingOf(deps, accountId), window = standing.windows.find(item => item.applicationId === body.applicationId);
   if (window?.state === "used") return { changed: false, useId: null };
   if (window?.state !== "open") return yield* Effect.fail(new ConflictError({ message: window ? "This free window expired." : "This player has no free window." }));
-  const { priceMinor } = yield* db(() => playerNextWindow(deps.database, accountId)), price = Math.min(priceMinor ?? window.creditUsedMinor, window.creditUsedMinor);
+  const price = yield* db(() => freeWindowPrice(deps.database, accountId, window));
   if (body.priceMinor !== price) return yield* Effect.fail(new ConflictError({ message: price ? `The player already used credit from these friends, so this window costs ${euroText(price)}.` : "This window is free." }));
   const closed = standing.lines.filter(line => line.part !== "bonus" && window.replaces.includes(line.applicationId));
   return yield* settle(deps, { accountId, actorId, action: "referral.window_used", kind: "window", standing, detail: { priceMinor: price },

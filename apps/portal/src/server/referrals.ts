@@ -158,14 +158,26 @@ export async function referralOfSubmission(database: D1Database, submissionId: s
   return found && { ...found, emailMatches: found.emailMatches === 1 };
 }
 
-export type AdminReferral = { referrer: string; referrerContactId: string | null; appliedAt: string };
-/** Who referred the player of this contact, for Player Detail. Admins only: the caller checks `players.list`. */
+/** `emailMatches` false: found by the GHL contact alone, which a family can share. */
+export type AdminReferral = { referrerAccountId: string; referrer: string; referrerContactId: string | null; appliedAt: string; emailMatches: boolean };
+/**
+ * Who referred the player of this contact, for Player Detail. Admins only: the caller checks `players.list`. As `referralOfSubmission` does, the player's own email comes before the contact, and a contact
+ * that has an application with that email that was not attributed gives none. The player: the contact's email, the account that has it or that the contact is linked to, and that account's registrations; for
+ * a contact with none of these, its newest registration. So a sibling registered on a shared contact, or who applied with it, never shows their referrer here.
+ */
 export async function adminReferral(database: D1Database, contactId: string): Promise<AdminReferral | null> {
-  return database.prepare(`SELECT a.name AS referrer, ${contactAt("a.id", "'9999-12-31'")} AS referrerContactId, r.applied_at AS appliedAt
+  const row = await database.prepare(`WITH stated(email) AS (SELECT lower(trim(email)) FROM player_contacts WHERE contact_id = ?1 AND trim(coalesce(email, '')) <> ''),
+      me(id, email) AS (SELECT id, lower(trim(email)) FROM account WHERE role = 'player' AND (lower(trim(email)) IN (SELECT email FROM stated) OR (NOT EXISTS (SELECT 1 FROM stated) AND id IN (SELECT account_id FROM player_account_contacts WHERE contact_id = ?1)))),
+      known(email) AS (SELECT email FROM stated UNION SELECT email FROM me UNION SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE player_account_id IN (SELECT id FROM me)),
+      mine(email) AS (SELECT email FROM known UNION SELECT * FROM (SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE ghl_contact_id = ?1 AND NOT EXISTS (SELECT 1 FROM known) ORDER BY submitted_at DESC, rowid DESC LIMIT 1)),
+      reached(contact_id) AS (SELECT ?1 UNION SELECT p.lead_contact_id FROM payment_plans p JOIN onboarding_submissions s ON s.id = p.submission_id WHERE lower(trim(s.player_email)) IN (SELECT email FROM mine) AND p.lead_contact_id IS NOT NULL)
+    SELECT a.id AS referrerAccountId, a.name AS referrer, ${contactAt("a.id", "'9999-12-31'")} AS referrerContactId, r.applied_at AS appliedAt, coalesce(r.email IN (SELECT email FROM mine), 0) AS emailMatches
     FROM referral_applications r JOIN account a ON a.id = r.referrer_account_id
-    WHERE r.rejected_reason IS NULL AND (r.ghl_contact_id = ?1 OR r.email IN (SELECT lower(trim(email)) FROM player_contacts WHERE contact_id = ?1
-      UNION SELECT lower(trim(player_email)) FROM onboarding_submissions WHERE ghl_contact_id = ?1))
-    ORDER BY r.ghl_contact_id = ?1 DESC, r.applied_at LIMIT 1`).bind(contactId).first<AdminReferral>();
+    WHERE r.rejected_reason IS NULL AND (r.email IN (SELECT email FROM mine) OR (r.ghl_contact_id IN (SELECT contact_id FROM reached)
+      AND NOT EXISTS (SELECT 1 FROM referral_applications o WHERE o.ghl_contact_id = r.ghl_contact_id AND o.email IN (SELECT email FROM mine) AND o.rejected_reason IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM onboarding_submissions x WHERE lower(trim(x.player_email)) = r.email)))
+    ORDER BY emailMatches DESC, r.applied_at LIMIT 1`).bind(contactId).first<Omit<AdminReferral, "emailMatches"> & { emailMatches: number }>();
+  return row && { ...row, emailMatches: row.emailMatches === 1 };
 }
 
 /**

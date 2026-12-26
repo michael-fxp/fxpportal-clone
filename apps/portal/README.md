@@ -68,7 +68,7 @@ pnpm secrets:upload --env staging   # or production; uploads only DOTENV_PRIVATE
 
 APIs enforce role, status and ownership on every request. Writes require the same origin unless explicitly machine-authenticated. Player Approver is a separate flag assigned to active admins in User Details. The last active admin and last active approver are protected.
 
-Admins have a User Manual at `/manual` (plans 0099, 0101, 0102): a table of manuals (User management, Onboarding, CV Review); a click on a row or on Open shows the manual in a modal, and `/manual?open=<id>` links to it. Text is ASD-STE100 Simplified Technical English. Content: [`src/data/manual/`](src/data/manual/) (`index.ts` is the registry). Update it when account rules or the onboarding flow change.
+Admins have a User Manual at `/manual` (plans 0099, 0101, 0102): a table of manuals (User management, Onboarding, CV Review, Line library, Shortlist form, Referrals); a click on a row or on Open shows the manual in a modal, and `/manual?open=<id>` links to it. Text is ASD-STE100 Simplified Technical English. Content: [`src/data/manual/`](src/data/manual/) (`index.ts` is the registry). Update it when account rules or the onboarding flow change.
 
 ### Manual screenshots
 
@@ -140,7 +140,18 @@ A reward starts when the friend's plan is paid in full. The rules are in [`lib/r
 | `referral_settlements` | Cash paid out, or credit or a window used | An admin |
 | `membership_upgrade_payments` | A paid upgrade of a One Window plan (an undone one stays as history) | An admin |
 
-The totals, the periods and the bonus are not stored. `readReferralStanding` works them out at each read. The admin functions are in [`server/referral-admin.ts`](src/server/referral-admin.ts); their page is #797.
+The totals, the periods and the bonus are not stored. `readReferralStanding` works them out at each read. The admin functions are in [`server/referral-admin.ts`](src/server/referral-admin.ts). Their page is Referrals.
+
+#### Referrals page (issue #797)
+
+Admins open it at `/referrals` (permission `referrals.manage`). It shows what `readReferralStanding` says and works out no amount itself. An action only records. It never sends, takes or refunds money.
+
+- **The list**: every application that has a referrer, the newest first, also one that is not paid yet. The filters use stored facts. A page reads the standing of the referrers on that page only, 10 or 25 rows at a time.
+- **Not counted**: each application that was not attributed, with its reason. It also lists the second application of a friend who applied twice with two emails.
+- **One referrer**: `/referrals?referrer=<accountId>` has the totals, the friends, the bonus, the free windows, the actions and the history. The history shows who made each change, when, and the reason.
+- **Actions**: `POST /api/referrals` takes `{ "action": "...", ... }` and calls the function behind it in `server/referral-admin.ts`. When something changed meanwhile, it answers 409. The page then says so and shows the new state.
+- **Without the referral settings**: the page still opens and shows what is stored.
+- **Referred by, on Player Detail**: the player's own email comes before the contact, so a brother or sister on a shared contact never shows the other's referrer.
 
 See [import/sync design](../../docs/prd/0083_ghl_contact_import_and_daily_sync.md), [`players-store.ts`](src/server/players-store.ts) and [contact-sync README](../ghl-contact-sync/README.md).
 

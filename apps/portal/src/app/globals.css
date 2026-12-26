@@ -332,6 +332,8 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 /* Players › Import from GHL (plan 0083). */.players-tools{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}.import-problems{margin:6px 0 0;padding-left:18px}.import-id{font-size:12px;overflow-wrap:anywhere}.import-person{display:grid;gap:2px;min-width:0}.import-person>*{overflow-wrap:anywhere}.import-badges{display:inline-flex;flex-wrap:wrap;gap:4px}.import-card .ds-upload{max-width:560px}
 /* Account activation pilot pick list (issue #503). */.launch-pilots__filters{display:flex;flex-wrap:wrap;align-items:center;gap:12px}.launch-pilots__filters .search-field{flex:1 1 260px;max-width:420px}.launch-pilots__list{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:480px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:8px 12px}.launch-pilots__list .fxp-checkbox__description{overflow-wrap:anywhere}
 .manual-summary{display:block;min-width:16em;white-space:normal}
+.referral-reason{min-width:18em;white-space:normal!important}.referral-wrap{min-width:6.5em;white-space:normal!important;overflow-wrap:anywhere}.referral-note{margin:0;white-space:normal}
+.referral-actions{display:inline-flex;align-items:center;gap:var(--space-2)}
 .manual-title{margin:0 0 .5rem}
 .manual-lede{margin:0;color:var(--muted);max-width:75ch;line-height:1.5}
 /* Video modal (plan 0106): the panel look lives in the design system (Modal layout="panel", ModalSection plain, PropertyList, ActivityFeed); only the portal's own form classes are set here. */
