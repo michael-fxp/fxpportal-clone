@@ -29,7 +29,7 @@ export default async function AcceptInvite({ searchParams }: { searchParams: Pro
   const privacyTick = invalid ? null : await tickOfLink(database, linkToken, Date.now(), await envValue("BUSINESS_TIME_ZONE")).catch(() => null);
   return (
     <PortalAuthLayout page="Set your password">
-      <AuthCard title={invalid ? "Link expired" : greeting} description={invalid ? undefined : "Choose a password to open your portal."}>
+      <AuthCard title={invalid ? "Link expired" : greeting} description={invalid || privacyTick === "not_connected" ? undefined : "Choose a password to open your portal."}>
         <ResetPasswordForm acceptInvite linkToken={linkToken} invalidLink={invalid} privacyTick={privacyTick} />
       </AuthCard>
     </PortalAuthLayout>

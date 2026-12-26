@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PARENT_NOT_CONNECTED, PRIVACY_TICK_REFUSED } from "../src/lib/privacy";
+import { createAccountAuth } from "../src/server/account-auth";
 import { loginAction } from "../src/server/login-link-route";
 import { planReview } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
@@ -25,6 +27,33 @@ async function seeded(states: SeedState[]) {
   const flow: FlowDeps = { database, files, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => NOW, flowEnabled: async () => true };
   return { ...opened, database, flow };
 }
+
+test("issue #791: Remove parent before the parent set a password leaves them Invited, their old link cannot set one, and Invite parent sends a new link that asks for the tick", async () => {
+  const s = await seeded(["funds_received"]);
+  try {
+    const id = seedSubmissionId("funds_received"), mails: string[] = [], auth = createAccountAuth(s.database, { APP_URL: ORIGIN });
+    const flow: FlowDeps = { ...s.flow, now: Date.now, mailer: async mail => { mails.push(mail.html); } };
+    const staff = async (body: Record<string, unknown>) => assert.equal((await quietly(() => loginAction(new Request(`${ORIGIN}/api/approvals/${id}/login`, {
+      method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) }), flow, { id: "admin-1", role: "admin", status: "active" }, id))).status, 200);
+    const newestLink = () => mails.flatMap(html => /accept-invite\?token=([a-f0-9]{64})/.exec(html)?.[1] ?? []).at(-1)!;
+    const setPassword = async (token: string, extra = {}) => {
+      const answer = await auth.handler(new Request(`${ORIGIN}/api/auth/reset-password`, { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN }, body: JSON.stringify({ token, newPassword: "a-good-password-1", ...extra }) }));
+      return [answer.status, await answer.json()];
+    };
+    const status = () => s.database.prepare("SELECT status FROM account WHERE email = 'new.parent@example.test'").first<string>("status");
+    const invite = { action: "invite_parent", email: "new.parent@example.test", name: "Nia Parent" };
+    await staff(invite);
+    const old = newestLink();
+    await staff({ action: "remove_parent" });
+    assert.deepEqual([await setPassword(old), await status()], [[400, PARENT_NOT_CONNECTED], "invited"]);
+    await staff(invite);
+    const fresh = newestLink();
+    assert.notEqual(fresh, old);
+    assert.deepEqual([await setPassword(fresh), await status()], [[400, PRIVACY_TICK_REFUSED], "invited"]);
+    assert.deepEqual([await setPassword(fresh, { privacyTick: "parent" }), await status()], [[200, { status: true, redirectTo: "/parent" }], "active"]);
+    assert.deepEqual((await s.database.prepare("SELECT account_id, respondent FROM account_consents").all()).results, [{ account_id: child("funds_received"), respondent: "guardian" }]);
+  } finally { await s.proxy.dispose(); }
+});
 
 test("staff invite a parent by email for a registration with no guardian answer, then remove the link; both logged with the admin, never the address", async () => {
   const s = await seeded(["funds_received"]);

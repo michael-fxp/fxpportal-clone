@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import test from "node:test";
-import { PRIVACY_TICK_REFUSED, PRIVACY_VERSION } from "../src/lib/privacy";
+import { PARENT_NOT_CONNECTED, PRIVACY_TICK_REFUSED, PRIVACY_VERSION } from "../src/lib/privacy";
 import type { PrivacyTick } from "../src/lib/privacy";
 import { createAccountAuth } from "../src/server/account-auth";
 import { inviteLanding } from "../src/server/invite-landing";
@@ -38,6 +38,11 @@ async function world() {
     return token;
   };
   const child = (parentId: string, playerId: string) => run("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES (?,?)", parentId, playerId);
+  /** The GHL contact copy linked to a player's login. */
+  const contact = async (accountId: string, email: string, dateOfBirth: string, status = "active") => {
+    await run("INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, contact_json, added_by, created_at, updated_at) VALUES (?,'Plan','P',?,?,?,'admin-1','2026-12-01','2026-12-01')", `c-${accountId}`, email, status, JSON.stringify({ id: `c-${accountId}`, dateOfBirth }));
+    await run("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES (?,?,'admin-1')", accountId, `c-${accountId}`);
+  };
   const auth = createAccountAuth(database, { APP_URL: ORIGIN, BUSINESS_TIME_ZONE: "Asia/Manila" });
   let ip = 0;
   const submit = (token: string, extra: Record<string, unknown> = {}) => auth.handler(new Request(`${ORIGIN}/api/auth/reset-password`, {
@@ -49,7 +54,7 @@ async function world() {
     await database.prepare("SELECT count(*) n FROM credential WHERE userId=? AND password IS NOT NULL").bind(id).first<number>("n"),
   ];
   const tick = (token: string) => tickOfLink(database, token, Date.now(), "Asia/Manila");
-  return { ...opened, run, account, player, link, child, submit, consents, state, tick };
+  return { ...opened, run, account, player, contact, link, child, submit, consents, state, tick };
 }
 const row = (playerId: string, actorId: string, respondent: "player" | "guardian") => ({ kind: "set_password_tick", version: PRIVACY_VERSION, actor_account_id: actorId, account_id: playerId, respondent });
 
@@ -90,8 +95,7 @@ test("which tick: under 18 (17 included), no date of birth, or marked as needing
     assert.equal(await w.tick(await w.link("flag")), "guardian", "marked as needing a guardian");
     await w.player("plan", null);
     await w.run("UPDATE player_profiles SET date_of_birth = NULL WHERE user_id = 'plan'");
-    await w.run("INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, contact_json, added_by, created_at, updated_at) VALUES ('c-plan','Plan','P','plan@example.test','active',?, 'admin-1', '2026-12-01', '2026-12-01')", JSON.stringify({ id: "c-plan", dateOfBirth: born(19) }));
-    await w.run("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('plan','c-plan','admin-1')");
+    await w.contact("plan", "plan@example.test", born(19));
     assert.equal(await w.tick(await w.link("plan")), "player", "the date of birth of the GHL contact copy");
   } finally { await w.proxy.dispose(); }
 });
@@ -129,6 +133,83 @@ test("a parent ticks once, recorded for each linked player under 18, never for a
     assert.equal(await w.tick(dad), null);
     assert.equal((await w.submit(dad)).status, 200);
     assert.equal((await w.consents()).length, 2, "an adult player agrees on their own screen");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("a parent's invite with no linked player whose account is not disabled is refused before anything is written, with its own message; it works again once staff connect the player", async () => {
+  const w = await world();
+  try {
+    await w.player("kid", born(12)); await w.account("mum", "parent"); await w.child("mum", "kid");
+    const token = await w.link("mum");
+    const refused = async (why: string) => {
+      assert.equal(await w.tick(token), "not_connected", why);
+      for (const extra of [{}, { privacyTick: "parent" }, { privacyTick: "not_connected" }]) {
+        const answer = await w.submit(token, extra);
+        assert.deepEqual([answer.status, await answer.json(), answer.headers.get("set-cookie")], [400, PARENT_NOT_CONNECTED, null], why);
+      }
+      assert.deepEqual([await w.state("mum"), await w.consents()], [["invited", 0], []], why);
+      assert.equal((await inviteLanding(w.database, token, Date.now())).state, "open", why);
+    };
+    await w.run("DELETE FROM parent_links WHERE parent_account_id = 'mum'"); await refused("staff removed the parent");
+    await w.child("mum", "kid"); await w.run("UPDATE account SET status = 'disabled' WHERE id = 'kid'"); await refused("the only linked player is disabled");
+    await w.run("UPDATE account SET status = 'invited' WHERE id = 'kid'");
+    assert.equal(await w.tick(token), "parent");
+    assert.deepEqual(await (await w.submit(token)).json(), PRIVACY_TICK_REFUSED, "connected again: the normal tick applies");
+    assert.equal((await w.submit(token, { privacyTick: "parent" })).status, 200);
+    assert.deepEqual(await w.consents(), [row("kid", "mum", "guardian")]);
+    await w.run("DELETE FROM parent_links WHERE parent_account_id = 'mum'");
+    const reset = await w.link("mum", "reset");
+    assert.equal(await w.tick(reset), null);
+    assert.equal((await w.submit(reset)).status, 200, "a password reset of an active parent is unchanged");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("a player who had a password, was disabled and is onboarded again ticks again: a second record is stored and the first stays; a reset link of the same account asks nothing", async () => {
+  const w = await world();
+  try {
+    await w.player("ada", born(20));
+    assert.equal((await w.submit(await w.link("ada"), { privacyTick: "player" })).status, 200);
+    const read = async () => (await w.database.prepare("SELECT * FROM account_consents ORDER BY rowid").all()).results, first = await read();
+    // As `ensurePlayerAccount` does for a new registration of a disabled player.
+    await w.run("UPDATE account SET status = 'disabled' WHERE id = 'ada'");
+    await w.run("UPDATE account SET status = 'invited', password_reset_required = 1, emailVerified = 0 WHERE id = 'ada'");
+    const again = await w.link("ada");
+    assert.equal(await w.tick(again), "player");
+    assert.deepEqual(await (await w.submit(again)).json(), PRIVACY_TICK_REFUSED);
+    assert.equal((await w.submit(again, { privacyTick: "player" })).status, 200);
+    const both = await read();
+    assert.deepEqual([both.length, both[0]], [2, first[0]]);
+    assert.deepEqual(await w.consents(), [row("ada", "ada", "player"), row("ada", "ada", "player")]);
+    const reset = await w.link("ada", "reset");
+    assert.equal(await w.tick(reset), null);
+    assert.equal((await w.submit(reset)).status, 200);
+    assert.deepEqual(await read(), both);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("a parent ticks for a paused player under 18: pausing is a program status and the player's account stays enabled", async () => {
+  const w = await world();
+  try {
+    await w.player("kid", born(15), "active"); await w.contact("kid", "kid@example.test", born(15), "paused"); await w.account("mum", "parent"); await w.child("mum", "kid");
+    const token = await w.link("mum");
+    assert.equal(await w.tick(token), "parent");
+    assert.equal((await w.submit(token)).status, 400);
+    assert.equal((await w.submit(token, { privacyTick: "parent" })).status, 200);
+    assert.deepEqual(await w.consents(), [row("kid", "mum", "guardian")]);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("the date of birth of a linked contact with another email is never used: it may be a sibling's or a parent's, so a child could tick as an adult", async () => {
+  const w = await world();
+  try {
+    await w.player("ada", null); await w.contact("ada", "ada@example.test", born(30));
+    const token = await w.link("ada");
+    assert.equal(await w.tick(token), "player", "the contact has the login's email");
+    await w.run("UPDATE account SET email = 'ada.new@example.test' WHERE id = 'ada'");
+    assert.equal(await w.tick(token), "guardian", "the login email was corrected: not proven to be 18");
+    assert.equal((await w.submit(token, { privacyTick: "player" })).status, 400);
+    assert.equal((await w.submit(token, { privacyTick: "guardian" })).status, 200);
+    assert.deepEqual(await w.consents(), [row("ada", "ada", "guardian")]);
   } finally { await w.proxy.dispose(); }
 });
 

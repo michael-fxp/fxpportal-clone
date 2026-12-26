@@ -16,7 +16,7 @@ import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "../lib/mail-guard";
 import type { AppEnvironment } from "../lib/version";
 import { NEW_LINK_ANSWER } from "../lib/login-link";
 import { can } from "../lib/permissions";
-import { PRIVACY_TICK_REFUSED } from "../lib/privacy";
+import { PARENT_NOT_CONNECTED, PRIVACY_TICK_REFUSED } from "../lib/privacy";
 import { setPasswordConsentStatement } from "./privacy-consent";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
@@ -248,6 +248,7 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         // Issue #791: a new player's or parent's link needs the Privacy Policy tick this link asks for. Refused before anything is written, so the link still works. Loaded on use only.
         const { requiredTick } = await import("./set-password-consent");
         const required = await requiredTick(database, token, Date.now(), config.BUSINESS_TIME_ZONE);
+        if (required === "not_connected") return Response.json(PARENT_NOT_CONNECTED, { status: 400 });
         if (required && body.privacyTick !== required.tick) return Response.json(PRIVACY_TICK_REFUSED, { status: 400 });
         const password = await hashPassword(body.newPassword), claim = randomToken(), consentAt = new Date().toISOString();
         const results = await database.batch([

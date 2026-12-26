@@ -22,7 +22,7 @@ const day = age => `${year - age}-01-01`; // turned `age` on 1 January of this y
 
 // ---------- seed ----------
 const people = [["adult", "Ada", "player", day(20)], ["teen", "Tom", "player", day(17)], ["kid-a", "Kim", "player", day(17)], ["kid-b", "Kai", "player", day(12)], ["grown", "Gus", "player", day(19)],
-  ["parent", "Pat", "parent"], ["staff", "Sam", "staff"], ["partner", "Pia", "partner"], ["old", "Olga", "player", day(12)]];
+  ["parent", "Pat", "parent"], ["lone", "Lee", "parent"], ["staff", "Sam", "staff"], ["partner", "Pia", "partner"], ["old", "Olga", "player", day(12)]];
 const mine = "LIKE 'verify-791-%'", links = [];
 const sql = ["DELETE FROM auth_rate_limits", `DELETE FROM account_consents WHERE account_id ${mine}`, `DELETE FROM session WHERE userId ${mine}`, `DELETE FROM credential WHERE userId ${mine}`,
   `DELETE FROM auth_tokens WHERE account_id ${mine}`, `DELETE FROM invitations WHERE user_id ${mine}`, `DELETE FROM parent_links WHERE player_account_id ${mine}`];
@@ -81,6 +81,18 @@ await journey("adult", { tick: { who: "player", label: "I have read and agree to
 await journey("teen", { tick: GUARDIAN, lands: "/player", records: [["teen", "guardian"]], shots: true });
 await journey("kid-b", { page: "/reset-password", tick: GUARDIAN, button: "Set new password", lands: "/player", records: [["kid-b", "guardian"]] });
 await journey("parent", { tick: { who: "parent login", label: /^I am the parent or guardian\./ }, lands: "/parent", records: [["kid-a", "guardian"], ["kid-b", "guardian"]], shots: true });
+{ // A parent's invite with no linked player: the message in place of the form, on both pages, and the same answer from the server.
+  const s = await open({ width: 390 });
+  try {
+    for (const path of ["/accept-invite", "/reset-password"]) {
+      await s.page.goto(`${path}?token=${tokenOf("lone")}`, { waitUntil: "networkidle" });
+      expect(`lone parent: ${path} says the link is not connected and has no password form`, await s.page.getByText(/^This link is not connected to a player yet\./).isVisible() && await s.page.getByLabel("New password", { exact: true }).count() === 0);
+      await capture(s, join(out, `lone${path.replace("/", "-")}`), { fullPage: true });
+    }
+    const refused = await s.page.evaluate(async body => { const res = await fetch("/api/auth/reset-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return [res.status, (await res.json()).reason]; }, { token: tokenOf("lone"), newPassword: PASSWORD, privacyTick: "parent" });
+    expect("lone parent: the server refuses and the account stays Invited", refused.join() === "400,parent_not_connected" && d1(`SELECT status FROM account WHERE id = '${id("lone")}'`)[0].status === "invited", refused.join(" "));
+  } finally { await s.close(); }
+}
 await journey("staff", { shots: true });
 await journey("partner", { lands: "/partner" });
 await journey("old", { page: "/reset-password", button: "Set new password", shots: true });

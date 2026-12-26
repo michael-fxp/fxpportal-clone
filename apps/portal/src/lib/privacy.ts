@@ -26,6 +26,10 @@ export const PRIVACY_TICKS = {
 export type PrivacyTick = keyof typeof PRIVACY_TICKS;
 /** The server's answer to a set-password request without the tick its link needs: `reason` tells it from a dead link. */
 export const PRIVACY_TICK_REFUSED = { reason: "privacy_tick", error: "Reload this page, tick the Privacy Policy box, then set your password. Your link still works." } as const;
+/** The answer for a parent's invite while no player is connected to it (staff removed the parent, or the player's login is disabled). A player connected again may come with a newer link. */
+export const PARENT_NOT_CONNECTED = { reason: "parent_not_connected", error: "This link is not connected to a player yet. Ask the FUTXPERFORM team to connect it, then use the newest link we sent you." } as const;
+/** What a set-password page shows for its link: the tick it needs, or that no player is connected to a parent's invite. */
+export type LinkTick = PrivacyTick | "not_connected";
 
 /** The player Settings card and the admin requests page. */
 export const PRIVACY_COPY = {
