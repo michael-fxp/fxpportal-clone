@@ -405,7 +405,7 @@ export const offerToday = (plan: Pick<PlanRow, "offer_zone">, zone: string, nowM
 export const playerZone = (plan: Pick<PlanRow, "offer_zone" | "country">) => plan.offer_zone || countryZone(plan.country);
 /** Issue #758: a plain Split's second payment runs on one clock, the player's (the approval day already is theirs). A Custom plan's instalments keep the caller's zone. */
 export const secondZone = (plan: Pick<PlanRow, "offer_zone" | "country" | "payment_option" | "schedule_json">, otherwise: string) => (plan.payment_option === "split" && !scheduleOf(plan) ? playerZone(plan) : otherwise);
-export const dueOf = (plan: PlanRow, seq: number) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1,
+export const dueOf = (plan: Pick<PlanRow, "payment_option" | "bt_price_minor" | "standard_price_minor" | "saving_minor" | "split_first_minor" | "split_second_minor" | "paid_in_full_card" | "paid_in_full_at" | "schedule_json">, seq: number) => amountDueMinor({ paymentOption: plan.payment_option, btPriceMinor: plan.bt_price_minor, standardPriceMinor: plan.standard_price_minor, splitFirstMinor: plan.split_first_minor, splitSecondMinor: plan.split_second_minor, paidInFullCard: plan.paid_in_full_card === 1,
   savingMinor: plan.saving_minor, paidInFull: !!plan.paid_in_full_at, schedule: scheduleOf(plan) }, seq);
 /**
  * Issue #344, QA F1: the agreed amount of the first payment, which Adjust amount due may move by the tolerance in total, however many adjustments are made. It is the first

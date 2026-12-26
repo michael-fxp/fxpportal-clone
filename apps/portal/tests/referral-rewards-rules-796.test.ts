@@ -6,11 +6,11 @@ import type { ApplicationFact, RewardFact, RewardKind, SettlementFact } from "..
 /* Issue #796: the reward rules on plain facts. Day 0 is the first application, at 10:00 UTC. The stored side (payments, statuses, admins) is in referral-rewards-796.test.ts. */
 const START = Date.parse("2026-06-01T10:00:00.000Z"), DAY = 86_400_000;
 const day = (count: number, ms = 0) => new Date(START + count * DAY + ms).toISOString(), at = (count: number) => START + count * DAY;
-type Friend = { applied: number; paid?: number; kind?: RewardKind; two?: boolean; upgraded?: number } & Partial<RewardFact>;
+type Friend = { applied: number; paid?: number; kind?: RewardKind; two?: boolean; upgraded?: number; stands?: boolean } & Partial<RewardFact>;
 function standing(friends: readonly Friend[], now: number, settlements: readonly SettlementFact[] = []) {
   const applications: ApplicationFact[] = friends.map((friend, index) => ({ id: `f${index + 1}`, appliedAt: day(friend.applied) }));
   const rewards = friends.flatMap(({ paid, kind = "cash", two, upgraded, paidAt, ...more }, index): RewardFact[] => paid === undefined ? [] : [{ applicationId: `f${index + 1}`, paidAt: paidAt ?? day(paid), amountMinor: two ? 15_000 : 10_000,
-    upgradedAt: upgraded === undefined ? null : day(upgraded), kind, payee: more.payee ?? "player", confirmed: more.confirmed ?? true, stands: more.stands ?? true }]);
+    upgradedAt: upgraded === undefined ? null : day(upgraded), kind, payee: more.payee ?? "player", confirmed: more.confirmed ?? true, fullSince: more.stands === false ? null : more.fullSince ?? paidAt ?? day(paid) }]);
   return referralStanding({ applications, rewards, settlements }, at(now));
 }
 const five = (kind: RewardKind, more: Partial<Friend> = {}): Friend[] => [0, 10, 20, 30, 40].map(applied => ({ applied, paid: applied + 5, kind, ...more }));
@@ -71,7 +71,7 @@ test("the bonus follows the status on the day the fifth friend pays: cash alread
 
 test("AC10: credit and a free window end 12 months after they were earned, to the moment", () => {
   assert.equal(creditExpiry("2027-03-10T08:00:00.000Z"), "2028-03-10T08:00:00.000Z"); assert.equal(creditExpiry("2028-02-29T08:00:00.000Z"), "2029-03-01T08:00:00.000Z");
-  const one: Friend[] = [{ applied: 0, paid: 5, kind: "credit", upgraded: 65 }], facts = (now: string) => referralStanding({ applications: [{ id: "f1", appliedAt: day(0) }], rewards: [{ applicationId: "f1", paidAt: day(5), amountMinor: 10_000, upgradedAt: day(65), kind: "credit", payee: "player", confirmed: true, stands: true }], settlements: [] }, Date.parse(now));
+  const one: Friend[] = [{ applied: 0, paid: 5, kind: "credit", upgraded: 65 }], facts = (now: string) => referralStanding({ applications: [{ id: "f1", appliedAt: day(0) }], rewards: [{ applicationId: "f1", paidAt: day(5), amountMinor: 10_000, upgradedAt: day(65), kind: "credit", payee: "player", confirmed: true, fullSince: day(5) }], settlements: [] }, Date.parse(now));
   assert.equal(standing(one, 66).creditMinor, 15_000);
   const last = new Date(Date.parse(creditExpiry(day(5))) - 1).toISOString();
   assert.equal(facts(last).creditMinor, 15_000); assert.equal(facts(creditExpiry(day(5))).creditMinor, 5_000, "the upgrade was earned later, so it ends later"); assert.equal(facts(creditExpiry(day(65))).creditMinor, 0);
@@ -99,7 +99,7 @@ test("AC14: with no price there is none on the card, not even in its data", () =
 test("AC12: referrals paid of 5, days left of 90 and the amount earned; ten friends still read 5 of 5", () => {
   const progress = (friends: Friend[], now: number) => referralProgress(standing(friends, now), null, at(now));
   const two = progress([{ applied: 0, paid: 5 }, { applied: 3, paid: 9, two: true }, { applied: 4 }], 10);
-  assert.deepEqual([two.paid, two.daysLeft, two.earned, two.cash], [2, 80, "€250", { total: "€250", owed: "€250" }]);
+  assert.deepEqual([two.paid, two.daysLeft, two.earned, two.cash], [2, 80, "€250", [{ payee: "player", total: "€250", owed: "€250" }]]);
   assert.equal(progress([{ applied: 0 }], 0).daysLeft, 90); assert.equal(referralProgress(standing([{ applied: 0 }], 0), null, at(90) - 1).daysLeft, 1);
   assert.equal(progress([...five("cash"), { applied: 41, paid: 42 }], 50).paid, 5);
   assert.deepEqual([progress([], 0).paid, progress([], 0).daysLeft, progress([], 0).earned], [0, 90, "€0"]);
@@ -134,4 +134,37 @@ test("a bonus that was paid stays the period's when a late application moves its
 test("when money counts as paid: the time it was recorded, or the start of the earlier day it was dated to", () => {
   assert.equal(paidMoment("2026-06-10T08:00:00.000Z", "2026-06-10"), "2026-06-10T08:00:00.000Z"); assert.equal(paidMoment("2026-06-10T08:00:00.000Z", "2026-06-07"), "2026-06-07T00:00:00.000Z");
   assert.equal(paidMoment("2026-06-10T20:00:00Z", "2026-06-11"), "2026-06-10T20:00:00.000Z", "already tomorrow in Manila"); assert.equal(paidMoment("2026-06-10T08:00:00Z", null), "2026-06-10T08:00:00.000Z");
+});
+
+/* ---------- Risk review of PR #807 ---------- */
+
+test("review 3: a settled reward keeps its money, but a friend who paid again after the 90 days does not count again; a bonus that was paid stays", () => {
+  const cash: SettlementFact = { applicationId: "f5", part: "base", kind: "cash", amountMinor: 10_000, payee: "player" };
+  const again = [...five("cash").slice(0, 4), { ...five("cash")[4], fullSince: day(95) }], result = standing(again, 96, [cash]);
+  assert.equal(bonuses(result).length, 0); assert.deepEqual([result.earnedMinor, result.cashOwedMinor], [50_000, 40_000]);
+  assert.equal(bonuses(standing([...again.slice(0, 4), { ...again[4], fullSince: day(89) }], 89, [cash])).length, 1, "in time it counts");
+  const paid = standing(again, 96, [cash, { applicationId: "f1", part: "bonus", kind: "cash", amountMinor: 20_000, payee: "parent" }]);
+  assert.deepEqual(bonuses(paid).map(line => [line.state, line.settledMinor, line.payee]), [["settled", 20_000, "parent"]]);
+});
+
+test("review 5: credit already used from the five is what the free window costs, at most the price; the whole benefit is one free window", () => {
+  const used = (minor: number): SettlementFact[] => [{ applicationId: "f1", part: "base", kind: "credit", amountMinor: minor }], price = (minor: number, own: number | null = 120_000) => referralProgress(standing(five("credit", { two: true }), 50, used(minor)), own, at(50));
+  assert.deepEqual([price(15_000).price, price(15_000).freeExcept, price(15_000).earned], [{ now: "€150", before: "€1,200" }, "€150", "Free window"]);
+  assert.deepEqual([price(15_000, 10_000).price, price(15_000, 10_000).freeExcept], [{ now: "€100" }, "€100"], "never above their price");
+  assert.deepEqual([price(15_000, null).price, price(15_000, null).freeExcept], [undefined, "€150"]);
+  const other = standing([...five("credit"), { applied: 41, paid: 48, kind: "credit" }], 50, [{ applicationId: "f6", part: "base", kind: "credit", amountMinor: 4_000 }]);
+  assert.equal(priceAfterCredit(120_000, other), 0, "credit of a friend outside the five costs nothing");
+  assert.equal(standing(five("credit"), 45 + 366, used(4_000)).earnedMinor, 4_000, "an expired window took nothing: the credit that was used is what they had");
+});
+
+test("review 6: a used window closes only the parts that existed; a later upgrade gives its €50", () => {
+  const closed: SettlementFact[] = [{ applicationId: "f1", part: "bonus", kind: "window", amountMinor: 0 }, ...["f1", "f2", "f3", "f4", "f5"].map(applicationId => ({ applicationId, part: "base" as const, kind: "window" as const, amountMinor: 0 })), { applicationId: "f2", part: "upgrade", kind: "window", amountMinor: 0 }];
+  const friends = five("credit").map((friend, index) => ({ ...friend, ...(index === 0 ? { upgraded: 60 } : index === 1 ? { upgraded: 46 } : {}) }));
+  assert.equal(standing(friends, 61, closed).creditMinor, 5_000); assert.equal(priceAfterCredit(120_000, standing(friends, 61, closed)), 115_000);
+});
+
+test("review 7: an undone upgrade takes its €50 away, unless it was already paid out", () => {
+  const settled: SettlementFact[] = [{ applicationId: "f1", part: "base", kind: "cash", amountMinor: 10_000 }, { applicationId: "f1", part: "upgrade", kind: "cash", amountMinor: 5_000 }];
+  assert.equal(standing([{ applied: 0, paid: 5 }], 6).earnedMinor, 10_000);
+  const kept = standing([{ applied: 0, paid: 5 }], 6, settled); assert.deepEqual([kept.earnedMinor, kept.cashOwedMinor], [15_000, 0]);
 });

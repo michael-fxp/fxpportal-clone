@@ -1,5 +1,5 @@
 import { NEXT_WINDOW_DRAFT_FAILED, nextWindowMessage, nextWindowOffer } from "@/lib/next-window";
-import type { NextWindowOffer, NextWindowSettings, PlacedSetting, PlanWindows } from "@/lib/next-window";
+import type { CreditPrice, NextWindowOffer, NextWindowSettings, PlacedSetting, PlanWindows } from "@/lib/next-window";
 import { playerTier } from "@/lib/levels";
 import { positionName } from "@/lib/player-detail";
 import { accountContactSql } from "./migrated-access";
@@ -39,20 +39,20 @@ const PAID_PLAN_SQL = `SELECT p.playing_level, p.profile_json, p.package, p.wind
   FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN plan_pathway pp ON pp.submission_id = s.id
   WHERE s.player_account_id = ? AND s.purged_at IS NULL AND p.funds_received_at IS NOT NULL ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
 
-/** The message the player's button starts, or null when they have no button (`ownNextWindow`). `positions` are the player record's; without any, the plan's. The level is the plan's, never the one an admin set for matching. */
-export async function nextWindowDraft(database: D1Database, player: { id: string; name: string }, positions: readonly string[]): Promise<string | null> {
+/** The message the player's button starts, or null when they have no button (`ownNextWindow`). `positions` are the player record's; without any, the plan's. The level is the plan's, never the one an admin set for matching. `credit`: the price with their referral credit (`ownReferralPrice`). */
+export async function nextWindowDraft(database: D1Database, player: { id: string; name: string }, positions: readonly string[], credit?: CreditPrice): Promise<string | null> {
   const offer = await ownNextWindow(database, player.id);
   if (!offer) return null;
   const plan = await database.prepare(PAID_PLAN_SQL).bind(player.id).first<PlanRow>();
   return nextWindowMessage(offer, {
     name: player.name, level: playerTier(null, plan?.playing_level) ?? (plan?.playing_level?.trim() || null),
     positions: (positions.length ? positions : planProfile(plan?.profile_json).positions).map(positionName), windows: plan,
-  });
+  }, credit);
 }
 
 /** How a messages page's composer starts from the button: the message, or empty with a line that says so when it could not be read. */
-export async function nextWindowStart(database: D1Database, player: { id: string; name: string }, positions: readonly string[]): Promise<{ prefill: string; note: string }> {
-  try { return { prefill: await nextWindowDraft(database, player, positions) ?? "", note: "" }; }
+export async function nextWindowStart(database: D1Database, player: { id: string; name: string }, positions: readonly string[], credit?: CreditPrice): Promise<{ prefill: string; note: string }> {
+  try { return { prefill: await nextWindowDraft(database, player, positions, credit) ?? "", note: "" }; }
   catch { console.error(JSON.stringify({ event: "next_window_draft_failed" })); return { prefill: "", note: NEXT_WINDOW_DRAFT_FAILED }; }
 }
 

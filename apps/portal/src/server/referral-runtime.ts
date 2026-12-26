@@ -27,3 +27,6 @@ export async function ownReferral(viewer: { id: string; actorId?: string }): Pro
   const link = await referralLink({ database, baseUrl, today: todayIn(timeZone, now), now: new Date(now).toISOString() }, viewer);
   return link && { link, progress: await ownReferralProgress(database, viewer.id, now, timeZone).catch(() => { console.error(JSON.stringify({ event: "referral_progress_failed" })); return null; }) };
 }
+/** The next-window price with the referral credit, for the message of #794: only for who sees the referral card, so a child under 18 learns nothing from it. Undefined when there is none or it could not be read. */
+export const ownReferralPrice = (viewer: { id: string; actorId?: string }) =>
+  ownReferral(viewer).then(own => own?.progress?.price).catch(() => { console.error(JSON.stringify({ event: "referral_price_failed" })); return undefined; });

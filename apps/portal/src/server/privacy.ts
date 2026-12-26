@@ -108,8 +108,8 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   const nextWindow = await database.prepare("SELECT placed, price_minor, updated_at FROM player_next_window WHERE account_id = ?").bind(accountId).first<{ placed: string; price_minor: number | null; updated_at: string }>();
   // Issue #795: the player's own applications through a referral link, without who referred them (admins only).
   const referralApplications = await exportReferrals(database, accountId, contactIds);
-  // Issue #796: what they earned as a referrer, without who the friends are, and their own paid upgrade.
-  const referralRewards = await exportReferralRewards(database, accountId);
+  // Issue #796: what they earned as a referrer, without who the friends are (under 18 only a line that the guardian has them), and their own paid upgrade.
+  const referralRewards = await exportReferralRewards(database, accountId, now);
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 

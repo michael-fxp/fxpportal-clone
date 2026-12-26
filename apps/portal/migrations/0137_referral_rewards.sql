@@ -29,7 +29,7 @@ CREATE INDEX idx_referral_rewards_referrer ON referral_rewards(referrer_account_
 
 -- What a person recorded as paid out or used. Rows of one action share use_id and are undone together; an undone row stays as history.
 -- part: 'base' and 'upgrade' are the two parts of a friend's reward; 'bonus' is the bonus of a 90-day period, under the period's first application.
--- kind 'window': the free window was used; its rows carry 0, one for the bonus and one for each reward it replaced.
+-- kind 'window': the free window was used; its rows carry 0, one for the bonus and one for each part that it closed. payee: who the cash was paid to.
 CREATE TABLE referral_settlements (
   id TEXT PRIMARY KEY,
   use_id TEXT NOT NULL,
@@ -38,11 +38,13 @@ CREATE TABLE referral_settlements (
   part TEXT NOT NULL CHECK (part IN ('base', 'upgrade', 'bonus')),
   kind TEXT NOT NULL CHECK (kind IN ('cash', 'credit', 'window')),
   amount_minor INTEGER NOT NULL CHECK ((kind = 'window' AND amount_minor = 0) OR (kind <> 'window' AND amount_minor > 0)),
+  payee TEXT CHECK (payee IN ('player', 'parent')),
   settled_at TEXT NOT NULL,
   settled_by TEXT NOT NULL,
   undone_at TEXT,
   undone_by TEXT,
-  CHECK ((undone_at IS NULL) = (undone_by IS NULL))
+  CHECK ((undone_at IS NULL) = (undone_by IS NULL)),
+  CHECK ((kind = 'cash') = (payee IS NOT NULL))
 );
 -- Held by the database: cash is paid once and a window is used once. Credit can be used in steps.
 CREATE UNIQUE INDEX idx_referral_settled_once ON referral_settlements(application_id, part) WHERE undone_at IS NULL AND kind <> 'credit';
@@ -50,10 +52,16 @@ CREATE INDEX idx_referral_settlements_referrer ON referral_settlements(referrer_
 CREATE INDEX idx_referral_settlements_use ON referral_settlements(use_id);
 
 -- A One Window plan's paid upgrade to Two Windows, recorded by an admin, once per plan. membership_upgrade_requests (0066) is only the player's question. The plan itself does not change.
+-- An undone row (recorded by mistake) stays as history and no longer counts.
 CREATE TABLE membership_upgrade_payments (
-  submission_id TEXT PRIMARY KEY,
+  id TEXT PRIMARY KEY,
+  submission_id TEXT NOT NULL,
   amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
   paid_on TEXT NOT NULL,
   recorded_at TEXT NOT NULL,
-  recorded_by TEXT NOT NULL
+  recorded_by TEXT NOT NULL,
+  undone_at TEXT,
+  undone_by TEXT,
+  CHECK ((undone_at IS NULL) = (undone_by IS NULL))
 );
+CREATE UNIQUE INDEX idx_membership_upgrade_paid_once ON membership_upgrade_payments(submission_id) WHERE undone_at IS NULL;

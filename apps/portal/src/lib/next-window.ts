@@ -41,6 +41,11 @@ export const nextWindowLabel = (placed: boolean) => (placed ? "Start my next win
 export type NextWindowCardData = { label: string; price?: string };
 export const nextWindowCard = (offer: NextWindowOffer): NextWindowCardData => ({ label: nextWindowLabel(offer.placed), ...(offer.priceMinor === null ? {} : { price: euroText(offer.priceMinor) }) });
 
+/** Issue #796: the player's price with their referral credit, in words, as the referral card shows it. `before`: the price without the credit, when it is higher. */
+export type CreditPrice = { now: string; before?: string };
+/** The Home card with that price, so Home shows one price. Without a price, or without the referral card, it stays as it is. */
+export const cardWithCredit = (card: NextWindowCardData, credit?: CreditPrice): NextWindowCardData => (card.price && credit ? { ...card, price: credit.now } : card);
+
 /** The windows of the player's newest paid plan. `windows` is the plan's own text, the only record on a plan saved without a pathway. */
 export type PlanWindows = { package: string; windows: string; window1: string | null };
 /** The message's line about the plan's windows. A Two Window plan does not record which window was the last one played, so its line names the plan's windows instead. */
@@ -50,10 +55,10 @@ export function windowsLine(plan: PlanWindows | null): [label: string, value: st
 }
 
 /** The message the button starts, for the player to read, change and send. A line with no data is left out. */
-export function nextWindowMessage(offer: NextWindowOffer, player: { name: string; positions: readonly string[]; level: string | null; windows: PlanWindows | null }): string {
+export function nextWindowMessage(offer: NextWindowOffer, player: { name: string; positions: readonly string[]; level: string | null; windows: PlanWindows | null }, credit?: CreditPrice): string {
   const lines: [string, string | null][] = [
     ["Name", player.name.trim()], ["Position", player.positions.join(", ")], ["Level", player.level], windowsLine(player.windows),
-    ["Price", offer.priceMinor === null ? null : euroText(offer.priceMinor)],
+    ["Price", offer.priceMinor === null ? null : credit?.before ? `${credit.now} (${credit.before} before referral credit)` : euroText(offer.priceMinor)],
   ];
   const details = lines.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`);
   return [offer.placed ? "I'd like to start my next window." : "I'd like to talk about my next window.", ...(details.length ? ["", ...details] : [])].join("\n");

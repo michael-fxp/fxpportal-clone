@@ -119,21 +119,26 @@ Each Active or Completed player has a personal link, `/r/<code>`. It forwards to
 
 A reward starts when the friend's plan is paid in full. The rules are in [`lib/referral-rewards.ts`](src/lib/referral-rewards.ts). The portal only shows and records rewards. It never pays, invoices or refunds anything.
 
-- **Amounts**: €100 for one window, €150 for two. A later upgrade adds €50 once, when an admin records it as paid.
-- **Paid in full**: every instalment has its money recorded or was accepted by staff, and no Revolut payment waits for its EUR amount. The `club_outreach_started_at` stamp is not used, because a void does not clear it.
-- **The day it was paid**: the time the last payment was recorded. If staff dated the money to an earlier day, it is the start of that day (UTC).
+- **Amounts**: €100 for one window, €150 for two. A later upgrade adds €50 once, when an admin records it as paid in full. A mistake can be undone.
+- **Paid in full**: every instalment has its money recorded or was accepted by staff, the last one has money of its own, and no Revolut payment waits for its EUR amount. The `club_outreach_started_at` stamp is not used, because a void does not clear it.
+- **The day it was paid**: the first moment at which the money covers the plan, in the order it arrived. A payment counts from the time it was recorded. If staff dated the money to an earlier day, it counts from the start of that day (UTC). A later small transfer does not move the day. A short payment that staff approved counts from the approval.
 - **Cash or credit**: decided by the referrer's status on that day and then stored. Active is cash. Completed is credit. Paused or onboarding is held until the first change to Active (cash) or Completed (credit).
 - **The 90 days**: a period starts with an application (`applied_at`) and lasts exactly 90 × 24 hours. Its last moment is just before the end. An application at the end starts the next period. A payment at the end is too late to count for the 5, but the friend still earns the normal amount.
 - **5 friends in one period**: the kind of the fifth friend's reward decides the bonus. Cash gives €200 on top. Credit gives the next window free, and the five credit amounts are not given. Amounts of the five that were already cash stay owed. Each period gives one bonus.
+- **Credit used before the free window**: the player pays back what they already used of the five credits, at most their price. After €400 of used credit, the free window costs €400. A used window closes only the reward parts that exist then. A later upgrade of a friend gives €50 of normal credit.
+- **Paid again after a void**: a reward that was already paid out or used keeps its day, amount and kind. The new payment day decides whether the friend still counts for the 5.
 - **Expiry**: credit and an unused free window end 12 months after they were earned. Cash does not expire.
 - **To confirm**: when the friend is found only by a shared family contact, the reward does not count until an admin confirms it.
 - **A void or a refund**: the referral stops counting. Cash that was already paid out stays recorded, and nothing is taken back. A void is seen from the payments. For a refund, an admin removes the reward.
+- **Who is paid**: the parent, when the player was not proven to be 18 on the day the friend paid. This does not change at 18. The card shows the two amounts apart.
+- **One price**: for a viewer who sees the referral card, the next window card and its message (#794) show the price after credit. Without the referral settings, or when the rewards cannot be read, they show the price without credit.
+- **Load order**: `payment-flow.ts` imports `referral-rewards.ts`, so that module must import only leaf modules.
 
 | Table | One row for | Written by |
 | --- | --- | --- |
 | `referral_rewards` | A friend whose plan was paid in full | The payment, or the next read if that failed |
 | `referral_settlements` | Cash paid out, or credit or a window used | An admin |
-| `membership_upgrade_payments` | A One Window plan with a paid upgrade | An admin |
+| `membership_upgrade_payments` | A paid upgrade of a One Window plan (an undone one stays as history) | An admin |
 
 The totals, the periods and the bonus are not stored. `readReferralStanding` works them out at each read. The admin functions are in [`server/referral-admin.ts`](src/server/referral-admin.ts); their page is #797.
 
