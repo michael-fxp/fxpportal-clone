@@ -1,4 +1,4 @@
-// Issue #622: UnitInput, a number with a unit toggle. Run with `pnpm test` in this package. No browser: the markup, the names and the typed-text cleaning are checked.
+// Issue #622: UnitInput, a number with a unit toggle. Run with `pnpm test` in this package. No browser: the markup and the names are checked.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -6,7 +6,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as ds from "../src/components";
 import { FormField } from "../src/components/field";
-import { UnitInput, cleanNumber } from "../src/components/unit-input";
+import { UnitInput } from "../src/components/unit-input";
 
 const noop = () => undefined;
 const height = (extra: object = {}) => h(UnitInput, {
@@ -22,7 +22,7 @@ test("exported from the package index, and the stylesheet is imported", () => {
 test("one box in centimetres: named with the group's label, the unit after it, and a toggle of both units with the chosen one on", () => {
   const html = renderToStaticMarkup(height());
   assert.match(html, /^<div class="ds-unit-input" role="group" aria-label="Height">/);
-  assert.match(html, /<input class="ds-unit-input__input" type="text" inputMode="decimal"[^>]*aria-label="Height, centimetres"[^>]*value="182"/);
+  assert.match(html, /<input class="ds-unit-input__input" type="text" inputMode="text"[^>]*aria-label="Height, centimetres"[^>]*value="182"/);
   assert.match(html, /<span class="ds-unit-input__suffix" aria-hidden="true">cm<\/span>/);
   assert.match(html, /aria-label="Height unit"/);
   assert.match(html, /data-state="on"[^>]*>cm<\/button>/); assert.match(html, /data-state="off"[^>]*>ft \/ in<\/button>/);
@@ -33,6 +33,7 @@ test("feet and inches: two boxes, only the first takes the field's id", () => {
     { label: "feet", value: "6", onChange: noop, suffix: "ft" }, { label: "inches", value: "0", onChange: noop, suffix: "in" },
   ] }));
   assert.equal(html.match(/<input /g)?.length, 2);
+  assert.equal(html.match(/inputMode="decimal"/g)?.length, 2, "digits only, so the number pad; a single box takes a value with its unit and needs letters");
   assert.match(html, /aria-label="Height, feet"/); assert.match(html, /aria-label="Height, inches"/);
   const field = renderToStaticMarkup(h(FormField, { label: "Height", required: true, error: "Enter your height." }, height({ unit: "ftin", parts: [
     { label: "feet", value: "", onChange: noop, suffix: "ft" }, { label: "inches", value: "", onChange: noop, suffix: "in" },
@@ -45,8 +46,4 @@ test("feet and inches: two boxes, only the first takes the field's id", () => {
 test("disabled disables the boxes and the toggle", () => {
   const html = renderToStaticMarkup(height({ disabled: true }));
   assert.match(html, /<input[^>]*disabled/); assert.match(html, /<button[^>]*disabled/);
-});
-
-test("cleanNumber keeps digits and one decimal place: letters and signs are dropped, a comma is a decimal point", () => {
-  assert.equal(cleanNumber("18a2"), "182"); assert.equal(cleanNumber("-76"), "76"); assert.equal(cleanNumber("76,55"), "76.5"); assert.equal(cleanNumber("76.5.5"), "76.5"); assert.equal(cleanNumber(""), "");
 });
