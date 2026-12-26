@@ -1,3 +1,4 @@
+import { cvAi } from "@/server/cv-ai-runtime";
 import { importIntakeCv } from "@/server/cv-import";
 import { cvAnswer, cvFailure, cvFiles, cvUser } from "@/server/cv-routes";
 import { db } from "@/server/db";
@@ -18,6 +19,6 @@ export async function POST(request: Request) {
     requireSameOrigin(request);
     const user = await cvUser(request, "player.self"), database = await db();
     if (!(await withinRateLimit(database, user.id, Date.now(), "player-cv-intake", INTAKE_RATE_LIMIT))) return cvAnswer({ error: "Too many requests. Try again later." }, 429);
-    return cvAnswer(await importIntakeCv(await ghlConfig(), database, await cvFiles(), user));
+    return cvAnswer(await importIntakeCv(await ghlConfig(), database, await cvFiles(), user, { ai: await cvAi() }));
   } catch (error) { return cvFailure(error, "player_cv_intake_failed", "Your pre-call CV could not be read."); }
 }

@@ -6,6 +6,7 @@ A player (or a guardian acting for one) starts a CV by uploading a PDF that pref
 
 - `cv-start` the start choice "How do you want to start your CV?" with "Upload my CV" and "Start blank".
 - `cv-prefill` the upload dropzone (one PDF, up to 10 MB). The PDF must have a text layer, not a scan. Fields read from it show the source hint.
+- `cv-ai` with the admin switch "AI reading of CVs" on (Settings, off by default, #817), a model fills the facts the rules missed. The player checks and saves them.
 - `cv-form` the CV answers form. It autosaves, then the player sends it to the team.
 - `cv-history` staff `/cv-review/[id]`, heading `History`, timeline "CV history": each event with the actor and the time. With #619 fixed, the prefill upload is an event with its actor (player, or guardian as "<name> (Guardian)").
 - `cv-staff-uploaded` staff see the newest uploaded CV (file name and time) on the review page.
@@ -29,6 +30,8 @@ Preconditions:
 - **History (cv-history).** As admin at 1280, open `/cv-review`, then the player's row. In `getByRole("list", { name: "CV history" })` (or the timeline with that label), an event for the upload names the player (or "<name> (Guardian)" when a guardian uploaded). Capture it.
 - **Second view.** Reload the review page and check the same event. Then run `SELECT from_status, to_status, actor_account_id, created_at FROM player_cv_events WHERE contact_id = <the player's contact id> ORDER BY created_at DESC`. The history timeline reads this table.
 - **Proof.** Captures of the start choice, the prefilled form and the staff history, plus the SELECT.
+
+- **AI reading (cv-ai).** `walks/cv-ai.mjs` drives the switch and the upload, with a stub model in the same file (its header has the launch command). Workers AI has no local version, and no walk may call a real model. `--serve` keeps only the stub up, for a check by hand.
 
 Status: unproven. The handles come from `cv-answers-form.tsx`, `cv-card.tsx` and `cv-review-detail.tsx`.
 

@@ -101,14 +101,14 @@ export function requiredKeyChecks(app: EnvApp, env: ReleaseEnv, names: readonly 
 /** PRD story 4a: keys the code reads that may stay unset in both files, by decision. Issue #375: MESSAGES_V2 (the D1 switch is used instead). */
 /**
  * Issue #468: AIRWALLEX_WEB_URL and the two path settings only override safe built-in defaults (the live Airwallex web app in production, the sandbox elsewhere).
- * Issues #493 and #478: CV_IMPORT_LOCAL_ORIGIN and LAUNCH_TEST_CODE are read in a local run only; see LOCAL_ONLY.
+ * Issues #493, #478 and #817: CV_IMPORT_LOCAL_ORIGIN, LAUNCH_TEST_CODE and CV_AI_LOCAL_ORIGIN are read in a local run only; see LOCAL_ONLY.
  */
 export const CODE_OPTIONAL = [
   "LETTER_MAIL_BCC", "ZOHO_BOOKS_READ_ONLY", "GHL_API_BASE", "MAIL_CAPTURE", "ZOHO_ACCOUNTS_BASE", "MESSAGES_V2",
-  "AIRWALLEX_WEB_URL", "AIRWALLEX_WEB_BALANCE_PATH", "AIRWALLEX_WEB_CONVERSION_PATH", "CV_IMPORT_LOCAL_ORIGIN", "LAUNCH_TEST_CODE",
+  "AIRWALLEX_WEB_URL", "AIRWALLEX_WEB_BALANCE_PATH", "AIRWALLEX_WEB_CONVERSION_PATH", "CV_IMPORT_LOCAL_ORIGIN", "CV_AI_LOCAL_ORIGIN", "LAUNCH_TEST_CODE",
 ] as const;
-/** Local QA hooks (issues #478 and #493): the code ignores them outside a local run, and they must never be in a committed staging or production file. */
-export const LOCAL_ONLY = ["LAUNCH_TEST_CODE", "CV_IMPORT_LOCAL_ORIGIN"] as const;
+/** Local QA hooks (issues #478, #493 and #817): the code ignores them outside a local run, and they must never be in a committed staging or production file. */
+export const LOCAL_ONLY = ["LAUNCH_TEST_CODE", "CV_IMPORT_LOCAL_ORIGIN", "CV_AI_LOCAL_ORIGIN"] as const;
 const codeOptional = (key: string) => has(CODE_OPTIONAL, key) || (key.startsWith("ZOHO_BOOKS_") && key !== "ZOHO_BOOKS_ENABLED");
 /** Names the code reads that never come from an env file: Worker variables, the runtime secret and the build's own values. */
 export const NOT_FILE_KEYS = ["APP_ENV", "DOTENV_PRIVATE_KEY", "ENCRYPTED_ENV", "NODE_ENV", "CLOUDFLARE_ENV"] as const;

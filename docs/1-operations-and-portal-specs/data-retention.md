@@ -11,7 +11,7 @@ The periods are in one config module: `apps/portal/src/lib/retention.ts`. When t
 | On hold applications (answers, emails, receipts) | 180 days | The On hold decision | Issue #85, owner decision 12 Nov 2026. The daily sync runs `server/on-hold-purge.ts`. | Confirmed |
 | Unpaid offers (registration, plan, letter) | To confirm | The offer expiry | To confirm with the owner. | To confirm |
 | Paid players' profile, CV, photos and clips | To confirm | The end of the program | To confirm with the owner. | To confirm |
-| Applications through a referral link (email, phone, who referred them) | To confirm | The application | Issue #795. Needed for the referral rewards, friends who never join included. To confirm with the owner. | To confirm |
+| Applications through a referral link (email, phone, who referred them) | No time limit. Erased on request | The application | Issue #795. Needed for the referral rewards, friends who never join included. Owner decision (issue #787). How to erase: see "A friend with no portal account" below. | Confirmed |
 | Referral rewards, what was paid or used of them, and paid upgrades | To confirm | The reward being paid out, used or expired | Issue #796. Proof of what was owed and paid. No name, email or phone. To confirm with the owner's accountant. | To confirm |
 | Invoices, payment ledger and amounts | To confirm | The invoice date | Tax and accounting law. The owner's accountant must confirm the period. | To confirm |
 | Privacy consent records (`privacy_consents`, `account_consents`) | To confirm | The end of the relationship | Proof of consent. The set-password tick (issue #791) is in `account_consents`: the player, who ticked, player or guardian, the policy version and the time. | To confirm |
@@ -42,7 +42,7 @@ GHL is not changed. Staff must update or delete the GHL contact by hand.
 
 ## A friend with no portal account (issue #795)
 
-A friend who applied through a referral link and never got an account can also ask for a copy or an erasure. Their email, phone and GHL contact ID are in `referral_applications`. There is no page for this yet (#797 builds the admin page), so the developer who has Cloudflare access runs the statements below. How long the portal keeps these rows without a request is the owner's open decision (the table above).
+A friend who applied through a referral link and never got an account can also ask for a copy or an erasure. Their email, phone and GHL contact ID are in `referral_applications`. There is no page for this yet (#797 builds the admin page), so the developer who has Cloudflare access runs the statements below. Without a request the portal keeps these rows with no time limit (owner decision, the table above).
 
 1. An admin checks that the request comes from the person: a reply to the email address, or a call to the phone, of the application.
 2. The developer finds the applications with the first statement below.
@@ -75,3 +75,22 @@ UPDATE referral_applications SET email = NULL, phone = NULL, ghl_contact_id = 'e
 ```
 
 Cloudflare D1 Time Travel can still restore the erased values for up to 30 days.
+
+## AI reading of a CV (issue #817)
+
+This is a note for the privacy policy. The switch is **Settings > AI reading of CVs**. It is off until an admin turns it on. **Update the privacy policy before you turn it on in production.**
+
+| Question | Answer |
+| --- | --- |
+| When | A player uploads a CV to fill in the CV form, or the form reads the CV that the player sent before the call. The AI model is used only when the fixed rules miss a fact. |
+| What is sent | The text of the CV, at most 8,000 characters. The portal removes email addresses, links, phone numbers and the references section where it finds them. The name and other details in the text can stay. The PDF, photos, and the player's account and contact IDs are not sent. |
+| What comes back | Only the facts that the rules missed: date of birth, passports, current club, height, weight, preferred foot and club history. |
+| Whose data | Players, also players under 18. |
+| Who processes it | Cloudflare (Workers AI, the model `@cf/cloudflare/clairic`). Cloudflare already hosts the portal. No other AI company gets the data. |
+| How long | The portal stores no copy of the text sent or of the answer. The player sees the facts in the form, and they are stored only when the player saves. Cloudflare says that it does not keep the input or the output after the answer, and does not train AI models with them ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/), read on 27 December 2026). |
+| Decisions | The model makes no decision about the player. The player checks and can change every value. |
+| Logs | A log line holds counts and a reason (for example "timeout"). It holds no CV text and no answer. |
+
+Suggested text for the privacy policy, for the owner to approve:
+
+> When you give us your CV as a PDF, we may use an AI model to read facts from it, such as your date of birth, height and clubs, and fill in your CV form. The model runs at Cloudflare, the company that hosts our portal. Cloudflare does not keep your CV text or use it to train AI models. You check every detail, and we store them only when you save the form.

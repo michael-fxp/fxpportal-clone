@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, cpSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, cpSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { EMPTY_NEXT_ENV, buildEnvironment, takeEnv } from "../scripts/opennext";
+import { EMPTY_NEXT_ENV, WRANGLER_DEPLOY_ENV, buildEnvironment, takeEnv } from "../scripts/opennext";
+import openNext from "../open-next.config";
 
 /*
  * Plan 0055: the build picks the settings file by target. opennext's --env is not exported to the Next build (checked in @opennextjs/cloudflare 1.20.12), so
@@ -24,6 +25,18 @@ test("the build environment sets CLOUDFLARE_ENV and carries no dotenvx key", () 
   assert.equal(env.CLOUDFLARE_ENV, "staging", "the target wins over what the shell had");
   assert.deepEqual(Object.keys(env).sort(), ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ENV", "HOME", "PATH"]);
   assert.equal(JSON.stringify(env).includes("k1") || JSON.stringify(env).includes("k2") || JSON.stringify(env).includes("k3") || JSON.stringify(env).includes("k4"), false);
+});
+
+// Issue #817: `opennextjs-cloudflare deploy` would open the Workers AI binding (a remote session) after the workflow has migrated the database.
+test("the workflows deploy the built Worker with wrangler, not through opennext, which has nothing else to do here: no cache to fill and no skew protection", () => {
+  for (const env of ["staging", "production"]) {
+    const workflow = readFileSync(resolve(`../../.github/workflows/deploy-${env}.yml`), "utf8");
+    assert.ok(workflow.includes(`run: pnpm exec tsx scripts/opennext.ts deploy-built --env ${env}`), env); assert.doesNotMatch(workflow, /opennextjs-cloudflare deploy/);
+  }
+  assert.equal(WRANGLER_DEPLOY_ENV.OPEN_NEXT_DEPLOY, "true", "or wrangler hands the deploy back to opennext");
+  const { incrementalCache, tagCache } = openNext.default.override ?? {};
+  for (const cache of [incrementalCache, tagCache]) assert.ok(cache === undefined || cache === "dummy", "a real cache needs opennext's deploy to fill it: go back to it in scripts/opennext.ts");
+  assert.notEqual(openNext.cloudflare?.skewProtection?.enabled, true);
 });
 
 test("the emptied next-env.mjs has the three modes opennext writes, all empty, and no value", async () => {
