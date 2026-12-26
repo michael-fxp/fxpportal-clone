@@ -9,6 +9,7 @@ import { withinRateLimit } from "./onboarding";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
 import { shortlistPrivacyStatements } from "./shortlist-form";
+import { anonymiseReferrals, exportReferrals } from "./referrals";
 import { PORTAL_REFUSALS, actsAsGuardian } from "@/lib/portal-context";
 
 /*
@@ -109,6 +110,8 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   // Issue #769: the account's own unsent drafts, by the same rule.
   const { results: shortlistDrafts } = await database.prepare("SELECT answers_json, updated_at FROM shortlist_drafts WHERE account_id = ? ORDER BY updated_at").bind(accountId)
     .all<{ answers_json: string; updated_at: string }>();
+  // Issue #795: the player's own applications through a referral link, without who referred them (admins only).
+  const referralApplications = await exportReferrals(database, accountId, contactIds);
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
@@ -134,6 +137,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     extraClips: clips, opportunityRequests, opportunitiesShown: presentations, opportunityDeclines: declines, guarantee: guarantee ?? { status: "active" }, consents, deletionRequests: deletions, files,
     shortlistForm: shortlistForms.map(row => ({ answers: parsed(row.answers_json), submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at, updatedAt: row.updated_at })),
     shortlistDraft: shortlistDrafts.map(row => ({ answers: parsed(row.answers_json), updatedAt: row.updated_at })),
+    referralApplications,
     groupMessages: groupMessages.map(row => ({ group: row.group_name, body: row.deleted_at ? null : row.body, sentAt: row.created_at, deletedAt: row.deleted_at })),
   };
 }
@@ -255,6 +259,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
   const inContacts = (sql: string) => contactIds.length ? [database.prepare(sql.replace("(?ids)", `(${contacts})`)).bind(...contactIds)] : [];
   await database.batch([
     database.prepare("UPDATE deletion_requests SET status = 'anonymised', handled_at = ?, handled_by = ? WHERE id = ? AND status = 'open'").bind(at, admin.id, requestId),
+    anonymiseReferrals(database, accountId, contactIds),
     ...submissionIds.map(id => anonymiseSubmissionStatement(database, id, at)),
     ...inSubs(`UPDATE payment_plans SET payer_name = '', payer_email = '', payer_whatsapp = '', profile_json = NULL, letter_snapshot_json = NULL, letter_goal = NULL, pathway_text = NULL,
       invite_link = NULL, parent_invite_link = NULL, updated_at = '${at}' WHERE submission_id IN (?ids)`),

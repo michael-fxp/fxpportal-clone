@@ -47,13 +47,14 @@ const CONTACT: GhlContact & Record<string, unknown> = {
 };
 const value = (collections: IntakeCollection[], key: string, label: string) => collections.find(c => c.key === key)?.sections.flatMap(s => s.rows).find(r => r.label === label)?.value;
 
-test("the map: 50, 29 and 12 fields in the field map's groups and order", () => {
+test("the map: 49, 29 and 12 fields in the field map's groups and order", () => {
   const counts = INTAKE_MAP.map(collection => collection.groups.reduce((sum, group) => sum + group.fields.length, 0));
-  assert.deepEqual(counts, [50, 29, 12]);
+  assert.deepEqual(counts, [49, 29, 12]);
   assert.deepEqual(INTAKE_MAP.map(collection => collection.title), ["Application form", "CV + highlights", "Shortlist"]);
   assert.deepEqual(INTAKE_MAP[0].groups.map(group => group.title), ["Identity and contact", "Player profile and motivation", "WhatsApp and commitments", "Mobility and timing", "Investment and funding", "Sales handoff", "Attribution and technical context"]);
   assert.deepEqual(INTAKE_MAP[1].groups.map(group => group.title), ["Identity and eligibility", "Player profile", "Playing evaluation", "Evidence and background"]);
   assert.deepEqual(INTAKE_MAP[2].groups.map(group => group.title), ["Contact", "Current football situation", "Mobility and fit"]);
+  assert.ok(!JSON.stringify(INTAKE_MAP).includes("Referral"), "issue #795: the old typed referral name is not in the map, so no page or edit form reads it");
   assert.deepEqual(INTAKE_MAP[2].groups[0].fields.map(field => field.label), ["First Name", "Last Name", "Email", "Phone"]);
 });
 
@@ -106,8 +107,8 @@ const collections = (markup: string) => [...markup.matchAll(/class="ds-field-she
 test("Intake tab: a field sheet for an admin, three collections, shared contact once, Application form shown first", () => {
   const markup = html(detail(intakeSections(CONTACT, FIELDS, "admin")), "admin");
   assert.deepEqual(collections(markup), ["Application form", "CV + highlights", "Shortlist"]);
-  assert.match(markup, /of 45 recorded/); assert.match(markup, /of 24 recorded/); assert.match(markup, /of 8 recorded/);
-  assert.equal(markup.match(/class="ds-field-row( is-empty)?"/g)?.length, 45, "Application form minus the 5 shared keys");
+  assert.match(markup, /of 44 recorded/); assert.match(markup, /of 24 recorded/); assert.match(markup, /of 8 recorded/);
+  assert.equal(markup.match(/class="ds-field-row( is-empty)?"/g)?.length, 44, "Application form minus the 5 shared keys");
   assert.equal(markup.match(/<dt>First Name<\/dt>/g)?.length, 1, "shared keys once");
   assert.match(markup, /qualification, routing and commercial context/);
   assert.match(markup, /aria-labelledby="player-tabs-tab-ghl"/);

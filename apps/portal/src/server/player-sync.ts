@@ -139,7 +139,7 @@ export async function lastSyncRun(database: D1Database): Promise<SyncRun | null>
 }
 
 /** Equal strings, compared in constant time: both are hashed first, so neither the length nor the first differing byte shows in the timing. */
-async function sameSecret(given: string, expected: string): Promise<boolean> {
+export async function sameSecret(given: string, expected: string): Promise<boolean> {
   const encoder = new TextEncoder();
   const [a, b] = await Promise.all([given, expected].map(async value => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)))));
   let difference = 0;
