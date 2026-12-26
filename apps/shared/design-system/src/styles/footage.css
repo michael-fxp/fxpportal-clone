@@ -20,6 +20,14 @@
 .ds-footage-row__body--slot-only{grid-template-columns:minmax(220px,280px)}
 .ds-footage-row__fields{display:grid;gap:12px;min-width:0}
 .ds-footage-row__remove:disabled{opacity:.48;cursor:not-allowed}
+.ds-footage-row--summary,.ds-player-shell .ds-footage-row--summary{grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;padding:8px 0}
+.ds-footage-row__summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 8px;align-items:baseline;min-width:0}
+.ds-footage-row__name{margin:0;overflow:hidden;font-size:13px;color:var(--ink);text-overflow:ellipsis;white-space:nowrap}
+.ds-footage-row__note{grid-column:1/-1;margin:0;overflow:hidden;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-overflow:ellipsis;white-space:nowrap}
+.ds-footage-row__note.is-needed{color:var(--error);white-space:normal}
+.ds-footage-row__mark{color:var(--muted)}
+.ds-footage-row__mark.is-done{color:var(--success)}
+.ds-footage-row__mark.is-needed{color:var(--error)}
 
 .ds-file-slot{display:grid;gap:10px;min-width:0;padding:14px;border:1px dashed var(--line);border-radius:14px;background:var(--surface);color:var(--ink);transition:border-color .15s,background .15s}
 .ds-file-slot.is-dragging{border-color:var(--accent);background:var(--surface-subtle)}

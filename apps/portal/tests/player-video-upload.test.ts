@@ -15,7 +15,7 @@ import { FOOTAGE_TYPES, headMatches } from "../src/lib/video-files";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
 
 /*
- * Issue #88: the player's uploads (photos and clips to the private bucket), the clip rule (title under 1 minute, timestamps from 1 minute, a title for a link),
+ * Issue #88: the player's uploads (photos and clips to the private bucket), the clip rule (timestamps from 1 minute, a title for a link),
  * the new columns of `player_video_files`, and who may open an uploaded file. Real route handlers, real session cookies, a local D1 and R2; GHL is a stub as in player-video-api.test.ts.
  */
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STUB = "http://127.0.0.1:9", PASSWORD = "player-video-password-1";
@@ -91,9 +91,9 @@ const uploaded = async (cookie: string, bytes: Uint8Array, type: string) => {
 const open = (cookie: string, id: string, headers: Record<string, string> = {}) => openFile(new Request(`${ORIGIN}/api/player/video/files/${id}`, { headers: { host: "portal.test", ...(cookie ? { cookie } : {}), ...headers } }), params(id));
 const LINK_PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"];
 
-test("the clip rule: an upload under 1 minute needs a title, 1 minute or longer needs timestamps, a link (no length) needs a title", () => {
+test("the clip rule: an upload under 1 minute needs nothing (issue #820), 1 minute or longer needs timestamps, a link (no length) needs a title", () => {
   const clip = (durationSeconds: number | null, title = "", timestamps = "") => ({ url: "x", title, timestamps, durationSeconds });
-  assert.match(clipProblem(clip(59), 1), /Clip 1 is under 1 minute: add a title/);
+  assert.equal(clipProblem(clip(59), 1), "");
   assert.equal(clipProblem(clip(59, "Goal"), 1), "");
   assert.match(clipProblem(clip(60, "Goal"), 2), /Clip 2 is 1 minute or longer: add timestamps/);
   assert.equal(clipProblem(clip(60, "", "0:05 - 0:10 Dribble"), 2), "");
@@ -142,11 +142,10 @@ test("submit: the rule is enforced on the server, uploaded files must be the pla
     const clip = await uploaded(pia, MP4, "video/mp4"), photo = await uploaded(pia, PNG, "image/png"), olusClip = await uploaded(olu, MP4, "video/mp4");
     const body = (clips: unknown[], photos: string[] = [photo.url, LINK_PHOTOS[0]]) => ({ photos, clips, onScreenLabel: "", clipNote: "" });
     for (const [clips, problem] of [
-      [[{ url: clip.url, durationSeconds: 30 }], /Clip 1 is under 1 minute: add a title/],
       [[{ url: clip.url, title: "Goal", durationSeconds: 75 }], /Clip 1 is 1 minute or longer: add timestamps/],
       [[{ url: "https://youtu.be/abc", timestamps: "0:05 - 0:10" }], /Clip 1: add a title/],
       [["https://youtu.be/abc"], /Clip 1: add a title/],
-      [[{ url: clip.url, timestamps: "0:01", durationSeconds: 90 }, { url: clip.url, durationSeconds: 10 }], /Clip 2 is under 1 minute/],
+      [[{ url: clip.url, timestamps: "0:01", durationSeconds: 90 }, { url: "https://youtu.be/abc" }], /Clip 2: add a title/],
       [[{ url: olusClip.url, title: "Not mine", timestamps: "0:05 - 0:10", durationSeconds: 130 }], /could not be found. Upload it again/],
       [[{ url: photo.url, title: "A photo as a clip" }], /clip link must be a full link/],
     ] as const) {
@@ -213,7 +212,7 @@ test("plan 0096: the revision schema takes optional clips under the submit rule;
   assert.deepEqual(decisionSchema.parse({ decision: "revise", note: "Trim", clips: [] }), { decision: "revise", note: "Trim", clips: [] });
   assert.equal((decisionSchema.parse({ decision: "revise", note: "Trim", clips: [link, link, link] }) as { clips: unknown[] }).clips.length, 3);
   assert.ok(!decisionSchema.safeParse({ decision: "revise", note: "Trim", clips: [{ url: "https://youtu.be/abc" }] }).success, "a link needs a title");
-  assert.ok(!decisionSchema.safeParse({ decision: "revise", note: "Trim", clips: Array(11).fill(link) }).success);
+  assert.ok(!decisionSchema.safeParse({ decision: "revise", note: "Trim", clips: Array(81).fill(link) }).success);
   assert.ok(!decisionSchema.safeParse({ decision: "approve", clips: [link] }).success, "approve takes no clips");
 });
 
@@ -235,17 +234,17 @@ test("plan 0096: clips added with a revision are stored in Player review only, w
     assert.equal(foreign.status, 400);
     assert.match(await errorOf(foreign), /could not be found. Upload it again/);
     const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
-    for (let index = 0; index < 7; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
+    for (let index = 0; index < 77; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
     const over = await decision(pia, { decision: "revise", note: "Three more", clips: [...two, two[1]] });
-    assert.equal(over.status, 400, "8 clips plus 3 is over 10");
-    assert.equal(await errorOf(over), "You can have at most 10 clips.");
-    assert.equal((await clipRows()).length, 8);
+    assert.equal(over.status, 400, "78 clips plus 3 is over 80");
+    assert.equal(await errorOf(over), "You can have at most 80 clips.");
+    assert.equal((await clipRows()).length, 78);
     assert.equal(await database.prepare("SELECT revision_count FROM player_videos").first<number>("revision_count"), 0, "nothing changed");
 
     const one = await decision(pia, { decision: "revise", note: "Add these", clips: two }), other = await decision(pia, { decision: "revise", note: "Again", clips: two });
     assert.deepEqual([one.status, other.status], [200, 409], "a double submit counts once");
     const rows = await clipRows();
-    assert.equal(rows.length, 10, "two added, after the old ones");
+    assert.equal(rows.length, 80, "two added, after the old ones");
     assert.deepEqual(rows.slice(-2), [{ url: added.url, title: "Forgot", file_key: `videos/c-pia/${added.id}` }, { url: "https://youtu.be/xyz", title: "Linked", file_key: null }]);
     assert.deepEqual(await database.prepare("SELECT status, revision_count FROM player_videos").first(), { status: "revision", revision_count: 1 });
 
@@ -279,10 +278,10 @@ test("plan 0096 fix 1: of two racing revision requests with clips, the loser get
     assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00" }] })).status, 200);
     await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
     const { id, ghl_contact_id: contact } = (await database.prepare("SELECT id, ghl_contact_id FROM player_videos").first<{ id: string; ghl_contact_id: string }>())!;
-    for (let index = 0; index < 7; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
+    for (let index = 0; index < 77; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
     const two = [{ url: "https://youtu.be/one", title: "One", fileKey: null }, { url: "https://youtu.be/two", title: "Two", fileKey: null }];
     const actor = { kind: "player" as const, id: "pia" };
-    // The loser has read its row (Player review, 8 clips) when the winner's whole request lands: the loser's cap check then sees 10 clips.
+    // The loser has read its row (Player review, 78 clips) when the winner's whole request lands: the loser's cap check then sees 80 clips.
     let winner: Promise<unknown> | null = null;
     const racing = new Proxy(database, { get(target, key) {
       if (key !== "prepare") return Reflect.get(target, key, target);
@@ -299,7 +298,7 @@ test("plan 0096 fix 1: of two racing revision requests with clips, the loser get
     const loser = await decidePlayerVideo(racing, contact, actor, { decision: "revise", note: "Loser", clips: two }).then(() => null, (error: unknown) => error);
     assert.ok(winner, "the race happened");
     assert.ok(loser instanceof VideoError && loser.status === 409, `409, not ${loser instanceof VideoError ? loser.status : String(loser)}`);
-    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_files WHERE kind = 'clip'").first<number>("n"), 10, "the loser inserted no clips");
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_files WHERE kind = 'clip'").first<number>("n"), 80, "the loser inserted no clips");
     assert.deepEqual(await database.prepare("SELECT status, revision_count FROM player_videos").first(), { status: "revision", revision_count: 1 });
     assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_video_events WHERE to_status = 'revision'").first<number>("n"), 1, "one activity row");
     assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE kind IN ('video_revision_editor', 'video_revision_requested')").first<number>("n"), 2, "one set of notices");
