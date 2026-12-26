@@ -93,7 +93,7 @@ export const onboardingManual: Manual = {
         "Window 1: select the upcoming window and the target level. The choices are Early (Jan to Mar) and Mid (Jun to Sep) of a year. Exact dates depend on the country.",
         "The portal does not offer the Early window of a year from March. It does not offer the Mid window from September.",
         "Window 2 ideal level: this field is optional. Select the same level as window 1 or a higher level. A lower level is struck through and you cannot select it. The player reads the level as the next target, not as a promise. Window 2 has no date.",
-        "The portal picks the first why line that fits for each window. Click Edit why lines to choose another line. The line about a higher tier is available only when the level of window 2 is higher than the level of window 1. A line that you chose stays while it fits.",
+        "The portal picks the first why line that fits for each window. Click Edit why lines to choose another line. The higher tier line is available only when window 2 has a higher level than window 1. A line that you chose stays while it fits.",
         "The prices show under the windows. The portal reads them from your price list. You cannot change them. The program that you chose is gold. The price list does not show when you type a custom amount.",
         "The Full letter needs a One Window price and a Two Window price on your price list. If one is missing, ask an admin to add it in the Price Book.",
         "Player's time zone: select the time zone of the player. Confirm it with the player.",
