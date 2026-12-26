@@ -8,6 +8,7 @@ import { RETENTION_RULES, retentionDue, retentionRule } from "../src/lib/retenti
 import { emailLayout, emailLogoUrl, emailParagraph, emailText } from "../src/lib/email-layout";
 import { breadcrumbsFor, buildNav } from "../src/lib/nav";
 import { anonymiseRoute, deletionRequestRoute, exportPlayerData, exportRoute, listDeletionRequests, personalPrefixes } from "../src/server/privacy";
+import { saveNextWindow } from "../src/server/next-window-admin";
 import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
 import { issuePaymentLink, uploadReceipt } from "../src/server/payment-links";
@@ -243,6 +244,29 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
     assert.deepEqual(await exportPlayerData(database, `seed-pay-${B}`, NOW), bBefore);
     for (const prefix of personalPrefixes([seedSubmissionId(B)], [seedContactId(B)])) assert.equal((await keys(prefix)).length, 1, `B's ${prefix} kept`);
     assert.equal(await count(database, "SELECT COUNT(*) n FROM session WHERE userId = ?", `seed-pay-${B}`), 1);
+  } finally { await proxy.dispose(); }
+});
+
+test("issue #794: the export holds the player's next-window settings; the anonymise removes them and their values in the edit log, whose rows stay", async () => {
+  const { proxy, database, files } = await seeded();
+  try {
+    const save = (state: SeedState, body: object) => saveNextWindow(new Request(`${ORIGIN}/api/players/x/next-window`, { method: "PUT", headers: { host: "portal.test", origin: ORIGIN }, body: JSON.stringify(body) }), { database, now: () => NOW }, ADMIN, seedContactId(state));
+    for (const [state, priceMinor] of [[A, 91_100], [B, 92_200]] as const) assert.equal((await save(state, { placed: "placed", priceMinor })).status, 200);
+    await database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json) VALUES ('other-edit', 'admin-1', 'player.edited', 'admin-1', ?)").bind(JSON.stringify({ contactId: seedContactId(A), fields: ["Club"], from: "x", to: "y" })).run();
+    const settings = async (state: SeedState) => (await exportPlayerData(database, `seed-pay-${state}`, NOW))!.nextWindow;
+    assert.deepEqual(await settings(A), { placed: "placed", priceMinor: 91_100, updatedAt: AT });
+    const log = async (state: SeedState) => (await database.prepare("SELECT metadata_json FROM audit_events WHERE action = 'player.edited' AND json_extract(metadata_json, '$.contactId') = ? ORDER BY rowid").bind(seedContactId(state)).all<{ metadata_json: string }>())
+      .results.map(row => { const { fields, from, to } = JSON.parse(row.metadata_json) as Record<string, unknown>; return { fields, from, to }; });
+    const values = (price: number) => [{ fields: ["Next window: placed"], from: "stage", to: "placed" }, { fields: ["Next window: price"], from: null, to: price }];
+    assert.deepEqual([await log(A), await log(B)], [[...values(91_100), { fields: ["Club"], from: "x", to: "y" }], values(92_200)]);
+
+    await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    const request = (await listDeletionRequests(database))[0];
+    assert.equal((await anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id)).status, 200);
+    assert.equal(await settings(A), null);
+    const gone = { from: undefined, to: undefined };
+    assert.deepEqual(await log(A), [{ fields: ["Next window: placed"], ...gone }, { fields: ["Next window: price"], ...gone }, { fields: ["Club"], from: "x", to: "y" }], "the rows stay");
+    assert.deepEqual([await settings(B), await log(B)], [{ placed: "placed", priceMinor: 92_200, updatedAt: AT }, values(92_200)], "player B is untouched");
   } finally { await proxy.dispose(); }
 });
 

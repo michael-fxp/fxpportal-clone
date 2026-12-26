@@ -256,7 +256,7 @@ function AdminSections({ tab, detail, now, zone, slots, summaries, onTabChange, 
     ...(slots.readiness ? [{ value: "readiness", title: STAFF_READINESS_TITLE, summary: summaries.readiness, description: "The score the player sees on their Home: the four parts, the onboard-by date and when the profile went live.",
       body: <div className="player-section__card">{slots.readiness}</div> }] : []),
     { value: "market", title: "Market & Opportunities", summary: summaries.requests, description: "What the player sees on their Market tab, their opportunity requests, Shortlist and windows.",
-      body: cardsOr([slots.market, slots.requests, slots.shortlist, slots.windows].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>), "Nothing here yet: the player has no portal account.") },
+      body: cardsOr([slots.market, slots.requests, slots.shortlist, slots.windows, slots.nextWindow].map((card, index) => card && <div key={index} className="player-section__card">{card}</div>), "Nothing here yet: the player has no portal account.") },
     { value: "management", title: "Management & Operations", summary: summaries.holds, description: "Check-ins, profile holds, and assigned player manager.",
       // The Stitch container card: Check-ins and Manager side by side, Holds under them.
       body: slots.checkins || slots.manager || slots.pilot || slots.vsl || slots.referral || slots.holds ? <>

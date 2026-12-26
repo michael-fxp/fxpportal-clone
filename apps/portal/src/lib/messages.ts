@@ -27,6 +27,7 @@ export const SUPPORT_CONTEXT_LABEL = {
   "payment-trouble": "payment screen",
   released: "released offer screen",
   "contacts-card": "contacts card",
+  "next-window": "next window button",
 } as const;
 export type SupportContext = keyof typeof SUPPORT_CONTEXT_LABEL;
 export const isSupportContext = (value: unknown): value is SupportContext => typeof value === "string" && Object.hasOwn(SUPPORT_CONTEXT_LABEL, value);

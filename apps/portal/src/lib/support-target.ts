@@ -13,8 +13,8 @@ import type { SupportContext } from "./messages";
  */
 export const SUPPORT_MESSAGING_SETTING = "support_messaging";
 
-/** The one editable sentence the composer starts with, so the team knows what the player needs without being told. */
-export const SUPPORT_PREFILL: Record<SupportContext, string> = {
+/** The one editable sentence the composer starts with, so the team knows what the player needs without being told. The next window button starts a message with the player's details instead (`nextWindowDraft`). */
+export const SUPPORT_PREFILL: Record<Exclude<SupportContext, "next-window">, string> = {
   "payment-trouble": "I'm having trouble paying and need help.",
   released: "My offer was released and I'd like to talk about my place.",
   "contacts-card": "I have a question about the portal.",
@@ -24,6 +24,22 @@ export const supportContextOf = (value: string | readonly string[] | undefined |
   const first = Array.isArray(value) ? value[0] : value;
   return isSupportContext(first) ? first : null;
 };
+
+/**
+ * How the composer of the team thread starts, from the `?from=` screen. Issue #794: `draft` is the next window message of a completed player (null for anyone else), and it works with
+ * `support_messaging` on or off; every other screen needs the setting on.
+ */
+export function threadStart(from: SupportContext | null, support: boolean, draft: string | null): { context: SupportContext | null; prefill: string } {
+  if (from === "next-window") return draft ? { context: from, prefill: draft } : { context: null, prefill: "" };
+  return support && from ? { context: from, prefill: SUPPORT_PREFILL[from] } : { context: null, prefill: "" };
+}
+
+/**
+ * Where the team thread page sends the player, or null when it shows: with messages_v2 (`live`) and `support_messaging` both off the thread is on the Messages tab. Issue #794: the next
+ * window button's `?from=` goes with it, so that page starts the same message.
+ */
+export const teamThreadSends = (live: boolean, support: boolean, from: SupportContext | null): string | null =>
+  live || support ? null : from === "next-window" ? `${PLAYER_MESSAGES_HREF}?from=${from}` : PLAYER_MESSAGES_HREF;
 
 export type SupportViewer = "signed-out" | "player" | "parent" | "staff";
 /** `gated`: the payment gate holds the pages. `released`: the offer expired (also gated). `before-funds`: not gated, funds not confirmed yet. `funds-confirmed`. */

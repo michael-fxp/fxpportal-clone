@@ -15,6 +15,7 @@ import { adminPlayerRequests } from "@/server/opportunity-requests";
 import { staffThreadHref } from "@/lib/messages";
 import { can } from "@/lib/permissions";
 import { adminWindows } from "@/server/player-windows";
+import { adminNextWindow } from "@/server/next-window";
 import { adminShortlist, playerIdFor } from "@/server/shortlist";
 import { adminShortlistForm } from "@/server/shortlist-form";
 import { adminCheckins } from "@/server/checkins";
@@ -75,6 +76,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const requests = stage && can(user, "opportunities.manage") ? await adminPlayerRequests(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_requests_read_failed" })); return null; }) : null;
   // Issue #141: the Double Window dates and the player's preferred next window, admins only, one block per eligible registration. None (or a failed read): no card.
   const windows = can(user, "players.windows") ? await adminWindows(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_windows_read_failed" })); return []; }) : [];
+  // Issue #794: whether the player counts as placed for their next window, and their own price, admins only. No card when the contact may be a family member's, or on a failed read.
+  const nextWindow = stage && can(user, "players.nextWindow") ? await adminNextWindow(await db(), stage.accountId, contactId).catch(() => { console.error(JSON.stringify({ event: "player_next_window_read_failed" })); return null; }) : null;
   const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || "Asia/Manila";
   // Issue #297: the Shortlist card (behind shortlist_v1) for anyone who may open the page; admins also check an unknown payment and record the sheet row. A failed read hides it.
   const shortlist = stage ? await adminShortlist({ database: await db(), zone }, contactId, detail.player.videoUrl ?? "").catch(() => { console.error(JSON.stringify({ event: "player_shortlist_read_failed" })); return null; }) : null;
@@ -93,7 +96,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   const vsl = full ? await vslOnly(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_vsl_read_failed" })); return null; }) : null;
   // Issue #795: who referred the player, admins only. A failed read hides the card.
   const referral = full ? await adminReferral(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_referral_read_failed" })); return null; }) : null;
-  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, managed, pilot, vslOnly: vsl, referral, readiness, zone, shortlistForm, level: detail.levels });
+  const { slots, summaries } = playerAdminSlots({ user, contactId, playerName: detail.player.name, today: todayIn(zone, Date.now()), stage, market, requests, shortlist, checkins, windows, nextWindow, managed, pilot, vslOnly: vsl, referral, readiness, zone, shortlistForm, level: detail.levels });
   const cards = stage && <div className="admin-grid">{slots.stage}{slots.market}{slots.requests}{slots.shortlist}{slots.checkins}{slots.holds}</div>;
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
   // Issue #394: the Next Action's locked note while the player is held (#366) or the registration is not approved yet. A failed read leaves the note out.
