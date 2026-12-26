@@ -9,6 +9,9 @@ import type { GhlContact, GhlField } from "./players";
  *
  * - A GHL field is read by its exact key, never by a similar name, so a field that is new in GHL or in `intake-fields.ts` stays absent until somebody adds it here.
  * - Left out on purpose (owner, epic #787): payment data, investment and funding answers, sales handoff, attribution, commitments, internal ids, the referral name and staff notes.
+ * - Also left out: "Is there anything else that should be highlighted?" of the CV form (free text, where a player can write about an injury or surgery) and Transfer Delay Reason (no form asks for it).
+ * - "Why they apply now" is one of four fixed answers of the application form and is what the call starts from. One of them says that the player paid an agent or academy before; that is their reason, not
+ *   payment data of FUTXPERFORM, and the closer form already fills "The move" from it.
  * - `intake-fields.ts` has a staff-only flag for players. It is not the permission here: it covers the whole application form, football answers and funding answers alike.
  */
 type LeadContact = GhlContact & { country?: string };
@@ -36,12 +39,11 @@ export const LEAD_APPLICATION_FIELDS: readonly { title: string; fields: readonly
     { label: "Playing history", keys: ["playing_level_information"] }, { label: "Top 3 achievements", keys: ["achievements"] },
     { label: "Playing style", keys: ["how_would_you_describe_your_playing_style"] }, { label: "Strongest quality", keys: ["what_are_your_strongest_football_qualities"] },
     { label: "Role in the team", keys: ["what_role_do_you_normally_perform_for_your_team"] }, { label: "How a coach or teammate describes them", keys: ["how_would_a_coach_or_teammate_describe_you"] },
-    { label: "Anything else to highlight", keys: ["is_there_anything_else_that_should_be_highlighted"] },
   ] },
   { title: "Useful on the call", fields: [
     { label: "Age band", keys: ["application_age_band"] }, { label: "Passports", keys: ["passport_countries", "passports_held", "passport", "list_of_passports"] },
     { label: "EU passport through family", keys: ["eu_passport_eligibility"] }, { label: "Visas", keys: ["visas_held"] },
-    { label: "Ready to move", keys: ["transfer_timeline"] }, { label: "Reason for a delay", keys: ["transfer_delay_reason"] }, { label: "Available from", keys: ["available_date"], kind: "date" },
+    { label: "Ready to move", keys: ["transfer_timeline"] }, { label: "Available from", keys: ["available_date"], kind: "date" },
     { label: "Preferred countries", keys: ["countries_preferred", "country_preferences"] }, { label: "Preferred region", keys: ["preferred_region"] },
     { label: "Countries already tried", keys: ["countries_already_tried"] }, { label: "Why they apply now", keys: ["application_motivation"] },
     { label: "What holds their career back", keys: ["career_bottleneck"] }, { label: "Purpose of the next move", keys: ["next_move_purpose"] },

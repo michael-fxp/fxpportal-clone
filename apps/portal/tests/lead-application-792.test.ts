@@ -66,11 +66,10 @@ test("AC3, AC4, AC5: with every GHL field filled in, the whole response holds th
         row("Transfermarkt", "transfermarkt_link"), row("Playing history", "playing_level_information"), row("Top 3 achievements", "achievements"),
         row("Playing style", "how_would_you_describe_your_playing_style"), row("Strongest quality", "what_are_your_strongest_football_qualities"),
         row("Role in the team", "what_role_do_you_normally_perform_for_your_team"), row("How a coach or teammate describes them", "how_would_a_coach_or_teammate_describe_you"),
-        row("Anything else to highlight", "is_there_anything_else_that_should_be_highlighted"),
       ] },
       { title: "Useful on the call", rows: [
         row("Age band", "application_age_band"), row("Passports", "passport_countries"), row("EU passport through family", "eu_passport_eligibility"), row("Visas", "visas_held"),
-        row("Ready to move", "transfer_timeline"), row("Reason for a delay", "transfer_delay_reason"), row("Available from", "available_date"),
+        row("Ready to move", "transfer_timeline"), row("Available from", "available_date"),
         row("Preferred countries", "countries_preferred"), row("Preferred region", "preferred_region"), row("Countries already tried", "countries_already_tried"),
         row("Why they apply now", "application_motivation"), row("What holds their career back", "career_bottleneck"), row("Purpose of the next move", "next_move_purpose"),
         row("Languages", "languages_spoken"), row("Education", "education"), row("Their question for the call", "call_question"),
@@ -134,4 +133,13 @@ test("AC9: the lead read stays limited to its hourly count per account", async (
     for (let count = 0; count < LEAD_RATE_LIMIT; count++) assert.equal((await call({ id: "lead-2" })).status, 404);
     assert.equal((await call()).status, 429);
   });
+});
+
+test("the reason for applying is shown with each of the form's four answers; the CV form's free text and Transfer Delay Reason are never sent", () => {
+  const field = (key: string) => ({ id: key, name: key, fieldKey: `contact.${key}`, dataType: "TEXT" });
+  const read = (values: Record<string, string>) => leadApplication({ id: "lead-1", customFields: Object.entries(values).map(([id, value]) => ({ id, value })) } as GhlContact, Object.keys(values).map(field));
+  for (const answer of ["I've been told to keep performing and the move will come, it hasn't", "I've messaged clubs myself and heard nothing back", "I've paid an agent or an academy before and got nothing out of it", "My season or programme is ending and I've got no next step lined up"]) {
+    assert.deepEqual(read({ application_motivation: answer }), [{ title: "Useful on the call", rows: [{ label: "Why they apply now", text: answer }] }]);
+  }
+  assert.deepEqual(read({ is_there_anything_else_that_should_be_highlighted: "Six months out after surgery", transfer_delay_reason: "Saving up" }), []);
 });
