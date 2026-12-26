@@ -35,7 +35,6 @@ async function fillRegistration(page: Page, email: string) {
   await choose(page, "currency", /USD/);
   await field(page, "totalPrice").fill(testPlayer.totalPrice);
   await field(page, "amountPaid").fill(testPlayer.amountPaid);
-  await page.getByRole("checkbox").check();
 }
 
 test.describe("closer side (the registering account)", () => {

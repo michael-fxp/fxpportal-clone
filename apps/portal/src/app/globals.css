@@ -491,11 +491,10 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 
 /* Issue #344: the payment task cards are a plain list (no bullets or indent); the cards space themselves. */
 .payment-tasks{list-style:none;margin:0;padding:0}
-/* Issue #371 & Onboard Player restyle: full-width workspace frame, 24px vertical rhythm, flat 8px progress bar card and aligned consent link. */
+/* Issue #371 & Onboard Player restyle: full-width workspace frame, 24px vertical rhythm, flat 8px progress bar card. */
 .onboarding-page{width:100%;gap:var(--space-6);min-width:0}
 .onboarding-page>.dash-header{margin:0}
 .onboarding-steps.form-card{padding:var(--space-4);border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:none;min-width:0}
-.onboarding-consent__link{padding-left:26px}
 /* Issue #419 / messages restyle: archived groups toggle in the list footer and read-only hint. */
 .staff-inbox__filter{display:inline-flex;align-items:center;gap:var(--space-1);min-height:32px;color:var(--text-secondary);font-size:13px;font-weight:500;text-decoration:none}.staff-inbox__filter:hover{color:var(--ink)}.staff-inbox__filter:focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:4px}.staff-inbox__hint{margin:0;padding:var(--space-2) var(--space-3);border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
 /* Price Book restyle: full-width workspace layout, section toolbars, tabular amounts and modal grids. Theme tokens only. */

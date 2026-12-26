@@ -286,6 +286,8 @@ async function scenario() {
         await visit(gPage, `${url.pathname}${url.search}`);
         await gPage.getByLabel("New password").fill(password);
         await gPage.getByLabel("Confirm password").fill(password);
+        const tick = gPage.locator("input[name=privacyTick]"); // issue #791: shown when a linked child is under 18 or has no date of birth
+        if (await tick.count()) await tick.check();
         await gPage.getByRole("button", { name: "Set password" }).click();
         await gPage.waitForURL(/\/(player\/home|parent)/, { timeout: 30000 });
       }

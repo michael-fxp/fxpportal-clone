@@ -16,6 +16,8 @@ import { stagingEmailAllowed, STAGING_EMAIL_MESSAGE } from "../lib/mail-guard";
 import type { AppEnvironment } from "../lib/version";
 import { NEW_LINK_ANSWER } from "../lib/login-link";
 import { can } from "../lib/permissions";
+import { PARENT_NOT_CONNECTED, PRIVACY_TICK_REFUSED } from "../lib/privacy";
+import { setPasswordConsentStatement } from "./privacy-consent";
 
 export type Account = { id: string; email: string; name: string; role: string; status: string; emailVerified: number };
 export type SessionUser = Account & { hubs: HubKey[]; mustChangePassword: boolean; isPlayerApprover: boolean };
@@ -40,7 +42,7 @@ export type LoginLinkSender = (accountId: string, reason: "new_link" | "forgot_p
  * or nothing while the launch switch is off); false keeps today's behaviour.
  */
 export type LaunchForgot = (accountId: string, reason: "new_link" | "forgot_password") => Promise<boolean>;
-export type AccountAuthConfig = { APP_URL: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void; loginLink?: LoginLinkSender; launchForgot?: LaunchForgot };
+export type AccountAuthConfig = { APP_URL: string; BUSINESS_TIME_ZONE?: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void; loginLink?: LoginLinkSender; launchForgot?: LaunchForgot };
 export { NEW_LINK_ANSWER };
 /** A path under the plugin's prefix, with nothing unusual in it. Anything else under /api/auth is not known here, so it is a 404. */
 /** Sentinel's identification and proof-of-work headers, both spellings (@better-auth/infra 0.4.27). */
@@ -243,13 +245,20 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         const token = await database.prepare("SELECT t.account_id,t.kind,a.status,a.role FROM auth_tokens t JOIN account a ON a.id=t.account_id WHERE t.token_hash=? AND t.claim IS NULL AND t.expires_at>? AND a.status<>'disabled'").bind(digest, now()).first<{ account_id: string; kind: string; status: string; role: string }>();
         if (!token) return Response.json({ error: "Invalid or expired link" }, { status: 400 });
         if (token.status === "invited" && token.kind !== "invite") return Response.json({ error: "Invitation required" }, { status: 400 });
-        const password = await hashPassword(body.newPassword), claim = randomToken();
+        // Issue #791: a new player's or parent's link needs the Privacy Policy tick this link asks for. Refused before anything is written, so the link still works. Loaded on use only.
+        const { requiredTick } = await import("./set-password-consent");
+        const required = await requiredTick(database, token, Date.now(), config.BUSINESS_TIME_ZONE);
+        if (required === "not_connected") return Response.json(PARENT_NOT_CONNECTED, { status: 400 });
+        if (required && body.privacyTick !== required.tick) return Response.json(PRIVACY_TICK_REFUSED, { status: 400 });
+        const password = await hashPassword(body.newPassword), claim = randomToken(), consentAt = new Date().toISOString();
         const results = await database.batch([
           database.prepare("UPDATE auth_tokens SET claim=? WHERE token_hash=? AND claim IS NULL AND expires_at>? AND EXISTS (SELECT 1 FROM account WHERE id=account_id AND status<>'disabled') AND (kind='reset' OR EXISTS (SELECT 1 FROM invitations WHERE user_id=account_id AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP))").bind(claim, digest, now()),
           database.prepare("UPDATE account SET password_reset_required=0,status='active',emailVerified=1,updatedAt=CURRENT_TIMESTAMP WHERE id=? AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(token.account_id, digest, claim),
           setPasswordStatement(database, token.account_id, password, { sql: "EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)", values: [digest, claim] }),
           database.prepare("DELETE FROM session WHERE userId=? AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(token.account_id, digest, claim),
           database.prepare("UPDATE invitations SET accepted_at=CURRENT_TIMESTAMP WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)").bind(token.account_id, digest, claim),
+          ...(required?.playerIds ?? []).map(playerId => setPasswordConsentStatement(database, { at: consentAt, actorId: token.account_id, playerId, respondent: required!.tick === "player" ? "player" : "guardian",
+            onlyIf: { sql: "EXISTS (SELECT 1 FROM auth_tokens WHERE token_hash=? AND claim=?)", binds: [digest, claim] } })),
         ]);
         if (results[0].meta.changes !== 1) return Response.json({ error: "Invalid or expired link" }, { status: 400 });
         // A player who accepts the activation link is signed in and sent to the player page (plan 0059). Everyone else signs in with the new password, as before.

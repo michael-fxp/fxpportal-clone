@@ -107,7 +107,8 @@ test.describe("signed-out screens", () => {
     });
 
     test(`set new password at ${width}`, async ({ page }) => {
-      await open(page, `/reset-password?token=${AUTH_VISUAL.inviteToken}`, width);
+      // A token no row holds: a reset link asks for no Privacy Policy tick (issue #791), an invite link opened here does.
+      await open(page, `/reset-password?token=${"0".repeat(64)}`, width);
       await shot(page, `reset-${width}-idle`);
       await page.getByLabel("New password", { exact: true }).fill("long-enough-1");
       await page.getByLabel("Confirm password", { exact: true }).fill("long-enough-2");
@@ -127,6 +128,7 @@ test.describe("signed-out screens", () => {
       await shot(page, `invite-${width}-idle`);
       await page.getByLabel("New password", { exact: true }).fill("long-enough-1");
       await page.getByLabel("Confirm password", { exact: true }).fill("long-enough-1");
+      await page.getByRole("checkbox", { name: /^I am the player\u2019s parent or guardian/ }).check();
       await answer(page, "/api/auth/reset-password", 400, { error: "used" });
       await press(page, "Set password");
       await noticeSeen(page, "This link is invalid, expired or already used.");

@@ -62,7 +62,7 @@ async function seed() {
   const hubs = (id: string, keys: readonly string[]) => keys.map(key => `INSERT OR IGNORE INTO user_hub_access(user_id,hub) VALUES (${quote(id)},${quote(key)});`).join("");
   const answers = (first: string, last: string, extra: Record<string, string> = {}) => JSON.stringify(withDefaults({
     firstName: first, lastName: last, program: "VSL", respondentRole: "player", playerEmail: `${first.toLowerCase()}@example.test`, phoneCountry: "us", whatsappNational: "2015550123",
-    currency: "USD", totalPrice: "1000", paymentPlan: "full", amountPaid: "", consent: true, ...extra,
+    currency: "USD", totalPrice: "1000", paymentPlan: "full", amountPaid: "", ...extra,
   }));
   const submission = (id: string, first: string, last: string, status: string, extra: Record<string, string> = {}) =>
     `INSERT OR REPLACE INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,submitted_by_user_id,submitted_by_email) VALUES (${quote(id)},${quote(at)},${quote(at)},${quote(at)},${quote(`${first.toLowerCase()}@example.test`)},${quote(answers(first, last, extra))},'[]',${quote(status)},'manual-closer','manual-closer@example.test');`;
@@ -93,7 +93,7 @@ function cvSeed(hash: string) {
   const sql: string[] = [];
   MANUAL_CV_PLAYERS.forEach((player, index) => {
     sql.push(`INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password,createdAt,updatedAt) VALUES (${quote(player.accountId)},${quote(`${player.firstName} ${player.lastName}`)},${quote(player.email)},'player','active',1,0,0,${quote(at)},${quote(at)}) ON CONFLICT(id) DO UPDATE SET status='active';`, setPasswordSql(player.accountId, hash));
-    const answers = JSON.stringify(withDefaults({ firstName: player.firstName, lastName: player.lastName, program: "VSL", respondentRole: "player", playerEmail: player.email, consent: true }));
+    const answers = JSON.stringify(withDefaults({ firstName: player.firstName, lastName: player.lastName, program: "VSL", respondentRole: "player", playerEmail: player.email }));
     sql.push(`INSERT OR REPLACE INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,player_account_id) VALUES (${quote(`s-${player.accountId}`)},${quote(at)},${quote(at)},${quote(at)},${quote(player.email)},${quote(player.contactId)},${quote(answers)},'[]','approved',${quote(player.accountId)});`);
     sql.push(`DELETE FROM player_cv_events WHERE contact_id = ${quote(player.contactId)};`, `DELETE FROM player_cvs WHERE contact_id = ${quote(player.contactId)};`, `DELETE FROM player_cv_answers WHERE contact_id = ${quote(player.contactId)};`);
     if (player.status === "not_started") return;

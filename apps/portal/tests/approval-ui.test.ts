@@ -149,7 +149,7 @@ test("the onboarding form (plan 0067) saves the registration: its button says Sa
   assert.doesNotMatch(markup, /Payment method|payment-channel|Open payment provider|channel-open/i, "no payment method");
   assert.doesNotMatch(markup, /type="file"|Payment receipt|id="receipt"/i, "no receipt field");
   assert.match(markup, /Payment plan/); assert.match(markup, /Total program price/); assert.match(markup, /Currency/);
-  assert.match(markup, /WhatsApp number/); assert.match(markup, /privacy statement/);
+  assert.match(markup, /WhatsApp number/); assert.doesNotMatch(markup, /privacy statement/i, "the player agrees on the set-password screen (issue #791)");
 });
 
 test("the queue has an Awaiting payment tab after Pending, and its badge reads Awaiting payment", () => {

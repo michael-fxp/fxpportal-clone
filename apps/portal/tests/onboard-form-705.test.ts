@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { act } from "react";
 import { readFileSync } from "node:fs";
-import { completeForm, fakeServer, mount, savedBody, setupToday } from "./onboard-dom";
+import { answersToday, completeForm, fakeServer, mount, savedBody, setupToday } from "./onboard-dom";
 import type { Page } from "./onboard-dom";
 
 /*
@@ -422,7 +422,7 @@ test.describe("the price strip in the offer currency", () => {
       await page.submit();
       const sent = savedBody(sending);
       assert.ok(sent, "the form posted");
-      assert.deepEqual(sent.answers, golden.full.answers);
+      assert.deepEqual(sent.answers, answersToday(golden.full.answers));
       assert.deepEqual(sent.setup, setupToday(golden.full.setup), "the setup holds euro price row ids and no strip price");
     } finally { await page.unmount(); sending.restore(); mock.timers.reset(); localStorage.clear(); }
   });

@@ -827,8 +827,6 @@ try {
     tempo = 1;
     await click(p, lm.getByRole("button", { name: "Save changes" }), "Save letter copy");
     await lm.waitFor({ state: "hidden" });
-    await tick(p, p.locator("input[name=routeConfirmed]"), "Route confirmed");
-    await tick(p, p.locator("input[name=consent]"), "Consent");
     tempo = 1;
     if (process.env.REHEARSE) {
       // Rehearsal: every write from the closer page is aborted and the save shows what the form refuses; nothing reaches staging.
@@ -903,6 +901,7 @@ try {
     await hover(p, p.getByRole("heading", { name: new RegExp(`welcome`, "i") }).first(), "First-name welcome", 1600);
     await type(p, p.locator("input[name=password]"), PLAYER_PASS, "Password");
     await type(p, p.locator("input[name=confirmPassword]"), PLAYER_PASS, "Confirm password");
+    await tick(p, p.locator("input[name=privacyTick]"), "Privacy Policy");
     await click(p, p.getByRole("button", { name: /Set password/i }), "Set password");
     await wait("set password", async () => { await p.waitForURL(u => !u.pathname.startsWith("/accept-invite"), { timeout: 30000 }); await settle(p, 1200); });
     if (!p.url().includes("/player/home")) await wait("home", () => go(p, "/player/home"));

@@ -5,6 +5,8 @@ import { ResetPasswordForm } from "@/components/reset-password-form";
 import { session } from "@/server/auth";
 import { db } from "@/server/db";
 import { inviteLanding } from "@/server/invite-landing";
+import { envValue } from "@/server/runtime-env";
+import { tickOfLink } from "@/server/set-password-consent";
 import { inviteGreeting } from "@/lib/invite-greeting";
 import { refusePasswordInUrl } from "@/server/password-url";
 
@@ -19,14 +21,16 @@ export default async function AcceptInvite({ searchParams }: { searchParams: Pro
   await refusePasswordInUrl("/accept-invite", searchParams);
   const { token } = await searchParams;
   const linkToken = typeof token === "string" ? token : null;
-  const landing = await inviteLanding(await db(), linkToken, Date.now()).catch(() => ({ state: "none" as const }));
+  const database = await db(), landing = await inviteLanding(database, linkToken, Date.now()).catch(() => ({ state: "none" as const }));
   if (landing.state === "used") redirect((await session().catch(() => null))?.user ? "/" : "/login");
   const greeting = inviteGreeting(landing.state === "open" ? landing.firstName : "");
   const invalid = landing.state === "none";
+  // Issue #791: a new player or parent ticks the Privacy Policy here. A failed read shows no tick; the server then refuses the submit and asks to reload.
+  const privacyTick = invalid ? null : await tickOfLink(database, linkToken, Date.now(), await envValue("BUSINESS_TIME_ZONE")).catch(() => null);
   return (
     <PortalAuthLayout page="Set your password">
-      <AuthCard title={invalid ? "Link expired" : greeting} description={invalid ? undefined : "Choose a password to open your portal."}>
-        <ResetPasswordForm acceptInvite linkToken={linkToken} invalidLink={invalid} />
+      <AuthCard title={invalid ? "Link expired" : greeting} description={invalid || privacyTick === "not_connected" ? undefined : "Choose a password to open your portal."}>
+        <ResetPasswordForm acceptInvite linkToken={linkToken} invalidLink={invalid} privacyTick={privacyTick} />
       </AuthCard>
     </PortalAuthLayout>
   );

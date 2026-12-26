@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Button, Checkbox, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
+import { Button, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
 import { LazyConfirmModal } from "./lazy-confirm-modal";
 import type { EmailMatch } from "@fxp/design-system";
 import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
@@ -21,7 +21,6 @@ import { LeadSession, PARENT_PAYER_KEYS, leadAnswers, leadFilled, leadSetup, nex
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { FormFixedPrice, PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
-import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
 import { ONBOARDING_TITLE } from "@/lib/onboarding-sections";
 import { firstErrorKey, modalOf } from "@/lib/onboarding-modals";
 import type { ModalId } from "@/lib/onboarding-modals";
@@ -38,7 +37,7 @@ type LeadExtras = { callQuestion: string; storyPicked: string; purposes: string[
 const NO_EXTRAS: LeadExtras = { callQuestion: "", storyPicked: "", purposes: [], regions: [], parentHints: { email: [], phone: [] }, billingHint: "" };
 
 /**
- * The onboarding form (Onboard Player): contact details, the optional payment details and consent, validated on submit and sent as one multipart request (the answers, and `from` for a
+ * The onboarding form (Onboard Player): contact details and the optional payment details, validated on submit and sent as one multipart request (the answers, and `from` for a
  * correction). Since plan 0067 it has no payment method and no receipt: the registration is saved as Awaiting payment and the player uploads their receipt from the payment link. A saved registration goes straight to its detail page, where the payment link is sent (plan 0079). Typing in the player's first name, last name or email (the parent's email for a guardian) suggests
  * matching GHL contacts from the search engine copy (plans 0027 and 0034); a pick fills the names and the email.
  */
@@ -106,7 +105,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     setRestored(true);
   }, []);
 
-  // Autosave a moment after each change. Only answers are kept, and never the consent tick (parseDraft drops it).
+  // Autosave a moment after each change. Only answers are kept.
   useEffect(() => {
     if (!restored || replaces) return;
     if (skipNextSave.current) { skipNextSave.current = false; return; }
@@ -177,15 +176,12 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   }
   /**
    * Issue #334: a value the form works out itself (route, pathway, letter opening, case study, a cleaned list). It never overwrites what the closer changed while
-   * the lead loaded. `hard` always applies (an invalid case study replaced); `confirmOnChange` resets the route confirmation when the route changes;
+   * the lead loaded. `hard` always applies (an invalid case study replaced);
    * `fill` marks the keys as filled from the lead.
    */
-  function deriveSetup(patch: Partial<SetupAnswers>, options: { hard?: Partial<SetupAnswers>; confirmOnChange?: boolean; fill?: readonly string[] } = {}) {
+  function deriveSetup(patch: Partial<SetupAnswers>, options: { hard?: Partial<SetupAnswers>; fill?: readonly string[] } = {}) {
     const kept = { ...lead.keep(patch), ...options.hard } as Partial<SetupAnswers>;
-    setSetup(current => {
-      const moved = kept.route !== undefined && kept.route !== current.route;
-      return nextSetup(current, options.confirmOnChange && moved ? { ...kept, routeConfirmed: "" } : kept, { nowMs: Date.now(), today, protect: lead.edited });
-    });
+    setSetup(current => nextSetup(current, kept, { nowMs: Date.now(), today, protect: lead.edited }));
     // The keys written here are tagged when `fill` names them, and lose the tag otherwise (a case study the player's story no longer picks).
     if (options.fill) setFilled(current => {
       const next = new Set(current);
@@ -347,6 +343,15 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     setConfirmClear(false);
   }
 
+  // The save row: under the payment details on a correction, below the last card in the closer setup.
+  const actions = (
+    <>
+      <FormActions align="start" divided submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored}
+        aside={<><DraftStatus>{draftStatus}</DraftStatus><Button type="button" variant="clear" size="small" disabled={busy} onClick={() => setConfirmClear(true)}>Clear form</Button></>} />
+      {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
+    </>
+  );
+
   return (
     <div ref={root} className="admin-grid onboarding-page">
       <DashboardHeader {...ONBOARDING_TITLE} />
@@ -373,8 +378,8 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
         {newFlow && <PathwaySetupSection modal={modal} setup={setup} errors={errors} onChange={changeSetup} today={businessToday ?? localIsoDate()} book={book} fixedPrices={fixedPrices} />}
         {newFlow && <LetterSetupSection key={`letter-${resetKey}`} modal={modal} setup={setup} errors={errors} onChange={changeSetup} onDerived={deriveSetup} today={today} lines={lines} filled={filled}
           callQuestion={leadExtras.callQuestion} storyPicked={leadExtras.storyPicked} unrecognisedPurposes={leadExtras.purposes} unrecognisedRegions={leadExtras.regions} />}
-        <FormSection id="payment" card {...(newFlow ? { title: "Consent", description: "The player or guardian agrees before the registration is saved." } : PAYMENT_SECTION)}>
-          {!newFlow && <><div className="wizard-grid">
+        {newFlow ? <div>{actions}</div> : <FormSection id="payment" card {...PAYMENT_SECTION}>
+          <div className="wizard-grid">
             {choice("paymentPlan", "Payment plan", PAYMENT_PLANS, "Full, Split or Custom", false)}
             <FormField label="Payment date" error={err("paymentDate")}>
               <DatePicker name="paymentDate" value={answers.paymentDate} max={latestPaymentDate()} placeholder="Pick the payment date" onChange={value => update({ paymentDate: value })} />
@@ -386,19 +391,9 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
           <FormField label="Additional notes" error={err("paymentNotes")} wide>
             <TextareaField bare name="paymentNotes" rows={3} value={answers.paymentNotes} maxLength={PAYMENT_NOTES_MAX} placeholder="Anything about the payment the team should know (goes to the GHL payment note)."
               invalid={Boolean(err("paymentNotes"))} onChange={event => update({ paymentNotes: event.target.value })} />
-          </FormField></>}
-          <div>
-            <Checkbox name="consent" label="The player (or guardian) has agreed to the privacy statement."
-              description="FUTXPERFORM uses these details only to review the application and contact the player, and shares them only with the FUTXPERFORM team. If the player is under 18, the guardian must be the one who agrees."
-              checked={answers.consent} aria-invalid={err("consent") ? true : undefined} onChange={event => update({ consent: event.target.checked })} />
-            {err("consent") && <p className="field-error" role="alert">{err("consent")}</p>}
-            {/* Issue #279: the tick's policy. */}
-            <p className="field-help onboarding-consent__link"><a className="link" href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
-          </div>
-          <FormActions align="start" divided submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored}
-            aside={<><DraftStatus>{draftStatus}</DraftStatus><Button type="button" variant="clear" size="small" disabled={busy} onClick={() => setConfirmClear(true)}>Clear form</Button></>} />
-          {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
-        </FormSection>
+          </FormField>
+          {actions}
+        </FormSection>}
       </form>
       {confirmClear && (
         <LazyConfirmModal open tone="danger" title="Clear form?" confirmLabel="Clear form"

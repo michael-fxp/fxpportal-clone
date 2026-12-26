@@ -14,7 +14,7 @@ The periods are in one config module: `apps/portal/src/lib/retention.ts`. When t
 | Applications through a referral link (email, phone, who referred them) | To confirm | The application | Issue #795. Needed for the referral rewards, friends who never join included. To confirm with the owner. | To confirm |
 | Referral rewards, what was paid or used of them, and paid upgrades | To confirm | The reward being paid out, used or expired | Issue #796. Proof of what was owed and paid. No name, email or phone. To confirm with the owner's accountant. | To confirm |
 | Invoices, payment ledger and amounts | To confirm | The invoice date | Tax and accounting law. The owner's accountant must confirm the period. | To confirm |
-| Privacy consent records | To confirm | The end of the relationship | Proof of consent. | To confirm |
+| Privacy consent records (`privacy_consents`, `account_consents`) | To confirm | The end of the relationship | Proof of consent. The set-password tick (issue #791) is in `account_consents`: the player, who ticked, player or guardian, the policy version and the time. | To confirm |
 | Deletion requests and their log | To confirm | The request being handled | Proof that the request was handled. | To confirm |
 | Sign-in history (IP address, device) | To confirm | The sign-in | Account security. | To confirm |
 
@@ -34,6 +34,7 @@ A player can ask to delete their account from Settings ("Ask to delete my accoun
 "Anonymise player" keeps:
 
 - Payment amounts (`plan_payments`, `payments`), invoices (`plan_invoices`, `invoice_details` and the invoice PDFs) and payment proofs.
+- The privacy consent records.
 - Referral rewards (`referral_rewards`), what was paid or used of them (`referral_settlements`) and paid upgrades (`membership_upgrade_payments`). They hold ids, amounts and dates only.
 - Every date, and the account row under the name "Deleted player" (disabled).
 

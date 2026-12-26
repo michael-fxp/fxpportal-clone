@@ -38,8 +38,7 @@ export async function OnboardingFormSection({ from, guard = sectionUser }: { fro
     const database = await db();
     const row = await database.prepare("SELECT answers_json, ghl_contact_id FROM onboarding_submissions s WHERE s.id = ? AND s.submitted_by_user_id = ? AND s.status = 'changes_requested' AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)")
       .bind(from, user.id).first<{ answers_json: string; ghl_contact_id: string | null }>();
-    // The consent tick is not carried over: the person sending the correction confirms it again.
-    if (row) initial = { ...withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>), consent: false };
+    if (row) initial = withDefaults(JSON.parse(row.answers_json) as Partial<OnboardingAnswers>);
     // Issue #455 PR 2 (decision 13): Parent Name and Parent Email Address fill from the contact's parent fields where the sent-back answers are empty. GHL is only read.
     if (row && initial) ({ answers: initial, filled: prefilled } = await correctionPrefill(initial, row.ghl_contact_id, ghlConfig, { database, defer: afterResponse }));
   }
@@ -63,7 +62,7 @@ export async function OnboardingFormSection({ from, guard = sectionUser }: { fro
 
 /**
  * The correction form's placeholder (decisions 4 and 8): the page title and subtitle as the form draws them, the journey tracker, the correction heading, and the old
- * form's 2 section cards (Player details, Payment and consent), so the page does not move when the form arrives.
+ * form's 2 section cards (Player details, Payment details), so the page does not move when the form arrives.
  */
 export const ONBOARDING_PLACEHOLDER = (
   <div className="admin-grid onboarding-page" aria-busy="true">

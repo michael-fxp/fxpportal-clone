@@ -68,7 +68,7 @@ export const STEP_CONTENT: Record<number, StepContent> = {
     title: "Fill in the player and the offer, then save the registration",
     routes: ["/onboarding", "/approvals/[id]"],
     bar: "Onboard Player &rarr; every section filled &rarr; Save registration &rarr; Awaiting payment",
-    trigger: "The closer fills in the player, picks the program and price from their Price Book, sets the payer, the EU home address (for VAT) and the Onboard by deadline, builds the Pathway and the Acceptance Letter fields, ticks consent and presses <strong>Save registration</strong>.",
+    trigger: "The closer fills in the player, picks the program and price from their Price Book, sets the payer, the EU home address (for VAT) and the Onboard by deadline, builds the Pathway and the Acceptance Letter fields, and presses <strong>Save registration</strong>.",
     next: "The registration is saved as <strong>Awaiting payment</strong> with its own <code>FXP-</code> reference and locked FX rates. The letter is made and the set-password email goes to the player.",
     detailLabel: "What the form holds",
     details: [
