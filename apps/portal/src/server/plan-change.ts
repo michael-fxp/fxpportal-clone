@@ -5,6 +5,7 @@ import type { PlanChange } from "@/lib/payment-plan";
 import { windowsText } from "@/lib/pathway";
 import { offerDeadlineDay } from "@/lib/letter-fields";
 import type { LetterSnapshot } from "@/lib/letter-fields";
+import { letterFileName } from "@/lib/letter-file-name";
 import { packageUpgradedMail, updatedLetterMail, updatedPaymentText } from "@/lib/payment-flow-mail";
 import type { LockedRates } from "@/lib/fx";
 import { pdfBase64 } from "./acceptance-letter";
@@ -143,7 +144,7 @@ export async function updatedLetterMails(deps: FlowDeps, submissionId: string, v
     const at = iso((deps.now ?? Date.now)()), values = summary(valuesOfPlan(plan)), heldUntilOn = offerDeadlineDay(letter.snapshot);
     // Issue #449: a change from paying in full to a split shows the old and the new total (from the stored versions, in the agreed currency).
     const totals = await fullToSplitChange(deps.database, plan, version);
-    const attachment = { filename: `FUTXPERFORM-Acceptance-Letter-V${version}.pdf`, content: pdfBase64(letter.bytes) };
+    const attachment = { filename: letterFileName(plan.answers_json, version), content: pdfBase64(letter.bytes) };
     // Issue #590 (D1): a move to a higher program before payment sends the player x-package-upgraded with this letter instead of email 27; the payer and the parent keep 27. A full to split
     // change keeps 27 for the player too, because only 27 shows the old and the new total (issue #449).
     const upgraded = !totals && await movedUp(deps.database, submissionId, version);

@@ -3,6 +3,7 @@ import type { DeletionStatus } from "@/lib/privacy";
 import { isPublicPhotoKey } from "@/lib/cv-answers";
 import { clearPasswordStatements } from "./credentials";
 import { readGuardian } from "./guardian";
+import { currentLetterFileName } from "./letter-store";
 import { NEXT_WINDOW_AUDIT_FIELDS } from "@/lib/next-window";
 import { anonymiseSubmissionStatement, deleteFilesUnder } from "./on-hold-purge";
 import type { ReceiptFiles } from "./on-hold-purge";
@@ -115,13 +116,14 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
+  const letterNames = await Promise.all(letters.map(row => currentLetterFileName(database, row.submission_id)));
   const files: FileEntry[] = [
     ...submissions.flatMap(row => receiptNames(row.files_json).map(name => ({ name, kind: "payment receipt", href: null }))),
     ...cvs.filter(row => row.file_name).map(row => ({ name: row.file_name!, kind: "CV", href: "/api/player/cv/file" })),
     ...cvVersions.map(row => ({ name: row.file_name, kind: `CV version ${row.version_number}`, href: null })),
     ...videoFiles.map(row => ({ name: row.title || row.kind, kind: `video ${row.kind}`, href: null })),
     ...clips.map(row => ({ name: row.title || "Clip", kind: "extra clip", href: null })),
-    ...letters.map(() => ({ name: "Acceptance Letter.pdf", kind: "letter", href: "/api/player/letter" })),
+    ...letterNames.map(name => ({ name, kind: "letter", href: "/api/player/letter" })),
     ...invoices.filter(row => row.invoice_number).map(row => ({ name: `Invoice ${row.invoice_number}.pdf`, kind: "invoice", href: `/api/player/invoices/${encodeURIComponent(row.payment_id)}` })),
   ];
   return {

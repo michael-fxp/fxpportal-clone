@@ -8,6 +8,7 @@
 import { readFile } from "node:fs/promises";
 import { buildSnapshot, valuesFor } from "../src/lib/letter-fields";
 import type { LetterPlanRow, LetterValues } from "../src/lib/letter-fields";
+import { letterFileName } from "../src/lib/letter-file-name";
 import { WELCOME_PACK_FILE_NAME } from "../src/lib/welcome-pack";
 import { PLAYER } from "./mail-samples";
 import { renderLetterPdf } from "../../welcome-pdf/src/render-letter";
@@ -60,7 +61,7 @@ export async function welcomePackPdf(): Promise<{ name: string; bytes: Uint8Arra
   return { name: WELCOME_PACK_FILE_NAME, bytes: new Uint8Array(await readFile(new URL("../../../docs/references/FXP Welcome Pack.pdf", import.meta.url))) };
 }
 
-export const LETTER_FILE_NAME = "FUTXPERFORM-Acceptance-Letter.pdf";
+export const LETTER_FILE_NAME = letterFileName(ANSWERS);
 export type PreviewAttachment = { name: string; bytes: Uint8Array };
 
 /**
@@ -70,8 +71,8 @@ export type PreviewAttachment = { name: string; bytes: Uint8Array };
 export async function attachmentsOf(id: string): Promise<PreviewAttachment[]> {
   const letter = async (kind: LetterKind, name = LETTER_FILE_NAME): Promise<PreviewAttachment[]> => [{ name, bytes: await letterPdf(kind, PLAYER) }];
   if (/^0[1-5]-acceptance-letter/.test(id)) return letter(id.endsWith("-split") ? "split" : id.endsWith("-custom") ? "custom" : "full");
-  if (id.startsWith("27-")) return letter("split", "FUTXPERFORM-Acceptance-Letter-V2.pdf");
-  if (id === "x-package-upgraded") return letter("upgrade", "FUTXPERFORM-Acceptance-Letter-V2.pdf");
+  if (id.startsWith("27-")) return letter("split", letterFileName(ANSWERS, 2));
+  if (id === "x-package-upgraded") return letter("upgrade", letterFileName(ANSWERS, 2));
   if (/^1[67]-youre-in/.test(id) && !id.endsWith("-payer") || id === "x-parent-set-password") return [await welcomePackPdf()];
   return [];
 }

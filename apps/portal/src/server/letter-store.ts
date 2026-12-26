@@ -1,3 +1,4 @@
+import { letterFileName } from "@/lib/letter-file-name";
 import { letterRefText } from "@/lib/letter-header";
 import type { LetterValues } from "@/lib/letter-fields";
 
@@ -75,6 +76,14 @@ export const hasStoredLetter = async (database: D1Database, submissionId: string
 
 /** Issue #337, PR D (decision 10): the letter number with a plan version mark ("FXP-ACC-2026-0012-V2"); version 1 is the number alone. Also used for a legacy plan's reference. */
 export const versionedLetterName = (name: string, version: number) => version > 1 ? `${name}-V${version}` : name;
+/** Issue #337, PR D: the plan version whose letter is current (the newest with a stored PDF), or 1 when the plan never changed. */
+export const currentLetterVersion = async (database: D1Database, submissionId: string) =>
+  (await database.prepare("SELECT MAX(version) AS v FROM plan_versions WHERE submission_id = ? AND letter_key IS NOT NULL").bind(submissionId).first<{ v: number | null }>().catch(() => null))?.v ?? 1;
+/** Issue #814: the file name of the plan's current letter, the same in the email, the player's and the staff's letter link and the data export. */
+export async function currentLetterFileName(database: D1Database, submissionId: string): Promise<string> {
+  const row = await database.prepare("SELECT answers_json FROM onboarding_submissions WHERE id = ?").bind(submissionId).first<{ answers_json: string }>();
+  return letterFileName(row?.answers_json, await currentLetterVersion(database, submissionId));
+}
 
 /**
  * Issue #337, PR D: stores the letter PDF of one plan version under its own key (letters/<submission>/<letter number>-V<n>.pdf), records the key on the version, and makes it the

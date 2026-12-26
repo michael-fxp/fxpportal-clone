@@ -7,7 +7,7 @@ import { readR3Settings } from "@/lib/r3-settings";
 import type { R3Key } from "@/lib/r3-settings";
 import { eurTolerance, toleranceAccepts } from "@/lib/payment-tolerance";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
-import { applicantName } from "@/lib/player-approvals";
+import { applicantName, inlineDisposition } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
 import { mailAllowed } from "@/lib/mail-guard";
 import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } from "@/lib/receipt";
@@ -27,7 +27,7 @@ import { acceptanceLetterPdf, pdfBase64 } from "./acceptance-letter";
 import { buildSnapshot, deadlineDateText, effectiveDeadlineMs, deadlinePassed, deadlineText, offerDeadlineDay, personalised, playerDeadlineText, reopenDeadline, timedDeadlineText, valuesFor, zoneCity, zonedInstant } from "@/lib/letter-fields";
 import type { LetterSources } from "@/lib/letter-fields";
 import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
-import { assignLetterRef, hasStoredLetter, readStoredLetter, storeLetterVersion, storedLetter, versionedLetterName } from "./letter-store";
+import { assignLetterRef, currentLetterFileName, currentLetterVersion, hasStoredLetter, readStoredLetter, storeLetterVersion, storedLetter, versionedLetterName } from "./letter-store";
 import { letterRefText } from "@/lib/letter-header";
 import type { LetterSetup, LetterSnapshot, LetterValues } from "@/lib/letter-fields";
 import { OFFER_END_TIME, countryZone } from "@/lib/registration";
@@ -878,7 +878,6 @@ async function snapshotSources(database: D1Database, plan: PlanRow) {
   try { passports = parsePassportCountries((JSON.parse(plan.profile_json ?? "null") as { passports?: unknown } | null)?.passports ?? ""); } catch { passports = []; }
   return { lines: struggles.length ? await linesFor(database, struggles) : [], regions: savedRegions(plan.goal_regions_json), passports };
 }
-export const LETTER_FILE = "FUTXPERFORM-Acceptance-Letter.pdf";
 /**
  * The letter PDF for one recipient from the snapshot: the Worker's personalised letter, or the plain letter for a legacy plan (Fallbacks). When the Worker fails, production answers
  * undefined (the step fails and is retried); elsewhere (no Worker locally) the plain letter goes out. Issue #178: the bank details of the offer currency are read from the settings
@@ -889,6 +888,7 @@ export const LETTER_FILE = "FUTXPERFORM-Acceptance-Letter.pdf";
  * unsent a changed snapshot replaces it.
  */
 async function letterAttachment(deps: FlowDeps, submissionId: string, snapshot: LetterSnapshot, input: LetterInput, audience: "player" | "copy") {
+  const filename = await currentLetterFileName(deps.database, submissionId);
   const country = snapshot.personalised && deps.letterPdf ? (await deps.database.prepare("SELECT country FROM payment_plans WHERE submission_id = ?").bind(submissionId).first<{ country: string | null }>())?.country ?? "" : "";
   const values = snapshot.personalised && deps.letterPdf ? valuesFor(snapshot, audience, (await readPaymentSettings(deps.database)).banks, country) : null;
   if (values === "missing_bank") {
@@ -896,11 +896,11 @@ async function letterAttachment(deps: FlowDeps, submissionId: string, snapshot: 
     if (deps.environment === "production") return undefined;
   } else if (values && deps.letterPdf) {
     const bytes = await storedLetter(deps, submissionId, values, deps.letterPdf, !(await playerLetterDone(deps.database, submissionId)));
-    if (bytes) return { filename: LETTER_FILE, content: pdfBase64(bytes) };
+    if (bytes) return { filename, content: pdfBase64(bytes) };
     if (deps.environment === "production") return undefined;
     log("letter_pdf_plain_fallback");
   }
-  return { filename: LETTER_FILE, content: pdfBase64(acceptanceLetterPdf({ ...input, ...snapshotWords(snapshot, audience) })) };
+  return { filename, content: pdfBase64(acceptanceLetterPdf({ ...input, ...snapshotWords(snapshot, audience) })) };
 }
 /** The issue date and the deadline wording of the snapshot, for the plain letter and the email rows. */
 const snapshotWords = (snapshot: LetterSnapshot, audience: "player" | "copy") => ({ issuedOn: snapshot.issuedOn, heldUntil: audience === "player" ? snapshot.heldUntil : snapshot.copyHeldUntil });
@@ -2889,13 +2889,10 @@ export async function letterFile(request: Request, deps: FlowDeps, user: { id: s
   else if (ID.test(id) && (can(user, "registrations.all") || (can(user, "registrations.own") && !!(await deps.database.prepare("SELECT 1 FROM onboarding_submissions WHERE id = ? AND submitted_by_user_id = ?").bind(id, user.id).first())))) submissionId = id;
   else return json({ error: "Forbidden." }, 403);
   const object = submissionId ? await readStoredLetter(deps.database, deps.files, submissionId).catch(() => null) : null;
-  if (!object) return json({ error: "Not found." }, 404);
-  return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": `inline; filename="${LETTER_FILE}"`, "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+  if (!submissionId || !object) return json({ error: "Not found." }, 404);
+  return new Response(object.body, { headers: { "content-type": "application/pdf", "content-disposition": inlineDisposition(await currentLetterFileName(deps.database, submissionId)), "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
 }
 
-/** Issue #337, PR D: the plan version whose letter is current (the newest with a stored PDF), or 1 when the plan never changed. */
-export const currentLetterVersion = async (database: D1Database, submissionId: string) =>
-  (await database.prepare("SELECT MAX(version) AS v FROM plan_versions WHERE submission_id = ? AND letter_key IS NOT NULL").bind(submissionId).first<{ v: number | null }>().catch(() => null))?.v ?? 1;
 /** Issue #225: the player's own Player Agreement page: their letter number and issue day, whether the PDF is stored, the terms version their letter points to and their acceptance. */
 export type AgreementView = { letterRef: string | null; issuedOn: string | null; letterStored: boolean; termsVersion: string; acceptedAt: string | null; acceptedVersion: string | null };
 export async function agreementView(database: D1Database, accountId: string): Promise<AgreementView | null> {

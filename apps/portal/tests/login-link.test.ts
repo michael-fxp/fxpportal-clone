@@ -69,14 +69,14 @@ test("Gap 1 and 2: setup sends ONE player email (letter attached, Open your port
     const toPlayer = sent.filter(mail => mail.to === PLAYER_EMAIL);
     assert.equal(toPlayer.length, 1, "one setup email");
     assert.equal(toPlayer[0]!.subject, playerLetterSubject("Pay"));
-    assert.equal(toPlayer[0]!.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter.pdf");
+    assert.equal(toPlayer[0]!.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment.pdf");
     assert.equal(linkIn(toPlayer[0]), stored, "the current valid link, never a revoked one");
     assert.match(toPlayer[0]!.text, WORKS_UNTIL); assert.doesNotMatch(toPlayer[0]!.text, /30 days|24 hours/); assert.match(toPlayer[0]!.html, new RegExp(`>${OPEN_PORTAL_BUTTON}<`));
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM invitations WHERE user_id = ?").bind(PLAYER).first<{ n: number }>())?.n, 1, "one invitation across the retry");
     assert.equal(((await database.prepare("SELECT expires_at FROM auth_tokens WHERE account_id = ?").bind(PLAYER).first<{ expires_at: number }>())?.expires_at ?? 0) * 1000, await heldEnd(database), "works until the held date at 23:59");
     const evidence = (await events("email_sent")).map(row => JSON.parse(row.detail_json) as { template: string; text: string; attachments: string[] });
     const letter = evidence.find(row => row.template === "acceptance_letter")!;
-    assert.deepEqual(letter.attachments, ["FUTXPERFORM-Acceptance-Letter.pdf"]); assert.ok(!letter.text.includes("token="), "link redacted");
+    assert.deepEqual(letter.attachments, ["FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment.pdf"]); assert.ok(!letter.text.includes("token="), "link redacted");
     assert.ok(!evidence.some(row => row.template === "set_password"), "no separate invite email");
     // A repeat sends nothing.
     assert.equal(await quietly(() => activatePlan(flow, ID)), "done");
@@ -178,7 +178,7 @@ test("Gap 5 (AC7): a guardian registration gives the parent their own letter ema
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
     const parentMail = sent.find(mail => mail.to === "gina@example.test")!;
     assert.ok(isParentLetter(parentMail));
-    assert.equal(parentMail.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter.pdf");
+    assert.equal(parentMail.attachments?.[0]?.filename, "FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment.pdf");
     const parent = await database.prepare("SELECT id, role, status FROM account WHERE email = 'gina@example.test'").first<{ id: string; role: string; status: string }>();
     assert.deepEqual([parent?.role, parent?.status], ["parent", "invited"]);
     assert.ok(await database.prepare("SELECT 1 FROM parent_links WHERE parent_account_id = ? AND player_account_id = ?").bind(parent!.id, PLAYER).first());
