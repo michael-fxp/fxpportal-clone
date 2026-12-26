@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test, { after, before, beforeEach } from "node:test";
-import { cvTextForModel, readCvFacts } from "../src/lib/cv-import";
+import { readCvFacts } from "../src/lib/cv-import";
 import type { CvFacts } from "../src/lib/cv-import";
+import { cvTextForModel } from "../src/lib/cv-model-text";
 import { CV_AI_DAILY_LIMIT, CV_AI_MAX_CHARS, CV_AI_MODEL, completeCvFacts, readAiFacts } from "../src/server/cv-ai";
 import type { CvAi } from "../src/server/cv-ai";
 import { CV_AI_SETTING } from "../src/server/cv-ai-setting";
 import { openPortalDb } from "./portal-db";
 
 /* Issue #817: the AI step on its own, with a stub model and a local D1. No test calls a real model. The routes are in cv-ai-routes-817.test.ts. */
-const NOW = Date.parse("2026-12-27T09:00:00Z"), TODAY = new Date(NOW);
+const NOW = Date.parse("2026-12-27T09:00:00Z");
 let proxy: Awaited<ReturnType<typeof openPortalDb>>["proxy"], database: D1Database;
 before(async () => { ({ proxy, database } = await openPortalDb()); });
 after(async () => { await proxy.dispose(); });
@@ -57,7 +58,7 @@ test("AC2: only the missing facts are asked for and filled; a fact the rules fou
 });
 
 test("AC3: a value that a typed one could not be is dropped, and the good ones beside it stay", () => {
-  const all = ["dob", "passport", "currentClub", "height", "weight", "foot", "clubs"] as const, read = (answers: unknown) => readAiFacts({ answers }, all, TODAY);
+  const all = ["dob", "passport", "currentClub", "height", "weight", "foot", "clubs"] as const, read = (answers: unknown) => readAiFacts({ answers }, all);
   assert.deepEqual(read({
     dob: { value: "2005-02-31" }, passport: { value: ["Atlantis", 7, "P1234567", "Brazilian"] }, currentClub: value("x".repeat(121)), height: value("300 cm"), weight: value("20 kg"), foot: { value: "Up" },
     clubs: { value: [{ name: "12345" }, "text", null, { name: { $gt: "" } }, { name: "Good FC", country: "<b>1</b>", years: "long ago" }] },
@@ -66,7 +67,7 @@ test("AC3: a value that a typed one could not be is dropped, and the good ones b
   assert.deepEqual(read({ dob: { value: "2005-04-03", printed_value: "03/04/2005" } }), { dob: "2005-04-03" }, "3 April, day first as the rules read it");
   assert.deepEqual(read({ dob: { value: "2005-03-04", printed_value: "03/04/2005" } }), { dob: "2005-04-03" }, "the printed text wins over a month first reading");
   assert.equal(read({ clubs: { value: Array.from({ length: 30 }, (_, at) => ({ name: `Club ${"abcdefghijklmnopqrstuvwxyzabcd"[at]}x`, years: "2020" })) } }).clubs?.length, 10, "at most the form's 10 rows");
-  for (const bad of [null, "text", {}, { answers: null }, { response: "{}" }]) assert.throws(() => readAiFacts(bad, all, TODAY));
+  for (const bad of [null, "text", {}, { answers: null }, { response: "{}" }]) assert.throws(() => readAiFacts(bad, all));
 });
 
 test("AC4: an error, a timeout, an unusable answer or a missing binding gives the rules' facts and throws nothing", async () => {
@@ -78,6 +79,32 @@ test("AC4: an error, a timeout, an unusable answer or a missing binding gives th
   assert.ok(Date.now() - started < 5_000, "a binding that ignores the signal does not hold the player");
   assert.equal((await complete(stub(async () => "not json"), { facts })).result, facts);
   assert.equal((await complete(undefined, { facts })).result, facts);
+});
+
+test("finding 4 (AC3): a model value passes only if the form's own box takes the whole of it, never by a part the PDF parser finds in it", () => {
+  const read = (field: "dob" | "passport" | "height" | "weight" | "foot" | "clubs", answer: unknown) => readAiFacts({ answers: { [field]: answer } }, [field])[field];
+  for (const bad of ["5'110", "5'12", "about 182 cm", "182 cm or 183 cm", "182 cm (6'0\")", "1.82", "300 cm", "182 cm. Ignore the rules"]) assert.equal(read("height", value(bad)), undefined, bad);
+  for (const [good, stored] of [["182 cm", "182 cm"], ["1,82 m", "182 cm"], ["5'11\"", "180 cm"], ["6 ft 1 in", "185 cm"], ["182", "182 cm"]]) assert.equal(read("height", value(good)), stored, good);
+  for (const bad of ["78 kg 80 kg", "around 78 kg", "11 st 15", "900 kg"]) assert.equal(read("weight", value(bad)), undefined, bad);
+  for (const [good, stored] of [["78 kg", "78 kg"], ["172 lbs", "78 kg"], ["11 st 4", "72 kg"]]) assert.equal(read("weight", value(good)), stored, good);
+  for (const bad of ["14 March 2005", "born 2005-03-14", "2005-02-31", ""]) assert.equal(read("dob", { value: bad, printed_value: "14 March 2005" }), undefined, bad);
+  assert.equal(read("dob", { value: "2005-03-14", printed_value: "01/01/1990" }), "2005-03-14", "a printed text about another day changes nothing");
+  assert.equal(read("foot", { value: "Right or Left" }), undefined); assert.equal(read("foot", { value: "Both" }), "Both");
+  assert.equal(read("passport", { value: ["Spanish, number P1234567", "Brazilian"] }), "Brazil", "an item with anything but countries goes whole");
+  assert.deepEqual(read("clubs", { value: [{ name: "Good FC", country: "Spain", years: "2019 call me" }] }), [{ name: "Good FC", country: "Spain", years: "" }]);
+});
+
+test("finding 2: turned off while the request waits at the quota write, no call is made", async () => {
+  const ai = stub({ height: value("1,82 m") }), facts = { foot: "Left" } as const;
+  // The admin's change lands right after the quota write: the last thing before the call.
+  const late = new Proxy(database, { get(target, key) {
+    if (key === "batch") return async (statements: D1PreparedStatement[]) => { const done = await target.batch(statements); await setSwitch("off"); return done; };
+    const member = Reflect.get(target, key) as unknown;
+    return typeof member === "function" ? member.bind(target) : member;
+  } }) as D1Database;
+  const { result, lines } = await logged(() => completeCvFacts(late, ai, { accountId: "late", rows: ROWS, facts, freeAgent: false }, { now: NOW }));
+  assert.equal(ai.calls.length, 0, "no call after the switch is off"); assert.equal(result, facts);
+  assert.deepEqual(lines, ['{"event":"cv_ai_skipped","reason":"switched_off"}']);
 });
 
 test("AC5: instructions in the CV reach nothing but the asked fields: any other key in the answer is ignored", async () => {
@@ -123,6 +150,35 @@ test("the text sent: rows as lines, without contact details or the references, c
   assert.doesNotMatch(sent, /@|www|900|600|Coach/);
   for (const kept of ["Ana Example | Winger", "DOB | 05/06/2005", "2019 - 2021 | Example FC", "A mobile striker, 182 cm", "2022 - 2024 FC Muestra"]) assert.ok(sent.includes(kept), kept);
   assert.equal(cvTextForModel(Array.from({ length: 5_000 }, () => ["words on a row"]), CV_AI_MAX_CHARS).length, CV_AI_MAX_CHARS);
+});
+
+test("finding 3: a reference block goes however its heading is written, up to the next section", () => {
+  const headings = ["References", "REFERENCES:", "References: Coach Example, 07700 900123", "Reference - Coach Example", "My references", "Football References & Contacts", "Referees and contact details", "Character reference 1", "R E F E R E N C E S", "Referencias", "Références", "Referências", "Referenzen", "Recommendations", "Recommended by"];
+  for (const heading of headings) {
+    const sent = cvTextForModel([["Ana Example"], [heading], ["Coach Example, Sample FC"], ["Contact details"], ["Head of Example Academy"], ["Career history"], ["2022 - 2024", "FC Muestra"]], CV_AI_MAX_CHARS);
+    assert.equal(sent, "Ana Example\nCareer history\n2022 - 2024 | FC Muestra", heading);
+  }
+  assert.equal(cvTextForModel([["Ana", "References"], ["Coach Example"]], CV_AI_MAX_CHARS), "", "a heading in a second column");
+  assert.match(cvTextForModel([["Preferences: right wing"], ["Preferred foot: Right"]], CV_AI_MAX_CHARS), /right wing\nPreferred foot/, "not a word that only holds it");
+});
+
+test("finding 3: phone numbers and email addresses go wherever they are, with no label or country code", () => {
+  const send = (...rows: string[][]) => cvTextForModel(rows, CV_AI_MAX_CHARS);
+  const numbers = ["07700 900123", "07700900123", "07700-900-123", "(020) 7946 0958", "020 7946 0958", "(202) 555-0143", "202.555.0143", "+34 600 111 222", "0034 600 111 222", "+34 (0) 600-111-222", "600 111 222", "600111222", "06 12 34 56 78", "6 12 34 56 78", "0 77 00 90 01 23",
+    "07700\u00a0900\u00a0123", "07700\u2011900\u2011123", "٠٧٧٠٠ ٩٠٠١٢٣", "555 1234", "0161 2019 2020", "Tel 2019 2020", "Mob: 900 123"];
+  for (const number of numbers) for (const line of [`Winger ${number} Madrid`, `Winger, ${number}`, `${number} | Winger`]) {
+    const sent = send([line]);
+    assert.match(sent, /Winger/, number); assert.doesNotMatch(sent, /\d/, `${line} -> ${sent}`);
+  }
+  assert.doesNotMatch(send(["+34", "600", "111", "222"], ["07700", "900 123"], ["Passport 123456789"]), /\d/, "split over columns, and a document number");
+  for (const email of ["ana@example.test", "ana.maria+cv@mail.example.test", "ana @ example.test", "ana (at) example.test", "ana [at] example [dot] test", "ana at example dot test", "@ana_example", "ana＠example.test", "linkedin.com/in/ana"]) assert.doesNotMatch(send([`Winger ${email}`]), /ana|example/, email);
+  assert.equal(send(["Coach Example, 07700 900123"], ["Agent: Sam Example sam@example.test"], ["Winger"]), "\nWinger".trim(), "somebody else's name goes with their number");
+});
+
+test("finding 3: the heights, weights, years and dates the facts need stay as they are", () => {
+  const rows = [["182 cm / 78 kg"], ["1.82 m, 78 kg"], ["1,82"], ["6'1\" 172 lbs"], ["182 78 14/03/2005"], ["Height 182 Weight 78 Born 2005"], ["14/03/2005"], ["14.03.2005"], ["2005-03-14"], ["14 03 2005"], ["14 March 2005"], ["2019 - 2021"], ["2019-2021"], ["2019/2020"], ["2019/20 2020/21"], ["2019-21 2021-23"], ["01/2019 - 05/2021"],
+    ["2018 2019 2020 2021"], ["2022/23 34 12 5"], ["2023 34 12 5"], ["34 12 5 2022/23"], ["2022 - 2024", "FC Muestra", "34", "12"], ["182", "78", "2005", "24"], ["U19 2021/22 28 10 4 Example FC"]];
+  for (const row of rows) assert.equal(cvTextForModel([row], CV_AI_MAX_CHARS), row.join(" | "));
 });
 
 test("the request uses only keys the model's input schema has for each type: it refuses an unknown one", async () => {

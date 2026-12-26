@@ -6,7 +6,7 @@ import { isFreeAgent } from "./players";
 
 /**
  * Issue #235: "Upload my CV" prefills the FXP CV form from the PDF's text layer, by field rules. Pure: the server reads the rows, the browser merges the facts.
- * Issue #817: with the admin setting on, a Workers AI model reads the facts these rules missed (`server/cv-ai.ts`); its answers pass the same rules (`readFact`, `readClubFact`).
+ * Issue #817: with the admin setting on, a Workers AI model reads the facts these rules missed (`server/cv-ai.ts`); its answers pass the rules a typed value does (`lib/cv-model-text.ts`), never the loose ones here.
  * Facts only (owner decision 4): date of birth, passports, current club, height, weight, foot and career history. The summary, About me and every other free text are never filled:
  * FXP writes the summary. A value that does not pass its rule is left out, so the player fills it in.
  */
@@ -24,7 +24,7 @@ export const CV_IMPORT_MESSAGES = {
 } as const;
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+export const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 const pad = (value: number) => String(value).padStart(2, "0");
 const monthOf = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
 
@@ -83,7 +83,7 @@ export function readPassports(value: string): string {
 }
 
 /** A club or team name: letters, up to 120 characters, not a date or a sentence. */
-const clubName = (value: string) => { const text = value.replace(/\s+/g, " ").trim().replace(/^[|:,–—-]+\s*|\s*[|:,–—-]+$/g, ""); return /\p{L}{2}/u.test(text) && text.length <= 120 && text.split(" ").length <= 8 ? text : ""; };
+export const clubName = (value: string) => { const text = value.replace(/\s+/g, " ").trim().replace(/^[|:,–—-]+\s*|\s*[|:,–—-]+$/g, ""); return /\p{L}{2}/u.test(text) && text.length <= 120 && text.split(" ").length <= 8 ? text : ""; };
 
 type Label = { field: Exclude<CvImportField, "clubs">; pattern: RegExp; /** A short, common word: only as "Label:" or on its own, never "Label value" run together. */ strict?: boolean };
 const LABELS: readonly Label[] = [
@@ -101,13 +101,13 @@ const READ: Record<Label["field"], (value: string, today: Date) => string> = {
 };
 
 /** A section heading for career history (the rows under it, until the next heading, are clubs). */
-const CAREER = /^(?:career(?:\s+history)?|club\s+(?:history|career)|playing\s+(?:career|history|experience)|football\s+(?:career|experience|history)|previous\s+clubs|clubs|teams|experience)\s*:?$/i;
+export const CAREER = /^(?:career(?:\s+history)?|club\s+(?:history|career)|playing\s+(?:career|history|experience)|football\s+(?:career|experience|history)|previous\s+clubs|clubs|teams|experience)\s*:?$/i;
 /** Any other section heading: it ends the career history. */
-const HEADING = /^(?:education|languages?|achievements?|honou?rs|awards|references?|referees|profile|summary|about(?:\s+me)?|personal(?:\s+(?:details|information|profile|statement))?|contact(?:\s+(?:details|information))?|skills|key\s+skills|statistics|stats|interests|hobbies|qualifications|attributes|strengths|coaching(?:\s+badges)?|certifications?|player\s+(?:profile|information|details)|highlights?|video)\s*:?$/i;
+export const HEADING = /^(?:education|languages?|achievements?|honou?rs|awards|references?|referees|profile|summary|about(?:\s+me)?|personal(?:\s+(?:details|information|profile|statement))?|contact(?:\s+(?:details|information))?|skills|key\s+skills|statistics|stats|interests|hobbies|qualifications|attributes|strengths|coaching(?:\s+badges)?|certifications?|player\s+(?:profile|information|details)|highlights?|video)\s*:?$/i;
 const YEARS = /\b((?:19|20)\d{2})(?:\/(\d{2}))?\s*(?:-|–|—|to|until|till)\s*((?:19|20)\d{2}(?:\/\d{2})?|present|current|now|today|date)\b|\b((?:19|20)\d{2})(?:\/(\d{2}))?\b/i;
 
 /** The years of a club as the form writes them ("2022 to 2024", "2024 to present", "2025/26"), and where they are in the text; null without a year. */
-function clubYears(text: string): { years: string; current: boolean; index: number; length: number } | null {
+export function clubYears(text: string): { years: string; current: boolean; index: number; length: number } | null {
   const match = YEARS.exec(text);
   if (!match) return null;
   const end = match[3]?.toLowerCase(), current = Boolean(end && /^(present|current|now|today|date)$/.test(end));
@@ -115,7 +115,7 @@ function clubYears(text: string): { years: string; current: boolean; index: numb
   return { years: years.slice(0, 30), current, index: match.index, length: match[0].length };
 }
 /** A club's country or division, or "" when it is not one (a number, a sentence). */
-const clubCountry = (value: string) => { const text = value.replace(/\s+/g, " ").trim(); return /^[\p{L}][\p{L}0-9 .'&/-]{1,99}$/u.test(text) ? text : ""; };
+export const clubCountry = (value: string) => { const text = value.replace(/\s+/g, " ").trim(); return /^[\p{L}][\p{L}0-9 .'&/-]{1,99}$/u.test(text) ? text : ""; };
 
 /** One club row of the career history, or null: it needs a year (a range or a season) and a club name; the country comes from "(Country)", the next column or "Club, Country". */
 export function readClubRow(row: readonly string[], nextRow?: readonly string[]): (CvClub & { current: boolean }) | null {
@@ -132,33 +132,6 @@ export function readClubRow(row: readonly string[], nextRow?: readonly string[])
   else { const split = /^(.*?)\s*(?:,|\s[–—-]\s)\s*(.+)$/.exec(rest); if (split) { name = split[1]; country = split[2]; } else name = rest; }
   name = clubName(name);
   return name ? { name, country: clubCountry(country), years: when.years, current: when.current } : null;
-}
-
-/** Issue #817: one fact from a text value by its field's rule, "" when it does not pass. */
-export const readFact = (field: Label["field"], value: string, today = new Date()): string => READ[field](value, today);
-/** Issue #817: a club given as separate parts, by the same rules as a club row; null without a club name. Months go: the form holds years ("Aug 2019 - 05/2021" is "2019 to 2021"). */
-export function readClubFact(club: CvClub): CvClub | null {
-  const name = clubName(club.name), years = club.years.replace(new RegExp(`\\b${MONTH}\\b\\.?`, "gi"), " ").replace(/\b\d{1,2}[/.](?=(?:19|20)\d{2}\b)/g, "");
-  return name ? { name, country: clubCountry(club.country), years: clubYears(years)?.years ?? "" } : null;
-}
-
-const REFERENCES = /^(?:references?|referees)\s*:?$/i;
-/**
- * Issue #817: the CV text a model may read, at most `max` characters: one line per row, columns apart with " | ". Left out, because no fact needs them: the references section
- * (other people's details), email addresses, links and phone numbers.
- */
-export function cvTextForModel(rows: readonly (readonly string[])[], max: number): string {
-  let inReferences = false;
-  const kept = rows.filter(row => {
-    const whole = row.join(" ").trim();
-    if (REFERENCES.test(whole)) inReferences = true;
-    else if (CAREER.test(whole) || HEADING.test(whole)) inReferences = false;
-    return !inReferences;
-  });
-  return kept.map(row => row.join(" | ")).join("\n")
-    .replace(/[^\s@|]+@[^\s@|]+\.[^\s@|]+/g, "").replace(/\b(?:https?:\/\/|www\.)\S+/gi, "")
-    .replace(/\b(?:phone|mobile|tel(?:ephone)?|whatsapp|cell)\b[^\n|\d+(]{0,12}[+(\d][\d ().\/-]{6,}/gi, "").replace(/\+\d[\d ().-]{7,}\d/g, "")
-    .replace(/[ \t]+\n/g, "\n").trim().slice(0, max);
 }
 
 /** The label at the start of a segment, and what follows it ("" when the segment is the label alone). */
@@ -224,6 +197,9 @@ export function applyCvFacts(answers: CvAnswers, facts: CvFacts): { answers: CvA
   return { answers: { ...answers, personal, clubs }, filled };
 }
 
+/** Issue #817: the facts among `fields` that the form has blank now, for the offer to look for them with AI. */
+export const blankFacts = (answers: CvAnswers, fields: readonly CvImportField[]) => fields.filter(field => (field === "clubs" ? answers.clubs.every(row => !row.name && !row.country && !row.years) : !answers.personal[field].trim()));
+
 /** What the form still needs before Send to team, as short names (the photo, phone and the other fields the CV cannot give). */
 export function cvStillNeeded(answers: CvAnswers): string[] {
   const names: Record<string, string> = {
@@ -251,8 +227,21 @@ export function restoreFields(answers: CvAnswers, previous: CvImportPrevious): C
   return { ...answers, personal, clubs: previous.clubs ? previous.clubs.map(row => ({ ...row })) : answers.clubs };
 }
 
+/**
+ * Issue #817 (AC11): the filled fields still waiting for the player after an edit. A field whose own value the player changed is theirs now, so it no longer waits. The club list always waits:
+ * a change to one row says nothing about the others.
+ */
+export function stillWaiting(waiting: CvImportPrevious, before: CvAnswers, after: CvAnswers): CvImportPrevious {
+  const rest = { ...waiting };
+  for (const field of ["dob", "passport", "currentClub", "height", "weight", "foot"] as const) if (before.personal[field] !== after.personal[field]) delete rest[field];
+  return rest;
+}
+
 /** Issue #334: the browser's mark that the pre-call CV of this player and file was read in this session (the key is a short hash, no personal data). */
 export const intakeAttemptKey = (key: string) => `fxp-cv-intake-attempted:${key}`;
+/** Issue #817: what the mark holds: "1", and the fields AI could still look for ("1:height,clubs"), so the offer is there again when the form opens again in this session. */
+export const intakeMark = (offer: readonly CvImportField[]) => ["1", offer.join(",")].filter(Boolean).join(":");
+export const offerInMark = (mark: string) => CV_IMPORT_FIELDS.filter(field => (mark.split(":")[1] ?? "").split(",").includes(field));
 /**
  * Issue #334: whether a pre-call import answer may still change the form. Not after a reload (a 409 or Try again: `gen` moved on), a switch to the upload screen, Send to team,
  * an unmount or an abort.

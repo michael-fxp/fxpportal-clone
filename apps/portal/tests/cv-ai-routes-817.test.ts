@@ -75,20 +75,23 @@ async function send(cookie: string, file: File) {
   const response = await upload(new Request(`${ORIGIN}/api/player/cv/upload`, { method: "POST", headers: headers(cookie, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body }));
   return { status: response.status, body: await response.json() as { facts?: Record<string, unknown>; found?: string[]; error?: string } };
 }
-const intake = async (cookie: string) => (await (await importIntake(new Request(`${ORIGIN}/api/player/cv/import-intake`, { method: "POST", headers: headers(cookie) }))).json()) as { facts: Record<string, unknown> };
+/** As the form sends it when it opens (no body), or with the body the button sends. */
+const intake = async (cookie: string, body?: string) => (await (await importIntake(new Request(`${ORIGIN}/api/player/cv/import-intake`, { method: "POST", headers: headers(cookie, body ? { "content-type": "application/json" } : {}), body }))).json()) as { facts: Record<string, unknown>; aiOffer?: string[]; fromAi?: string[] };
+const ASKED = '{"ai":true}';
 const logs = async <T>(work: () => Promise<T>) => { const lines: string[] = [], { log, error } = console; console.log = console.error = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); }; try { return { result: await work(), lines }; } finally { Object.assign(console, { log, error }); } };
 
 test("AC1, AC2, AC4, AC9, AC10: the upload and the pre-call import read by the rules alone while off, add the model's facts while on, and fall back to the rules on an error", async () => {
   await withPortal(async database => {
     const ann = await player(database, "ann");
     assert.deepEqual((await send(ann, pdfFile(cvBytes))).body, { facts: { foot: "Right" }, found: ["foot"] });
-    assert.deepEqual((await intake(ann)).facts, { foot: "Right" });
+    assert.deepEqual(await intake(ann), { facts: { foot: "Right" }, found: ["foot"] });
+    assert.deepEqual((await intake(ann, ASKED)).facts, { foot: "Right" });
     assert.equal(calls.length, 0, "off: no call");
     await turnOn(database);
     const filled = { foot: "Right", height: "182 cm", currentClub: "CD Muestra", clubs: [{ name: "CD Muestra", country: "Spain", years: "2023 to present" }] };
     const read = await logs(() => send(ann, pdfFile(cvBytes)));
-    assert.deepEqual(read.result.body, { facts: filled, found: ["currentClub", "height", "foot", "clubs"] });
-    assert.deepEqual((await intake(ann)).facts, filled);
+    assert.deepEqual(read.result.body, { facts: filled, found: ["currentClub", "height", "foot", "clubs"], fromAi: ["currentClub", "height", "clubs"] });
+    assert.deepEqual(await intake(ann, ASKED), read.result.body);
     assert.equal(calls.length, 2); assert.match(calls[0].input.state, /Mide un metro/); assert.equal("foot" in calls[0].input.fields, false);
     assert.doesNotMatch(JSON.stringify(calls), /ann@example|c-ann|"ann"/, "no account, contact or email goes with the text");
     fail = true;
@@ -98,6 +101,26 @@ test("AC1, AC2, AC4, AC9, AC10: the upload and the pre-call import read by the r
   });
 });
 
+test("finding 1: the pre-call read the form makes by itself never calls the model; only the button's body does", async () => {
+  await withPortal(async database => {
+    const eva = await player(database, "eva"); await turnOn(database);
+    for (const body of [undefined, "", "null", "{}", '{"ai":false}', '{"ai":"true"}', '{"ai":true,"url":"https://evil.example/cv.pdf"}', "not json"]) {
+      const { facts, fromAi, aiOffer } = await intake(eva, body);
+      assert.deepEqual(facts, { foot: "Right" }, `rules only: ${body}`); assert.equal(fromAi, undefined);
+      assert.deepEqual(aiOffer, ["dob", "passport", "currentClub", "height", "weight", "clubs"], "it says what is still blank");
+    }
+    assert.equal(calls.length, 0, "nothing was sent before the person asked");
+    assert.equal((await intake(eva, ASKED)).facts.height, "182 cm"); assert.equal(calls.length, 1);
+    // An answer typed and autosaved since the form opened does not take the button away.
+    await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, updated_at) VALUES ('c-eva','{}',1,'2026-12-27')").run();
+    assert.deepEqual((await intake(eva)).facts, {}); assert.equal((await intake(eva, ASKED)).facts.height, "182 cm"); assert.equal(calls.length, 2);
+  });
+  await withPortal(async database => {
+    const eva = await player(database, "eva"); await turnOn(database);
+    assert.equal((await intake(eva)).aiOffer, undefined, "no binding, nothing to offer");
+  }, { AI: undefined });
+});
+
 test("AC10 and AC11: a scan is refused with no call, and nothing the model read is stored until the player saves", async () => {
   await withPortal(async database => {
     const bea = await player(database, "bea"); await turnOn(database);
@@ -105,7 +128,7 @@ test("AC10 and AC11: a scan is refused with no call, and nothing the model read 
     assert.equal((await logs(async () => send(bea, pdfFile(await imagePdf())))).result.status, 422); assert.equal(calls.length, 0);
     const tables = (await database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%'").all<{ name: string }>()).results;
     const holding = async () => { const found: string[] = []; for (const { name } of tables) { const { results } = await database.prepare(`SELECT * FROM "${name}"`).all(); if (/CD Muestra|182 cm/.test(JSON.stringify(results))) found.push(name); } return found; };
-    assert.equal((await send(bea, pdfFile(cvBytes))).body.facts?.height, "182 cm"); await intake(bea);
+    assert.equal((await send(bea, pdfFile(cvBytes))).body.facts?.height, "182 cm"); await intake(bea, ASKED);
     assert.equal(calls.length, 2);
     assert.deepEqual(await holding(), [], "no table holds a fact the model read");
     const form = await (await loadAnswers(new Request(`${ORIGIN}/api/player/cv/answers`, { headers: headers(bea) }))).json() as { answers: { personal: { height: string } }; revision: number };
@@ -116,7 +139,8 @@ test("AC10 and AC11: a scan is refused with no call, and nothing the model read 
 test("AC12: a player recorded as a free agent keeps a blank current club on both paths, also with AI on", async () => {
   await withPortal(async database => {
     const kim = await player(database, "kim", { club: "Free agent" }); await turnOn(database);
-    for (const facts of [(await send(kim, pdfFile(cvBytes))).body.facts!, (await intake(kim)).facts]) { assert.equal("currentClub" in facts, false); assert.equal(facts.height, "182 cm"); }
+    for (const facts of [(await send(kim, pdfFile(cvBytes))).body.facts!, (await intake(kim, ASKED)).facts]) { assert.equal("currentClub" in facts, false); assert.equal(facts.height, "182 cm"); }
+    assert.equal((await intake(kim)).aiOffer?.includes("currentClub"), false, "and not offered");
     assert.equal(calls.length, 2); for (const call of calls) assert.equal("currentClub" in call.input.fields, false, "not even asked for");
   });
 });

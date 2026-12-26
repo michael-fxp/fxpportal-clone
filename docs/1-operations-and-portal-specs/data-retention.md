@@ -82,15 +82,15 @@ This is a note for the privacy policy. The switch is **Settings > AI reading of 
 
 | Question | Answer |
 | --- | --- |
-| When | A player uploads a CV to fill in the CV form, or the form reads the CV that the player sent before the call. The AI model is used only when the fixed rules miss a fact. |
-| What is sent | The text of the CV, at most 8,000 characters. The portal removes email addresses, links, phone numbers and the references section where it finds them. The name and other details in the text can stay. The PDF, photos, and the player's account and contact IDs are not sent. |
+| When | A player (or a guardian who acts for the player) uploads a CV and presses **Read my CV**, or presses **Read my CV with AI** for the CV that the player sent before the call. The AI model is used only when the fixed rules miss a fact. It is never used only because a form opens. When an admin turns the switch off, no new read starts. |
+| What is sent | The text of the CV, at most 8,000 characters. The portal removes email addresses, links, phone numbers and long document numbers. It also removes each references section, and each line that names a coach, agent or parent beside contact details. The name and other details in the text can stay. The PDF, photos, and the player's account and contact IDs are not sent. |
 | What comes back | Only the facts that the rules missed: date of birth, passports, current club, height, weight, preferred foot and club history. |
 | Whose data | Players, also players under 18. |
 | Who processes it | Cloudflare (Workers AI, the model `@cf/cloudflare/clairic`). Cloudflare already hosts the portal. No other AI company gets the data. |
-| How long | The portal stores no copy of the text sent or of the answer. The player sees the facts in the form, and they are stored only when the player saves. Cloudflare says that it does not keep the input or the output after the answer, and does not train AI models with them ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/), read on 27 December 2026). |
+| How long | The portal stores no copy of the text sent or of the answer. The player sees the facts in the form, and they are stored only when the player saves them or sends the CV to the team. An autosave leaves them out. Cloudflare says that it does not keep the input or the output after the answer, and does not train AI models with them ([Workers AI data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/), read on 27 December 2026). |
 | Decisions | The model makes no decision about the player. The player checks and can change every value. |
 | Logs | A log line holds counts and a reason (for example "timeout"). It holds no CV text and no answer. |
 
 Suggested text for the privacy policy, for the owner to approve:
 
-> When you give us your CV as a PDF, we may use an AI model to read facts from it, such as your date of birth, height and clubs, and fill in your CV form. The model runs at Cloudflare, the company that hosts our portal. Cloudflare does not keep your CV text or use it to train AI models. You check every detail, and we store them only when you save the form.
+> When you give us your CV as a PDF, we may use an AI model to read facts from it, such as your date of birth, height and clubs, and fill in your CV form. We do this only when you ask us to read your CV. The model runs at Cloudflare, the company that hosts our portal. Cloudflare does not keep your CV text or use it to train AI models. You check every detail, and we store them only when you save the form.
