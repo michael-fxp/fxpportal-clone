@@ -25,8 +25,9 @@ test("the preview bundle: manifest, html, text starting with the subject, letter
     assert.match(readFileSync(join(dir, `${email.id}.txt`), "utf8"), /^Subject: .+\n\n/, email.id);
   }
   const attached = (id: string) => by(id).attachments.map(file => file.name);
-  for (const id of ["01-acceptance-letter", "02-acceptance-letter-split", "02-acceptance-letter-custom", "03-acceptance-letter-active", "04-acceptance-letter-parent", "05-acceptance-letter-payer",
-    "27-updated-letter", "27-updated-letter-payer", "27-updated-letter-parent", "x-package-upgraded"]) assert.ok(attached(id).some(name => /Acceptance-Letter/.test(name)), id);
+  for (const id of ["01-acceptance-letter", "02-acceptance-letter-split", "02-acceptance-letter-custom", "03-acceptance-letter-active", "04-acceptance-letter-parent", "05-acceptance-letter-payer"])
+    assert.deepEqual(attached(id), ["FUTXPERFORM-Acceptance-Letter-Christian-Pecson.pdf"], id);
+  for (const id of ["27-updated-letter", "27-updated-letter-payer", "27-updated-letter-parent", "x-package-upgraded"]) assert.deepEqual(attached(id), ["FUTXPERFORM-Acceptance-Letter-Christian-Pecson-V2.pdf"], id);
   for (const id of ["16-youre-in", "17-youre-in-parent", "x-parent-set-password"]) assert.deepEqual(attached(id), ["FUTXPERFORM-Welcome-Pack.pdf"], id);
   assert.deepEqual(attached("18-youre-in-payer"), []);
   for (const email of manifest.emails) for (const file of email.attachments) {
