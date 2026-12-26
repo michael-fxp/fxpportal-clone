@@ -26,6 +26,7 @@ import { appEnvironment } from "@/server/environment";
 import { WebVitalsReporter } from "@/components/web-vitals-reporter";
 import { markGate } from "@/server/server-timing";
 import { appGate, playerLiveNow } from "@/server/app-gate";
+import { accountCompleted } from "@/server/migrated-access";
 import { contactsSection, countedNavSection, ghlSyncSection, identitySection, inboxSection, journeySection } from "@/server/shell-sections";
 import { INVOICE_PLACEHOLDER, InvoiceSection, UpgradeSection } from "@/components/layout-sections";
 import { SupportThreadGate } from "@/components/support-thread-gate";
@@ -50,10 +51,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Role reads that decide the nav's links, side by side, before the shell (they count in `total`, not `gate`). An old-flow player who is not migrated needs the wizard
   // steps for the live check (`playerLiveNow`: the D1 contact copy, GHL only without one): Payment tasks shows for funds reviewers only (issue #344: read from D1 for admins; a failed read hides it), and
   // a paid player's Market and Opportunities tabs show once the profile is live (issue #229).
-  const [cookieStore, fundsReviewer, live, environment] = await Promise.all([
+  const [cookieStore, fundsReviewer, live, completed, environment] = await Promise.all([
     cookies(),
     !locked && !playerShell && can(user, "dashboard.admin") ? db().then(database => isFundsReviewer(database, user.id)).catch(() => false) : false,
     !locked && player ? playerLiveNow(user.id) : false,
+    // Issue #793: a completed player has the live frame and the Opportunities tab (the locked preview) even when their profile never went live. A failed read hides only the tab.
+    !locked && player ? db().then(database => accountCompleted(database, user.id)).catch(() => false) : false,
     playerShell ? null : appEnvironment(),
   ]);
   // Issue #272: the portal preview (`?preview=<area>`), built only from this unpaid Home's own values and the fictional sample module: no other read.
@@ -76,8 +79,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Issue #368: the one journey tracker, at the top of every player screen: the payment's parts while a gate holds the pages, else the player's own statuses (streamed).
     // Issue #181: the contacts card is part of the player frame, before payment (the gate) and after (streamed; a failure only hides it).
     const journey = locked ? { steps: paymentGateSteps(), tracker: frameJourney(screen ? "wizard" : "invoice", undefined, false) } : journeySection(live);
-    const groups = locked ? lockNav(buildNav(user)) : playerNav(live, player ? { unread: 0 } : undefined);
-    return <FullIconMap><InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider></FullIconMap>;
+    const groups = locked ? lockNav(buildNav(user)) : playerNav(live, player ? { unread: 0 } : undefined, completed);
+    return <FullIconMap><InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live || completed} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider></FullIconMap>;
   }
   const collapsed = cookieStore.get("fxp_sidebar")?.value === "1";
   const groups = locked ? lockNav(buildNav(user)) : buildNav({ ...user, fundsReviewer }, COUNTS_PENDING);

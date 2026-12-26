@@ -19,6 +19,7 @@ import { offerEndedMails, offerEndsSoonCopies, shortPaymentNotices } from "./eve
 import { CONTACT_LINK_RESET_KINDS, CONTACT_LINK_RETRY_MS, countedFailureSql } from "@/lib/contact-link";
 import { onboardStateOf } from "./onboard-by";
 import { submissionNotFullyPaid } from "./plan-paid";
+import { completedAccountSql } from "./migrated-access";
 import { ONBOARDING_HREF, STAFF_ONBOARDING_BODY, onboardLockAlertTitle, onboardReminderBody, onboardReminderKind, onboardReminderMail, onboardReminderTitle } from "@/lib/onboard-by";
 
 /**
@@ -750,13 +751,14 @@ const LOCK_OPEN_SQL = `(SELECT COUNT(*) FROM plan_events WHERE submission_id = ?
  * - The day after the date, still not live: one `onboarding_lock_started` event and one in-app alert to the funds reviewers (else the Player Approvers), each with a fixed id.
  * - Once the lock no longer holds (live, a new date or no longer paid): one `onboarding_lock_lifted` event. The lock itself is computed (`requestLock`), so it lifts at once; the event
  *   follows within 15 minutes. Nothing about the payment or the plan changes.
+ * - Issue #793: a completed player is left out until renewed: the server refuses the CV and footage these messages ask for.
  */
 export async function runOnboardByJobs(deps: FlowDeps): Promise<OnboardJobCounts> {
   const database = deps.database, nowMs = (deps.now ?? Date.now)(), at = new Date(nowMs).toISOString();
   const counts: OnboardJobCounts = { onboardReminders: 0, onboardLocks: 0, onboardLifts: 0 };
   const { results } = await database.prepare(`SELECT s.id, s.status, s.player_account_id, s.player_email, s.answers_json, p.offer_expires_on, p.offer_zone, x.profile_live_at
     FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id LEFT JOIN payment_plan_extras x ON x.submission_id = s.id
-    WHERE s.flow_version = 2 AND s.player_account_id IS NOT NULL
+    WHERE s.flow_version = 2 AND s.player_account_id IS NOT NULL AND NOT ${completedAccountSql("s.player_account_id")}
     AND s.id = (SELECT n.id FROM onboarding_submissions n WHERE n.player_account_id = s.player_account_id AND n.flow_version = 2 ORDER BY n.submitted_at DESC, n.rowid DESC LIMIT 1)
     AND ((s.status = 'funds_received' AND x.profile_live_at IS NULL) OR ${LOCK_OPEN_SQL.replaceAll("?", "s.id")})`).all<OnboardRow>();
   for (const row of results) {

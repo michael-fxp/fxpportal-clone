@@ -45,7 +45,26 @@ export async function migratedLocks(database: D1Database, accountId: string): Pr
 }
 
 /**
- * Issue #502 decision 4 (QA fix): THE read-only guard of a player's writes. A Paused or Completed migrated player may not change their profile, CV or footage: every such
+ * Issue #793: the account's current contact, by the precedence of `ownContactId` (the contact its profile, CV and footage use): the newest registration's contact, or the login's
+ * link while that registration has none; never an older registration's. `account` is an SQL expression for the account ID.
+ */
+const accountContactSql = (account: string) => `COALESCE((SELECT cs.ghl_contact_id FROM onboarding_submissions cs WHERE cs.player_account_id = ${account}
+    ORDER BY cs.submitted_at DESC, cs.rowid DESC LIMIT 1), (SELECT cl.contact_id FROM player_account_contacts cl WHERE cl.account_id = ${account}))`;
+/** Issue #793: THE rule for "a completed player", however they were onboarded: an admin marked their contact Completed. Renewing them (Active) ends it. */
+export const completedAccountSql = (account: string) => `EXISTS (SELECT 1 FROM player_contacts cc WHERE cc.contact_id = ${accountContactSql(account)} AND cc.status = 'completed')`;
+/** Issue #793: whether the account's player is completed. A failed read throws, so a page never shows a completed player live opportunities. */
+export async function accountCompleted(database: D1Database, accountId: string): Promise<boolean> {
+  return (await readMembership(database, accountId)) === "completed";
+}
+/** Completed for every player, by the one rule above (issue #793); Paused only for a migrated one (issue #502 decision 4). */
+async function readMembership(database: D1Database, accountId: string): Promise<ReadOnlyMembership | null> {
+  const row = await database.prepare(`SELECT CASE WHEN ${completedAccountSql("?1")} THEN 'completed' ELSE (SELECT c.status FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
+      WHERE l.account_id = ?1 AND c.status = 'paused' AND ${migratedContactSql("c")}) END AS status`).bind(accountId).first<{ status: string | null }>();
+  return isReadOnlyMembership(row?.status) ? row.status : null;
+}
+
+/**
+ * Issue #502 decision 4 (QA fix): THE read-only guard of a player's writes. A completed player (issue #793) or a Paused migrated one may not change their profile, CV or footage: every such
  * route calls this once, after the session check and before the body (the CV routes through `cvUser`, the footage routes through `withOwnVideo`, the rest directly).
  * Answers the 409 to send (`{ error, readOnly }`), or null to go on. Messages, payments, privacy and reading never call it. A failed read is not read-only.
  */
@@ -54,21 +73,18 @@ export async function readOnlyRefusal(database: D1Database, accountId: string | 
   return status && Response.json({ error: readOnlyLine(status), readOnly: status }, { status: 409, headers: { "cache-control": "no-store" } });
 }
 
-/** The read-only membership (Paused or Completed) of the account's migrated contact, else null. The guard above and the read-only Home steps read it. */
+/** The account's read-only membership (`readMembership`), else null. The guard above and the read-only Home steps read it. */
 export async function readOnlyAccount(database: D1Database, accountId: string | undefined): Promise<ReadOnlyMembership | null> {
   if (!accountId) return null;
-  const row = await database.prepare(`SELECT c.status FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
-      WHERE l.account_id = ? AND ${migratedContactSql("c")}`).bind(accountId).first<{ status: string }>()
-    .catch(() => { log("membership_read_failed"); return null; });
-  return isReadOnlyMembership(row?.status) ? row.status : null;
+  return readMembership(database, accountId).catch(() => { log("membership_read_failed"); return null; });
 }
 
 /**
- * Decision 4: the read-only membership of a migrated player's contact (Paused or Completed), else null. The CV update request and new footage are refused with it;
+ * Decision 4: the read-only membership of a contact (Completed for every player, issue #793; Paused for a migrated one), else null. The CV update request and new footage are refused with it;
  * Messages never reads it. A failed read is not read-only (the actions keep their own checks).
  */
 export async function readOnlyMembership(database: D1Database, contactId: string): Promise<ReadOnlyMembership | null> {
-  const row = await database.prepare(`SELECT status FROM player_contacts c WHERE c.contact_id = ? AND ${migratedContactSql("c")}`).bind(contactId).first<{ status: string }>()
+  const row = await database.prepare(`SELECT status FROM player_contacts c WHERE c.contact_id = ? AND (c.status = 'completed' OR ${migratedContactSql("c")})`).bind(contactId).first<{ status: string }>()
     .catch(() => { log("membership_read_failed"); return null; });
   return isReadOnlyMembership(row?.status) ? row.status : null;
 }

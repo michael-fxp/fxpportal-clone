@@ -24,7 +24,7 @@ export function ShortlistFormCard({ form, linkOnly, newVideo, owing }: Shortlist
 /** Home's pair: the form's card and, once submitted with something owed, the balance card. */
 export function ShortlistHomeCards({ data }: { data: ShortlistCardData }) {
   return <>
-    <ShortlistFormCard {...data} />
+    {!data.readOnly && <ShortlistFormCard {...data} />}
     {data.balance && <ShortlistBalanceCard balance={data.balance} pay={!data.noPay} />}
   </>;
 }
