@@ -7,8 +7,9 @@ import { deletedKeys } from "./deleted-keys";
 import { notHeldSql } from "./held-players";
 import { hasSessionCookie } from "./session-cookie";
 import { VideoError } from "./videos";
-import { zipLength, zipName, zipStream, zipText } from "./zip-stream";
-import type { ZipEntry } from "./zip-stream";
+import { PLAN_TYPE, zipResponse } from "./media-zip-gate";
+import type { PlannedEntry } from "./media-zip-gate";
+import { zipName } from "./zip-stream";
 
 /**
  * Issue #697: Download all. `GET /api/videos/<id>/media.zip` streams every photo and clip the player uploaded, from R2 into one ZIP with no compression (see zip-stream.ts), so a clip of
@@ -33,14 +34,14 @@ export function linksText(rows: readonly (MediaRow & { label: string })[]): stri
 }
 
 /** What one Download all holds: the ZIP's entries in order, and the names of the stored files that are gone. */
-type MediaPlan = { player: string; entries: ZipEntry[]; missing: string[] };
+type MediaPlan = { player: string; entries: PlannedEntry[]; missing: string[] };
 
 async function mediaPlan(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor): Promise<MediaPlan> {
   const video = await database.prepare(`SELECT player_name, assigned_editor_id FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(videoId).first<{ player_name: string; assigned_editor_id: string | null }>();
   if (!video || (actor.kind !== "admin" && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError("Video not found.", 404);
   const { results } = await database.prepare("SELECT kind, url, title, timestamps, file_key, file_name FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip') ORDER BY created_at, rowid").bind(videoId).all<MediaRow>();
   const gone = await deletedKeys(database, results.flatMap(row => (row.file_key ? [row.file_key] : [])));
-  const taken = new Set<string>([MEDIA_ZIP_LINKS]), entries: ZipEntry[] = [], missing: string[] = [], links: (MediaRow & { label: string })[] = [], count = { photo: 0, clip: 0 };
+  const taken = new Set<string>([MEDIA_ZIP_LINKS]), entries: PlannedEntry[] = [], missing: string[] = [], links: (MediaRow & { label: string })[] = [], count = { photo: 0, clip: 0 };
   for (const row of results) {
     const number = ++count[row.kind], label = `${row.kind === "photo" ? "Photo" : "Clip"} ${number}`, id = footageIdOf(row.url);
     if (!id) { links.push({ ...row, label }); continue; }
@@ -48,18 +49,10 @@ async function mediaPlan(database: D1Database, files: MediaFiles | undefined, vi
     // A withdrawn file (issue #163) or one gone from the bucket is named, not archived. A bucket that cannot be read is a failure, never a missing file.
     const head = row.file_key && !gone.has(row.file_key) ? await files.head(row.file_key) : null;
     if (!head || !row.file_key) { missing.push(row.file_name || label); continue; }
-    const key = row.file_key, etag = head.etag, ext = `.${id.split(".").pop()}`;
-    entries.push({
-      name: zipName(row.file_name || head.customMetadata?.fileName || `${label}${ext}`, taken), size: head.size,
-      // Only this entry's object, and only if it is the one measured: a file replaced in between breaks the download instead of writing a wrong archive.
-      open: async () => {
-        const object = await files.get(key, { onlyIf: { etagMatches: etag } });
-        if (!object || !("body" in object)) throw new Error("A file changed while the ZIP was made.");
-        return object.body;
-      },
-    });
+    const ext = `.${id.split(".").pop()}`;
+    entries.push({ name: zipName(row.file_name || head.customMetadata?.fileName || `${label}${ext}`, taken), size: head.size, key: row.file_key, etag: head.etag });
   }
-  if (links.length) entries.push(zipText(MEDIA_ZIP_LINKS, linksText(links)));
+  if (links.length) entries.push({ name: MEDIA_ZIP_LINKS, text: linksText(links) });
   return { player: video.player_name, entries, missing };
 }
 
@@ -68,14 +61,16 @@ export async function mediaCheck(database: D1Database, files: MediaFiles | undef
   return { missing: (await mediaPlan(database, files, videoId, actor)).missing };
 }
 
-export async function mediaZip(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor, asked: { ticket: string | null; missing: string | null } = { ticket: null, missing: null }): Promise<Response> {
+export async function mediaZip(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor, asked: { ticket: string | null; missing: string | null; plan?: boolean } = { ticket: null, missing: null }): Promise<Response> {
   const { player, entries, missing } = await mediaPlan(database, files, videoId, actor), { ticket } = asked;
   if (asked.missing !== null && asked.missing !== String(missing.length)) throw new VideoError(FILES_CHANGED, 409);
   // The length is known before the first byte; worker.ts (src/server/stated-length.ts) sends it past OpenNext, so the browser shows the total size (issue #716).
-  const headers = new Headers({ ...HEADERS, "content-type": "application/zip", "content-length": String(zipLength(entries)), "content-disposition": contentDisposition("attachment", mediaZipName(player)) });
+  const headers = new Headers({ ...HEADERS, "content-disposition": contentDisposition("attachment", mediaZipName(player)) });
   // A download raises no event in the page, so the answer leaves a short-lived cookie the page is waiting for.
   if (ticket && TICKET.test(ticket)) headers.set("set-cookie", `${startedCookie(ticket)}; Path=/; Max-Age=60; SameSite=Strict`);
-  return new Response(zipStream(entries, { onBroken: () => console.warn(JSON.stringify({ event: "video_download_broken" })) }), { headers });
+  // The Worker entry asks for the plan and writes the archive itself (media-zip-gate.ts).
+  if (asked.plan) { headers.set("content-type", PLAN_TYPE); return new Response(JSON.stringify(entries), { headers }); }
+  return zipResponse(entries, files, headers);
 }
 
 /** Anyone can send this header, so only the browser's own values reach the log. */
