@@ -52,7 +52,7 @@ test("issue #232: the card picks the football facts from the CV answers and the 
   assert.deepEqual(card.nationality, { name: "Brazil", code: "br" });
   assert.equal(card.photoUrl, `/api/player/cv/photo/${PHOTO}`, "the player's own card uses their own photo route");
   assert.deepEqual(card.now, { club: "Santos B", level: "Semi pro" });
-  assert.deepEqual(card.target, { level: "Low pro", regions: ["Scandinavia", "UK and Ireland"] });
+  assert.deepEqual(card.target, { level: "Low pro", regions: ["Nordics", "Baltics", "Western Europe"] });
   assert.equal(card.passport.region, "EU");
   assert.deepEqual(card.passport.countries.map(country => country.code), ["br", "pt"]);
   assert.deepEqual(card.video, { kind: "file", src: "/api/player/video/files/" + "b".repeat(32) + ".mp4" });
@@ -77,7 +77,7 @@ test("issue #232: missing values fall back quietly; the target shows the target 
   assert.deepEqual(empty.target, { level: "", regions: [] });
   assert.deepEqual(empty.passport, { region: "", countries: [] });
   const older = clubCardData({ contactId: "c1", audience: "player", today: TODAY, plan: plan({ regions_json: null, target_country: "de", window1_level: "not a tier" }), mapping: regionOf });
-  assert.deepEqual(older.target, { level: "", regions: ["Central Europe"] });
+  assert.deepEqual(older.target, { level: "", regions: ["Central and Eastern Europe"] });
   // The GHL profile and the CV record's name fill what the answers do not have.
   const profiled = clubCardData({ contactId: "c1", audience: "player", today: TODAY, profile: { name: "Ghl Name", positions: ["CM"], age: 19, passportCountry: ["Nigeria"] }, cvName: "Cv Name" });
   assert.equal(profiled.name, "Ghl Name");
@@ -114,7 +114,7 @@ const SUPPORT = "https://wa.me/447700900000?text=hi", MESSAGES = "/player/messag
 test("issue #232: the player's card shows the facts, tiles, highlights and the three actions, with no player contact details", () => {
   const card = clubCardData({ contactId: "c1", audience: "player", today: TODAY, answers: answers(), plan: plan(), mapping: regionOf });
   const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: MESSAGES, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1") }));
-  for (const text of ["How clubs see you", "Ana Striker", "Striker", "22", "183 cm", "Left", "Brazil", "Santos B", "Semi pro", "Low pro", "Scandinavia, UK and Ireland", "EU", "Contact via FXP", "Download CV", "Share card", HIGHLIGHT_WAITING])
+  for (const text of ["How clubs see you", "Ana Striker", "Striker", "22", "183 cm", "Left", "Brazil", "Santos B", "Semi pro", "Low pro", "Nordics, Baltics, Western Europe", "EU", "Contact via FXP", "Download CV", "Share card", HIGHLIGHT_WAITING])
     assert.ok(html.includes(text), `shows ${text}`);
   assert.ok(html.includes(`href="${MESSAGES}"`));
   assert.ok(html.includes('href="/api/player/cv/file?download=1"'));
@@ -198,7 +198,7 @@ test("issue #232: the public card exists only for a contact with an approved CV;
     const card = await publicClubCard(database, contactId);
     assert.ok(card);
     assert.equal(card.name, "Ana Striker");
-    assert.deepEqual(card.target, { level: "Low pro", regions: ["Asia"] });
+    assert.deepEqual(card.target, { level: "Low pro", regions: ["Asia", "Middle East"] });
     assert.deepEqual(card.now, { club: "Santos B", level: "Semi pro" });
     assert.deepEqual(card.video, { kind: "file", src: cardVideoPath(contactId) });
     assert.deepEqual(leaks(JSON.stringify(card)), []);

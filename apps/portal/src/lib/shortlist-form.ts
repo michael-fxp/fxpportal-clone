@@ -179,7 +179,7 @@ export function changedFields(before: ShortlistAnswers | null, after: ShortlistA
 /* ---------- The prefill ---------- */
 
 /**
- * Where a form with no saved answers starts. Onboarding first (the plan's positions, passports and target country), then the GHL contact. Raw values: this maps them.
+ * Where a form with no saved answers starts. Onboarding first (the plan's positions and passports, and the target country of a plan from before issue #790), then the GHL contact. Raw values: this maps them.
  * `youtube`: the #701 link ("" when none); the GHL video link (`ghl.videoUrl`) and the GHL Full Match Link (`ghl.fullMatch`) are the legacy links an older player gave in GHL.
  */
 export type ShortlistSources = {

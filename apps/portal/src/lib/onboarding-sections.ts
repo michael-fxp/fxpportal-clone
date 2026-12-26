@@ -21,7 +21,7 @@ const FIELDS: Record<SectionKey, readonly string[]> = {
   pathway: ["commitment", "provenSpender", "windows", "window1", "window1Level", "window1Why", "window2Level", "window2Why"],
   letter: [
     "strategyCallOn", "playingLevel", "playingLevelDetail", "goalMove", "goalMoveOther", "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther",
-    "struggleProblemLine", "struggleFixLine", "struggleFixGroup", "letterOpening", "route", "targetCountry", "caseStudy", "routeConfirmed", "pathway",
+    "struggleProblemLine", "struggleFixLine", "struggleFixGroup", "letterOpening", "route", "caseStudy", "routeConfirmed", "pathway",
     "countriesTried", "callAnswer",
   ],
 };

@@ -12,11 +12,12 @@ import { goalPrefill, regionNames, unmatchedPurpose } from "./player-goals";
 import { PARENT_NAME_MAX, emailOk } from "./onboarding";
 import { PASSPORT_COUNTRIES_FIELD_ID, RESIDENCE_FIELD_ID, fieldsFor, slotsOf } from "./prefill-sources";
 import type { GoalPrefill } from "./player-goals";
+import { allRegionsText } from "./regions";
 import type { RegionMapping } from "./regions";
 
 /**
  * Issue #173: the prefilled registration (Brief 5.1, 5.2, 5.5 to 5.8). Pure: no database, no clock, no React. The lead prefill from a GHL contact, the time zone of a country,
- * the expiry presets (every offer ends at 23:59 in the player's country), the under-18 rule, the VAT question, the goal and level dropdowns, the route and target country
+ * the expiry presets (every offer ends at 23:59 in the player's country), the under-18 rule, the VAT question, the goal and level dropdowns, the route
  * suggestion and the automatic "Why this pathway". The setup form, the API and the tests share it.
  */
 
@@ -83,37 +84,34 @@ export const PAYER_KINDS = [{ value: "parent", label: "Parent" }, { value: "othe
 export { LEVEL_TIERS, levelTier, tierOf, tierOk } from "./levels";
 export type { LevelTier } from "./levels";
 export const LEVEL_OPTIONS = LEVEL_TIERS.map(tier => ({ value: tier, label: tier }));
-/* ---------- Route and target country (5.7) ---------- */
+/* ---------- Route (5.7) ---------- */
 
 const NORTH_AMERICA = ["US", "CA", "MX"], OCEANIA = ["AU", "NZ"], UK = ["GB"];
 const EUROPE = ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "NO", "IS", "CH", "LI"];
 /** A country name or code from GHL to its ISO alpha-2 code (upper case), or "". Issue #334: the one parser in lib/field-lists.ts (`normalizePassport`). */
 export const countryCode = (name: string): string => normalizePassport(name) ?? "";
-/**
- * The route and target country suggested from the player's country and passports; the closer confirms them. An EU passport opens Europe; North America without one goes to
- * Oceania. The target is the EU passport's country for a Europe route, Australia for Oceania, else empty (the closer picks).
- */
-export function suggestRoute(country: string, passports: string): { route: string; targetCountry: string } {
-  const iso = country.trim().toUpperCase(), list = parsePassportCountries(passports);
-  const euPassport = list.find(isEuPassportCountry), euTarget = euPassport ? countryCode(euPassport) : "";
-  const europeTarget = euTarget && EUROPE.includes(euTarget) && euTarget !== iso ? euTarget : "";
-  if (NORTH_AMERICA.includes(iso)) return euPassport ? { route: "north_america_to_europe", targetCountry: europeTarget } : { route: "north_america_to_oceania", targetCountry: "AU" };
-  if (UK.includes(iso)) return { route: "uk_to_europe", targetCountry: europeTarget };
-  if (OCEANIA.includes(iso)) return euPassport ? { route: "oceania_to_europe", targetCountry: europeTarget } : { route: "other", targetCountry: "" };
-  if (EUROPE.includes(iso)) return { route: "europe_to_europe", targetCountry: europeTarget };
-  return { route: iso ? "other" : "", targetCountry: "" };
+/** The route suggested from the player's country and passports; the closer confirms it. An EU passport opens Europe; North America without one goes to Oceania. */
+export function suggestRoute(country: string, passports: string): string {
+  const iso = country.trim().toUpperCase(), euPassport = parsePassportCountries(passports).some(isEuPassportCountry);
+  if (NORTH_AMERICA.includes(iso)) return euPassport ? "north_america_to_europe" : "north_america_to_oceania";
+  if (UK.includes(iso)) return "uk_to_europe";
+  if (OCEANIA.includes(iso)) return euPassport ? "oceania_to_europe" : "other";
+  if (EUROPE.includes(iso)) return "europe_to_europe";
+  return iso ? "other" : "";
 }
 
 /* ---------- Why this pathway (5.7) ---------- */
 
-const countryLabel = (iso: string) => phoneCountries.find(country => country.iso === iso.toLowerCase())?.name ?? "";
-/** "Why this pathway", written from the program and the route (and the target country when known). The closer can edit it afterwards. `higher`: window 2 is strictly above window 1 (issue #789). */
-export function pathwayText(pkg: string, route: string, targetCountry: string, higher = false): string {
+/**
+ * "Why this pathway", written from the program, the route and every ticked target region by name (issue #790; the longest text, all ten, is within the field's 400 characters).
+ * The closer can edit it afterwards. `higher`: window 2 is strictly above window 1 (issue #789).
+ */
+export function pathwayText(pkg: string, route: string, regions: readonly string[], higher = false): string {
   const base = DEFAULT_PATHWAY[higher && pkg === "two_window" ? "two_window_higher" : pkg] || (pkg === "one_window" ? "One focused push in the next transfer window, aimed at the clubs that fit your level and your goal." : "");
   if (!base) return "";
-  const target = countryLabel(targetCountry);
+  const target = allRegionsText(regions);
   const routeLine = route && route !== "other" ? `Your route is ${routeLabel(route)}${target ? `, starting with ${target}` : ""}.` : target ? `We start with ${target}.` : "";
-  return [base, routeLine].filter(Boolean).join(" ").slice(0, 400);
+  return [base, routeLine].filter(Boolean).join(" ");
 }
 
 /** Issue #789: an edited "Why this pathway" keeps the closer's words, but its written "to move up" goes when window 2 is no longer above window 1. */
@@ -304,7 +302,7 @@ export function prefillPatches(lead: Partial<LeadPrefill> & { id: string }): { a
   };
 }
 /**
- * Issue #334: what every lead pick (and "Not this lead") clears first: each answer and setup key a lead can fill, the letter fields worked out from them (route, target country,
+ * Issue #334: what every lead pick (and "Not this lead") clears first: each answer and setup key a lead can fill, the letter fields worked out from them (route,
  * case study, pathway, letter opening, the "Other" struggle lines), the currency, the VAT answer, the offer expiry and the payer. The phone countries go back to "us", never "".
  * `strategyCallOn` goes back to today (the caller's default). The package, price and pathway choices are the closer's own and stay.
  */
@@ -313,7 +311,7 @@ export const LEAD_RESET_PATCH = {
   setup: {
     country: "", dateOfBirth: "", passports: "", positions: "", playingLevel: "", playingLevelDetail: "", countriesTried: "", callAnswer: "",
     goalMove: "", goalMoveOther: "", goalPurposes: "", goalPurposeOther: "", targetRegions: "", struggles: "", struggleOther: "",
-    route: "", targetCountry: "", routeConfirmed: "", caseStudy: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "",
+    route: "", routeConfirmed: "", caseStudy: "", pathway: "", letterOpening: "", struggleProblemLine: "", struggleFixLine: "", struggleFixGroup: "",
     currency: "", euHome: "", offerExpiresOn: "",
     payerIsPlayer: "yes", payerKind: "", payerName: "", payerEmail: "", payerPhoneCountry: "us", payerWhatsappNational: "",
     billingStreet: "", billingCity: "", billingPostcode: "", billingCountry: "",

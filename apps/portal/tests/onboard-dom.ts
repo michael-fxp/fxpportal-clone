@@ -38,7 +38,7 @@ export type Server = { sent: Sent[]; restore: () => void };
 export const LEAD = {
   id: "lead-1", firstName: "Ana", lastName: "Player", email: "ana.player@example.test", phoneCountry: "gb", whatsappNational: "7700900123", country: "GB", dateOfBirth: "2001-04-05",
   passports: "IT", positions: "CM, LW", level: "College or academy", levelDetail: "", unmapped: { positions: [], passports: [] },
-  goals: { goalMove: "first_abroad", goalMoveOther: "", goalPurposes: "regular_minutes,get_seen", goalPurposeOther: "", targetRegions: "scandinavia,western_europe", struggles: "no_mens_minutes,no_network", struggleOther: "" },
+  goals: { goalMove: "first_abroad", goalMoveOther: "", goalPurposes: "regular_minutes,get_seen", goalPurposeOther: "", targetRegions: "target_nordics,target_western_europe", struggles: "no_mens_minutes,no_network", struggleOther: "" },
 };
 
 /**
@@ -238,7 +238,7 @@ export async function completeForm(page: Page, scenario: Scenario): Promise<{ co
     await page.choose("window2Level", "Low pro");
     await page.choose("playingLevel", "Mid pro");
     await page.choose("goalMove", "step_up");
-    await page.tickValue("targetRegions", "north_america", true); await page.tickValue("targetRegions", "scandinavia", false);
+    await page.tickValue("targetRegions", "target_north_america", true); await page.tickValue("targetRegions", "target_nordics", false);
     await page.tickValue("struggles", "no_network", false); await page.tickValue("struggles", "free_agent", true);
   } else if (scenario === "custom") {
     await page.choose("package", "two_window");

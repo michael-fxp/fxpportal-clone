@@ -57,7 +57,7 @@ export function filterOpportunities(rows: readonly Opportunity[], player: Opport
 
 /**
  * Issue #202: rows (newest first) whose country's region is one of the player's ticked regions first, the rest after, each group keeping its order.
- * A country with no region goes in the second group. No regions: the order is unchanged. Issue #243: the pack's 8 regions.
+ * A country with no region goes in the second group. No regions: the order is unchanged.
  */
 export function rankByRegions(rows: readonly Opportunity[], regions: readonly string[], mapping: RegionMapping = regionOf): Opportunity[] {
   const wanted = new Set(regions.filter(isRegion));
@@ -82,7 +82,7 @@ export function regionOpportunities(rows: readonly Opportunity[], regions: reado
     .filter(row => !row.archived && row.opportunityOn >= from && row.opportunityOn <= today && (!wanted.size || (() => { const region = mapping(row.country); return region !== null && wanted.has(region); })()))
     .sort((a, b) => b.opportunityOn.localeCompare(a.opportunityOn) || a.id.localeCompare(b.id));
 }
-/** "23 opportunities in Central Europe and Scandinavia in the last 90 days" (`regionsText` from `regionListText`; null: no "in" part). */
+/** "23 opportunities in Nordics and Baltics in the last 90 days" (`regionsText` from `regionListText`; null: no "in" part). */
 export const opportunitiesLine = (count: number, regionsText: string | null) =>
   `${count} ${count === 1 ? "opportunity" : "opportunities"}${regionsText ? ` in ${regionsText}` : ""} in the last ${OPPORTUNITY_DAYS} days`;
 /** Issue #362: the words on each blurred opportunity card the unpaid Home's Opportunities card opens. */

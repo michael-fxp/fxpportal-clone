@@ -53,14 +53,14 @@ test("issue #224: Two Window only: all-gold headline, one investment card with t
 });
 
 test("issue #224: section 4: the regions in pack order as a natural list; the passport line only for a non EU passport", () => {
-  assert.deepEqual(focusParagraphs(["central_europe", "scandinavia"], ["Brazil"]), [
-    "Based on your level, position and passport, we will start with Scandinavia and Central Europe. These are the markets where we believe your profile fits best right now. We adjust the targets with you as feedback comes back from clubs, so where you end up is driven by real interest, not a fixed list.",
+  assert.deepEqual(focusParagraphs(["target_central_eastern_europe", "target_nordics"], ["Brazil"]), [
+    "Based on your level, position and passport, we will start with Central and Eastern Europe and Nordics. These are the markets where we believe your profile fits best right now. We adjust the targets with you as feedback comes back from clubs, so where you end up is driven by real interest, not a fixed list.",
     PASSPORT_LINE,
   ]);
   assert.equal(PASSPORT_LINE, "As a non EU passport holder, some leagues limit foreign players. We focus on leagues and clubs where that works for you, not against you.");
-  assert.ok(focusParagraphs(["asia", "scandinavia", "oceania"], ["Brazil", "Portugal"])[0].includes("Scandinavia, Asia and Oceania."));
-  assert.equal(focusParagraphs(["asia"], ["Brazil", "Portugal"]).length, 1, "an EU passport: no passport line");
-  assert.equal(focusParagraphs(["asia"], []).length, 1, "no passport on record: no passport line");
+  assert.ok(focusParagraphs(["target_asia", "target_nordics", "target_australia_new_zealand"], ["Brazil", "Portugal"])[0].includes("Nordics, Asia and Australia and New Zealand."));
+  assert.equal(focusParagraphs(["target_asia"], ["Brazil", "Portugal"]).length, 1, "an EU passport: no passport line");
+  assert.equal(focusParagraphs(["target_asia"], []).length, 1, "no passport on record: no passport line");
   assert.deepEqual(focusParagraphs([], ["Brazil"]), [], "no regions: no section");
 });
 
@@ -75,7 +75,7 @@ const ROW: LetterPlanRow = {
   pw_window2_why: "full_season", pw_letter_version: "full", pw_one_window_minor: 160000, pw_two_window_minor: 250000,
 };
 const build = (row: LetterPlanRow, keys: string[]) => buildSnapshot(row, {
-  firstName: "Jordan", issuedOn: "2026-11-20", businessZone: "UTC", priceLine: "", baseUrl: "https://portal.example", lines: letterLines(LIBRARY, keys), regions: ["scandinavia"], passports: ["Brazil"],
+  firstName: "Jordan", issuedOn: "2026-11-20", businessZone: "UTC", priceLine: "", baseUrl: "https://portal.example", lines: letterLines(LIBRARY, keys), regions: ["target_nordics"], passports: ["Brazil"],
 });
 
 test("issue #224: the snapshot freezes sections 2 to 6: at most 3 struggle rows in library order, only the rows' text (never a label); an old plan has none of the new keys", () => {

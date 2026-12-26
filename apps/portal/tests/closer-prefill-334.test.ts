@@ -99,13 +99,13 @@ test("5. Next Move Purpose fills what it's for; an answer off the list stays bla
 });
 
 test("6. Countries Preferred fills the target regions (Target Regions is not read, #455): region names, countries through the admin overrides, then the code map; others dropped", () => {
-  const overrides = regionMapping(new Map<string, Region | null>([["DE", "western_europe"], ["SE", null]]));
-  assert.deepEqual(preferredRegions("Spain, Germany; Asia, Sweden, Brazil", overrides), ["asia", "western_europe"], "DE and ES by override and map; SE set to no region; Brazil outside the 8");
-  assert.deepEqual(preferredRegions(["Japan", "UK"]), ["asia", "uk_ireland"]);
+  const overrides = regionMapping(new Map<string, Region | null>([["DE", "target_western_europe"], ["SE", null]]));
+  assert.deepEqual(preferredRegions("Spain, Germany; Asia, Sweden, Brazil", overrides), ["target_asia", "target_middle_east", "target_southern_europe", "target_western_europe"], "GHL's Asia is the older, wider one; ES by the table, DE by override; SE set to no region; Brazil in none");
+  assert.deepEqual(preferredRegions(["Japan", "UK"]), ["target_asia", "target_western_europe"]);
   const lead = leadPrefill(contactOf({ "f-pref": "Norway, Australia" }), FIELDS, undefined, { regions: overrides });
-  assert.equal(lead.goals.targetRegions, "scandinavia,oceania");
-  assert.equal(leadPrefill(contactOf({ "f-regions": "Asia", "f-pref": "Norway" }), FIELDS).goals.targetRegions, "scandinavia", "Target Regions is not read");
-  assert.equal(goalPrefill({ targetRegions: "Asia", countriesPreferred: "Norway", legacyGoal: "" }).targetRegions, "asia", "the transform still puts Target Regions first");
+  assert.equal(lead.goals.targetRegions, "target_nordics,target_australia_new_zealand");
+  assert.equal(leadPrefill(contactOf({ "f-regions": "Asia", "f-pref": "Norway" }), FIELDS).goals.targetRegions, "target_nordics", "Target Regions is not read");
+  assert.equal(goalPrefill({ targetRegions: "Asia", countriesPreferred: "Norway", legacyGoal: "" }).targetRegions, "target_asia,target_middle_east", "the transform still puts Target Regions first");
   assert.equal(goalPrefill({ goalMove: "", goalPurpose: "", targetRegions: "", struggles: "", legacyGoal: "", countriesPreferred: "Mars" }).targetRegions, "");
 });
 
@@ -136,7 +136,7 @@ test("7 and 8: the lead route loads the contact, the Line library and the countr
     assert.ok(peak >= 2, `parallel loads (peak ${peak})`);
     assert.equal(body.lead.strategyCallOn, "2026-11-17");
     assert.equal(body.lead.callQuestion, "Can I still study?");
-    assert.equal((body.lead.goals as Record<string, string>).targetRegions, "western_europe", "the D1 override maps Germany");
+    assert.equal((body.lead.goals as Record<string, string>).targetRegions, "target_western_europe", "the D1 override maps Germany");
   } finally { await proxy.dispose(); }
 });
 
@@ -235,7 +235,7 @@ test("3.5 the player's story preselects the case study of that name (trimmed, an
 
 test("10. the lead reset clears every prefillable answer and setup key, the derived letter fields, currency, VAT, expiry and the payer; phone countries go back to us", () => {
   for (const key of ["country", "dateOfBirth", "passports", "positions", "playingLevel", "playingLevelDetail", "countriesTried", "callAnswer", "goalMove", "goalMoveOther",
-    "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "route", "targetCountry", "routeConfirmed", "caseStudy", "pathway", "letterOpening",
+    "goalPurposes", "goalPurposeOther", "targetRegions", "struggles", "struggleOther", "route", "routeConfirmed", "caseStudy", "pathway", "letterOpening",
     "struggleProblemLine", "struggleFixLine", "struggleFixGroup", "currency", "euHome", "offerExpiresOn", "payerKind", "payerName", "payerEmail", "payerWhatsappNational"]) {
     assert.equal((LEAD_RESET_PATCH.setup as Record<string, string>)[key], "", key);
   }
@@ -322,7 +322,7 @@ test("13. R2 §2.1: each field filled from the lead shows a small \"from applica
   const letter = renderToStaticMarkup(createElement(LetterSetupSection, { setup: { ...emptySetup(), ...LETTER_SETUP, countriesTried: "Spain" }, errors: {}, onChange: () => undefined, today: TODAY,
     filled: new Set(["strategyCallOn", "countriesTried", "targetRegions", "goalPurposes", "playingLevel", "goalMove"]) }));
   assert.equal(letter.split(tag).length - 1, 6);
-  assert.ok(letter.includes(`Countries already tried${tag}`) && letter.includes(`Target regions (required)${tag}`));
+  assert.ok(letter.includes(`Countries already tried${tag}`) && letter.includes(`Target Regions (required)${tag}`));
   // Issue #705: Current level and The move are tiles now (a choice group); the tag still follows their labels.
   assert.ok(letter.includes(`Current level (required)${tag}`), "Current level carries the tag");
   assert.ok(letter.includes(`The move (required)${tag}`), "The move carries the tag");

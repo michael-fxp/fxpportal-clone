@@ -391,9 +391,9 @@ export type Setup = {
 /**
  * Keys a browser may send that the server ignores (it recalculates them). Issue #186: `splitDueDate` (the closer's old "Second due date" field) is ignored, not rejected: the
  * player picks the second payment date in the portal (issue #758: a new registration has none to pick). Issue #198: `goal` and `letterGoal` (the old goal dropdown and "In their words", from a form opened before the release) are
- * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored. Issue #789: so is `window2Months` (the removed Window 2 timing).
+ * ignored too; the goal fields replace them. Issue #658: `nationality` (the removed Nationality field) is ignored the same way and is not stored. Issue #789: so is `window2Months` (the removed Window 2 timing). Issue #790: so is `targetCountry` (the removed Target country).
  */
-export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality", "window2Months"];
+export const IGNORED_SETUP_KEYS: readonly string[] = ["standardPrice", "saving", "splitDueDate", "goal", "letterGoal", "nationality", "window2Months", "targetCountry"];
 /** Issue #686: the Billing details country list, with "Not given" first so a picked country can be cleared. */
 export const BILLING_COUNTRY_OPTIONS = [{ value: "", label: "Not given" }, ...COUNTRIES];
 /** Issue #686: the setup key of each Billing details field. */
