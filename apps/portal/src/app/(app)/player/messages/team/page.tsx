@@ -13,6 +13,7 @@ import { PLAYER_TEAM_NAME } from "@/lib/messages";
 import { PAY_HREF } from "@/lib/payment-target";
 import { supportContextOf, teamThreadSends, threadStart } from "@/lib/support-target";
 import { nextWindowStart } from "@/server/next-window";
+import { ownReferralPrice } from "@/server/referral-runtime";
 import { ownPlayerProfile } from "@/server/own-player-page";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ export default async function PlayerTeamThread({ searchParams }: { searchParams:
   const from = supportContextOf((await searchParams).from);
   const elsewhere = teamThreadSends(live, support, from);
   if (elsewhere) redirect(elsewhere);
-  const start = from === "next-window" ? await nextWindowStart(database, player, (await ownPlayerProfile()).positions) : null;
+  const start = from === "next-window" ? await nextWindowStart(database, player, (await ownPlayerProfile()).positions, await ownReferralPrice(player)) : null;
   const gate = await appGate(), held = gate.kind === "open" && gate.locked ? gate : null;
   const data = await playerMessages(database, player.id, { groups: live && !guardian, guardianId: guardianOf(player) }).catch(() => { console.error(JSON.stringify({ event: "player_messages_page_failed" })); return null; });
   if (!data) return <div className="admin-grid"><h1 className="sr-only">{PLAYER_TEAM_NAME}</h1><Alert tone="error">Your messages could not be loaded. Try again.</Alert></div>;

@@ -12,6 +12,7 @@ import { guardianOf } from "@/lib/portal-context";
 import { pageHeld } from "@/server/app-gate";
 import { supportContextOf } from "@/lib/support-target";
 import { nextWindowStart } from "@/server/next-window";
+import { ownReferralPrice } from "@/server/referral-runtime";
 import { ownPlayerProfile } from "@/server/own-player-page";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,6 @@ export default async function PlayerMessages({ searchParams }: { searchParams: P
   const conversations = live && data ? await playerConversations(database, groupViewer(player)!).catch(failed) : null;
   if (!data || (live && !conversations)) return <div className="admin-grid"><h1 className="sr-only">Messages</h1><Alert tone="error">Your messages could not be loaded. Try again.</Alert></div>;
   if (conversations) return <PlayerConversationsView initial={conversations} data={data} />;
-  const start = supportContextOf((await searchParams).from) === "next-window" ? await nextWindowStart(database, player, (await ownPlayerProfile()).positions) : undefined;
+  const start = supportContextOf((await searchParams).from) === "next-window" ? await nextWindowStart(database, player, (await ownPlayerProfile()).positions, await ownReferralPrice(player)) : undefined;
   return <PlayerMessagesView initial={data} {...start} />;
 }

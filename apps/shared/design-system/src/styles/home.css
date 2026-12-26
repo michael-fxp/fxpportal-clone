@@ -25,6 +25,7 @@
 .ds-action-card__button:focus-visible{outline:2px solid #000;outline-offset:3px}
 
 .ds-stat-tiles{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3)}
+.ds-stat-tiles>:last-child:nth-child(odd):not(:first-child){grid-column:1/-1}
 .ds-stat-tile{display:grid;align-content:start;gap:var(--space-1,4px);padding:var(--space-4);border:1px solid var(--line);background:var(--canvas,#000);color:var(--ink);text-decoration:none}
 .ds-stat-tile__value{font-size:40px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;color:var(--ink)}
 .ds-stat-tile[data-tone=gold] .ds-stat-tile__value{color:var(--fxp-gold,#c9a050)}

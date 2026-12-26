@@ -4,6 +4,7 @@ import type { PlanActionBody } from "@/lib/payment-plan";
 import { amountOk, normalizeAmount } from "@/lib/onboarding";
 import { resolveShortPaymentFlags } from "./admin-flags";
 import { paymentRecordedMails, shortPaymentNotices } from "./event-mails";
+import { recordReferralReward } from "./referral-rewards";
 import { APPROVER_ONLY, dueOf, eurTolerance, isFundsApprover, judgedOf, judgedPartOf, loadPlan, nameOf, paidInFullStatements, readTolerance, reviewerGate, runPlanAction, staffReview, toleranceCheck } from "./payment-flow";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
@@ -244,6 +245,7 @@ async function override(deps: FlowDeps, actor: string, plan: PlanRow, task: Task
   if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
   await later(deps, resolveShortPaymentFlags(database, id, seq, actor, at));
   await later(deps, paymentRecordedMails(deps, plan, { seq, accepted: true }));
+  await later(deps, recordReferralReward(database, id));
   return answer(`Accepted as paid in full. ${seq === (plan.schedule_json ? (JSON.parse(plan.schedule_json) as unknown[]).length : 2) ? "The plan is fully paid." : "The next instalment is open."}`);
 }
 
@@ -352,6 +354,7 @@ async function revolutConverted(deps: FlowDeps, actor: string, plan: PlanRow, ta
   if (results[0].meta.changes !== 1) return json({ error: TASK_STALE }, 409);
   if (check.accepted) await later(deps, resolveShortPaymentFlags(database, id, seq, actor, at));
   await later(deps, paymentRecordedMails(deps, plan, { seq, accepted: check.accepted }));
+  if (check.accepted) await later(deps, recordReferralReward(database, id));
   if (check.task === "short_payment") await later(deps, shortPaymentNotices(deps, plan, { seq, dueMinor: due, eurMinor: total, currency: task.currency }));
   if (seq === 1 && check.accepted) {
     const fresh = await loadPlan(database, id);
