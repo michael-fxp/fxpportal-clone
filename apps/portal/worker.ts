@@ -19,14 +19,15 @@ import { default as handler } from "./.open-next/worker.js";
 import { chatGate } from "./src/server/chat-gate";
 import { withEdgeCachePolicy } from "./src/server/edge-cache";
 import { edgeRedirect } from "./src/server/edge-redirect";
-import { mediaZipGate } from "./src/server/media-zip-gate";
+import { mediaZipGate, withoutPlanHeader } from "./src/server/media-zip-gate";
 import { formPostRedirect, passwordRedirect } from "./src/server/password-redirect";
 import { withServerTiming } from "./src/server/server-timing";
 import { signedOutRedirect } from "./src/server/signed-out-redirect";
 import { withStatedLength } from "./src/server/stated-length";
 
 export default {
-  async fetch(request: Request, env: { CHAT?: Fetcher; PORTAL_FILES?: R2Bucket }, ctx: ExecutionContext): Promise<Response> {
+  async fetch(incoming: Request, env: { CHAT?: Fetcher; PORTAL_FILES?: R2Bucket }, ctx: ExecutionContext): Promise<Response> {
+    const request = withoutPlanHeader(incoming);
     const response = edgeRedirect(request) ?? await withServerTiming(async () =>
       signedOutRedirect(request) ?? passwordRedirect(request) ?? formPostRedirect(request) ?? (await chatGate(request, env.CHAT, next => handler.fetch(next, env, ctx))) ?? (await mediaZipGate(request, env.PORTAL_FILES, next => handler.fetch(next, env, ctx))) ?? handler.fetch(request, env, ctx));
     return withStatedLength(request, withEdgeCachePolicy(request, response));

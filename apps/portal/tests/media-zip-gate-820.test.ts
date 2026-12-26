@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PLAN_HEADER, PLAN_TYPE, mediaZipGate } from "../src/server/media-zip-gate";
+import { PLAN_HEADER, handOverPlan, mediaZipGate } from "../src/server/media-zip-gate";
 import type { PlanFiles, PlannedEntry } from "../src/server/media-zip-gate";
 import { readZip } from "./zip-read";
 
@@ -19,13 +19,13 @@ function bucket(size: number) {
   return { files, read };
 }
 const planned = (plan: PlannedEntry[]) => async (request: Request) => {
-  assert.equal(request.headers.get(PLAN_HEADER), "1", "the route is asked for the plan");
   assert.equal(request.headers.get("cookie"), "session=1", "the session goes with it");
-  return new Response(JSON.stringify(plan), { headers: { "content-type": PLAN_TYPE, "cache-control": "private, no-store", "content-disposition": "attachment; filename=\"Pia_media.zip\"", "set-cookie": "started=1; Path=/" } });
+  assert.ok(handOverPlan(request.headers.get(PLAN_HEADER), plan), "the gate waits for the plan");
+  return new Response(null, { headers: { "cache-control": "private, no-store", "content-disposition": "attachment; filename=\"Pia_media.zip\"", "set-cookie": "started=1; Path=/" } });
 };
 const clips = (count: number, size: number): PlannedEntry[] => Array.from({ length: count }, (_, i) => ({ name: `clip-${i + 1}.mp4`, size, key: `k${i + 1}`, etag: "e1" }));
 
-test("the gate answers the archive with its exact length and the route's own headers, never the plan", async () => {
+test("the gate answers the archive with its exact length and the route's own headers", async () => {
   const { files } = bucket(100_000), answer = (await mediaZipGate(get(), files, planned([...clips(3, 100_000), { name: "links.txt", text: "Clip 4" }])))!;
   const bytes = new Uint8Array(await answer.arrayBuffer());
   assert.deepEqual([answer.headers.get("content-type"), answer.headers.get("content-length"), answer.headers.get("cache-control"), answer.headers.get("set-cookie")], ["application/zip", String(bytes.length), "private, no-store", "started=1; Path=/"]);

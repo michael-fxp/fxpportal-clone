@@ -7,7 +7,7 @@ import { deletedKeys } from "./deleted-keys";
 import { notHeldSql } from "./held-players";
 import { hasSessionCookie } from "./session-cookie";
 import { VideoError } from "./videos";
-import { PLAN_TYPE, zipResponse } from "./media-zip-gate";
+import { handOverPlan, zipResponse } from "./media-zip-gate";
 import type { PlannedEntry } from "./media-zip-gate";
 import { zipName } from "./zip-stream";
 
@@ -61,15 +61,15 @@ export async function mediaCheck(database: D1Database, files: MediaFiles | undef
   return { missing: (await mediaPlan(database, files, videoId, actor)).missing };
 }
 
-export async function mediaZip(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor, asked: { ticket: string | null; missing: string | null; plan?: boolean } = { ticket: null, missing: null }): Promise<Response> {
+export async function mediaZip(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor, asked: { ticket: string | null; missing: string | null; plan?: string | null } = { ticket: null, missing: null }): Promise<Response> {
   const { player, entries, missing } = await mediaPlan(database, files, videoId, actor), { ticket } = asked;
   if (asked.missing !== null && asked.missing !== String(missing.length)) throw new VideoError(FILES_CHANGED, 409);
   // The length is known before the first byte; worker.ts (src/server/stated-length.ts) sends it past OpenNext, so the browser shows the total size (issue #716).
   const headers = new Headers({ ...HEADERS, "content-disposition": contentDisposition("attachment", mediaZipName(player)) });
   // A download raises no event in the page, so the answer leaves a short-lived cookie the page is waiting for.
   if (ticket && TICKET.test(ticket)) headers.set("set-cookie", `${startedCookie(ticket)}; Path=/; Max-Age=60; SameSite=Strict`);
-  // The Worker entry asks for the plan and writes the archive itself (media-zip-gate.ts).
-  if (asked.plan) { headers.set("content-type", PLAN_TYPE); return new Response(JSON.stringify(entries), { headers }); }
+  // The Worker entry waits for the plan and writes the archive itself (media-zip-gate.ts). The plan never goes into a response.
+  if (handOverPlan(asked.plan, entries)) return new Response(null, { headers });
   return zipResponse(entries, files, headers);
 }
 
