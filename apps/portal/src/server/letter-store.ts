@@ -1,3 +1,4 @@
+import { letterFileName } from "@/lib/letter-file-name";
 import { letterRefText } from "@/lib/letter-header";
 import type { LetterValues } from "@/lib/letter-fields";
 
@@ -64,17 +65,21 @@ export async function storedLetter(deps: { database: D1Database; files?: R2Bucke
   return bytes;
 }
 
-/** The stored letter PDF of a plan, or null. */
-export async function readStoredLetter(database: D1Database, files: R2Bucket | undefined, submissionId: string): Promise<R2ObjectBody | null> {
+/** The stored letter PDF of a plan with its file name, or null. The key and the name come from one row, so a plan change during the read never gives one version the other's name. */
+export async function readStoredLetter(database: D1Database, files: R2Bucket | undefined, submissionId: string): Promise<{ object: R2ObjectBody; fileName: string } | null> {
   if (!files) return null;
-  const row = await database.prepare("SELECT object_key FROM letter_files WHERE submission_id = ?").bind(submissionId).first<{ object_key: string }>();
-  return row ? files.get(row.object_key) : null;
+  const row = await database.prepare("SELECT f.object_key, s.answers_json FROM letter_files f JOIN onboarding_submissions s ON s.id = f.submission_id WHERE f.submission_id = ?")
+    .bind(submissionId).first<{ object_key: string; answers_json: string }>();
+  const object = row && await files.get(row.object_key);
+  return object ? { object, fileName: letterFileName(row.answers_json, markedVersion(row.object_key)) } : null;
 }
 export const hasStoredLetter = async (database: D1Database, submissionId: string) =>
   !!(await database.prepare("SELECT 1 FROM letter_files WHERE submission_id = ?").bind(submissionId).first().catch(() => null));
 
 /** Issue #337, PR D (decision 10): the letter number with a plan version mark ("FXP-ACC-2026-0012-V2"); version 1 is the number alone. Also used for a legacy plan's reference. */
 export const versionedLetterName = (name: string, version: number) => version > 1 ? `${name}-V${version}` : name;
+/** Issue #814: the plan version a letter number or an object key is marked with (`versionedLetterName` read back), so a file's name always says the version of that file. */
+export const markedVersion = (name: string) => Number(/-V(\d+)(?:\.pdf)?$/.exec(name)?.[1] ?? 1);
 
 /**
  * Issue #337, PR D: stores the letter PDF of one plan version under its own key (letters/<submission>/<letter number>-V<n>.pdf), records the key on the version, and makes it the
