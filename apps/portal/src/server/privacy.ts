@@ -1,9 +1,10 @@
 import { ANONYMISED_NAME, EXPORT_FORMAT, EXPORT_RATE_LIMIT, PRIVACY_COPY, PRIVACY_VERSION, anonymisedEmail, exportFileName, playerAnswers, receiptNames } from "@/lib/privacy";
 import type { DeletionStatus } from "@/lib/privacy";
 import { isPublicPhotoKey } from "@/lib/cv-answers";
+import { letterFileName } from "@/lib/letter-file-name";
 import { clearPasswordStatements } from "./credentials";
 import { readGuardian } from "./guardian";
-import { currentLetterFileName } from "./letter-store";
+import { markedVersion } from "./letter-store";
 import { NEXT_WINDOW_AUDIT_FIELDS } from "@/lib/next-window";
 import { anonymiseSubmissionStatement, deleteFilesUnder } from "./on-hold-purge";
 import type { ReceiptFiles } from "./on-hold-purge";
@@ -95,7 +96,7 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
     rowsIn<Record<string, unknown>>(database, `SELECT kind, version, accepted_at, respondent, respondent = 'guardian' AS guardian_agreed FROM account_consents WHERE account_id = ?
       UNION ALL SELECT kind, version, accepted_at, respondent, guardian_agreed FROM privacy_consents WHERE account_id = ? OR submission_id IN (?ids) ORDER BY accepted_at`, submissionIds.length ? submissionIds : [""], accountId, accountId),
     database.prepare("SELECT status, requested_at, handled_at FROM deletion_requests WHERE account_id = ? ORDER BY requested_at").bind(accountId).all<Record<string, unknown>>().then(result => result.results),
-    rowsIn<{ submission_id: string }>(database, "SELECT submission_id FROM letter_files WHERE submission_id IN (?ids)", submissionIds),
+    rowsIn<{ object_key: string; answers_json: string }>(database, "SELECT f.object_key, s.answers_json FROM letter_files f JOIN onboarding_submissions s ON s.id = f.submission_id WHERE f.submission_id IN (?ids)", submissionIds),
     readGuardian(database, accountId),
   ]);
   // Issue #375: the player's own group messages (their text only, never another member's), with the group's name; a deleted one shows as deleted, with no text.
@@ -116,14 +117,13 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
-  const letterNames = await Promise.all(letters.map(row => currentLetterFileName(database, row.submission_id)));
   const files: FileEntry[] = [
     ...submissions.flatMap(row => receiptNames(row.files_json).map(name => ({ name, kind: "payment receipt", href: null }))),
     ...cvs.filter(row => row.file_name).map(row => ({ name: row.file_name!, kind: "CV", href: "/api/player/cv/file" })),
     ...cvVersions.map(row => ({ name: row.file_name, kind: `CV version ${row.version_number}`, href: null })),
     ...videoFiles.map(row => ({ name: row.title || row.kind, kind: `video ${row.kind}`, href: null })),
     ...clips.map(row => ({ name: row.title || "Clip", kind: "extra clip", href: null })),
-    ...letterNames.map(name => ({ name, kind: "letter", href: "/api/player/letter" })),
+    ...letters.map(row => ({ name: letterFileName(row.answers_json, markedVersion(row.object_key)), kind: "letter", href: "/api/player/letter" })),
     ...invoices.filter(row => row.invoice_number).map(row => ({ name: `Invoice ${row.invoice_number}.pdf`, kind: "invoice", href: `/api/player/invoices/${encodeURIComponent(row.payment_id)}` })),
   ];
   return {

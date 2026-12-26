@@ -15,3 +15,5 @@ export function letterFileName(answersJson: string | null | undefined, version =
   const name = hyphenated([answers.firstName, answers.lastName].filter(part => typeof part === "string").join(" "));
   return `FUTXPERFORM-Acceptance-Letter${/[A-Za-z]/.test(name) ? `-${name}` : ""}${version > 1 ? `-V${version}` : ""}.pdf`;
 }
+/** The letter's file name with the player's name left out and the plan version kept. Any other file name is unchanged. */
+export const withoutPlayerName = (fileName: string) => fileName.replace(/^(FUTXPERFORM-Acceptance-Letter)(?:-[A-Za-z0-9-]+?)??(-V\d+)?\.pdf$/, (_, base: string, version = "") => `${base}${version}.pdf`);

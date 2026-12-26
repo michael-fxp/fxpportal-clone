@@ -76,7 +76,7 @@ test("Gap 1 and 2: setup sends ONE player email (letter attached, Open your port
     assert.equal(((await database.prepare("SELECT expires_at FROM auth_tokens WHERE account_id = ?").bind(PLAYER).first<{ expires_at: number }>())?.expires_at ?? 0) * 1000, await heldEnd(database), "works until the held date at 23:59");
     const evidence = (await events("email_sent")).map(row => JSON.parse(row.detail_json) as { template: string; text: string; attachments: string[] });
     const letter = evidence.find(row => row.template === "acceptance_letter")!;
-    assert.deepEqual(letter.attachments, ["FUTXPERFORM-Acceptance-Letter-Pay-awaiting-payment.pdf"]); assert.ok(!letter.text.includes("token="), "link redacted");
+    assert.deepEqual(letter.attachments, ["FUTXPERFORM-Acceptance-Letter.pdf"], "the log keeps no player name"); assert.ok(!letter.text.includes("token="), "link redacted");
     assert.ok(!evidence.some(row => row.template === "set_password"), "no separate invite email");
     // A repeat sends nothing.
     assert.equal(await quietly(() => activatePlan(flow, ID)), "done");
