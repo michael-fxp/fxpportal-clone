@@ -8,6 +8,8 @@ import { contactIntakeCv, ghlCurrentClub, isExplicitFreeAgent } from "@/lib/cv-p
 import { MAX_RECEIPT_BYTES, cleanFileName, sniffReceipt } from "@/lib/receipt";
 import { inlineDisposition } from "@/lib/player-approvals";
 import { CvError, readCv } from "./cv";
+import { completeCvFacts, cvAiOffer } from "./cv-ai";
+import type { CvAi } from "./cv-ai";
 import { isOpen, ownContactOf, readAnswersRow } from "./cv-answers";
 import { cvNotFound } from "./cv-files";
 import { GHL_API_HOST, GHL_API_VERSION } from "./ghl";
@@ -27,7 +29,12 @@ export const CV_UPLOAD_KEY = /^cv-upload\/([A-Za-z0-9_-]{1,120})\/(\d{13})-[0-9a
 export const cvUploadPrefix = (contactId: string) => `cv-upload/${contactId}/`;
 export const newCvUploadKey = (contactId: string, now = Date.now()) => `${cvUploadPrefix(contactId)}${String(now).padStart(13, "0")}-${crypto.randomUUID().replaceAll("-", "")}.pdf`;
 
-export type CvImportResult = { facts: CvFacts; found: CvImportField[] };
+export type CvImportResult = {
+  facts: CvFacts; found: CvImportField[];
+  /** Issue #817: the facts a model read (absent when none). The form keeps them out of every autosave until the person confirms them. */ fromAi?: CvImportField[];
+  /** Issue #817: the facts a model could still look for in the pre-call CV, only if the person asks for it (absent when none, or with the setting off). */ aiOffer?: CvImportField[];
+};
+const withAi = (facts: CvFacts, ruled: CvFacts): CvImportResult => { const fromAi = factFields(facts).filter(field => !(field in ruled)); return { facts, found: factFields(facts), ...(fromAi.length ? { fromAi } : {}) }; };
 type ReadText = (bytes: Uint8Array) => Promise<PdfText>;
 
 const REFUSED: Record<Exclude<PdfText, { ok: true }>["reason"], string> = {
@@ -37,8 +44,9 @@ const REFUSED: Record<Exclude<PdfText, { ok: true }>["reason"], string> = {
 /**
  * POST /api/player/cv/upload: checks the PDF, reads its text layer and answers the facts found. A PDF with no usable text (a scan) is refused with 422 and is not kept (decision 3).
  * A readable PDF is kept for staff. The answers are not saved here: the browser fills the form's gaps and the player saves (decision 7). Only while the CV form is open.
+ * Issue #817: with the admin setting on, `ai` reads the facts the rules missed, never a current club for a player recorded as a free agent.
  */
-export async function importOwnCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put"> | undefined, account: OwnAccount, file: File, read: ReadText = readPdfText): Promise<CvImportResult> {
+export async function importOwnCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put"> | undefined, account: OwnAccount, file: File, options: { read?: ReadText; ai?: CvAi } = {}): Promise<CvImportResult> {
   const own = await ownContactOf(config, database, account);
   if (!isOpen((await readCv(database, own.contactId))?.status)) throw new CvError("Your CV form is not open right now.", 409);
   const checked = await checkCvFile(file);
@@ -46,19 +54,20 @@ export async function importOwnCv(config: GhlConfig, database: D1Database, files
   if (!files) { console.error(JSON.stringify({ event: "cv_storage_unconfigured" })); throw new CvError("CVs cannot be uploaded right now. Try again later.", 503); }
   const bytes = new Uint8Array(await file.arrayBuffer());
   let text: PdfText;
-  try { text = await read(bytes); } catch { text = { ok: false, reason: "invalid_pdf" }; }
+  try { text = await (options.read ?? readPdfText)(bytes); } catch { text = { ok: false, reason: "invalid_pdf" }; }
   if (!text.ok) {
     console.log(JSON.stringify({ event: "cv_import_refused", reason: text.reason }));
     throw new CvError(REFUSED[text.reason], 422);
   }
-  const facts = readCvFacts(text.rows);
+  const ruled = readCvFacts(text.rows);
   const now = Date.now(), key = newCvUploadKey(own.contactId, now), actor = actorIdOf(account);
   await files.put(key, bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { fileName: cleanFileName(file.name), accountId: account.id, actorId: actor } });
   try {
     await database.prepare("INSERT INTO audit_events(id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(crypto.randomUUID(), actor, CV_PREFILL_UPLOADED, account.id, JSON.stringify({ contactId: own.contactId, key }), new Date(now).toISOString()).run();
   } catch { console.error(JSON.stringify({ event: "cv_prefill_upload_audit_failed" })); }
-  return { facts, found: factFields(facts) };
+  const facts = await completeCvFacts(database, options.ai, { accountId: account.id, rows: text.rows, facts: ruled, freeAgent: isExplicitFreeAgent(ghlCurrentClub(own.contact, own.fields)) });
+  return withAi(facts, ruled);
 }
 
 /**
@@ -88,13 +97,15 @@ const skip = (reason: string): CvImportResult => { console.log(JSON.stringify({ 
  * The link comes only from the contact (never the request). The route checks same origin, the player and the rate limit first; `ownContactOf` then checks the work gate (#366).
  * A closed form is 409; a form already saved (revision 1 or more) gets no facts. The fetch: an allowed host only, no redirect, 5 s, at most 10 MB, and the bytes must start as a
  * PDF. A file that cannot be used (not a PDF, a scan, password protected, a failed fetch) gives no facts and no error. An explicit "Free agent" on GHL keeps the club blank.
+ * Issue #817: the form asks for this by itself when it opens, so the rules alone read the file then, and `aiOffer` says what a model could still look for. The model reads it only when the
+ * person asked (`byPerson`, the button in the form); a form saved meanwhile still gets the facts then, since they fill only blank fields and wait for the person.
  * Decision 10: the first good fetch keeps one copy in `cv-upload/<contact>/` (`source: "intake"`, its key), for admins; a failed copy is logged and does not stop the import.
  */
-export async function importIntakeCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put" | "list"> | undefined, account: OwnAccount, options: { fetchImpl?: typeof fetch; read?: ReadText } = {}): Promise<CvImportResult> {
+export async function importIntakeCv(config: GhlConfig, database: D1Database, files: Pick<R2Bucket, "put" | "list"> | undefined, account: OwnAccount, options: { fetchImpl?: typeof fetch; read?: ReadText; ai?: CvAi; byPerson?: boolean } = {}): Promise<CvImportResult> {
   const own = await ownContactOf(config, database, account);
   const [cv, row] = await Promise.all([readCv(database, own.contactId), readAnswersRow(database, own.contactId)]);
   if (!isOpen(cv?.status)) throw new CvError("Your CV form is not open right now.", 409);
-  if (row && row.revision > 0) return NOTHING;
+  if (row && row.revision > 0 && !options.byPerson) return NOTHING;
   const file = contactIntakeCv(own.contact, own.fields);
   if (!file) return NOTHING;
   const host = intakeHostOf(file.url);
@@ -116,9 +127,12 @@ export async function importIntakeCv(config: GhlConfig, database: D1Database, fi
   let text: PdfText;
   try { text = await (options.read ?? readPdfText)(bytes); } catch { text = { ok: false, reason: "invalid_pdf" }; }
   if (!text.ok) return skip(text.reason);
-  const facts = readCvFacts(text.rows);
-  if (isExplicitFreeAgent(ghlCurrentClub(own.contact, own.fields))) delete facts.currentClub;
-  return { facts, found: factFields(facts) };
+  const ruled = readCvFacts(text.rows), freeAgent = isExplicitFreeAgent(ghlCurrentClub(own.contact, own.fields));
+  if (freeAgent) delete ruled.currentClub;
+  const read = { rows: text.rows, facts: ruled, freeAgent };
+  if (options.byPerson) return withAi(await completeCvFacts(database, options.ai, { accountId: account.id, ...read }), ruled);
+  const aiOffer = await cvAiOffer(database, options.ai, read);
+  return { facts: ruled, found: factFields(ruled), ...(aiOffer.length ? { aiOffer } : {}) };
 }
 
 /** Keeps one copy of an intake PDF per file: skipped when an upload with the same key is already there. A failed list or put is logged only. */

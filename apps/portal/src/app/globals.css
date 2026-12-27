@@ -310,6 +310,7 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 .cv-form__section{display:grid;gap:var(--space-3);min-width:0}
 .cv-form__row{display:grid;gap:8px;margin:0;padding:0 0 var(--space-3);border:0;border-bottom:1px solid var(--surface-subtle);min-width:0}
 .cv-form__row>.btn{justify-self:start}
+.cv-form__ai{display:grid;gap:var(--space-2)}
 .cv-form__photo{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
 .cv-answers{display:grid;gap:10px;min-width:0}
 .cv-answers__title{margin:8px 0 0;font-size:14px;font-weight:600}
