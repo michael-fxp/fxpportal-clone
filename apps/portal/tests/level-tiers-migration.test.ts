@@ -10,7 +10,7 @@ import { applyMigrationFile, openPortalDb } from "./portal-db";
  * Issue #815: the level tiers are renamed in every stored row. `opportunities`, `partner_opportunities` and `results` hold the names in a CHECK, so they are rebuilt while other
  * tables point at `opportunities`. The seed has a row in each of those tables; the test compares every table of the database before and after.
  */
-const BEFORE = "0138_account_consents.sql", MIGRATION = "0139_level_tiers.sql";
+const BEFORE = "0139_cv_player_approvals.sql", MIGRATION = "0140_level_tiers.sql";
 const NAMES: Readonly<Record<string, string>> = { "Low semi pro": "Entry Semi Pro", "Semi pro": "Semi Pro", "Low pro": "Entry Pro", "Mid pro": "Mid-Level Pro" };
 const OLD = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"];
 const renamed = (level: unknown) => (typeof level === "string" ? NAMES[level] ?? level : level);
