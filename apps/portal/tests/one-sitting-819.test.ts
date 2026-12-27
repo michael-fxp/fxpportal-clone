@@ -9,8 +9,8 @@ import { ShortlistFormCard } from "../src/components/shortlist-form-card";
 import { CvReviewPage } from "../src/components/cv-review-page";
 import type { Mail } from "../src/lib/approval-notice";
 import { nextOpenStep, openingStep, wizardSteps } from "../src/lib/player-wizard";
-import { LINK_LATER_HELP, NEW_VIDEO_LINK } from "../src/lib/shortlist-form";
-import type { ShortlistView } from "../src/lib/shortlist-form";
+import { LINK_LATER_HELP, NEW_VIDEO_LINK, savedLine } from "../src/lib/shortlist-form";
+import type { ShortlistView, TeamSees } from "../src/lib/shortlist-form";
 import { CV_NOT_APPROVED, CV_TEAM_APPROVED } from "../src/lib/video";
 import type { VideoSubmission } from "../src/lib/video";
 import { FOOTAGE_FILE_PATH } from "../src/lib/video-files";
@@ -326,16 +326,43 @@ test("#824: a save tells the player that the team can see the answers only once 
     const route = (method: string, body?: unknown) => playerShortlistRoute(json("/api/player/shortlist", method, body), { ...deps, own: async () => own }, { id: ACCOUNT, role: "player", status: "active" });
     const save = async () => {
       const { view } = (await (await route("GET")).json()) as { view: ShortlistView }, response = await route("PUT", { ...FORM, formKey: view.formKey });
-      return [response.status, ((await response.json()) as { teamSees?: boolean }).teamSees];
+      return [response.status, ((await response.json()) as { teamSees?: TeamSees }).teamSees];
     };
     const staffAnswers = async () => (await adminShortlistForm(s.database, CONTACT, ACCOUNT)).answers?.currentClub;
-    assert.deepEqual([await save(), await staffAnswers()], [[200, false], undefined], "the first submit");
-    assert.deepEqual([await save(), await staffAnswers()], [[200, false], undefined], "an edit");
+    assert.deepEqual([await save(), await staffAnswers()], [[200, "none"], undefined], "the first submit");
+    assert.deepEqual([await save(), await staffAnswers()], [[200, "none"], undefined], "an edit");
     assert.equal((await s.land()).status, 200);
-    assert.deepEqual([await save(), await staffAnswers()], [[200, true], "FC Madeup"]);
+    assert.deepEqual([await save(), await staffAnswers()], [[200, "all"], "FC Madeup"]);
     const edit = (await adminShortlistForm(s.database, CONTACT, ACCOUNT)).edit!;
     const admin = await adminShortlistFormRoute(json(`/api/players/${CONTACT}/shortlist`, "PUT", { ...FORM, formKey: edit.formKey, version: edit.version }), deps, { id: "lore", role: "admin", status: "active" }, CONTACT);
     assert.deepEqual([admin.status, "teamSees" in ((await admin.json()) as object)], [200, false]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("#824: a player with a form sent under a paid registration who registers again is told what is true: the team sees each edit now, and a new video link only with the new funds", async () => {
+  let now = NOW + 1000;
+  const s = await world(), match = "https://youtu.be/dQw4w9WgXcQ";
+  try {
+    await s.send();
+    assert.equal((await s.land()).status, 200);
+    await s.setVideo("done");
+    const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: AT, ...(await copiedProfile(s.database, CONTACT))! }, deps = { database: s.database, zone: "UTC", now: () => now };
+    const route = (method: string, body?: unknown) => playerShortlistRoute(json("/api/player/shortlist", method, body), { ...deps, own: async () => own }, { id: ACCOUNT, role: "player", status: "active" });
+    /** What the player is told after a save, and what staff then read of it. */
+    const save = async (answers: object) => {
+      const { view } = (await (await route("GET")).json()) as { view: ShortlistView }, response = await route("PUT", { ...FORM, videoHighlight: LINK, ...answers, formKey: view.formKey });
+      assert.equal(response.status, 200);
+      const staff = (await adminShortlistForm(s.database, CONTACT, ACCOUNT)).answers;
+      return [savedLine(((await response.json()) as { teamSees?: TeamSees }).teamSees), staff?.currentClub, staff?.videoHighlight, staff?.fullMatch];
+    };
+    const all = "Saved. The team can see your answers.", some = "Saved. The team can see your answers. Video links may stay hidden until your payment is confirmed.";
+    assert.deepEqual(await save({}), [all, "FC Madeup", LINK, ""]);
+    await s.registerAgain();
+    now = NOW + 120_000;
+    assert.deepEqual(await save({ currentClub: "FC Edited" }), [some, "FC Edited", LINK, ""], "the old link kept, no optional link");
+    assert.deepEqual(await save({ currentClub: "FC Again", fullMatch: match }), [some, "FC Again", LINK, ""], "a new link stays hidden");
+    await s.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = 'sub-again'").run();
+    assert.deepEqual(await save({ currentClub: "FC Paid", fullMatch: match }), [all, "FC Paid", LINK, match]);
   } finally { await s.proxy.dispose(); }
 });
 

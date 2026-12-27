@@ -9,7 +9,7 @@ import type { PositionCode } from "@/lib/field-lists";
 import { YOUTUBE_HINT, youtubeHowTo } from "@/lib/shortlist";
 import { SHORTLIST_FORM_NAME, SHORTLIST_WHY } from "@/lib/shortlist-copy";
 import { LINK_LATER_HELP, MAX_COUNTRY_PREFERENCES, NEW_VIDEO_LINK, SHORTLIST_DRAFT_ENDPOINT, SHORTLIST_OWING, answerRows, dayText, formStatusLine, parseShortlistAnswers, savedLine } from "@/lib/shortlist-form";
-import type { ShortlistAnswers, ShortlistBalance, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView } from "@/lib/shortlist-form";
+import type { ShortlistAnswers, ShortlistBalance, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView, TeamSees } from "@/lib/shortlist-form";
 import type { PlayerDeliverable } from "@/lib/video";
 import { DeliveredRows } from "./editor-deliverables";
 import { ShortlistBalanceCard } from "./shortlist-balance-card";
@@ -101,7 +101,7 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
         if (body?.errors) { setErrors(body.errors); setNotice({ tone: "error", text: fixText(Object.keys(body.errors).length) }); return; }
         setNotice({ tone: "error", text: await failureMessage(response, "Your form could not be saved. Try again.") }); return;
       }
-      const saved = await response.json().catch(() => null) as { submittedAt?: string; teamSees?: boolean } | null, text = savedLine(saved?.teamSees);
+      const saved = await response.json().catch(() => null) as { submittedAt?: string; teamSees?: TeamSees } | null, text = savedLine(saved?.teamSees);
       sent = true;
       show(parsed.answers); setNotice({ tone: "success", text }); onSaved?.(parsed.answers, { submittedAt: saved?.submittedAt ?? new Date().toISOString(), text });
     } catch { setNotice({ tone: "error", text: "We could not reach the server. Try again." }); }

@@ -606,7 +606,7 @@ test("old flow with no portal video: open once paid; the GHL video link is the p
     assert.deepEqual([got.open, got.view.answers.videoHighlight, got.view.answers.fullMatch],
       [true, "https://www.youtube.com/watch?v=eeeeeeeeeee", "https://www.dropbox.com/s/old/full.mp4"]);
     const saved = await noNetwork(() => s.route("PUT", VALID));
-    assert.deepEqual(await saved.json(), { submittedAt: new Date(NOW).toISOString(), kind: "submitted", youtubeSynced: false, teamSees: true });
+    assert.deepEqual(await saved.json(), { submittedAt: new Date(NOW).toISOString(), kind: "submitted", youtubeSynced: false, teamSees: "all" });
     assert.equal((await readShortlistForm(s.database, "c-old", "p-old"))?.answers.videoHighlight, LINK, "the link is kept in the answers");
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM player_video_youtube"), 0, "no #701 link without a portal video");
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"), 0);

@@ -43,7 +43,8 @@ export const shortlistManual: Manual = {
         "When only the link is missing, the card shows Add your YouTube link. Click Continue.",
         "The full match link and the Transfermarkt link are optional. A Dropbox link is ideal for the full match.",
         "Click Submit. A field with a problem shows a red message under it.",
-        "The team can see all your answers once your first payment is confirmed. The message after a save tells you this.",
+        "The team can see your answers once your first payment is confirmed. The message after a save tells you this.",
+        "If you register again after a confirmed payment, the team continues to see the form you sent before. It also sees your changes. Video links can stay hidden until the new payment is confirmed.",
         "If you still owe money, you then see Submitted. You'll be shortlisted once your balance is paid, and your balance. Your Home shows the same.",
         "A second payment shows the amount, the due date and Pay now. Another balance shows the settle date question or the agreed date. A payment proof that waits for the team shows as being checked.",
       ],
@@ -91,6 +92,7 @@ export const shortlistManual: Manual = {
       title: "Admin: edit the answers for a player",
       lines: [
         "On the Shortlist card, click Edit answers. Before a player's first payment is confirmed, the card shows no form of theirs. You cannot edit the answers until then.",
+        "A form sent under an earlier paid registration stays on the card, and you can edit it. Its video links can stay hidden until the new payment is confirmed.",
         "The same form opens in a window. For a player with a draft, it starts from the draft. Change the answers. Click Save answers.",
         "If the player saves or changes a draft while the window is open, your save stops. Reload the page and make the edit again.",
         "The log shows your edit as Edited by staff. The player gets no notice.",

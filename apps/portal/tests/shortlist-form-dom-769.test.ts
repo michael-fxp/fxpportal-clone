@@ -121,10 +121,11 @@ test("answers read for another account or video, or a form sent meanwhile, are n
   }
 });
 
-test("#824: after a save the page says that the team can see the answers only when the server says so", async () => {
+test("#824: after a save the page says what the team can see, as the server answers it", async () => {
   const answers = { ...EMPTY_ANSWERS, freeAgent: true, passports: ["IT"], noVisa: true, positions: ["ST" as const], availableDate: "2027-01-15", countryPreferences: ["ES"] };
   const view = viewOf("", { answers, saved: true, submittedAt: "2026-12-01T00:00:00Z", linkLater: true });
-  for (const [answer, line] of [[{ teamSees: false }, "Saved. The team can see all your answers once your payment is confirmed."], [{ teamSees: true }, "Saved. The team can see your answers."], [{}, "Saved."]] as const) {
+  for (const [answer, line] of [[{ teamSees: "none" }, "Saved. The team can see your answers once your payment is confirmed."],
+    [{ teamSees: "answers" }, "Saved. The team can see your answers. Video links may stay hidden until your payment is confirmed."], [{ teamSees: "all" }, "Saved. The team can see your answers."], [{}, "Saved."]] as const) {
     saveAnswer = { submittedAt: view.submittedAt, ...answer };
     const page = await mount(React.createElement(AppRouterContext.Provider, { value: { refresh: () => undefined } as never }, React.createElement(ShortlistFormPage, { view })));
     await page.press("Edit answers");
