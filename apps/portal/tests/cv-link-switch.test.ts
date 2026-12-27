@@ -147,7 +147,7 @@ async function addCv(env: RedactEnv, contactId: string, kind: Exclude<Kind, "non
   if (kind === "partner_copy") await putPartnerCopy(env, contactId);
   if (kind === "attached_image" || kind === "imported_image") {
     // The redactor refused the CV for having no text layer, as getRedactedCv stores it.
-    const row = await approvedCv(database, contactId), candidate = await candidateStem(database, row!, 1);
+    const row = await approvedCv(database, contactId), candidate = await candidateStem(env, row!, 1);
     await files.put(`${candidate!.stem}.failed`, "no_text_layer", { httpMetadata: { contentType: "text/plain" } });
   }
 }

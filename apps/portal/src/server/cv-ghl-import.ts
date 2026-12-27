@@ -1,9 +1,10 @@
-import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE, CV_IMPORT_BATCH, CV_IMPORT_MAX_BYTES, CV_IMPORT_MAX_REDIRECTS, CV_IMPORT_TIMEOUT_MS, checkApprovedPdf, cvFetchPlan, cvImportHostAllowed, cvRedirectAllowed, driveConfirmUrl, isGoogleSignIn, linkHost, looksPrivate } from "@/lib/cv-ghl-import";
+import { CV_ATTACHED_NOTE, CV_ATTACHED_WITH_COPY_NOTE, CV_IMPORTED_NOTE, CV_IMPORT_BATCH, CV_IMPORT_MAX_BYTES, CV_IMPORT_MAX_REDIRECTS, CV_IMPORT_TIMEOUT_MS, checkApprovedPdf, cvFetchPlan, cvImportHostAllowed, cvRedirectAllowed, driveConfirmUrl, isGoogleSignIn, linkHost, looksPrivate } from "@/lib/cv-ghl-import";
 import type { CvImportCounts, CvImportFailed, CvImportFailure, CvImportReport } from "@/lib/cv-ghl-import";
 import { CV_MESSAGES, checkCvFile } from "@/lib/cv";
 import { cleanFileName } from "@/lib/receipt";
 import { rowToPlayer } from "./players-store";
 import { CvError, afterAttach, createApprovedCv } from "./cv";
+import { currentVersion, readPartnerUpload, storePartnerUpload } from "./cv-redact";
 import type { AfterApprove } from "./cv";
 import { newCvKey } from "./cv-files";
 import { notHeldSql, waitingForFundsSql } from "./held-players";
@@ -222,8 +223,10 @@ export async function attachTarget(database: D1Database, contactId: string) {
 /**
  * Attach approved CV: an admin's PDF becomes the approved CV of a player contact with no CV row (409 when one exists), with the "Attached by staff" event and one audit row.
  * No email and no notice. The PDF must be a PDF of at most 10 MB and not password protected. The partner copy starts as after an admin's approval.
+ * Issue #742: with `partner`, the admin's own blacked-out copy, that copy is the one to review and confirm, and the CV itself is never shown to partners. A copy that cannot be used
+ * refuses the whole attach; one that cannot be stored after the approval leaves the CV hidden (`partnerCopy: "failed"`), and CV Review takes the copy again.
  */
-export async function attachApprovedCv(database: D1Database, files: Pick<R2Bucket, "put" | "delete"> | undefined, actor: { id: string }, contactId: string, file: File, afterApprove?: AfterApprove): Promise<{ status: "approved" }> {
+export async function attachApprovedCv(database: D1Database, files: R2Bucket | undefined, actor: { id: string }, contactId: string, file: File, afterApprove?: AfterApprove, partner?: File): Promise<{ status: "approved"; partnerCopy?: "stored" | "failed" }> {
   const target = await attachTarget(database, contactId);
   if (!target) throw new CvError("Player not found.", 404);
   if (target.hasCv) throw new CvError(ATTACH_EXISTS, 409);
@@ -235,15 +238,21 @@ export async function attachApprovedCv(database: D1Database, files: Pick<R2Bucke
   if (problem === "protected") throw new CvError(ATTACH_PROTECTED, 422);
   if (problem) throw new CvError(problem === "too_large" ? CV_MESSAGES.tooLarge : CV_MESSAGES.content, problem === "too_large" ? 413 : 415);
   if (!files) { console.error(JSON.stringify({ event: "cv_storage_unconfigured" })); throw new CvError("CVs cannot be uploaded right now. Try again later.", 503); }
+  const upload = partner ? await readPartnerUpload(partner, bytes.buffer) : undefined;
   const key = newCvKey(contactId);
   await files.put(key, bytes, { httpMetadata: { contentType: "application/pdf" } });
   let moved = false;
-  try { moved = await createApprovedCv(database, { contactId, accountId: target.accountId, name: target.name, actorId: actor.id, fileKey: key, fileName: cleanFileName(file.name), note: CV_ATTACHED_NOTE }); }
+  try { moved = await createApprovedCv(database, { contactId, accountId: target.accountId, name: target.name, actorId: actor.id, fileKey: key, fileName: cleanFileName(file.name), note: upload ? CV_ATTACHED_WITH_COPY_NOTE : CV_ATTACHED_NOTE }); }
   finally { if (!moved) await files.delete(key).catch(() => console.error(JSON.stringify({ event: "cv_file_cleanup_failed" }))); }
   if (!moved) throw new CvError(ATTACH_EXISTS, 409);
   await database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'cv.attached', ?, ?)")
-    .bind(crypto.randomUUID(), actor.id, target.accountId, JSON.stringify({ contactId })).run().catch(() => console.error(JSON.stringify({ event: "cv_attach_audit_failed" })));
+    .bind(crypto.randomUUID(), actor.id, target.accountId, JSON.stringify({ contactId, ...(upload ? { partnerCopy: true } : {}) })).run().catch(() => console.error(JSON.stringify({ event: "cv_attach_audit_failed" })));
   log("cv_attached");
+  let partnerCopy: "stored" | "failed" | undefined;
+  if (upload) {
+    try { await storePartnerUpload({ DB: database, PORTAL_FILES: files }, { contact_id: contactId, file_key: key }, await currentVersion(database, contactId), upload); partnerCopy = "stored"; }
+    catch { console.error(JSON.stringify({ event: "cv_partner_upload_failed" })); partnerCopy = "failed"; }
+  }
   await afterAttach(database, contactId, afterApprove);
-  return { status: "approved" };
+  return { status: "approved", ...(partnerCopy ? { partnerCopy } : {}) };
 }
