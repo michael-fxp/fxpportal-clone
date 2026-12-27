@@ -9,6 +9,7 @@ A live player opens Opportunities to see the clubs' roles that fit them, request
 - `opps-answer-now` the warning banner (title "Matched for you", "Waiting for your answer" or "A club responded") has an "Answer now" link button. It switches to Requested and has a plain link style, with no grey button background (#628 item 1).
 - `opps-requested-card` on the Requested tab the card title and the badge "Waiting for your answer" wrap inside the card at 390 px (#628 item 2).
 - `opps-respond` the Respond card has a countdown and the buttons `Interested` and `Not interested`.
+- `opps-guide` the region "Check before you request" above the roles on Fits me and All, with the team's video when an admin has set its link in Settings, "Opportunity video" (#825). Watching gates nothing.
 - `opps-decline-step` Not interested on a matched opportunity opens the region "Decline a matched opportunity": "Tell us why" (a reason radio group and a required note) or "Decline anyway".
 
 ## How to get to it (user POV)
@@ -28,9 +29,10 @@ Preconditions:
 - **Collapsed tag (opps-matched-tag).** Click `getByRole("tab", { name: "All" })`. The second matched card is collapsed (it has the button `View <title>`) and still shows "Matched for you". Capture it.
 - **Requested card (opps-requested-card).** Click `getByRole("tab", { name: "Requested" })`. In `getByRole("group", { name: "Requested" })`, the card `getByRole("article", { name: <title> })` shows "Waiting for your answer". Check with `evaluate` that the badge's `getBoundingClientRect().right` is at most the card's right edge, and that `document.documentElement.scrollWidth` is 390 (no horizontal scroll). Capture it.
 - **Decline step (opps-decline-step).** Click `Not interested`. The region `Decline a matched opportunity` opens. Choose a reason radio button, fill the note, and submit. A confirmation (`DECLINE_DONE`) replaces it. Then the staff `/players/<id>` record card lists the decline.
+- **Guidance and video (opps-guide).** Run `walks/opportunity-guide.mjs`. It makes a seed player live by SQL, so it needs no staff setup, and covers the text, the link in Settings (refused, saved, a missing file, removed), who may change it, a request without watching, and playback. Needs `ffmpeg`.
 - **Proof.** Capture each step at 390 px at 2x. On staging, blur staff tables.
 
-Status: unproven. The handles come from `player-opportunities.tsx` and the design-system `opportunities.tsx`.
+Status: `opps-guide` proven locally on 2026-12-27 with its walk. The rest is unproven: the handles come from `player-opportunities.tsx` and the design-system `opportunities.tsx`.
 
 ## Gotchas
 

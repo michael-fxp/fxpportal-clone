@@ -114,6 +114,7 @@ export * from "./player-onboarding";
 export * from "./messages";
 export * from "./market";
 export * from "./opportunities";
+export * from "./opportunity-guide";
 export { CompletionScreen } from "./completion-screen";
 export * from "./player-identity";
 export { ClubCard, ClubCardFace, ClubHighlight, ShareLinkButton } from "./club-card";
