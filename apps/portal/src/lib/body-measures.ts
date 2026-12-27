@@ -64,8 +64,18 @@ export const BODY_MEASURE_KEYS = Object.keys(BODY_MEASURES) as BodyMeasure[];
 export const inRange = (measure: BodyMeasure, value: number) => Number.isFinite(value) && value >= BODY_MEASURES[measure].min && value <= BODY_MEASURES[measure].max;
 /** The canonical text for a number: "183 cm", "76 kg"; "" for none. */
 export const formatMeasure = (measure: BodyMeasure, value: number | null | undefined) => (value === null || value === undefined ? "" : `${value} ${BODY_MEASURES[measure].unit}`);
-/** "140 to 220 cm". */
-export const measureRange = (measure: BodyMeasure) => `${BODY_MEASURES[measure].min} to ${BODY_MEASURES[measure].max} ${BODY_MEASURES[measure].unit}`;
+/**
+ * "140 to 220 cm", or the same range in another unit: "4 ft 7 in to 7 ft 2 in" (issue #833). An imperial end is the lowest or highest whole inch or pound that is stored in range
+ * once rounded to metric, so both ends are accepted when typed. Converting 220 cm itself gives 7 ft 3 in, which is stored as 221 cm and refused.
+ */
+export function measureRange(measure: BodyMeasure, unit: MeasureUnit = BODY_MEASURES[measure].unit): string {
+  const { min, max } = BODY_MEASURES[measure];
+  if (unit === "cm" || unit === "kg") return `${min} to ${max} ${unit}`;
+  const step = unit === "ftin" ? INCH_CM : POUND_KG, lowest = Math.ceil((min - 0.5) / step), highest = Math.ceil((max + 0.5) / step) - 1;
+  if (unit === "lbs") return `${lowest} to ${highest} lbs`;
+  const feetInches = (total: number) => `${Math.floor(total / 12)} ft ${total % 12} in`;
+  return `${feetInches(lowest)} to ${feetInches(highest)}`;
+}
 
 /** The canonical text this form wrote, even out of range ("300 cm"): a draft keeps what was typed until Send to team. */
 const CANONICAL = { height: /^(\d{1,4}) cm$/, weight: /^(\d{1,4}) kg$/ } as const;
