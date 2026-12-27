@@ -86,9 +86,10 @@ test("each Video status once opened; files missing is an error; a GHL video is c
   assert.deepEqual(stop(progress({ status: "approved", ghlVideo: true }), 3), { description: "Done", state: "complete" });
 });
 
-test("Shortlist and Opportunities are coming soon", () => {
-  const result = progress({ status: "approved", cv: "approved", video: "done" });
-  for (const index of [4, 5]) assert.deepEqual(stop(result, index), { description: "Coming soon", state: "upcoming" });
+test("issue #824: the Shortlist stop names the form, never Coming soon and never a status; Opportunities is coming soon", () => {
+  for (const input of [{}, { status: "proof_uploaded", video: "admin_review" }, { status: "approved", cv: "approved", video: "done" }] as const) {
+    assert.deepEqual([stop(progress(input), 4), stop(progress(input), 5)], [{ description: "The player fills in a form", state: "upcoming" }, { description: "Coming soon", state: "upcoming" }]);
+  }
 });
 
 test("several stops current at once; current is the first not complete", () => {

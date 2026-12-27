@@ -7,8 +7,9 @@ import { failureMessage } from "@/lib/http";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITIONS, POSITION_HELP, POSITION_NAMES, positionChoices } from "@/lib/field-lists";
 import type { PositionCode } from "@/lib/field-lists";
 import { YOUTUBE_HINT, youtubeHowTo } from "@/lib/shortlist";
-import { LINK_LATER_HELP, MAX_COUNTRY_PREFERENCES, NEW_VIDEO_LINK, SHORTLIST_DRAFT_ENDPOINT, SHORTLIST_OWING, SHORTLIST_SAVED, answerRows, dayText, formStatusLine, parseShortlistAnswers } from "@/lib/shortlist-form";
-import type { ShortlistAnswers, ShortlistBalance, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView } from "@/lib/shortlist-form";
+import { SHORTLIST_FORM_NAME, SHORTLIST_WHY } from "@/lib/shortlist-copy";
+import { LINK_LATER_HELP, MAX_COUNTRY_PREFERENCES, NEW_VIDEO_LINK, SHORTLIST_DRAFT_ENDPOINT, SHORTLIST_OWING, answerRows, dayText, formStatusLine, parseShortlistAnswers, savedLine } from "@/lib/shortlist-form";
+import type { ShortlistAnswers, ShortlistBalance, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView, TeamSees } from "@/lib/shortlist-form";
 import type { PlayerDeliverable } from "@/lib/video";
 import { DeliveredRows } from "./editor-deliverables";
 import { ShortlistBalanceCard } from "./shortlist-balance-card";
@@ -50,7 +51,7 @@ function YoutubeUpload({ files }: { files: readonly PlayerDeliverable[] }) {
  * Issue #769: with `draftUrl` (the player's first fill-in) what is typed is saved as a draft, unchecked. `files` are the approved video's files for YouTube.
  */
 export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, onCancel, draftUrl, files }: {
-  view: ShortlistView; endpoint: string; audience: "player" | "admin"; submitLabel: string; onSaved?: (answers: ShortlistAnswers, saved: { submittedAt: string }) => void; onCancel?: () => void;
+  view: ShortlistView; endpoint: string; audience: "player" | "admin"; submitLabel: string; onSaved?: (answers: ShortlistAnswers, saved: { submittedAt: string; text: string }) => void; onCancel?: () => void;
   draftUrl?: string; files?: readonly PlayerDeliverable[];
 }) {
   const [answers, setAnswers] = useState<ShortlistAnswers>(view.answers), [errors, setErrors] = useState<ShortlistErrors>({});
@@ -100,9 +101,9 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
         if (body?.errors) { setErrors(body.errors); setNotice({ tone: "error", text: fixText(Object.keys(body.errors).length) }); return; }
         setNotice({ tone: "error", text: await failureMessage(response, "Your form could not be saved. Try again.") }); return;
       }
-      const saved = await response.json().catch(() => null) as { submittedAt?: string } | null;
+      const saved = await response.json().catch(() => null) as { submittedAt?: string; teamSees?: TeamSees } | null, text = savedLine(saved?.teamSees);
       sent = true;
-      show(parsed.answers); setNotice({ tone: "success", text: SHORTLIST_SAVED }); onSaved?.(parsed.answers, { submittedAt: saved?.submittedAt ?? new Date().toISOString() });
+      show(parsed.answers); setNotice({ tone: "success", text }); onSaved?.(parsed.answers, { submittedAt: saved?.submittedAt ?? new Date().toISOString(), text });
     } catch { setNotice({ tone: "error", text: "We could not reach the server. Try again." }); }
     finally { setBusy(false); if (!sent) draft.saver?.resume(typed.current); }
   }
@@ -112,7 +113,7 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
       {off && read === "reading" && <p className="field-help" role="status">Loading your draft…</p>}
       {read === "stale" && <Alert tone="warning" title="Reload the page">This page is out of date, so nothing on it is saved.</Alert>}
       <fieldset className="shortlist-form__fields fxp-stack" disabled={off}>
-        <FormSection title={details} description={audience === "player" ? "From your profile. Clubs see these with your answers." : "From the player's profile. Read only here."} card compact
+        <FormSection title={details} description={audience === "player" ? "From your profile. We use these with your answers." : "From the player's profile. Read only here."} card compact
           action={audience === "player" ? <a className="player-link" href={PROFILE_HREF}>Change in Profile <Icon name="arrow-right" size={16} /></a> : undefined}>
           <ProfileBlock profile={view.profile} label={details} />
         </FormSection>
@@ -210,33 +211,33 @@ export function ShortlistAnswersSummary({ answers, label = "Shortlist answers" }
 export function ShortlistFormPage({ view, balance, files }: { view: ShortlistView; balance?: ShortlistBalance | null; files?: readonly PlayerDeliverable[] }) {
   const router = useRouter();
   const [answers, setAnswers] = useState(view.answers), [submittedAt, setSubmittedAt] = useState(view.submittedAt), submitted = !!submittedAt;
-  const [editing, setEditing] = useState(!submitted || !!view.newVideo), [saved, setSaved] = useState(false);
+  const [editing, setEditing] = useState(!submitted || !!view.newVideo), [saved, setSaved] = useState("");
   const title = useRef<HTMLHeadingElement>(null), toTitle = useRef(false);
   useEffect(() => { if (toTitle.current) { toTitle.current = false; title.current?.focus(); } }, [editing]);
-  const show = (edit: boolean) => { toTitle.current = true; setSaved(false); setEditing(edit); };
+  const show = (edit: boolean) => { toTitle.current = true; setSaved(""); setEditing(edit); };
   const status = submitted ? formStatusLine({ submittedAt, grandfatheredAt: view.grandfatheredAt }) : undefined;
   if (!editing) {
     const shown = view.newVideo && !answers.videoHighlight ? { ...answers, videoHighlight: view.newVideo.previousLink } : answers;
     return (
       <div className="shortlist-page fxp-stack">
-        <AnswerHeader title="Shortlist form" titleRef={title} status={status} intro="Clubs read these answers when the team puts you forward. You can change them at any time."
+        <AnswerHeader title={SHORTLIST_FORM_NAME} titleRef={title} status={status} intro={SHORTLIST_WHY}
           action={<Button type="button" variant="secondary" icon="edit" onClick={() => show(true)}>Edit</Button>} />
         {balance && <><Alert tone="info" title={SHORTLIST_OWING} /><ShortlistBalanceCard balance={balance} /></>}
         <ShortlistSubmitted answers={shown} />
         <SaveRow><Button type="button" variant="secondary" icon="edit" onClick={() => show(true)}>Edit answers</Button></SaveRow>
-        {saved && <Alert tone="success">{SHORTLIST_SAVED}</Alert>}
+        {saved && <Alert tone="success">{saved}</Alert>}
       </div>
     );
   }
   return (
     <div className="shortlist-page fxp-stack">
-      <AnswerHeader title={submitted ? "Edit shortlist form" : "Shortlist form"} titleRef={title} status={status}
-        intro={view.newVideo ? `${NEW_VIDEO_LINK} under Links. Your other answers are kept.` : "Clubs read these answers when the team puts you forward."}
+      <AnswerHeader title={submitted ? `Edit ${SHORTLIST_FORM_NAME}` : SHORTLIST_FORM_NAME} titleRef={title} status={status}
+        intro={view.newVideo ? <>{NEW_VIDEO_LINK} under Links. Your other answers are kept.<br />{SHORTLIST_WHY}</> : SHORTLIST_WHY}
         back={submitted ? <Button type="button" variant="clear" icon="arrow-left" onClick={() => show(false)}>Back</Button> : undefined} />
       {!submitted && view.grandfatheredAt && <Alert tone="info" title="We copied your earlier answers">You are already on the Shortlist. Check the answers and submit them when you can.</Alert>}
       <ShortlistForm view={{ ...view, answers }} endpoint="/api/player/shortlist" audience="player" submitLabel={submitted ? "Save changes" : "Submit"} onCancel={submitted ? () => show(false) : undefined}
         draftUrl={submitted ? undefined : SHORTLIST_DRAFT_ENDPOINT} files={files}
-        onSaved={(next, result) => { toTitle.current = !!balance; setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(true); setEditing(false); router.refresh(); }} />
+        onSaved={(next, result) => { toTitle.current = !!balance; setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(result.text); setEditing(false); router.refresh(); }} />
     </div>
   );
 }
