@@ -10,7 +10,7 @@ import { cx } from "./utils";
  * - `OpportunityCard`: "COUNTRY · DIVISION" over "Position · Kind · Timing", a badge on the right (STRONG FIT, or a request status), requirement chips and the action
  *   when open; closed, it shows the lines, the badge and a "View" button that opens it. Issue #489: an optional `note` line under the detail (the live card's "Salary: …").
  *   Issue #482: optional labelled `facts` under the chips when open (the live card's "Perks" and "Requirements").
- * - `RequirementChips`: the outlined chips ("Age 19 to 24", "Non EU ok", "Semi pro").
+ * - `RequirementChips`: the outlined chips ("Age 19 to 24", "Non EU ok", "Semi Pro").
  * - `OpportunityBadge`: gold (Strong fit) or muted (a status). Issue #300: `positive` is an outlined green badge with a dot (Strong fit in the player frame); there the gold
  *   badge is outlined, never solid.
  * - `opportunityActionClass`: the full-width gold button ("Request this opportunity").

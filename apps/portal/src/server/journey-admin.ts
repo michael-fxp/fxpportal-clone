@@ -1,10 +1,11 @@
 import { PREVIEW_MS } from "@/lib/role-preview";
 import type { PreviewRole } from "@/lib/role-preview";
-import { SALARY_LOCKED, opportunitySchema, storedPositions } from "@/lib/opportunities";
+import { SALARY_LOCKED, opportunitySchema, opportunitySchemaFor, storedPositions } from "@/lib/opportunities";
 import type { LiveOpportunity, Opportunity, OpportunityInput, OpportunityKind, OpportunityStatus, PassportRequirement } from "@/lib/opportunities";
-import { resultSchema } from "@/lib/results";
+import { resultSchema, resultSchemaFor } from "@/lib/results";
 import type { Result, ResultOutcome } from "@/lib/results";
 import type { LevelTier } from "@/lib/registration";
+import { currentLevel } from "@/lib/levels";
 import { windowSchema } from "@/lib/window-dates";
 import type { WindowName, WindowRow, WindowStatus } from "@/lib/window-dates";
 import { isOldRegion, isRegion, readOverride, regionMapping } from "@/lib/regions";
@@ -45,7 +46,7 @@ type OpportunityRecord = {
   /** Issue #482 (migration 0103). Not selected for the unpaid Home either. */ perks?: string | null; requirements?: string | null;
 };
 const toOpportunity = (row: OpportunityRecord): LiveOpportunity => ({
-  id: row.id, country: row.country, levelTier: row.level_tier, position: row.position, kind: row.kind as OpportunityKind, opportunityOn: row.opportunity_on,
+  id: row.id, country: row.country, levelTier: currentLevel(row.level_tier), position: row.position, kind: row.kind as OpportunityKind, opportunityOn: row.opportunity_on,
   passport: row.passport as PassportRequirement, archived: row.archived_at !== null,
   status: row.status === "open" ? "open" : "closed", division: row.division, positions: storedPositions(row.positions_json, row.position),
   ageMin: row.age_min, ageMax: row.age_max, timing: row.timing, salary: row.salary ?? null,
@@ -89,7 +90,7 @@ export async function previewRoles(database: D1Database, nowMs: number): Promise
   const { results } = await database.prepare(`SELECT country, level_tier, position, passport, positions_json FROM opportunities WHERE archived_at IS NULL AND status = 'open' AND created_at >= ?
     ORDER BY created_at DESC, id`).bind(new Date(nowMs - PREVIEW_MS).toISOString())
     .all<Pick<OpportunityRecord, "country" | "level_tier" | "position" | "passport" | "positions_json">>();
-  return results.map(row => ({ country: row.country, levelTier: row.level_tier, positions: storedPositions(row.positions_json, row.position), passport: row.passport as PassportRequirement }));
+  return results.map(row => ({ country: row.country, levelTier: currentLevel(row.level_tier), positions: storedPositions(row.positions_json, row.position), passport: row.passport as PassportRequirement }));
 }
 
 /** GET /api/opportunities (the list) and POST (a new row). */
@@ -132,7 +133,8 @@ export async function opportunityRoute(request: Request, deps: JourneyDeps, user
       // Issue #267: opening a row alerts the live players it fits (once each; `alertNewOpportunity`).
       if (opened!.meta.changes === 1 && deps.onOpened) await deps.onOpened(id).catch(() => log("opportunity_alert_unhandled"));
     } else {
-      const parsed = opportunitySchema.safeParse(body);
+      const stored = await deps.database.prepare("SELECT level_tier FROM opportunities WHERE id = ?").bind(id).first<{ level_tier: string }>();
+      const parsed = opportunitySchemaFor(stored?.level_tier).safeParse(body);
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
       const input = parsed.data;
       result = await deps.database.prepare(`UPDATE opportunities SET country = ?, level_tier = ?, position = ?, kind = ?, opportunity_on = ?, passport = ?, division = ?, positions_json = ?,
@@ -160,9 +162,9 @@ type ResultRecord = {
 const routeColumns = (region: StoredRegion | null) => [isRegion(region) ? region : null, isOldRegion(region) ? region : null] as const;
 const routeRegion = (now: string | null, old: string | null): StoredRegion | null => (isRegion(now) ? now : isOldRegion(old) ? old : null);
 const toResult = (row: ResultRecord): Result => ({
-  id: row.id, label: row.label, country: row.country, levelTier: row.level_tier as LevelTier, outcome: row.outcome as ResultOutcome, month: row.result_month,
+  id: row.id, label: row.label, country: row.country, levelTier: currentLevel(row.level_tier) as LevelTier, outcome: row.outcome as ResultOutcome, month: row.result_month,
   permissionConfirmed: row.permission_confirmed === 1, permissionConfirmedAt: row.permission_confirmed_at, permissionConfirmedBy: row.permission_confirmed_by, archived: row.archived_at !== null,
-  videoUrl: row.video_url ?? null, routeFrom: routeRegion(row.target_from, row.route_from), routeTo: routeRegion(row.target_to, row.route_to), levelTag: (row.level_tag as LevelTier | null) ?? null,
+  videoUrl: row.video_url ?? null, routeFrom: routeRegion(row.target_from, row.route_from), routeTo: routeRegion(row.target_to, row.route_to), levelTag: row.level_tag ? currentLevel(row.level_tag) as LevelTier : null,
 });
 const RESULT_COLUMNS = "id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, archived_at, video_url, route_from, route_to, level_tag, target_from, target_to";
 /** Every row, newest month first (the admin page). */
@@ -207,7 +209,8 @@ export async function resultRoute(request: Request, deps: JourneyDeps, user: Act
     if (body && Object.keys(body).length === 1 && typeof body.archived === "boolean") {
       result = await deps.database.prepare("UPDATE results SET archived_at = ?, updated_at = ?, updated_by = ? WHERE id = ?").bind(body.archived ? at : null, at, user!.id, id).run();
     } else {
-      const parsed = resultSchema.safeParse(body);
+      const stored = await deps.database.prepare("SELECT level_tier, level_tag FROM results WHERE id = ?").bind(id).first<{ level_tier: string; level_tag: string | null }>();
+      const parsed = resultSchemaFor(stored).safeParse(body);
       if (!parsed.success) return json({ error: firstIssue(parsed.error.issues) }, 400);
       const input = parsed.data, ticked = input.permissionConfirmed ? 1 : 0;
       // Issue #362: the video link, route and level tag are written only when the body has them, so an older client's edit keeps them.

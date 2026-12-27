@@ -27,7 +27,7 @@ const ORIGIN = "http://localhost:3000", NOW = Date.parse("2026-11-25T10:00:00Z")
 const ADMIN = { id: "admin-1", role: "admin", status: "active", mustChangePassword: false };
 const request = (path: string, method: string, body: unknown) =>
   new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, host: "localhost:3000", "content-type": "application/json" }, body: JSON.stringify(body) });
-const body = { country: "SE", levelTier: "Semi pro", positions: ["ST"], kind: "trial", opportunityOn: "2026-11-20", passport: "any", division: "Division 2", ageMin: null, ageMax: null, timing: null };
+const body = { country: "SE", levelTier: "Semi Pro", positions: ["ST"], kind: "trial", opportunityOn: "2026-11-20", passport: "any", division: "Division 2", ageMin: null, ageMax: null, timing: null };
 const SALARY = "€1,500–2,000 / month";
 const quietly = async <T>(work: () => Promise<T>) => { const error = console.error; console.error = () => undefined; try { return await work(); } finally { console.error = error; } };
 
@@ -56,10 +56,10 @@ test("form help: the usual help, the locked line once requested, and the limit w
 });
 
 const live = (patch: Partial<LiveOpportunity> = {}): LiveOpportunity => ({
-  id: "o1", country: "SE", levelTier: "Semi pro", position: "ST", kind: "trial", opportunityOn: "2026-11-20", passport: "any", archived: false,
+  id: "o1", country: "SE", levelTier: "Semi Pro", position: "ST", kind: "trial", opportunityOn: "2026-11-20", passport: "any", archived: false,
   status: "open", division: "Division 2", positions: ["ST"], ageMin: null, ageMax: null, timing: null, salary: null, ...patch,
 });
-const fit: FitPlayer = { positions: ["Striker"], passport: "Non-EU", tier: "Semi pro", age: 21 };
+const fit: FitPlayer = { positions: ["Striker"], passport: "Non-EU", tier: "Semi Pro", age: 21 };
 const renderPage = (cards: ReturnType<typeof liveOpportunityCard>[]) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never },
   createElement(PlayerOpportunitiesView, { data: { fits: cards, all: cards, requested: [], pause: { paused: false, reason: null }, lock: { locked: false } as never, settle: null } as never })));
 
@@ -81,7 +81,7 @@ test("unpaid Home: a stored salary never reaches the cards or the blurred modal"
   const market = { count: 1, regionsText: "Scandinavia", cards: [card] };
   const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: {
     welcomeVideo: null, countdown: windowMessage({ today: "2026-11-25", country: null, rows: [] }),
-    cv: { name: "Sam Player", position: "Striker", nationality: "Canada", level: "Semi pro" }, opportunities: [card], market,
+    cv: { name: "Sam Player", position: "Striker", nationality: "Canada", level: "Semi Pro" }, opportunities: [card], market,
     likeYou: [], pathway: null, spotHeld: null, marketLine: null, daysToWindow: null, program: null,
   } }));
   const modal = renderToStaticMarkup(createElement(MarketModal, { market, onClose: () => undefined }));
@@ -103,7 +103,7 @@ async function seeded() {
   await run(seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(seedPlayerSql(state, { passwordHash: "hash", now: at, offerExpiresOn: "2026-11-27" }));
   const submission = seedSubmissionId(state);
-  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?")
+  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', profile_json = ? WHERE submission_id = ?")
     .bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), submission).run();
   await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at").bind(submission, at).run();
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES (?,?,?,?,?,1)").bind(ADMIN.id, "Lore", "lore@example.test", "admin", "active").run();

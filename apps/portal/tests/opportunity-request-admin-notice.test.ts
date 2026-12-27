@@ -29,14 +29,14 @@ async function seeded() {
   for (const [key, state] of Object.entries(PLAYERS)) {
     await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-27" }));
     const submission = seedSubmissionId(state);
-    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
+    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
       .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: [key === "cm" ? "CM" : "ST"] }), submission).run();
     await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at, club_outreach_started_at) VALUES (?, ?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at, club_outreach_started_at = excluded.club_outreach_started_at").bind(submission, AT, AT).run();
     // Fully paid means the amount is in (a stamp alone does not count): the split player has the second payment recorded in full.
     if (state === "funds_received_split") await database.prepare("INSERT INTO plan_payments(id, submission_id, seq, method, amount_minor, received_on, uploaded_at, recorded_at, checked_at, created_at) SELECT 'paid-2', submission_id, 2, 'bank_transfer', split_second_minor, '2026-11-10', ?, ?, ?, ? FROM payment_plans WHERE submission_id = ?").bind(AT, AT, AT, AT, submission).run();
   }
   await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
-    VALUES ('se','SE','Semi pro','ST','trial','2026-11-24','any',?,?,'Division 2',?, 'open')`).bind(AT, AT, JSON.stringify(["ST"])).run();
+    VALUES ('se','SE','Semi Pro','ST','trial','2026-11-24','any',?,?,'Division 2',?, 'open')`).bind(AT, AT, JSON.stringify(["ST"])).run();
   const account = (key: keyof typeof PLAYERS) => `seed-pay-${PLAYERS[key]}`;
   const ask = async (key: keyof typeof PLAYERS) => {
     const context = await fitContext(database, account(key), { positions: [], passports: [] }, ZONE, NOW);

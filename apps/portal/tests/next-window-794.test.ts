@@ -35,7 +35,7 @@ async function world(status: "active" | "paused" | "completed" = "completed") {
   await run(seedSettingsSql("2026-11-01T00:00:00Z"));
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES (?,?,?,'admin','active',1)").bind(ADMIN.id, "Lore", "lore@example.test").run();
   await run(seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2027-01-27" }));
-  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ positions: ["RW", "ST"] }), SUBMISSION).run();
+  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ positions: ["RW", "ST"] }), SUBMISSION).run();
   await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at, club_outreach_started_at) VALUES (?1, ?2, ?2) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = ?2, club_outreach_started_at = ?2").bind(SUBMISSION, "2026-11-01T00:00:00Z").run();
   await database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at) VALUES (?1,'Wim','Winger',?3,?2,'portal','t','t') ON CONFLICT(contact_id) DO UPDATE SET status = excluded.status, email = excluded.email").bind(CONTACT, status, seedEmail(STATE)).run();
   const home = () => paidHome({ database, zone: ZONE, now: () => NOW }, { id: ID, name: "Wim Winger" }, { positions: [], passports: [] }, undefined);
@@ -94,9 +94,9 @@ test("the message holds the player's details, with the price only when one shows
   const s = await world();
   try {
     await s.database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, created_at, updated_at)
-      VALUES (?, 'leaning_one', 0, '2026-07', 'Semi pro', 'game_time', 6, 'Low pro', 'half_season', 'full', 't', 't')`).bind(SUBMISSION).run();
+      VALUES (?, 'leaning_one', 0, '2026-07', 'Semi Pro', 'game_time', 6, 'Entry Pro', 'half_season', 'full', 't', 't')`).bind(SUBMISSION).run();
     const tables = ["messages", "notifications", "plan_payments", "plan_invoices", "payment_links", "plan_events", "audit_events"], counts = () => Promise.all(tables.map(s.count)), before = await counts();
-    const details = "Name: Wim Winger\nPosition: Right Winger, Striker\nLevel: Semi pro\nLast window: Mid 2026 (Jun to Sep)";
+    const details = "Name: Wim Winger\nPosition: Right Winger, Striker\nLevel: Semi Pro\nLast window: Mid 2026 (Jun to Sep)";
     assert.equal(await s.draft(), `I'd like to talk about my next window.\n\n${details}`);
     await s.home();
     assert.deepEqual(await counts(), before);
@@ -129,13 +129,13 @@ test("the plan's windows: window 1 is the last window of a One Window plan; a Tw
 test("the level is the plan's: the one an admin set for matching never shows, and with no plan level there is no line", async () => {
   const s = await world();
   try {
-    await s.database.prepare("UPDATE player_contacts SET list_json = ? WHERE contact_id = ?").bind(JSON.stringify({ level: "Mid pro" }), CONTACT).run();
+    await s.database.prepare("UPDATE player_contacts SET list_json = ? WHERE contact_id = ?").bind(JSON.stringify({ level: "Mid-Level Pro" }), CONTACT).run();
     await s.database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_at, created_by) VALUES (?, ?, 't', 'test')").bind(ID, CONTACT).run();
-    assert.equal(await accountTier(s.database, ID, "Semi pro"), "Mid pro", "the level matching uses");
-    assert.match((await s.draft())!, /\nLevel: Semi pro\n/);
-    assert.doesNotMatch((await s.draft())!, /Mid pro/);
+    assert.equal(await accountTier(s.database, ID, "Semi Pro"), "Mid-Level Pro", "the level matching uses");
+    assert.match((await s.draft())!, /\nLevel: Semi Pro\n/);
+    assert.doesNotMatch((await s.draft())!, /Mid-Level Pro/);
     await s.database.prepare("UPDATE payment_plans SET playing_level = NULL WHERE submission_id = ?").bind(SUBMISSION).run();
-    assert.doesNotMatch((await s.draft())!, /Level|Mid pro/);
+    assert.doesNotMatch((await s.draft())!, /Level|Mid-Level Pro/);
   } finally { await s.proxy.dispose(); }
 });
 

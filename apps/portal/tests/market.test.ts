@@ -80,7 +80,7 @@ test("markets and feedback: admin only; add, edit, remove; feedback notifies the
       const response = await marketRoute(post(`/api/players/${contactId}/market`, body, origin), deps, user, contactId);
       return { status: response.status, body: await response.json() as { id?: string; error?: string } };
     };
-    const add = { op: "add_market", country: "se", levelTier: "Semi pro" };
+    const add = { op: "add_market", country: "se", levelTier: "Semi Pro" };
     assert.equal((await call(add, { ...admin, role: "staff" })).status, 403, "staff");
     // Issue #274: staff with the Creatives hub pass the gate (a bad level is then a 400); other hubs are refused.
     assert.equal((await call({ ...add, levelTier: "Galaxy" }, { ...admin, role: "staff", hubs: ["creatives"] } as typeof admin)).status, 400, "Creatives staff may edit the Market");
@@ -90,12 +90,12 @@ test("markets and feedback: admin only; add, edit, remove; feedback notifies the
     assert.equal((await call(add, admin, "https://evil.test")).status, 403, "cross origin");
     assert.equal((await call({ ...add, levelTier: "Galaxy" })).status, 400);
     assert.equal((await call({ ...add, country: "XX" })).status, 400);
-    const sweden = (await call(add)).body.id!, poland = (await call({ op: "add_market", country: "PL", levelTier: "Low pro" })).body.id!;
-    assert.equal((await call({ op: "edit_market", id: sweden, country: "CZ", levelTier: "Semi pro" })).status, 200);
+    const sweden = (await call(add)).body.id!, poland = (await call({ op: "add_market", country: "PL", levelTier: "Entry Pro" })).body.id!;
+    assert.equal((await call({ op: "edit_market", id: sweden, country: "CZ", levelTier: "Semi Pro" })).status, 200);
     assert.equal((await call({ op: "remove_market", id: poland })).status, 200);
-    assert.equal((await call({ op: "edit_market", id: "nope", country: "CZ", levelTier: "Semi pro" })).status, 404);
+    assert.equal((await call({ op: "edit_market", id: "nope", country: "CZ", levelTier: "Semi Pro" })).status, 404);
     let market = await playerMarket(database, accountId, "Europe/London");
-    assert.deepEqual(market.markets.map(row => [row.countryName, row.levelTier]), [["Czech Republic", "Semi pro"]]);
+    assert.deepEqual(market.markets.map(row => [row.countryName, row.levelTier]), [["Czech Republic", "Semi Pro"]]);
 
     const feedback = (await call({ op: "add_feedback", body: "Good movement off the ball. Clubs want more clips of you finishing with your left.", kind: "video", action: "upload_extra_clips" })).body.id!;
     assert.equal((await call({ op: "add_feedback", body: "x".repeat(281), kind: "video" })).status, 400);

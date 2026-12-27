@@ -172,15 +172,15 @@ const targetsOf = (slots, opportunities = true) => ({ accounts: slots.map(slot =
  * removes them, with every request, presentation and decline on them. A fixture run keeps them: the player's own cleanup already clears that player's rows on them.
  */
 const opportunitySql = now => OPPORTUNITIES.map((id, index) => `INSERT INTO opportunities (id, country, level_tier, position, kind, opportunity_on, passport, created_at, created_by, updated_at, status, positions_json, timing)
-  VALUES (${quote(id)}, 'SE', 'Semi pro', 'ST', 'trial', ${quote(new Date(Date.parse(now) + (30 + index) * 86400000).toISOString().slice(0, 10))}, 'any', ${quote(now)}, '${PREFIX}', ${quote(now)}, 'open', '["ST"]', 'R3 verification test opportunity')
+  VALUES (${quote(id)}, 'SE', 'Semi Pro', 'ST', 'trial', ${quote(new Date(Date.parse(now) + (30 + index) * 86400000).toISOString().slice(0, 10))}, 'any', ${quote(now)}, '${PREFIX}', ${quote(now)}, 'open', '["ST"]', 'R3 verification test opportunity')
   ON CONFLICT(id) DO UPDATE SET status = 'open', archived_at = NULL, opportunity_on = excluded.opportunity_on, updated_at = excluded.updated_at`).join(";\n") + ";";
 /**
- * The player is live (Opportunities opens) and the test opportunities fit them (Semi pro striker: `fitsOpportunity`, src/lib/opportunities.ts), so only a lock can hide the request
+ * The player is live (Opportunities opens) and the test opportunities fit them (Semi Pro striker: `fitsOpportunity`, src/lib/opportunities.ts), so only a lock can hide the request
  * button. `paid`: club outreach started (a fully paid plan).
  */
 const liveSql = (slot, now, paid) => `INSERT INTO payment_plan_extras (submission_id, profile_live_at, club_outreach_started_at) VALUES (${quote(`${PREFIX}-sub-${slot}`)}, ${quote(now)}, ${paid ? quote(now) : "NULL"})
   ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at, club_outreach_started_at = excluded.club_outreach_started_at;
-UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = '{"positions":["ST"]}' WHERE submission_id = ${quote(`${PREFIX}-sub-${slot}`)};`;
+UPDATE payment_plans SET playing_level = 'Semi Pro', profile_json = '{"positions":["ST"]}' WHERE submission_id = ${quote(`${PREFIX}-sub-${slot}`)};`;
 
 /**
  * Makes the scenario's test players again from nothing (their old rows removed first, so a rerun converges), with one fresh random password held in memory only.

@@ -148,14 +148,14 @@ test("the live Home's markup: every block in order (screen 08); empty blocks hid
   const full: PaidHome = {
     greeting: "Good morning", name: "JORDAN", status: { stage: 2, title: "Being presented", meta: "Stage 2 of 5 · updated today" }, unpaidLine: null,
     oneThing: { title: "Clubs asked for left foot finishing clips", action: { label: "Add clips", href: "/player/market" } }, window: { days: 39, label: "Days to the January window" }, opportunities: 3,
-    result: { id: "r1", label: "Midfielder", country: "Sweden", level: "Semi pro", outcome: "Signed", month: "October 2026" },
+    result: { id: "r1", label: "Midfielder", country: "Sweden", level: "Semi Pro", outcome: "Signed", month: "October 2026" },
   };
   const html = renderToStaticMarkup(createElement(PaidHomeView, { home: full }));
   const order = ["ds-home-greeting", "ds-status-card", "ds-action-card", "ds-stat-tiles", "ds-home-section"].map(name => html.indexOf(`class="${name}`));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), "greeting, status, one thing, tiles, network");
   assert.match(html, /data-tone="urgent"><span class="ds-stat-tile__value"><span class="ds-status-dot ds-status-dot--urgent" aria-hidden="true"><\/span>39<\/span><span class="ds-stat-tile__label">Days to the January window<\/span>/);
   assert.match(html, /href="\/player\/opportunities" data-tone="gold"><span class="ds-stat-tile__value">3<\/span><span class="ds-stat-tile__label">New opportunities that fit you/);
-  assert.match(html, /From the FXP network<\/h2>.*Midfielder · Signed.*Sweden · Semi pro · October 2026/);
+  assert.match(html, /From the FXP network<\/h2>.*Midfielder · Signed.*Sweden · Semi Pro · October 2026/);
   const empty = renderToStaticMarkup(createElement(PaidHomeView, { home: { ...full, status: null, oneThing: null, window: null, opportunities: null, result: null } }));
   assert.doesNotMatch(empty, /ds-status-card|ds-action-card|ds-stat-tiles|ds-home-section/);
 });

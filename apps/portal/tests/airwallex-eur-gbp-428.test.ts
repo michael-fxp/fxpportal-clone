@@ -130,7 +130,7 @@ test("Pay the rest (a short first payment) shows the EUR tabs too, through the s
 const plan = (patch: Partial<LetterPlanRow> = {}): LetterPlanRow => ({
   reference: "FXP-867JRS", package: "two_window", windows: "Summer 2027", payment_option: "full", bt_price_minor: 250000, split_first_minor: null, split_second_minor: null, split_due_date: null,
   first_funds_on: null, offer_expires_on: "2026-11-17", offer_deadline_at: "2026-11-17T18:00:00.000Z", offer_zone: "Europe/London", strategy_call_on: "2026-11-13", letter_goal: "Goal.",
-  playing_level: "Semi pro lower", playing_level_detail: "", target_level: "Target.", first_move: "Move.", pathway_text: "Why.", case_study_choice: "a", case_study_name: "Robert",
+  playing_level: "Semi Pro lower", playing_level_detail: "", target_level: "Target.", first_move: "Move.", pathway_text: "Why.", case_study_choice: "a", case_study_name: "Robert",
   case_study_text: "Canada to New Zealand.", case_study_url: "https://stories.example/robert", case_study_match: 1, ...patch,
 });
 const snapshot = buildSnapshot(plan(), { firstName: "Daniel", issuedOn: "2026-11-13", businessZone: "Europe/London", priceLine: "Price line.", baseUrl: "https://portal.example" });

@@ -35,18 +35,18 @@ test("the version rule: Committed Two Window or a proven spender sends Two Windo
 
 test("window 2's ideal level is optional and the same as window 1 or higher: a lower one is refused; the higher tier line needs a strictly higher level", () => {
   const base = { ...LETTER_SETUP, provenSpender: "" };
-  assert.ok(validatePathway({ ...base, window1Level: "Semi pro", window2Level: "Low pro" }, TODAY, "one_window").pathway);
-  assert.equal(validatePathway({ ...base, window1Level: "Mid pro", window2Level: "Mid pro" }, TODAY, "one_window").pathway?.window2Level, "Mid pro", "the top level can be ticked for both");
+  assert.ok(validatePathway({ ...base, window1Level: "Semi Pro", window2Level: "Entry Pro" }, TODAY, "one_window").pathway);
+  assert.equal(validatePathway({ ...base, window1Level: "Mid-Level Pro", window2Level: "Mid-Level Pro" }, TODAY, "one_window").pathway?.window2Level, "Mid-Level Pro", "the top level can be ticked for both");
   assert.equal(validatePathway({ ...base, window2Level: "" }, TODAY, "one_window").pathway?.window2Level, "", "no level ticked");
   assert.ok(validatePathway({ ...base, window2Level: "Top flight" }, TODAY, "one_window").errors.window2Level, "a level that is not on the list");
-  assert.equal(validatePathway({ ...base, window1Level: "Low pro", window2Level: "Amateur" }, TODAY, "one_window").errors.window2Level, WINDOW2_LEVEL_ERROR);
+  assert.equal(validatePathway({ ...base, window1Level: "Entry Pro", window2Level: "Amateur" }, TODAY, "one_window").errors.window2Level, WINDOW2_LEVEL_ERROR);
   assert.ok(validatePathway({ ...base, window1Level: "College or academy" }, TODAY, "one_window").errors.window1Level, "College or academy is for the Now step only");
   const whys = (one: string, two: string) => window2WhyOptions(one, two).map(item => item.value);
-  assert.deepEqual(whys("Semi pro", "Low pro"), ["full_season", "half_season", "higher_tier"], "no timing filter");
-  for (const [one, two] of [["Semi pro", "Semi pro"], ["Semi pro", ""], ["", "Low pro"], ["", ""]]) assert.deepEqual(whys(one, two), ["full_season", "half_season"], `${one} to ${two}`);
+  assert.deepEqual(whys("Semi Pro", "Entry Pro"), ["full_season", "half_season", "higher_tier"], "no timing filter");
+  for (const [one, two] of [["Semi Pro", "Semi Pro"], ["Semi Pro", ""], ["", "Entry Pro"], ["", ""]]) assert.deepEqual(whys(one, two), ["full_season", "half_season"], `${one} to ${two}`);
   const higher = (window2Level: string) => validatePathway({ ...base, window2Level, window2Why: "higher_tier" }, TODAY, "one_window").errors.window2Why;
-  assert.equal(higher("Low pro"), undefined);
-  assert.ok(higher("Semi pro") && higher(""), "the save refuses the higher tier line on the same level, or none");
+  assert.equal(higher("Entry Pro"), undefined);
+  assert.ok(higher("Semi Pro") && higher(""), "the save refuses the higher tier line on the same level, or none");
 });
 
 test("the price maths: Declan's €1,600 and €2,500 give an anchor of €3,200, €700 kept, €1,250 a window and €900 to upgrade; the saving shows only from 15% of the anchor", () => {

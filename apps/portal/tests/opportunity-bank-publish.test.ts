@@ -70,7 +70,7 @@ test("draftFromBank: the mapping, dated today; level tier, ages, trial or signin
 test("the form: timing over 40 says so before Save; perks and requirements keep the bank's caps", () => {
   assert.match(timingHelp("x".repeat(41)), /^Keep the timing to 40 characters\. It has 41: shorten it before you save\.$/);
   assert.match(timingHelp("Arrive early Jan"), /^For example/);
-  const base = { country: "SE", levelTier: "Semi pro", positions: ["ST"], kind: "trial", opportunityOn: TODAY, passport: "any" };
+  const base = { country: "SE", levelTier: "Semi Pro", positions: ["ST"], kind: "trial", opportunityOn: TODAY, passport: "any" };
   assert.ok(opportunitySchema.safeParse({ ...base, perks: "p".repeat(120), requirements: "r".repeat(200) }).success);
   assert.equal(opportunitySchema.safeParse({ ...base, perks: "p".repeat(121) }).error?.issues[0]?.message, "Keep the perks to 120 characters.");
   assert.equal(opportunitySchema.safeParse({ ...base, requirements: "r".repeat(201) }).error?.issues[0]?.message, "Keep the requirements to 200 characters.");
@@ -98,7 +98,7 @@ async function seeded() {
   for (const [key, state] of Object.entries(PLAYERS)) {
     await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-12-27" }));
     const submission = seedSubmissionId(state);
-    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
+    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
       .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: key === "fit" ? "Sweden" : "Brazil", positions: [key === "cm" ? "CM" : "ST"] }), submission).run();
     if (key !== "idle") await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at").bind(submission, at).run();
   }
@@ -115,7 +115,7 @@ async function seeded() {
 }
 type Seeded = Awaited<ReturnType<typeof seeded>>;
 const form = (patch: Record<string, unknown> = {}) => ({
-  ...opportunityBody({ ...draftFromBank(bankRow(), TODAY), levelTier: "Semi pro", kind: "trial", timing: "Arrive early Jan" }), ...patch,
+  ...opportunityBody({ ...draftFromBank(bankRow(), TODAY), levelTier: "Semi Pro", kind: "trial", timing: "Arrive early Jan" }), ...patch,
 });
 async function publish(s: Seeded, id: string, body: unknown, user: Parameters<typeof bankPublishRoute>[2] = RECRUITER) {
   const response = await quietly(() => bankPublishRoute(request(`/api/opportunity-bank/${id}/publish`, "POST", body), s.deps, user, id));
@@ -169,14 +169,14 @@ test("positions, timing and status: none is refused, 5 refused, timing over 40 r
     await s.bank("bank-any", { positions: [] });
     await s.bank("bank-many", { positions: ["GK", "CB", "CM", "ST", "RW", "LW"] });
     await s.bank("bank-long", { timing: "Travel late December or the first week of January" });
-    const anyDraft = { ...draftFromBank({ ...bankRow({ positions: [] }), id: "bank-any" }, TODAY), levelTier: "Semi pro", kind: "trial" };
+    const anyDraft = { ...draftFromBank({ ...bankRow({ positions: [] }), id: "bank-any" }, TODAY), levelTier: "Semi Pro", kind: "trial" };
     assert.deepEqual(await publish(s, "bank-any", { opportunity: opportunityBody(anyDraft) }), { status: 400, body: { error: "Choose at least one position." } });
     assert.equal((await publish(s, "bank-any", { opportunity: opportunityBody({ ...anyDraft, positions: ["GK", "CB", "CM", "ST", "RW"] }) })).body.error, "Choose at most 4 positions.");
     assert.equal((await publish(s, "bank-any", { opportunity: opportunityBody({ ...anyDraft, positions: ["CM"] }) })).status, 201);
     const manyDraft = draftFromBank(bankRow({ positions: ["GK", "CB", "CM", "ST", "RW", "LW"] }), TODAY);
     assert.deepEqual(manyDraft.positions, ["GK", "CB", "CM", "ST"]);
-    assert.equal((await publish(s, "bank-many", { opportunity: opportunityBody({ ...manyDraft, positions: ["CB", "ST", "RW", "LW"], levelTier: "Semi pro", kind: "signing" }) })).status, 201);
-    const longDraft = { ...draftFromBank(bankRow({ timing: "Travel late December or the first week of January" }), TODAY), levelTier: "Semi pro", kind: "trial" };
+    assert.equal((await publish(s, "bank-many", { opportunity: opportunityBody({ ...manyDraft, positions: ["CB", "ST", "RW", "LW"], levelTier: "Semi Pro", kind: "signing" }) })).status, 201);
+    const longDraft = { ...draftFromBank(bankRow({ timing: "Travel late December or the first week of January" }), TODAY), levelTier: "Semi Pro", kind: "trial" };
     assert.deepEqual(await publish(s, "bank-long", { opportunity: opportunityBody(longDraft) }), { status: 400, body: { error: "Keep the timing to 40 characters." } });
     const saved = await publish(s, "bank-long", { opportunity: opportunityBody({ ...longDraft, timing: "Travel late Dec or early Jan" }), status: "closed" });
     assert.equal(saved.status, 201);
@@ -249,7 +249,7 @@ test("the live player's card shows Perks and Requirements and never pay, in the 
     const card = page.all.find(item => item.id === id)!;
     assert.equal(card.title, "Sweden · Division 2 Norra");
     assert.equal(card.detail, "Striker or right winger · Trial · Arrive early Jan");
-    assert.deepEqual(card.chips, ["EU only", "Minimum level: Semi pro"]);
+    assert.deepEqual(card.chips, ["EU only", "Minimum level: Semi Pro"]);
     assert.deepEqual(card.facts, [{ label: "Perks", text: "Housing and car" }, { label: "Requirements", text: "Recent video and CV" }]);
     assert.ok(card.fits);
     assert.ok(!JSON.stringify(page).includes("99999") && !/"pay"|bank/i.test(JSON.stringify(page)), "no pay and no bank id in the player's JSON");
@@ -262,10 +262,10 @@ test("the live player's card shows Perks and Requirements and never pay, in the 
 
 test("liveOpportunityCard: no Perks or Requirements, no facts", () => {
   const row: LiveOpportunity = {
-    id: "o1", country: "SE", levelTier: "Semi pro", position: "ST", kind: "trial", opportunityOn: TODAY, passport: "any", archived: false,
+    id: "o1", country: "SE", levelTier: "Semi Pro", position: "ST", kind: "trial", opportunityOn: TODAY, passport: "any", archived: false,
     status: "open", division: null, positions: ["ST"], ageMin: null, ageMax: null, timing: null, salary: null, perks: null, requirements: null,
   };
-  const player: FitPlayer = { positions: ["ST"], passport: "EU", tier: "Semi pro", age: 21 };
+  const player: FitPlayer = { positions: ["ST"], passport: "EU", tier: "Semi Pro", age: 21 };
   assert.deepEqual(liveOpportunityCard(row, player, [], () => null, null).facts, []);
   assert.deepEqual(liveOpportunityCard({ ...row, perks: "Car" }, player, [], () => null, null).facts, [{ label: "Perks", text: "Car" }]);
 });

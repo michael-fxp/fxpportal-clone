@@ -28,7 +28,7 @@ async function seeded() {
   // Double Window: funds_received and awaiting_payment (gated). Single Window: funds_received_split.
   await database.prepare("UPDATE payment_plans SET package = 'two_window', activated_at = '2026-05-10T00:00:00.000Z' WHERE submission_id IN (?, ?)").bind(seedSubmissionId("funds_received"), seedSubmissionId("awaiting_payment")).run();
   await database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, created_at, updated_at)
-    VALUES (?, 'committed_two', 0, '2027-01', 'Semi pro', 'game_time', 6, 'Low pro', 'half_season', 'two_only', 't', 't')`).bind(seedSubmissionId("funds_received")).run();
+    VALUES (?, 'committed_two', 0, '2027-01', 'Semi Pro', 'game_time', 6, 'Entry Pro', 'half_season', 'two_only', 't', 't')`).bind(seedSubmissionId("funds_received")).run();
   const account = (id: string) => database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES (?,?,?,'player','active',1,0)").bind(id, id, `${id}@example.test`).run();
   const legacy = (id: string, accountId: string, contact: string, program: string, at: string, name = "Lee Gacy") => database.prepare(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,submitted_by_user_id,submitted_by_email,player_account_id)
     VALUES (?,?,?,?,?,?,?,'[]','approved','closer-1','closer@example.test',?)`).bind(id, at, at, at, `${accountId}@example.test`, contact, JSON.stringify({ program, firstName: name.split(" ")[0], lastName: name.split(" ")[1] }), accountId).run();
@@ -84,7 +84,7 @@ test("player window API (local D1)", async t => {
 
     await t.test("before the dates: the admin card pre-fills, the player sees no alert", async () => {
       const [block] = await adminWindows(database, FUNDS_CONTACT);
-      assert.deepEqual([block.programEndsOn, block.prefilled, block.window2Level, block.preferredLabel], ["2027-11-10", true, "Low pro", "No answer yet"]);
+      assert.deepEqual([block.programEndsOn, block.prefilled, block.window2Level, block.preferredLabel], ["2027-11-10", true, "Entry Pro", "No answer yet"]);
       assert.equal(await playerWindowAlert(database, player("funds_received").id, NOW), null);
       assert.deepEqual(await adminWindows(database, seedContactId("funds_received_split")), [], "Single Window: no card");
     });

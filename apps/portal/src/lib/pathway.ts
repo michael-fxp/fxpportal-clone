@@ -1,3 +1,4 @@
+import { LEVEL_TIERS, currentLevel } from "./levels";
 import type { FormFixedPrice, PriceRow } from "./price-book";
 
 /**
@@ -20,9 +21,8 @@ export const LETTER_VERSION_LABEL: Record<LetterVersion, string> = { full: "Full
 /** The version rule: Committed Two Window, or a proven spender whatever the verbal answer, sends Two Window only; anything else sends the Full letter. */
 export const letterVersion = (commitment: string, provenSpender: boolean): LetterVersion => (commitment === "committed_two" || provenSpender ? "two_only" : "full");
 
-/** Pack ch.5 §5.1: the window levels, in climbing order. The Now step (the current level) also allows College or academy (`LEVEL_TIERS`). */
-// Kept here (the same names and order as `LEVEL_TIERS` without College or academy) so this module does not import registration.ts, which imports it back.
-export const WINDOW_LEVELS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro"] as const;
+/** Pack ch.5 §5.1: the window levels, in climbing order: the seven tiers (issue #815). */
+export const WINDOW_LEVELS = LEVEL_TIERS;
 export const WINDOW_LEVEL_OPTIONS = WINDOW_LEVELS.map(tier => ({ value: tier, label: tier }));
 export const levelRank = (value: string) => (WINDOW_LEVELS as readonly string[]).indexOf(value);
 /** Issue #789: window 2 is a step up only when its level is strictly above window 1 ("higher tier" and "move up" are said only then). */
@@ -32,7 +32,7 @@ export const window2LevelOk = (window1Level: string, window2Level: string) => le
 export const WINDOW2_LEVEL_LIST_ERROR = "Choose the window 2 ideal level from the list.";
 export const WINDOW2_LEVEL_ERROR = "Window 2 must be the same level as window 1, or higher.";
 /** Issue #789: the player reads the ideal level as a target, not a promise, wherever window 2 shows. Empty without a level. */
-export const targetSentence = (level: string) => (level ? `Your next target: ${level}. This is what we'll be working towards with you.` : "");
+export const targetSentence = (level: string) => (level ? `Your next target: ${currentLevel(level)}. This is what we'll be working towards with you.` : "");
 
 /** Pack ch.5 §5.2, word for word. A copy change is a PR. */
 export const WINDOW1_WHY = [
@@ -138,7 +138,8 @@ export type Pathway = {
 };
 
 /** Checks the pathway picks. `pkg` is the program (Two Window only needs the Two Window program). The window 2 why line is required on every plan: the Full staircase always shows it. Its level is optional (issue #789). */
-export function validatePathway(s: PathwayAnswers, today: string, pkg: string): { pathway?: Pathway; errors: Record<string, string> } {
+export function validatePathway(answers: PathwayAnswers, today: string, pkg: string): { pathway?: Pathway; errors: Record<string, string> } {
+  const s = { ...answers, window1Level: currentLevel(answers.window1Level), window2Level: currentLevel(answers.window2Level) };
   const errors: Record<string, string> = {};
   if (!commitmentOk(s.commitment)) errors.commitment = "Choose the player's verbal commitment.";
   if (s.provenSpender !== "" && s.provenSpender !== "yes") errors.provenSpender = "Tick proven spender or leave it clear.";
@@ -176,9 +177,9 @@ export type PathwaySnapshot = {
 };
 export function pathwaySnapshot(row: PlanPathwayRow, nowLevel: string, onboardBy: string): PathwaySnapshot {
   return {
-    version: row.letter_version === "two_only" ? "two_only" : "full", commitment: row.commitment, provenSpender: row.proven_spender === 1, nowLevel,
-    window1: { month: row.window1, label: windowLabel(row.window1), level: row.window1_level, why: whyText(WINDOW1_WHY, row.window1_why) },
-    window2: { level: row.window2_level, why: whyText(WINDOW2_WHY, row.window2_why) },
+    version: row.letter_version === "two_only" ? "two_only" : "full", commitment: row.commitment, provenSpender: row.proven_spender === 1, nowLevel: currentLevel(nowLevel),
+    window1: { month: row.window1, label: windowLabel(row.window1), level: currentLevel(row.window1_level), why: whyText(WINDOW1_WHY, row.window1_why) },
+    window2: { level: currentLevel(row.window2_level), why: whyText(WINDOW2_WHY, row.window2_why) },
     oneWindowMinor: row.one_window_minor, twoWindowMinor: row.two_window_minor, onboardBy,
   };
 }
@@ -188,8 +189,8 @@ export function pathwayView(row: PlanPathwayRow): PathwayView {
   return {
     version: LETTER_VERSION_LABEL[row.letter_version === "two_only" ? "two_only" : "full"], commitment: COMMITMENTS.find(item => item.value === row.commitment)?.label ?? row.commitment,
     provenSpender: row.proven_spender === 1,
-    window1: `${windowLabel(row.window1)}, ${row.window1_level}. ${whyText(WINDOW1_WHY, row.window1_why)}`,
-    window2: `${row.window2_level ? `Ideal level: ${row.window2_level}` : "No ideal level"}. ${whyText(WINDOW2_WHY, row.window2_why)}`,
+    window1: `${windowLabel(row.window1)}, ${currentLevel(row.window1_level)}. ${whyText(WINDOW1_WHY, row.window1_why)}`,
+    window2: `${row.window2_level ? `Ideal level: ${currentLevel(row.window2_level)}` : "No ideal level"}. ${whyText(WINDOW2_WHY, row.window2_why)}`,
     oneWindowMinor: row.one_window_minor, twoWindowMinor: row.two_window_minor,
   };
 }

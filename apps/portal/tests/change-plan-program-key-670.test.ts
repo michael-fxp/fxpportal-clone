@@ -66,7 +66,7 @@ test("opening Change plan for a Two Window player shows Program = Two Window and
     await database.batch([
       database.prepare("UPDATE payment_plans SET package = 'two_window', price_row_id = 'pr-up-two', price_list_name = 'Up', bt_price_minor = 250000, standard_price_minor = 250000, saving_minor = 0 WHERE submission_id = ?").bind(id),
       database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version,
-        one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi pro', 'mens_minutes', 12, 'Low pro', 'full_season', 'full', 160000, 250000, ?, ?)`).bind(id, at, at),
+        one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi Pro', 'mens_minutes', 12, 'Entry Pro', 'full_season', 'full', 160000, 250000, ?, ?)`).bind(id, at, at),
       database.prepare("INSERT INTO letter_files(submission_id, object_key, values_hash, stored_at) VALUES (?, ?, 'h1', ?)").bind(id, `letters/${id}/FXP-FIRST.pdf`, at),
       database.prepare("INSERT INTO scheduled_sends(key, sent_at, completed_at) VALUES (?, ?, ?)").bind(`activation:letter:${id}`, at, at),
     ]);

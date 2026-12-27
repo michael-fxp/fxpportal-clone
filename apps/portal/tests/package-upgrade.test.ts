@@ -64,7 +64,7 @@ async function world(state: SeedState, pathway: { version?: string; one?: number
     database.prepare(`UPDATE payment_plans SET price_row_id = 'pr-up-one', price_list_name = 'Up', bt_price_minor = ?, standard_price_minor = 160000, split_first_minor = ?, split_second_minor = ?,
       fx_rates_json = ?, letter_snapshot_json = '{"sent":true}' WHERE submission_id = ?`).bind(split ? 170000 : 160000, split ? 90000 : null, split ? 80000 : null, LOCKED, id),
     ...(pathway ? [database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version,
-      one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi pro', 'mens_minutes', 12, 'Low pro', 'full_season', ?, ?, ?, ?, ?)`)
+      one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi Pro', 'mens_minutes', 12, 'Entry Pro', 'full_season', ?, ?, ?, ?, ?)`)
       .bind(id, pathway.version ?? "full", pathway.one === undefined ? 160000 : pathway.one, pathway.two === undefined ? 250000 : pathway.two, at, at)] : []),
   ]);
   let clock = NOW;

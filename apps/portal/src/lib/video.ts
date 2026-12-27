@@ -173,7 +173,7 @@ export type PlayerVideoCardData =
   | { state: "not_ready" }
   /** Issue #367: `label` is the on-screen label the CV gives now, shown read only in the footage form. */
   /** Issue #334 (decision 6): `applicationVideo`, the Application's video link when it passes the clip link rule, clip 1 of a new footage form. */
-  /** Issue #228: `guide` while the filming guide setting has a value: the guide video and when this player finished it (null: clips and Send stay locked). Absent: the gate is off. */
+  /** Issue #228: `guide` while the filming guide setting has a value: the guide video and when this player finished it (null: the form stays locked). Absent: the gate is off. */
   | { state: "form"; cvUrl: string; label?: string; applicationVideo?: string; guide?: FilmingGuideGate }
   | { state: "complete"; cvUrl: string; videoUrl: string }
   /** Issue #769: `shortlist` is the Shortlist form's card under the approved video, while the form is open to the player. */

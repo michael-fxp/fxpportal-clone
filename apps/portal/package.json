@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "1.21.0",
+  "version": "1.23.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -44,6 +44,7 @@
     "staging:check": "tsx scripts/staging-check.ts",
     "release:preflight": "tsx scripts/release-preflight.ts",
     "invited:count": "tsx scripts/invited-count.ts",
+    "levels:count": "tsx scripts/levels-count.ts",
     "release:backup": "tsx scripts/release-backup.ts",
     "release:smoke": "tsx scripts/release-smoke.ts",
     "release:rehearse": "tsx scripts/release-rehearse.ts",

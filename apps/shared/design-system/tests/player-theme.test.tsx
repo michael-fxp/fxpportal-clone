@@ -333,7 +333,7 @@ test("PR 3: opportunity badges are outlined (Strong fit green with a dot); the S
   assert.equal(renderToStaticMarkup(h(OpportunityBadge, null, "Sent")), '<span class="ds-opportunity-badge" data-tone="gold">Sent</span>');
   assert.match(renderToStaticMarkup(h(OpportunityCard, { title: "Sweden", highlight: true })), /<article class="ds-opportunity-card" data-open="" data-highlight="" aria-label="Sweden"><header class="ds-opportunity-card__head"><h2 class="ds-opportunity-card__title ds-display">Sweden<\/h2>/);
   assert.doesNotMatch(renderToStaticMarkup(h(OpportunityCard, { title: "Poland" })), /data-highlight/);
-  const card = renderToStaticMarkup(h(ClubCard, { name: "Ana", facts: [], tiles: [{ label: "Now", title: "Club" }, { label: "Target", title: "Semi pro", highlight: true }] }));
+  const card = renderToStaticMarkup(h(ClubCard, { name: "Ana", facts: [], tiles: [{ label: "Now", title: "Club" }, { label: "Target", title: "Semi Pro", highlight: true }] }));
   assert.match(card, /<li class="ds-club-tile">[\s\S]*Now/);
   assert.match(card, /<li class="ds-club-tile" data-highlight="">[\s\S]*Target/);
   const css = bare(theme);
@@ -360,7 +360,7 @@ test("issues #309, #384: the trading card (mockup frame 11) is the only layout: 
   const { ClubCard, ClubHighlight } = await import("../src/components");
   const card = renderToStaticMarkup(h(ClubCard, { heading: "How clubs see you", nameAs: "h1", name: "Jordan Hale", position: { code: "ST", name: "Striker" },
     facts: [{ label: "Age", value: "21" }, { label: "Height", value: "185 cm" }, { label: "Preferred foot", value: "" }, { label: "Nationality", value: "USA" }],
-    tiles: [{ label: "Now", title: "College D1" }, { label: "Target", title: "Semi pro EU", highlight: true }, { label: "Passport", title: "Non EU" }] }));
+    tiles: [{ label: "Now", title: "College D1" }, { label: "Target", title: "Semi Pro EU", highlight: true }, { label: "Passport", title: "Non EU" }] }));
   assert.match(card, /^<section class="ds-club-card ds-club-card--trading" aria-label="How clubs see you"><p class="ds-club-card__eyebrow">How clubs see you<\/p><div class="ds-trading-card">/);
   assert.ok(!card.includes("ds-club-card--face"), "the full card is not the face-only form");
   assert.match(card, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/);
