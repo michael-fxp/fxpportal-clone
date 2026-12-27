@@ -148,3 +148,17 @@ test("issue #818: an older answer is not rewritten by opening the form, visiting
     await field.unmount();
   }
 });
+
+test("issue #833: the help line gives the range in the chosen unit, for a blank box and for an older answer that cannot be read", async () => {
+  const weight = await mount("weight", "");
+  assert.match(weight.text(), /40 to 130 kg\./);
+  await weight.unit("lbs"); assert.match(weight.text(), /88 to 287 lbs\./); assert.doesNotMatch(weight.text(), /130 kg/);
+  await weight.unit("kg"); assert.match(weight.text(), /40 to 130 kg\./); assert.doesNotMatch(weight.text(), /287 lbs/);
+  await weight.unmount();
+
+  const height = await mount("height", "tall");
+  await height.unit("ft / in"); assert.match(height.text(), /Previously saved as "tall"\. Enter your height as a number, 4 ft 7 in to 7 ft 2 in\./);
+  await height.type("personal.height", "6"); assert.match(height.text(), /4 ft 7 in to 7 ft 2 in\./); assert.doesNotMatch(height.text(), /220 cm/);
+  await height.unit("cm"); assert.match(height.text(), /140 to 220 cm\./); assert.doesNotMatch(height.text(), /7 ft 2 in/);
+  await height.unmount();
+});
