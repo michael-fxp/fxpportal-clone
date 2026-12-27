@@ -1,0 +1,11 @@
+/* Portal issue #825: what to check before requesting an opportunity, with the team's video when there is one. Tokens only, so it follows the player shell and the staff themes. */
+.ds-inline-video{display:block;width:100%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:var(--card-radius,10px);background:var(--surface);object-fit:contain}
+.ds-opportunity-guide{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-3);min-width:0;padding:var(--space-4);border:1px solid var(--line);border-radius:var(--card-radius,10px);background:var(--surface)}
+.ds-opportunity-guide .ds-opportunity-guide__title{margin:0;font-size:16px;font-weight:700;line-height:1.3;color:var(--ink)}
+.ds-opportunity-guide__failed{margin:0;font-size:14px;line-height:1.4;color:var(--muted)}
+.ds-opportunity-guide__checks{display:grid;gap:var(--space-2);margin:0}
+.ds-opportunity-guide__check{display:grid;grid-template-columns:120px minmax(0,1fr);gap:var(--space-2);font-size:14px;line-height:1.4}
+.ds-opportunity-guide__check dt{font-weight:600;color:var(--ink)}
+.ds-opportunity-guide__check dd{margin:0;color:var(--muted)}
+.ds-opportunity-guide__note{margin:0;padding-top:var(--space-3);border-top:1px solid var(--line);font-size:14px;line-height:1.5;color:var(--ink)}
+.ds-opportunity-guide__note>svg{vertical-align:-3px;color:var(--accent)}

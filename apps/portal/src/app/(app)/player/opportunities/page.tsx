@@ -9,6 +9,7 @@ import { CompletedOpportunitiesView } from "@/components/completed-opportunities
 import { accountCompleted } from "@/server/migrated-access";
 import { completedOpportunities, fitContext, playerOpportunities } from "@/server/opportunity-requests";
 import { recordPortalPresentations, shownSentence } from "@/server/opportunity-record";
+import { readOpportunityVideo } from "@/server/opportunity-video";
 import { playerIsLive } from "@/server/player-stage";
 import { pageHeld } from "@/server/app-gate";
 
@@ -21,6 +22,7 @@ const FAILED = <div className="admin-grid"><h1 className="sr-only">Opportunities
  * Players only; a player whose profile is not live yet goes to Home (the tab shows only once live, #229). `?tab=requested` opens the Requested tab (the bell's link).
  * A failed read shows an error, never another player's data.
  * Issue #593: a Matched opportunity (staff matched it to the player) carries the tag "Matched for you" and, in Requested, the decline step on Not interested.
+ * Issue #825: what to check before a request shows above the roles, with the team's video when an admin has set one in Settings; a failed read shows no video.
  * Issue #793: a completed player, live or not, gets the locked roles preview and their past requests instead; no live role is read into the page or recorded as shown.
  */
 export default async function PlayerOpportunities({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -44,5 +46,6 @@ export default async function PlayerOpportunities({ searchParams }: { searchPara
   if (!data) return FAILED;
   // Issue #593 (spec 7.1): the opportunities shown on Fits me, the first tab, are on record as shown in the portal (first time only; a repeat writes nothing). A failed write never reaches the player.
   await recordPortalPresentations(deps.database, player.id, data.fits.map(card => ({ id: card.id, shown: shownSentence(card) })), new Date().toISOString());
-  return <PlayerOpportunitiesView data={data} initialTab={tab === "requested" || tab === "all" ? tab : "fits"} />;
+  const { url: videoUrl } = await readOpportunityVideo(deps.database);
+  return <PlayerOpportunitiesView data={data} videoUrl={videoUrl} initialTab={tab === "requested" || tab === "all" ? tab : "fits"} />;
 }
