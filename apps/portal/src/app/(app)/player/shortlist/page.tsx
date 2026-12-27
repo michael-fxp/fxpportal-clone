@@ -27,7 +27,7 @@ const wrap = (children: ReactNode) => <div className="admin-grid"><h1 className=
 
 /**
  * Issue #702: the player's Shortlist form. 404 while `shortlist_v1` is off. The form shows only when `shortlistFormAccess` opens it (the same check as Home and the API): a player
- * with a portal video gets it at its approval, whatever they owe (issue #769), with that video's files for YouTube and, once submitted, what is still owed. An older member with
+ * gets it once their footage is sent (issue #819), whatever they owe; at the video's approval it has that video's files for YouTube and, once submitted, what is still owed. An older member with
  * no portal video and a balance gets the settle-date card. The contact is the session's own. A failed read of the form shows an error; the files and the balance are left out.
  */
 export default async function PlayerShortlist() {
@@ -44,7 +44,7 @@ export default async function PlayerShortlist() {
     const access = await shortlistFormAccess({ database, zone }, player.id, own.contactId);
     if (access.reason === "off" || access.reason === "owner") notFound();
     if (access.reason === "video") {
-      return wrap(<Item variant="outline" tone="warning" icon="video-camera" title="Approve your video first" description={VIDEO_FIRST}
+      return wrap(<Item variant="outline" tone="warning" icon="video-camera" title="Send your footage first" description={VIDEO_FIRST}
         actions={<a className={buttonClass({ size: "small" })} href={PLAYER_VIDEO_STEP}>Go to your video</a>} />);
     }
     if (access.reason === "settle") {
@@ -55,10 +55,12 @@ export default async function PlayerShortlist() {
     }
     if (!access.open) return wrap(<Alert tone="info">{SHORTLIST_NOT_OPEN}</Alert>);
     const cvUrl = (await readCv(database, own.contactId).catch(() => null))?.status === "approved" ? CV_OWN_FILE : own.player.cvUrl;
+    // Issue #819: what is owed is asked for once the video is approved, not with a form sent before.
+    const approved = !access.video || access.video.status === "done";
     const [view, balance, video] = await Promise.all([
       shortlistView(database, own.contactId, player.id, access.video, own, cvUrl, undefined, "player"),
-      shortlistBalance({ database, zone }, player.id).catch(() => { console.error(JSON.stringify({ event: "shortlist_balance_failed" })); return null; }),
-      access.video ? readPlayerVideo(database, own.contactId, player.id).catch(() => { console.error(JSON.stringify({ event: "shortlist_files_failed" })); return null; }) : null,
+      approved ? shortlistBalance({ database, zone }, player.id).catch(() => { console.error(JSON.stringify({ event: "shortlist_balance_failed" })); return null; }) : null,
+      access.video && approved ? readPlayerVideo(database, own.contactId, player.id).catch(() => { console.error(JSON.stringify({ event: "shortlist_files_failed" })); return null; }) : null,
     ]);
     return <ShortlistFormPage view={view} balance={balance} files={video ? youtubeFiles(video.deliverables, video.finalUrl) : undefined} />;
   } catch {

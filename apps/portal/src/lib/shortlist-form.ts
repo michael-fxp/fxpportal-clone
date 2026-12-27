@@ -132,9 +132,9 @@ export const SHORTLIST_ERRORS = {
 /**
  * The server's check of every field, and the browser's inline errors. Free Agent ticked: Current Club and Contract Expiry are not required and not kept, and Current Club is saved
  * as "Free agent". "I don't hold a visa" ticked: Visas Held and Visa Expiry are not required and not kept. The video highlight is stored in the #701 form
- * (`https://www.youtube.com/watch?v=ID`).
+ * (`https://www.youtube.com/watch?v=ID`). Issue #819: with `linkLater` (`ShortlistView.linkLater`) it may be left empty; a link that is typed is still checked.
  */
-export function parseShortlistAnswers(body: unknown): { ok: true; answers: ShortlistAnswers } | { ok: false; errors: ShortlistErrors } {
+export function parseShortlistAnswers(body: unknown, { linkLater = false }: { linkLater?: boolean } = {}): { ok: true; answers: ShortlistAnswers } | { ok: false; errors: ShortlistErrors } {
   const draft = shortlistDraft(body), errors: ShortlistErrors = {};
   if (!draft.freeAgent) {
     if (!draft.currentClub) errors.currentClub = SHORTLIST_ERRORS.currentClub;
@@ -152,8 +152,8 @@ export function parseShortlistAnswers(body: unknown): { ok: true; answers: Short
   else if (positionProblem(draft.positions)) errors.positions = positionProblem(draft.positions);
   if (!isDay(draft.availableDate)) errors.availableDate = SHORTLIST_ERRORS.availableDate;
   if (!draft.countryPreferences.length || draft.countryPreferences.length > MAX_COUNTRY_PREFERENCES || draft.countryPreferences.some(code => !PASSPORT_CODES.has(code))) errors.countryPreferences = SHORTLIST_ERRORS.countryPreferences;
-  const video = normalizeYoutubeUrl(draft.videoHighlight);
-  if (!video) errors.videoHighlight = SHORTLIST_ERRORS.videoHighlight;
+  const video = linkLater && !draft.videoHighlight ? "" : normalizeYoutubeUrl(draft.videoHighlight);
+  if (video === null) errors.videoHighlight = SHORTLIST_ERRORS.videoHighlight;
   if (draft.fullMatch && !fullMatchUrl(draft.fullMatch)) errors.fullMatch = SHORTLIST_ERRORS.fullMatch;
   if (draft.transfermarkt && !transfermarktUrl(draft.transfermarkt)) errors.transfermarkt = SHORTLIST_ERRORS.transfermarkt;
   if (Object.keys(errors).length) return { ok: false, errors };
@@ -165,8 +165,8 @@ export function parseShortlistAnswers(body: unknown): { ok: true; answers: Short
 }
 
 /** The fields a submit of these answers would refuse, in the form's order. */
-export function missingFields(answers: ShortlistAnswers): ShortlistField[] {
-  const parsed = parseShortlistAnswers(answers);
+export function missingFields(answers: ShortlistAnswers, options?: { linkLater?: boolean }): ShortlistField[] {
+  const parsed = parseShortlistAnswers(answers, options);
   return parsed.ok ? [] : SHORTLIST_FIELDS.filter(field => parsed.errors[field]);
 }
 
@@ -214,15 +214,17 @@ export type ShortlistProfile = { firstName: string; lastName: string; email: str
 /**
  * `saved`: a stored form exists (a draft or the prefill is not one).
  * Issue #769: `formKey` names what the answers were read for (the account, the contact and the video), sent back with every save. `newVideo` (the player only): the approved video has no
- * link yet although their own form holds one, so the video highlight is empty and marked; `previousLink` is that link.
+ * link yet although their form is submitted or holds another one, so the video highlight is empty and marked; `previousLink` is that other link ("" when there is none).
+ * Issue #819: `linkLater`: the highlights video is not approved yet, so the form can be sent without its link.
  */
 export type ShortlistView = {
   profile: ShortlistProfile; answers: ShortlistAnswers; saved: boolean; submittedAt: string | null; grandfatheredAt: string | null; updatedAt: string | null;
-  formKey?: string; newVideo?: { previousLink: string };
+  formKey?: string; newVideo?: { previousLink: string }; linkLater?: true;
   /** Issue #769, staff only: the stored form and draft the Edit window opened with, sent back with its save. */
   version?: ShortlistVersion;
 };
-export type ShortlistVersion = { form: string | null; draft: string | null };
+/** Issue #819: `held`: the player's links were not shown, because the footage waits for funds. */
+export type ShortlistVersion = { form: string | null; draft: string | null; held?: true };
 /** The form's state on the cards: not stored yet (null) or its two dates. */
 export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: string | null } | null;
 /** The form counts for the Shortlist once it was submitted, or when the player was grandfathered. */
@@ -243,6 +245,10 @@ export type ShortlistCardData = { form: ShortlistFormState; linkOnly?: true; new
 
 export const SHORTLIST_OWING = "Submitted. You'll be shortlisted once your balance is paid";
 export const NEW_VIDEO_LINK = "Add the link of your new video";
+/** Issue #819: the help of the video highlight while there is no approved video. */
+/** Issue #819: why the admin's Edit answers is closed. */
+export const EDIT_AFTER_FUNDS = "You can edit the answers when the player's first payment is confirmed.";
+export const LINK_LATER_HELP = "Leave this empty for now. We ask for the link once you approve your highlights video.";
 export const SHORTLIST_CARD = {
   continueTitle: "Continue: add your YouTube link", continueLine: "Your other answers are saved.", continueAction: "Continue",
   title: "Fill in your Shortlist form", line: "Clubs see these answers. It takes about 5 minutes.", action: "Open the form",

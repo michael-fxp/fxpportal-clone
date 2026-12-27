@@ -26,7 +26,7 @@ import { FOCUS_STEP_KEY, STEPS_PENDING, SidebarStepsContext, focusHeading, steps
 
 const stepTitle = wizardStepTitle;
 
-/** Q6: what happens next while the team works. No Continue goes with it. */
+/** Q6: what happens next while the team works. */
 function StatusPanel({ title, children }: { title: string; children: ReactNode }) {
   return <div role="status" className="player-wizard__status"><Item tone="info" icon="clock" title={title} description={children} /></div>;
 }
@@ -48,6 +48,9 @@ const VIDEO_WAITING: Partial<Record<VideoStatus, string>> = {
   final_review: "The team is doing a final check of your video. We will tell you when it is ready for your review.",
   revision: "The editor is working on your changes. We will tell you when the new version is ready.",
 };
+
+/** Issue #819: the team sees the footage only once the first funds are confirmed. */
+const VIDEO_HELD = "We have your footage. The team starts on it once your payment is confirmed.";
 
 /** One message per payment link state: sent, not sent yet, no longer valid, or expired. */
 function payMessage(state: PaymentLinkState | null, payNow = false): string {
@@ -96,7 +99,7 @@ function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep
 }
 
 function VideoStep({ detail, step, onChanged, extraClips }: { detail?: Detail; step: WizardStep; onChanged: () => void; extraClips?: string | null }) {
-  const status = detail?.journey?.video ?? null, waiting = status ? VIDEO_WAITING[status] : undefined;
+  const status = detail?.journey?.video ?? null, held = detail?.journey?.tasks?.fundsReceived === false, waiting = status ? held ? VIDEO_HELD : VIDEO_WAITING[status] : undefined;
   return (
     <>
       {step.phase === "waiting" && waiting && <StatusPanel title="Your video is with the team">{waiting}</StatusPanel>}
@@ -196,7 +199,7 @@ export const HEADLINES: Record<WizardStepId, string> = {
 
 /**
  * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
- * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). Continue shows only on a done step with an open step after it (Q6).
+ * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). `nextOpenStep` says when Continue shows (Q6).
  */
 export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, confirm = NO_CONFIRM, payment, extraClips, welcomeVideo = null, shortlist }: {
   detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void; confirm?: DetailsConfirm;
@@ -205,7 +208,7 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   /** Issue #761: set only where the step list is the player's Home; the card then shows above the step. */ welcomeVideo?: HomeWelcomeVideo | null;
   /** Issue #769: Home's Shortlist cards, above the step. The video step has its own. */ shortlist?: ReactNode;
 }) {
-  const step = steps.find(item => item.id === selected) ?? steps[0], next = step.phase === "done" ? nextOpenStep(steps, step.id) : undefined;
+  const step = steps.find(item => item.id === selected) ?? steps[0], next = nextOpenStep(steps, step.id);
   // Screens 05 and 06: the step bar, the eyebrow, the display title and the line are visible again (the journey tracker is gone from Home); the heading takes focus after a step change.
   // Numbered as in the sidebar (owner, 18 Nov): Home / 1. Payment & approval.
   useCrumbTitle(`${steps.indexOf(step) + 1}. ${step.title}`);

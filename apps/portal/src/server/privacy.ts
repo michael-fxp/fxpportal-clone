@@ -277,6 +277,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     ...inContacts("UPDATE player_cv_answers SET answers = '{}', submitted_answers = NULL, public_photo_key = NULL WHERE contact_id IN (?ids)"),
     ...inContacts(`UPDATE player_cvs SET player_name = '${ANONYMISED_NAME}', file_key = NULL, file_name = NULL, review_url = NULL, updated_at = '${at}' WHERE contact_id IN (?ids)`),
     ...inContacts("DELETE FROM player_cv_versions WHERE contact_id IN (?ids)"),
+    ...inContacts("DELETE FROM cv_player_approvals WHERE contact_id IN (?ids)"),
     ...inContacts("UPDATE player_cv_events SET note = NULL, height_check = NULL WHERE contact_id IN (?ids)"),
     ...(videoIds.length ? [
       database.prepare(`UPDATE player_videos SET player_name = '${ANONYMISED_NAME}', on_screen_label = '', clip_note = '', missing_files_note = NULL, cv_url = NULL, updated_at = ? WHERE id IN (${videos})`).bind(at, ...videoIds),

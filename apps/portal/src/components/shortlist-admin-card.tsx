@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, Button, Card, Divider, Dropdown, FormField, Icon, Input, Modal, StatusBadge } from "@fxp/design-system";
 import { PAYMENT_STATE_LABEL, agreedDueLine, paidForShortlist, settleDateLine } from "@/lib/shortlist";
-import { SHORTLIST_LABEL, dayText, draftMissingLine, draftStatusLine, formStatusLine } from "@/lib/shortlist-form";
+import { EDIT_AFTER_FUNDS, SHORTLIST_LABEL, dayText, draftMissingLine, draftStatusLine, formStatusLine } from "@/lib/shortlist-form";
 import type { ShortlistField } from "@/lib/shortlist-form";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING, sheetRowText } from "@/lib/player-id";
 import { failureMessage } from "@/lib/http";
@@ -91,7 +91,8 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
               <p className="muted">No portal answers yet. From GHL:</p>
               <dl className="player-info">{form.ghl.flatMap(section => section.rows).filter(row => row.value).map(row => <div key={row.label}><dt>{row.label}</dt><dd>{row.value!.text}</dd></div>)}</dl>
             </> : <p className="muted">No answers yet, in the portal or in GHL.</p>}
-          {manage && <>
+          {manage && !form.edit && <p className="muted">{EDIT_AFTER_FUNDS}</p>}
+          {manage && form.edit && <>
             <div className="fxp-row"><Button type="button" variant="secondary" icon="edit" disabled={!!busy} onClick={() => { setNotice(null); setEditing(true); }}>Edit answers</Button></div>
             {noticeAt("form")}
             <Modal open={editing} onClose={() => setEditing(false)} title="Edit Shortlist answers" description="Your edit is saved for the player and logged as a staff edit. The player gets no notice." size="xl" fullOnNarrow>

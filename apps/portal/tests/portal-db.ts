@@ -32,6 +32,13 @@ export async function applyMigrationFile(database: D1Database, filename: string)
   await database.batch(splitSql(sql).map(statement => database.prepare(statement)));
 }
 
+/** The contact's CV, approved: an editor is assigned only with one (issue #819). */
+export async function approvedCv(database: D1Database, contactId: string) {
+  await database.prepare(`INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, file_key, file_name, created_at, updated_at)
+  VALUES (?, 'x', 'x', 'own', 'approved', 'cv/x.pdf', 'x.pdf', '2026-11-01', '2026-11-01') ON CONFLICT(contact_id) DO UPDATE SET status = 'approved'`).bind(contactId).run();
+  await database.prepare("INSERT INTO player_cv_events(contact_id, actor_account_id, from_status, to_status, created_at) VALUES (?, 'player', 'ready_for_player', 'approved', '2026-11-01T00:00:00.000Z')").bind(contactId).run();
+}
+
 /**
  * A local D1 database and R2 bucket from wrangler's simulator, with the migrations applied in order.
  * `upTo` stops after that migration file (for example "0007_onboarding_submissions.sql") so a test can seed the older shape first.

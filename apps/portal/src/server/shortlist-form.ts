@@ -1,7 +1,7 @@
 import { SETTING_NOT_FOUND } from "@/lib/shortlist";
 import type { FormByPayment } from "@/lib/shortlist";
 import {
-  SHORTLIST_FIELDS, SHORTLIST_NOT_OPEN, changedFields, draftAnswers, missingFields, parseShortlistAnswers, shortlistPrefill, storedAnswers, shortlistNoticeHref } from "@/lib/shortlist-form";
+  EDIT_AFTER_FUNDS, SHORTLIST_FIELDS, SHORTLIST_NOT_OPEN, changedFields, draftAnswers, missingFields, parseShortlistAnswers, shortlistPrefill, storedAnswers, shortlistNoticeHref } from "@/lib/shortlist-form";
 import type { ShortlistAnswers, ShortlistCardData, ShortlistErrors, ShortlistField, ShortlistFormState, ShortlistProfile, ShortlistSources, ShortlistVersion, ShortlistView } from "@/lib/shortlist-form";
 import { intakeSections, shortlistGhlValues } from "@/lib/intake-fields";
 import type { IntakeSection } from "@/lib/intake-fields";
@@ -15,13 +15,15 @@ import { readCv } from "./cv";
 import { countedDatabase } from "./d1-query-count";
 import { copiedProfile } from "./ghl-copy";
 import { readOnlyRefusal } from "./migrated-access";
+import { footageOpenSql, formHeldSql } from "./held-players";
+import { SHORTLIST_NOTICE_KIND, shortlistNotice } from "./notifications";
 import { digest, readCapped, withinRateLimit } from "./onboarding";
 import { ownContactId } from "./own-contact";
 import type { OwnContact } from "./own-contact";
 import { ACCOUNT_FOR_CONTACT_SQL, accountForContact, readLiveState } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import { requireSameOrigin } from "./security";
-import { GRANDFATHER_DONE_KEY, SHOWN_VIDEO_ID_SQL, contactYoutube, formByPayment, readFormState, shortlistBalance, shortlistEnabled, shortlistedBeforeForm, shownVideo, youtubeLinksFor,
+import { GRANDFATHER_DONE_KEY, SHOWN_VIDEO_ID_SQL, contactYoutube, formByPayment, readFormState, readStaffFormState, shortlistBalance, shortlistEnabled, shortlistedBeforeForm, shownVideo, youtubeLinksFor,
   youtubeStatements } from "./shortlist";
 import type { ShownVideo } from "./shortlist";
 import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
@@ -44,14 +46,14 @@ export type ContactProfile = { player: GhlPlayerDetail; contact: GhlContact; fie
 export const FORM_RATE_LIMIT = 30;
 /** Issue #769: the automatic save's own bucket, so it never uses up the submit's allowance, and the most one request may carry. */
 export const DRAFT_RATE_LIMIT = 600, DRAFT_MAX_BYTES = 16 * 1024;
-export const SHORTLIST_NOTICE_KIND = "shortlist_submitted";
+export { SHORTLIST_NOTICE_KIND };
 
 /* ---------- Who can open the form ---------- */
 
 /**
  * The one check behind the Shortlist card (Home and the video step), /player/shortlist and /api/player/shortlist. `off`: `shortlist_v1` is off (404). `owner`: the contact belongs
- * to another account (`accountForContact`), so the form is neither read nor written for this one (404). Issue #769: a player with a portal video (every new-flow player has one)
- * gets the form once the video they see is approved, whatever they still owe; `video`: before that. An older (migrated or old-flow) player with no portal video still waits for
+ * to another account (`accountForContact`), so the form is neither read nor written for this one (404). Issue #819: a new-flow player gets the form as soon as their footage is
+ * sent, whatever they still owe (`video`: before that), and gives the video's link once it is approved (`linkLater`). An older (migrated or old-flow) player with no portal video still waits for
  * the payment (`formByPayment`): `settle` (the settle-date card) or `closed`. Open: `video` is the shown video this check read (null: none). The view and the save that follow use
  * it, not a second read, so a replacement that arrives in between never gets this video's link (issue #723: the save's batch then refuses with 409).
  */
@@ -65,14 +67,14 @@ export async function shortlistFormAccess(deps: Deps, accountId: string, contact
   const [owner, live, video] = await Promise.all([accountForContact(database, contactId), readLiveState(database, accountId), shownVideo(database, contactId)]);
   if (owner !== accountId) return { open: false, reason: "owner" };
   if (live.newFlow || video) {
-    return video?.status === "done" ? { open: true, reason: "open", form: await readFormState(database, accountId), video } : { open: false, reason: "video" };
+    return video ? { open: true, reason: "open", form: await readFormState(database, accountId), video } : { open: false, reason: "video" };
   }
   const next = await formByPayment(deps, accountId);
   if (next?.kind === "settle") return { open: false, reason: "settle", next };
   if (next?.kind !== "shortlist") return { open: false, reason: "closed" };
   return { open: true, reason: "open", form: next.form ?? null, video };
 }
-export const VIDEO_FIRST = "The Shortlist form opens after you approve your highlights video.";
+export const VIDEO_FIRST = "The Shortlist form opens once you send your footage.";
 
 /* ---------- Reads ---------- */
 
@@ -96,9 +98,19 @@ export async function readShortlistDraft(database: D1Database, contactId: string
 /** What a page's answers were read for and its saves are for: the account, the contact and the shown video. Never empty, and a digest, so no ID leaves the server (issue #163). */
 export const formKeyOf = async (accountId: string, contactId: string, video: ShownVideo | null) => (await digest(JSON.stringify([accountId, contactId, video?.id ?? null]))).slice(0, 16);
 
-/** Issue #769 (Q6): the approved video has no link of its own while the player's own form holds one. `previousLink` is that one, never a link another account gave on the contact. */
+/**
+ * Issue #769 (Q6): the approved video has no link of its own while the player's own form is submitted (issue #819: maybe sent before the video was approved) or holds another link.
+ * `previousLink` is that one ("" for none), never a link another account gave on the contact.
+ */
 const newVideoNeedsLink = (video: ShownVideo | null, stored: StoredForm | null): { previousLink: string } | null =>
-  video?.status === "done" && !video.url && stored?.answers.videoHighlight ? { previousLink: stored.answers.videoHighlight } : null;
+  video?.status === "done" && !video.url && (stored?.submittedAt || stored?.answers.videoHighlight) ? { previousLink: stored.answers.videoHighlight } : null;
+
+/**
+ * Issue #819: the form can be saved without the video highlight while the video is not approved yet. An admin can also correct a form the player sent then, before the player has
+ * given the approved video's link.
+ */
+const linkLater = (video: ShownVideo | null, stored: StoredForm | null, admin: boolean) =>
+  !!video && (video.status !== "done" || (admin && !video.url && !!stored?.submittedAt && !stored.answers.videoHighlight));
 
 /** What Player Detail already read about the player, for a contact with no D1 copy (a portal-only player). */
 export type ProfileFallback = Pick<GhlPlayerDetail, "name" | "email" | "phone" | "dateOfBirth">;
@@ -138,18 +150,18 @@ export async function shortlistSources(database: D1Database, contactId: string, 
 
 /**
  * What the form shows: the draft, else the saved answers (they win over every prefill), else the prefill. The video highlight is the link of the shown video when it has one
- * (the form's save keeps the two equal); a draft typed for this video wins over it. Issue #769: an approved video never takes GHL's older highlight link as a prefill, and a
+ * (the form's save keeps the two equal); a draft typed for this video wins over it. Issue #769: a portal video never takes GHL's older highlight link as a prefill, and a
  * player whose new video still needs a link sees the field empty (`newVideo`); staff keep reading the old one. `video`: the shown video the caller read once
  * (`shortlistFormAccess`, or `shownVideo` for staff).
  */
 export async function shortlistView(database: D1Database, contactId: string, accountId: string, video: ShownVideo | null, profile: ContactProfile | undefined, cvUrl: string,
   fallback?: ProfileFallback, audience: "player" | "staff" = "staff"): Promise<ShortlistView> {
   const [stored, draft] = await Promise.all([readShortlistForm(database, contactId, accountId), readShortlistDraft(database, contactId, accountId)]);
-  const done = video?.status === "done", own = done ? video.url : "";
+  const own = video?.status === "done" ? video.url : "";
   const needs = audience === "player" ? newVideoNeedsLink(video, stored) : null;
   const prefill = async () => {
     const sources = await shortlistSources(database, contactId, accountId, profile, own);
-    return shortlistPrefill(done ? { ...sources, ghl: { ...sources.ghl, videoUrl: "" } } : sources);
+    return shortlistPrefill(video ? { ...sources, ghl: { ...sources.ghl, videoUrl: "" } } : sources);
   };
   const base = stored?.answers ?? await prefill(), link = own || (needs ? "" : base.videoHighlight);
   const answers = draft
@@ -157,7 +169,7 @@ export async function shortlistView(database: D1Database, contactId: string, acc
     : { ...base, videoHighlight: link };
   return {
     profile: profileFields(profile, cvUrl, fallback), answers, saved: !!stored, submittedAt: stored?.submittedAt ?? null, grandfatheredAt: stored?.grandfatheredAt ?? null,
-    updatedAt: stored?.updatedAt ?? null, formKey: await formKeyOf(accountId, contactId, video), ...(needs ? { newVideo: needs } : {}),
+    updatedAt: stored?.updatedAt ?? null, formKey: await formKeyOf(accountId, contactId, video), ...(needs ? { newVideo: needs } : {}), ...(linkLater(video, stored, audience === "staff") ? { linkLater: true as const } : {}),
     ...(audience === "staff" ? { version: { form: stored?.updatedAt ?? null, draft: draft?.writers ?? null } } : {}),
   };
 }
@@ -172,10 +184,11 @@ export async function shortlistCard(deps: Deps, accountId: string, contactId: st
   if (!form?.submittedAt) {
     const draft = form ? null : await readShortlistDraft(deps.database, contactId, accountId);
     if (!draft) return { form };
-    const missing = missingFields(draft.videoId === (video?.id ?? null) ? draft.answers : { ...draft.answers, videoHighlight: video?.url ?? "" });
+    const missing = missingFields(draft.videoId === (video?.id ?? null) ? draft.answers : { ...draft.answers, videoHighlight: video?.url ?? "" }, { linkLater: linkLater(video, null, false) });
     return { form, ...(missing.length === 1 && missing[0] === "videoHighlight" ? { linkOnly: true as const } : {}) };
   }
-  const balance = await shortlistBalance(deps, accountId).catch(() => { log("shortlist_balance_failed"); return null; });
+  // Issue #819: what is owed is asked for once the video is approved, not with a form sent before.
+  const balance = video && video.status !== "done" ? null : await shortlistBalance(deps, accountId).catch(() => { log("shortlist_balance_failed"); return null; });
   return { form, ...(video?.status === "done" && !video.url ? { newVideo: true as const } : {}), ...(balance ? { owing: true as const, balance } : {}) };
 }
 
@@ -221,20 +234,28 @@ const sameVersion = (contactId: string, accountId: string, version: ShortlistVer
   values: [contactId, accountId, version.form, contactId, accountId, version.draft],
 });
 const versionOf = (body: unknown): ShortlistVersion | null => {
-  const version = (body as { version?: { form?: unknown; draft?: unknown } } | null | undefined)?.version;
+  const version = (body as { version?: { form?: unknown; draft?: unknown; held?: unknown } } | null | undefined)?.version;
   const text = (value: unknown) => value === null || typeof value === "string";
-  return version && text(version.form) && text(version.draft) ? { form: version.form as string | null, draft: version.draft as string | null } : null;
+  return version && text(version.form) && text(version.draft) ? { form: version.form as string | null, draft: version.draft as string | null, ...(version.held === true ? { held: true as const } : {}) } : null;
 };
 const all = (...conditions: Condition[]): Condition => ({ sql: conditions.map(condition => condition.sql).join(" AND "), values: conditions.flatMap(condition => condition.values) });
 
 /** The condition, against the stored row, that the form was never submitted. Every statement that uses it runs before the row's upsert in the same batch. */
 const neverSubmitted = (contactId: string): Condition => ({ sql: "NOT EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = ? AND f.submitted_at IS NOT NULL)", values: [contactId] });
 const submittedBefore = (contactId: string): Condition => ({ sql: "EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = ? AND f.submitted_at IS NOT NULL)", values: [contactId] });
-/** The bell notice for every active admin, only while the form has never been submitted: the condition runs inside the save's batch, so two racing first saves notify once. */
+/** The form's fields that can hold the footage. */
+const HELD_LINKS = ["videoHighlight", "fullMatch"] as const satisfies readonly ShortlistField[];
+const withoutLinks = (answers: ShortlistAnswers): ShortlistAnswers => ({ ...answers, videoHighlight: "", fullMatch: "" });
+
+/**
+ * The bell notice for every active admin, only while the form has never been submitted: the condition runs inside the save's batch, so two racing first saves notify once.
+ * Issue #819: none while the player waits for funds; `fundsReceivedShortlistNotice` sends it then.
+ */
 function noticeStatement(database: D1Database, who: SaveWho, at: string, when: Condition): D1PreparedStatement {
+  const { title, body } = shortlistNotice(who.playerName);
   return database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
-    SELECT lower(hex(randomblob(16))), a.id, ?, ?, ?, ?, ? FROM account a WHERE a.role = 'admin' AND a.status = 'active' AND ${when.sql}`)
-    .bind(SHORTLIST_NOTICE_KIND, `${who.playerName || "A player"} submitted the Shortlist form`, "Open their answers on Player Detail.", shortlistNoticeHref(who.contactId), at, ...when.values);
+    SELECT lower(hex(randomblob(16))), a.id, ?, ?, ?, ?, ? FROM account a WHERE a.role = 'admin' AND a.status = 'active' AND ${when.sql} AND ${footageOpenSql("?")}`)
+    .bind(SHORTLIST_NOTICE_KIND, title, body, shortlistNoticeHref(who.contactId), at, ...when.values, who.contactId);
 }
 /** One event row, only if `when` (on the stored rows) holds. `detail`: a SQL expression for its `detail_json`. */
 function eventStatement(database: D1Database, who: SaveWho, at: string, kind: string, detail: Condition, when: Condition): D1PreparedStatement {
@@ -249,7 +270,7 @@ function detailExpression(who: SaveWho, videoId: string | null, fields: readonly
   const others = fields.filter(field => field !== "videoHighlight"), json = (video: boolean) => JSON.stringify({ fields: SHORTLIST_FIELDS.filter(field => (video && field === "videoHighlight") || others.includes(field)) });
   return {
     sql: `CASE WHEN COALESCE(NULLIF((SELECT y.url FROM player_video_youtube y WHERE y.video_id = ?), ''),
-      (SELECT json_extract(s.answers_json, '$.videoHighlight') FROM shortlist_forms s WHERE s.contact_id = ? AND s.account_id = ?)) IS NOT ? THEN ? ELSE ? END`,
+      (SELECT json_extract(s.answers_json, '$.videoHighlight') FROM shortlist_forms s WHERE s.contact_id = ? AND s.account_id = ?), '') IS NOT ? THEN ? ELSE ? END`,
     values: [videoId, who.contactId, who.accountId, videoHighlight, json(true), json(false)],
   };
 }
@@ -267,10 +288,20 @@ function detailExpression(who: SaveWho, videoId: string | null, fields: readonly
  * Two racing first saves give one notice per admin and one `submitted` event.
  */
 export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVideo | null, body: unknown): Promise<SaveResult> {
-  const parsed = parseShortlistAnswers(body);
+  const database = deps.database, before = await readShortlistForm(database, who.contactId, who.accountId), held = who.admin && !!versionOf(body)?.held;
+  const options = { linkLater: held || linkLater(video, before, who.admin) };
+  let parsed = parseShortlistAnswers(body, options);
+  // Issue #819: an Edit window opened while the links were held did not show them, so a link left empty there keeps the player's.
+  if (held) {
+    const typed = before && { ...before.answers, videoHighlight: before.answers.videoHighlight || video?.url || "" }, sent = { ...(body as Partial<ShortlistAnswers>) };
+    for (const field of HELD_LINKS) {
+      if (sent[field] || !typed?.[field]) continue;
+      const kept = parseShortlistAnswers({ ...sent, [field]: typed[field] }, options);
+      if (kept.ok || !kept.errors[field]) { sent[field] = typed[field]; parsed = kept; }
+    }
+  }
   if (!parsed.ok) return { ok: false, status: 400, errors: parsed.errors };
-  const database = deps.database, at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
-  const before = await readShortlistForm(database, who.contactId, who.accountId);
+  const at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
   const sameVideo = shownVideoIs(who.contactId, video?.id ?? null), done = video?.status === "done" ? video : null;
   // Issue #769: an admin's save holds only while the player has changed nothing since the Edit window opened (a newer draft, or a newer save).
   const version = who.admin ? versionOf(body) : null;
@@ -348,7 +379,7 @@ const ownCvUrl = async (database: D1Database, contactId: string, player: GhlPlay
 
 /**
  * GET or PUT /api/player/shortlist: `player.self`; PUT also same origin, the read-only guard and at most 30 an hour. 404 while `shortlist_v1` is off, and 404 while a player's
- * portal video is not approved (`shortlistFormAccess`). The contact is the session's own (`own`), never from the request. An older player with no portal video who is not paid
+ * portal video is not sent (`shortlistFormAccess`). The contact is the session's own (`own`), never from the request. An older player with no portal video who is not paid
  * yet: GET says so (`open: false`, with the settle-date step when there is one), PUT answers 409.
  */
 export async function playerShortlistRoute(request: Request, deps: Deps & { own: (user: Viewer) => Promise<OwnContact> }, user: Viewer | null | undefined): Promise<Response> {
@@ -411,7 +442,7 @@ export async function playerShortlistDraftRoute(request: Request, deps: Deps & {
   } catch { log("shortlist_draft_failed"); return answer({ error: "Your answers could not be saved. Try again." }, 500); }
 }
 
-/** PUT /api/players/<contact id>/shortlist: an admin edits on the player's behalf. `players.detail` with the manage right (`players.list`), same origin; 404 while off or with no account. */
+/** PUT /api/players/<contact id>/shortlist: an admin edits on the player's behalf. `players.detail` with the manage right (`players.list`), same origin; 404 while off or with no account. 409 while `edit` is null. */
 export async function adminShortlistFormRoute(request: Request, deps: Deps, user: Viewer | null | undefined, contactId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   const denied = workflowDenied(user, "players.detail");
@@ -421,9 +452,14 @@ export async function adminShortlistFormRoute(request: Request, deps: Deps, user
   try {
     const accountId = await accountForContact(deps.database, contactId);
     if (!accountId) return answer({ error: "This player has no portal account." }, 404);
+    const { form, waiting } = await readStaffFormState(deps.database, contactId, accountId);
+    if (waiting && !form?.submittedAt) return answer({ error: EDIT_AFTER_FUNDS }, 409);
     const video = await shownVideo(deps.database, contactId), body = await request.json().catch(() => undefined);
-    if (await stalePage(body, accountId, contactId, video)) return answer({ error: VIDEO_CHANGED }, 409);
-    return saved(await saveShortlistForm(deps, { contactId, accountId, actorId: user!.id, admin: true, playerName: "" }, video, body));
+    // Issue #819: while the player waits for funds, staff do not hear of a new video.
+    const videoChanged = waiting ? PLAYER_CHANGED : VIDEO_CHANGED;
+    if (await stalePage(body, accountId, contactId, video)) return answer({ error: videoChanged }, 409);
+    const result = await saveShortlistForm(deps, { contactId, accountId, actorId: user!.id, admin: true, playerName: "" }, video, body);
+    return saved(!result.ok && result.status === 409 && result.error === VIDEO_CHANGED ? { ...result, error: videoChanged } : result);
   } catch { log("shortlist_admin_form_failed"); return answer({ error: "The form could not be saved. Try again." }, 500); }
 }
 
@@ -434,25 +470,32 @@ export type ShortlistFormEvent = { at: string; kind: string; actorName: string; 
  * The Player Detail Shortlist card's form part: the state, the portal answers (null: none stored), GHL's Shortlist answers for the fallback (from the D1 copy), the view the admin's
  * Edit opens (the draft, the saved answers or the prefill) and the newest events. Issue #769: `draft` says an unsubmitted draft exists and what a submit of it would refuse; its
  * values never show as the player's answers. D1 only. `cvRemoved` (issue #727): an anonymised player's CV is not linked.
+ * Issue #819: while the player waits for the first funds, a form or a draft from this time reads as if there were none (`readStaffFormState`), its log lines are left out and no link the
+ * player typed is shown; a form sent before stays. `edit` is null then unless such a form is shown: an edit would write over answers staff cannot see. It is null with a hidden form or
+ * without one, so it tells staff nothing.
  */
 export type AdminShortlistForm = {
-  state: ShortlistFormState; updatedAt: string | null; answers: ShortlistAnswers | null; ghl: IntakeSection[]; edit: ShortlistView; events: ShortlistFormEvent[];
+  state: ShortlistFormState; updatedAt: string | null; answers: ShortlistAnswers | null; ghl: IntakeSection[]; edit: ShortlistView | null; events: ShortlistFormEvent[];
   draft?: { updatedAt: string; missing: ShortlistField[] };
 };
 export async function adminShortlistForm(database: D1Database, contactId: string, accountId: string, fallback?: ProfileFallback & { cvUrl?: string }, cvRemoved = false): Promise<AdminShortlistForm> {
-  const [profile, cv, video] = await Promise.all([copiedProfile(database, contactId).catch(() => undefined), readCv(database, contactId).catch(() => null), shownVideo(database, contactId)]);
-  const edit = await shortlistView(database, contactId, accountId, video, profile, cvRemoved ? "" : cv?.status === "approved" ? cvReviewFile(contactId) : profile?.player.cvUrl ?? fallback?.cvUrl ?? "", fallback);
-  const [stored, draft, links] = await Promise.all([readShortlistForm(database, contactId, accountId), readShortlistDraft(database, contactId, accountId), youtubeLinksFor(database, [contactId])]);
+  const [profile, cv, video, { form: state, waiting, sentHeld }] = await Promise.all([copiedProfile(database, contactId).catch(() => undefined), readCv(database, contactId).catch(() => null), shownVideo(database, contactId),
+    readStaffFormState(database, contactId, accountId)]);
+  const view = waiting && !state?.submittedAt ? null
+    : await shortlistView(database, contactId, accountId, video, profile, cvRemoved ? "" : cv?.status === "approved" ? cvReviewFile(contactId) : profile?.player.cvUrl ?? fallback?.cvUrl ?? "", fallback);
+  const edit: ShortlistView | null = view && waiting ? { ...view, answers: withoutLinks(view.answers), linkLater: true, version: { ...view.version!, held: true } } : view;
+  const [stored, draft, links] = await Promise.all([sentHeld ? null : readShortlistForm(database, contactId, accountId), readShortlistDraft(database, contactId, accountId), youtubeLinksFor(database, [contactId])]);
   const { results } = await database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name FROM shortlist_form_events e LEFT JOIN account a ON a.id = e.actor_user_id
-    WHERE e.contact_id = ? ORDER BY e.at DESC, e.rowid DESC LIMIT 10`).bind(contactId).all<{ at: string; kind: string; detail_json: string; name: string | null }>();
+    WHERE e.contact_id = ? AND (e.kind = 'admin_edited' OR NOT ${formHeldSql("e.contact_id", "e.at")}) ORDER BY e.at DESC, e.rowid DESC LIMIT 10`).bind(contactId).all<{ at: string; kind: string; detail_json: string; name: string | null }>();
+  const hidden = (fields: readonly string[]) => waiting ? fields.filter(field => !HELD_LINKS.some(link => link === field)) : [...fields];
   const fieldsOf = (json: string) => { try { const value = JSON.parse(json) as { fields?: unknown }; return Array.isArray(value.fields) ? value.fields.filter((item): item is string => typeof item === "string") : []; } catch { return []; } };
   return {
-    state: stored ? { submittedAt: stored.submittedAt, grandfatheredAt: stored.grandfatheredAt } : null, updatedAt: stored?.updatedAt ?? null,
-    // The video highlight is the link staff use: the newest there is, so a new video with no link yet keeps the old one.
-    answers: stored ? { ...stored.answers, videoHighlight: links[contactId] || stored.answers.videoHighlight } : null,
-    ...(draft ? { draft: { updatedAt: draft.updatedAt, missing: missingFields(edit.answers) } } : {}),
+    state, updatedAt: stored?.updatedAt ?? null,
+    // The video highlight is the link staff use: the newest there is, so a new video with no link yet keeps the old one. Issue #819: while the player waits for funds, only a finished video's.
+    answers: stored ? waiting ? { ...withoutLinks(stored.answers), videoHighlight: links[contactId] ?? "" } : { ...stored.answers, videoHighlight: links[contactId] || stored.answers.videoHighlight } : null,
+    ...(draft && edit ? { draft: { updatedAt: draft.updatedAt, missing: missingFields(edit.answers, edit) } } : {}),
     ghl: profile ? intakeSections(profile.contact, profile.fields, "admin").find(collection => collection.key === "shortlist")?.sections ?? [] : [], edit,
-    events: results.map(row => ({ at: row.at, kind: row.kind, actorName: row.name ?? "System", fields: fieldsOf(row.detail_json) })),
+    events: results.map(row => ({ at: row.at, kind: row.kind, actorName: row.name ?? "System", fields: hidden(fieldsOf(row.detail_json)) })),
   };
 }
 

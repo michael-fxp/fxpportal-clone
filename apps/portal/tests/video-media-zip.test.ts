@@ -176,12 +176,14 @@ test("media.zip: only the assigned editor and an admin; another editor, a missin
 
     for (const [cookie, status] of [[carla, 200], [boss, 200], [dan, 404], [pia, 403], [olu, 403], ["", 401]] as const) assert.equal((await check(cookie, id)).status, status, "the check before the download has the same rule (issue #759)");
 
-    // A held player (waiting for funds, no invoice details yet) answers as missing, even to the editor.
+    // New footage of a held player (waiting for funds, no invoice details yet) answers as missing. Issue #819: a video that already has an editor stays open to them and the admin.
     const at = "2026-09-01T10:00:00.000Z";
     await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,flow_version) VALUES ('s-held',?,?,?,'held@example.test','c-held','{}','[]','awaiting_payment',2)").bind(at, at, at).run();
-    await database.prepare("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,assigned_editor_id,on_screen_label,clip_note,created_at,updated_at) VALUES ('v-held','c-held','Held','editing','carla','','',?,?)").bind(at, at).run();
+    await database.prepare("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,assigned_editor_id,on_screen_label,clip_note,created_at,updated_at) VALUES ('v-held','c-held','Held','admin_review',NULL,'','',?,?)").bind(at, at).run();
     assert.equal((await download(carla, "v-held")).status, 404, "held player");
     assert.equal((await download(boss, "v-held")).status, 404, "held player, even to an admin");
+    await database.prepare("UPDATE player_videos SET assigned_editor_id = 'carla', status = 'editing' WHERE id = 'v-held'").run();
+    for (const cookie of [carla, boss]) assert.equal((await download(cookie, "v-held")).status, 200, "a video with an editor");
   });
 });
 
