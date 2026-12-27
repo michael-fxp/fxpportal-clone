@@ -8,7 +8,7 @@ import { STAGES } from "@/lib/player-stage";
 import { ADMIN_FLAGS_HREF } from "@/lib/admin-flags";
 import { openAdminFlags } from "./admin-flags";
 import { listCheckins } from "./checkins";
-import { notHeldSql } from "./held-players";
+import { footageOpenSql, notHeldSql, videoOpenSql } from "./held-players";
 import { cvVersionSql } from "./cv";
 import { staffUnread } from "./messages";
 import { listRegistrations } from "./onboarding-registrations";
@@ -104,19 +104,19 @@ const sum = (figures: readonly Figure[]) => figures.reduce((total, item) => tota
 const captionOf = (figures: readonly Figure[], words: Record<string, string>) => figures.filter(item => item.key in words).map(item => `${item.value} ${words[item.key]}`).join(" · ");
 const NONE_WAITING = "None waiting";
 
-/* Assets: the review queues, without held players (as the CV and video boards). */
+/* Assets: the review queues, as the boards show them: no CV of a held player, no footage before the funds are confirmed (issue #819). */
 const VIDEO_EDIT_STATUSES = "('ready_for_editing','editing','revision')";
 const ASSET_FIGURES: readonly FigureDef[] = [
   { key: "cvs", label: "CVs", noun: "CVs to review", one: "CV to review", tone: "green", action: "cv.review", href: "/cv-review",
     sql: `SELECT COUNT(*) FROM player_cvs WHERE player_cvs.status IN ('own_check','for_review','revision_requested') AND ${notHeldSql("player_cvs.contact_id")}` },
   { key: "videos", label: "Videos", noun: "videos to review", one: "video to review", tone: "amber", action: "videos.manage", href: "/video",
-    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status IN ('admin_review','final_review') AND ${notHeldSql("v.ghl_contact_id")}` },
+    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status IN ('admin_review','final_review') AND ${videoOpenSql("v")}` },
   { key: "editing", label: "Editing queue", noun: "highlights in my editing queue", one: "highlight in my editing queue", tone: "blue", action: "videos.edit", href: "/video/editing",
-    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.assigned_editor_id = ?1 AND v.status IN ${VIDEO_EDIT_STATUSES} AND ${notHeldSql("v.ghl_contact_id")}` },
+    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.assigned_editor_id = ?1 AND v.status IN ${VIDEO_EDIT_STATUSES} AND ${videoOpenSql("v")}` },
   { key: "broken", label: "Broken videos", noun: "broken videos", one: "broken video", tone: "red", action: "videos.manage", href: "/video",
-    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status = 'files_missing' AND ${notHeldSql("v.ghl_contact_id")}` },
+    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status = 'files_missing' AND ${videoOpenSql("v")}` },
   { key: "clips", label: "Extra clips", noun: "extra clips to review", one: "extra clip to review", tone: "gray", action: "players.market", href: null,
-    sql: `SELECT COUNT(*) FROM player_extra_clips x WHERE x.status = 'pending_review' AND ${notHeldSql("x.contact_id")}` },
+    sql: `SELECT COUNT(*) FROM player_extra_clips x WHERE x.status = 'pending_review' AND ${footageOpenSql("x.contact_id")}` },
 ];
 
 const REQUEST_FIGURES: readonly FigureDef[] = [

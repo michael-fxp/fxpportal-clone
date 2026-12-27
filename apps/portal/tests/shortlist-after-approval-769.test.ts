@@ -201,11 +201,10 @@ test("AC3, AC4, AC12: no submit without a valid YouTube link; the form and staff
 
 /* ---------- Whatever is owed ---------- */
 
-test("AC1, AC6, AC7, AC17, AC18: the approval opens the form and starts #758's date; a submit with a balance says so with the amount, the date and Pay now; paid, the player is shortlisted", async () => {
+test("AC1, AC6, AC7, AC17, AC18: the approval starts #758's date; a submit with a balance says so with the amount, the date and Pay now; paid, the player is shortlisted", async () => {
   const s = await world({ video: "player_review" });
   try {
-    assert.equal((await s.form("GET")).status, 404, "not before the approval");
-    assert.equal(await s.card(), null);
+    assert.deepEqual(await s.card(), { form: null }, "issue #819: open since the footage was sent");
     await quietly(() => decidePlayerVideo(s.database, CONTACT, { kind: "player", id: ACCOUNT }, { decision: "approve" }, new Date(NOW).toISOString()));
     assert.ok(await count(s.database, "SELECT COUNT(*) n FROM payment_plan_extras WHERE submission_id = ? AND video_approved_at IS NOT NULL", SUBMISSION), "#758 counts from the approval, with no form sent");
     assert.deepEqual(await s.card(), { form: null });

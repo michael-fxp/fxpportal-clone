@@ -10,11 +10,11 @@ import { downloadMedia, missingFilesText } from "@/lib/media-download";
 import type { DownloadResult } from "@/lib/media-download";
 import { SECOND_PAY_HREF } from "@/lib/payment-target";
 import { SHORTLIST_FORM_HREF } from "@/lib/shortlist-form";
-import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 import { manilaTime } from "@/lib/player-sync";
-import { LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
+import { CV_NOT_APPROVED, CV_TEAM_APPROVED, LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
 import type { AdminVideo, EditorVideo, VideoActivity, VideoClip, VideoEditor } from "@/lib/video";
 import { footageIdOf } from "@/lib/video-files";
+import { NavLink } from "./nav-link";
 import { DeliverablesSection, useDeliverables } from "./editor-deliverables";
 import type { DeliverablesMode } from "./editor-deliverables";
 
@@ -86,17 +86,17 @@ function MissingFilesForm({ video, onDone }: { video: AdminVideo; onDone: () => 
   );
 }
 
-/** Issue #366: why Send to editor reads "Waiting for funds". */
-export const VIDEO_ASSIGN_WAITING_HINT = "The footage goes to an editor once the player's payment is confirmed.";
-
 function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => void }) {
   const action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
   return (
     <div className="video-card__form">
-      <p className="muted">{video.waitingForFunds ? VIDEO_ASSIGN_WAITING_HINT : "Next assigns an eligible editor. 24-48 hours from assignment."}</p>
-      {/* Issue #366: before the funds are confirmed the button waits (the server refuses the assignment too); Mark files missing stays open. */}
-      {video.waitingForFunds
-        ? <Button type="button" size="small" icon="clock" disabled>{WAITING_FOR_FUNDS}</Button>
+      <p className="muted">{video.cvNotApproved ? video.cvNotApproved === "team" ? CV_TEAM_APPROVED : CV_NOT_APPROVED : "Next assigns an eligible editor. 24-48 hours from assignment."}</p>
+      {/* Issue #819: until the player approved the CV the button waits (the server refuses the assignment too), and CV Review is one click away; Mark files missing stays open. */}
+      {video.cvNotApproved
+        ? <>
+          <NavLink className="player-link" href={`/cv-review/${encodeURIComponent(video.contactId)}`}>Open CV Review <Icon name="arrow-right" size={16} /></NavLink>
+          <Button type="button" size="small" icon="clock" disabled>Waiting for the CV</Button>
+        </>
         : <Button type="button" size="small" disabled={action.busy || !editors.length} onClick={() => void action.run({})}>Next</Button>}
       <Notice text={action.problem} />
       {!editors.length && <Alert tone="info">{NO_EDITORS}</Alert>}

@@ -5,6 +5,7 @@ import type { FeedbackAction, FeedbackKind, FeedbackRow, MarketRow, TimelineItem
 import { STAGE_UNPAID_LINE, stageName } from "@/lib/player-stage";
 import type { ClubFeedback } from "@/lib/player-stage";
 import { clipProblem, footageClipSchema } from "@/lib/video";
+import { footageOpenSql } from "./held-players";
 import { accountCompleted } from "./migrated-access";
 import { accountForContact, readLiveState, readPlayerStage, stageSince } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
@@ -74,7 +75,7 @@ export async function adminMarket(database: D1Database, contactId: string): Prom
   if (!accountId) return null;
   const [markets, feedback, clips] = await Promise.all([
     listMarkets(database, accountId), listFeedback(database, accountId, 50),
-    database.prepare("SELECT id, url, title, timestamps, status, created_at, feedback_id FROM player_extra_clips WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50").bind(accountId)
+    database.prepare(`SELECT id, url, title, timestamps, status, created_at, feedback_id FROM player_extra_clips WHERE account_id = ? AND ${footageOpenSql("player_extra_clips.contact_id")} ORDER BY created_at DESC, rowid DESC LIMIT 50`).bind(accountId)
       .all<{ id: string; url: string; title: string; timestamps: string; status: ExtraClipRow["status"]; created_at: string; feedback_id: string | null }>()
       .then(rows => rows.results.map(row => ({ id: row.id, url: row.url, title: row.title, timestamps: row.timestamps, status: row.status, createdAt: row.created_at, feedbackId: row.feedback_id }))),
   ]);
@@ -154,7 +155,7 @@ export async function changeMarket(deps: { database: D1Database; now?: () => num
       return { ok: true, id: change.id };
     }
     case "review_clip": {
-      const row = await database.prepare("SELECT status FROM player_extra_clips WHERE id = ? AND account_id = ?").bind(change.id, accountId).first<{ status: string }>();
+      const row = await database.prepare(`SELECT status FROM player_extra_clips WHERE id = ? AND account_id = ? AND ${footageOpenSql("player_extra_clips.contact_id")}`).bind(change.id, accountId).first<{ status: string }>();
       if (!row) return missing("clip");
       if (row.status === "reviewed") return { ok: true, id: change.id };
       await database.batch([

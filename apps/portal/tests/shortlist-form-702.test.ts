@@ -535,18 +535,18 @@ test("grandfathering prefill: a GHL-only record (no #701 link) brings its GHL vi
   } finally { await bad.proxy.dispose(); }
 });
 
-test("access: with no approved video the API (404) and the page's check refuse; approval alone opens the form, with no YouTube link (issue #769)", async () => {
+test("access (issue #819): with no footage sent the API (404) and the page's check refuse; the footage alone opens the form, with no YouTube link", async () => {
   const s = await world({ youtube: null });
   try {
-    await s.database.prepare("UPDATE player_videos SET status = 'player_review' WHERE id = 'v1'").run();
+    await s.database.prepare("UPDATE player_videos SET ghl_contact_id = 'c-away' WHERE id = 'v1'").run();
     assert.equal((await s.route("GET")).status, 404);
     const put = await s.route("PUT", VALID);
     assert.deepEqual([put.status, ((await put.json()) as { error: string }).error], [404, VIDEO_FIRST]);
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM shortlist_forms"), 0);
     assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: false, reason: "video" });
     assert.equal((await paidHome(s.deps, { id: ACCOUNT, name: "Made Up" }, { positions: [], passports: [] }, undefined)).shortlist, undefined, "no Home card either");
-    await s.database.prepare("UPDATE player_videos SET status = 'done' WHERE id = 'v1'").run();
-    assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: true, reason: "open", form: null, video: { id: "v1", status: "done", url: "" } });
+    await s.database.prepare("UPDATE player_videos SET ghl_contact_id = ?, status = 'admin_review' WHERE id = 'v1'").bind(CONTACT).run();
+    assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: true, reason: "open", form: null, video: { id: "v1", status: "admin_review", url: "" } });
   } finally { await s.proxy.dispose(); }
 });
 

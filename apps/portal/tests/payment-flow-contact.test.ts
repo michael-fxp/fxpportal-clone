@@ -40,7 +40,7 @@ async function unactivated(ghl?: () => Promise<GhlConfig>) {
   return { ...opened, sent, flow, events };
 }
 
-test("phase 2 gap: setup gives a new-flow player a portal-only contact; after the invoice details the contact is reachable, CV information and footage open at Proof uploaded (issue #366), and the boards show them from then, waiting for funds", async () => {
+test("phase 2 gap: setup gives a new-flow player a portal-only contact; after the invoice details the contact is reachable, CV information and footage open at Proof uploaded (issue #366), and the footage reaches the video board at Funds received (issue #819)", async () => {
   const { proxy, database, flow, events } = await unactivated();
   try {
     assert.equal(await quietly(() => activatePlan(flow, ID)), "activated");
@@ -60,14 +60,14 @@ test("phase 2 gap: setup gives a new-flow player a portal-only contact; after th
     await database.prepare("INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (?, ?, 'Pay', '1 St', 'Town', '1', 'US', 'pay@example.test', 'x', '2026-11-18')").bind(ID, ACCOUNT.id).run();
     const own = await resolveOwnContact(config, database, ACCOUNT);
     assert.equal(own.status, "ready");
-    // Footage sent during the check reaches the boards at once (issue #366), waiting for funds: Send to editor is refused until Funds received.
+    // Issue #819: footage sent during the check is saved, and reaches the video board at Funds received.
     await submitPlayerVideo(database, { contactId: contact, name: "Pay", cvUrl: "", videoUrl: "" }, { kind: "player", id: ACCOUNT.id },
       { photos: [{ url: "https://example.test/p.jpg", fileKey: null }], clips: [{ url: "https://example.test/c.mp4", title: "Goal", timestamps: "", durationSeconds: null, fileKey: null }], onScreenLabel: "Goal", clipNote: "9" }, new Date(NOW).toISOString());
     assert.equal((await database.prepare("SELECT COUNT(*) AS n FROM player_videos WHERE ghl_contact_id = ?").bind(contact).first<{ n: number }>())?.n, 1);
-    assert.deepEqual((await listAdminVideos(database)).map(row => [row.contactId, row.waitingForFunds]), [[contact, true]], "shown at Proof uploaded, waiting for funds");
+    assert.deepEqual(await listAdminVideos(database), []);
     assert.equal((await chooseCvForm(config, database, ACCOUNT, "https://forms.example.test/cv")).status, "form_sent", "CV information is open at Proof uploaded");
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(ID).run();
-    assert.deepEqual((await listAdminVideos(database)).map(row => [row.contactId, row.waitingForFunds]), [[contact, undefined]], "Funds received: nothing waits");
+    assert.deepEqual((await listAdminVideos(database)).map(row => row.contactId), [contact]);
   } finally { await proxy.dispose(); }
 });
 

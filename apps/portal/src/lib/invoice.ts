@@ -162,13 +162,13 @@ export const needsInvoiceDetails = (record: { flowVersion: number; status: strin
   record.flowVersion === 2 && INVOICE_GATE_STATUSES.includes(record.status) && !record.invoiceDetails;
 /**
  * Issue #366 (R2 §6.4, replacing the #176 rule): the CV and footage steps open at Proof uploaded once the invoice details are in (Funds received with the details opens them too),
- * so the player works on both while the payment is checked. Staff still wait for the funds to approve the CV or send the footage to an editor (`server/held-players.ts`).
+ * so the player works on both while the payment is checked. Staff still wait for the funds to approve the CV, and see the footage only then (issue #819, `server/held-players.ts`).
  * Before the payment is sent (Awaiting payment, card requested or card link sent), including after a rejected proof, the steps are closed: what the player saved stays, nothing new is
  * sent. Old-flow records are never locked here.
  */
 export const workOpen = (record: { flowVersion: number; status: string; invoiceDetails: boolean }) =>
   record.flowVersion !== 2 || (INVOICE_GATE_STATUSES.includes(record.status) ? record.invoiceDetails : !(PAYMENT_ONLY as readonly string[]).includes(record.status));
-/** Issue #366: the label of a staff action (CV Review Approve, footage Send to editor) that waits for the first funds to be confirmed. */
+/** Issue #366: the label of a staff action (CV Review Approve) that waits for the first funds to be confirmed. */
 export const WAITING_FOR_FUNDS = "Waiting for funds";
 export const WORK_LOCKED_MESSAGE = "This step opens once your payment proof and your invoice details are sent.";
 
