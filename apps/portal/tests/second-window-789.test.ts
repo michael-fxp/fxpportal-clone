@@ -65,8 +65,8 @@ async function letterText(values: LetterValues): Promise<string> {
 }
 
 const CASES = [
-  { name: "a higher level", level: "Low pro", why: "higher_tier", line: "You go back to market at a higher tier, with better terms." },
-  { name: "the level of window 1", level: "Semi pro", why: "half_season", line: "Half a season of men's minutes and new footage is enough to take to clubs in the next window." },
+  { name: "a higher level", level: "Entry Pro", why: "higher_tier", line: "You go back to market at a higher tier, with better terms." },
+  { name: "the level of window 1", level: "Semi Pro", why: "half_season", line: "Half a season of men's minutes and new footage is enough to take to clubs in the next window." },
   { name: "no level", level: "", why: "full_season", line: "A full season of minutes, stats and footage makes you a proven player, not a prospect." },
 ];
 for (const program of ["two_window", "one_window"]) for (const item of CASES) {
@@ -91,7 +91,7 @@ for (const program of ["two_window", "one_window"]) for (const item of CASES) {
       assert.ok(w.sent.length >= 2, "the letter mails went out");
       const texts = { letter, view: JSON.stringify(view), home: JSON.stringify(home), ...Object.fromEntries(w.sent.map((mail, index) => [`mail ${index}`, `${mail.subject} ${mail.text} ${mail.html ?? ""}`])) };
       for (const [where, text] of Object.entries(texts)) assert.doesNotMatch(text, SECOND_DATE, where);
-      if (item.level !== "Low pro") for (const where of ["letter", "home"] as const) assert.doesNotMatch(texts[where], STEP_UP, where);
+      if (item.level !== "Entry Pro") for (const where of ["letter", "home"] as const) assert.doesNotMatch(texts[where], STEP_UP, where);
     } finally { await w.proxy.dispose(); }
   });
 }
@@ -101,7 +101,7 @@ test("the save refuses a lower level and the higher tier line without a higher l
   try {
     const lower = await w.save("bo@example.test", { window2Level: "Amateur" });
     assert.equal(lower.status, 400); assert.match(lower.body.fields!.window2Level, /same level as window 1, or higher/);
-    for (const window2Level of ["Semi pro", ""]) assert.ok((await w.save("bo@example.test", { window2Level, window2Why: "higher_tier" })).body.fields!.window2Why);
+    for (const window2Level of ["Semi Pro", ""]) assert.ok((await w.save("bo@example.test", { window2Level, window2Why: "higher_tier" })).body.fields!.window2Why);
     const notText = await w.save("bo@example.test", { window2Level: 2 as unknown as string });
     assert.equal(notText.status, 400); assert.match(notText.body.fields!.window2Level, /from the list/, "a value that is not text is not \"no level\"");
     const old = await w.save("bo@example.test", { window2Months: "12" });
@@ -128,19 +128,19 @@ for (const months of [6, 12]) {
       // The snapshot as it was frozen before this issue: the step's label has the timing and there is no target.
       const stored = (await w.database.prepare("SELECT letter_snapshot_json AS json FROM payment_plans WHERE submission_id = ?").bind(id).first<{ json: string }>())!;
       const frozen = JSON.parse(stored.json) as LetterSnapshot, steps = frozen.personalised!.pathwaySection!.steps;
-      steps[2] = { label: `Window 2 · ${months} months later`, level: "LOW PRO", why: steps[2].why };
+      steps[2] = { label: `Window 2 · ${months} months later`, level: "ENTRY PRO", why: steps[2].why };
       frozen.personalised!.windows = windows;
       await w.database.batch([
         w.database.prepare("UPDATE plan_pathway SET window2_months = ? WHERE submission_id = ?").bind(months, id),
         w.database.prepare("UPDATE payment_plans SET windows = ?, letter_snapshot_json = ? WHERE submission_id = ?").bind(windows, JSON.stringify(frozen), id),
       ]);
       const old = await letterText({ ...w.rendered[0], pathwaySection: frozen.personalised!.pathwaySection, windows });
-      assert.ok(old.includes(`WINDOW 2 · ${months} MONTHS LATER LOW PRO`), "a sent letter is not rewritten");
+      assert.ok(old.includes(`WINDOW 2 · ${months} MONTHS LATER ENTRY PRO`), "a sent letter is not rewritten");
       const rebuilt = buildSnapshot((await loadPlan(w.database, id))!, { firstName: "Daniel", issuedOn: "2026-11-18", businessZone: "UTC", priceLine: "", baseUrl: ORIGIN }).personalised!;
-      assert.deepEqual(rebuilt.pathwaySection!.steps[2], { label: "Window 2", level: "LOW PRO", why: steps[2].why, target: targetSentence("Low pro") });
-      assert.match((await loadPathwayView(w.database, id))!.window2, /^Ideal level: Low pro\. /);
+      assert.deepEqual(rebuilt.pathwaySection!.steps[2], { label: "Window 2", level: "ENTRY PRO", why: steps[2].why, target: targetSentence("Entry Pro") });
+      assert.match((await loadPathwayView(w.database, id))!.window2, /^Ideal level: Entry Pro\. /);
       const home = await w.home(id);
-      assert.deepEqual([home.windows, home.steps[1].target], [windows, targetSentence("Low pro")]);
+      assert.deepEqual([home.windows, home.steps[1].target], [windows, targetSentence("Entry Pro")]);
       assert.equal((await w.row(id))!.window2_months, months, "the stored value is unchanged");
 
       // Membership is for a paid player.
@@ -149,17 +149,17 @@ for (const months of [6, 12]) {
         await w.database.prepare(sql).run();
       await w.database.prepare("UPDATE payment_plans SET package = 'two_window', windows = ? WHERE submission_id = ?").bind(windows, paid).run();
       await w.database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, created_at, updated_at)
-        VALUES (?, 'undecided', 0, '2027-01', 'Semi pro', 'mens_minutes', ?, 'Low pro', 'full_season', 'full', 't', 't')`).bind(paid, months).run();
+        VALUES (?, 'undecided', 0, '2027-01', 'Semi Pro', 'mens_minutes', ?, 'Entry Pro', 'full_season', 'full', 't', 't')`).bind(paid, months).run();
       const member = await membershipState({ database: w.database, zone: "UTC", now: () => NOW } as Parameters<typeof membershipState>[0], { id: "seed-pay-funds_received", name: "Pay" });
-      assert.deepEqual(member.kind === "member" && member.view.program, { label: "Two Window", window1: "Early 2027 (Jan to Mar)", window2: targetSentence("Low pro") });
+      assert.deepEqual(member.kind === "member" && member.view.program, { label: "Two Window", window1: "Early 2027 (Jan to Mar)", window2: targetSentence("Entry Pro") });
       assert.equal((await w.row(paid))!.window2_months, months);
 
       // Home after the payment: "You're in" shows the target of window 2; not without a level, and not on One Window.
       const youreIn = async () => renderToStaticMarkup(YoureInView({ screen: (await quietly(() => paymentScreen(w.flow, { id: "seed-pay-funds_received", role: "player", status: "active" } as Parameters<typeof paymentScreen>[1])))!, playerName: "Pay" })).replaceAll("&#x27;", "'");
-      assert.ok((await youreIn()).includes(targetSentence("Low pro")));
+      assert.ok((await youreIn()).includes(targetSentence("Entry Pro")));
       await w.database.prepare("UPDATE plan_pathway SET window2_level = '' WHERE submission_id = ?").bind(paid).run();
       assert.doesNotMatch(await youreIn(), /next target/);
-      await w.database.batch([w.database.prepare("UPDATE plan_pathway SET window2_level = 'Low pro' WHERE submission_id = ?").bind(paid), w.database.prepare("UPDATE payment_plans SET package = 'one_window' WHERE submission_id = ?").bind(paid)]);
+      await w.database.batch([w.database.prepare("UPDATE plan_pathway SET window2_level = 'Entry Pro' WHERE submission_id = ?").bind(paid), w.database.prepare("UPDATE payment_plans SET package = 'one_window' WHERE submission_id = ?").bind(paid)]);
       assert.doesNotMatch(await youreIn(), /next target/);
     } finally { await w.proxy.dispose(); }
   });

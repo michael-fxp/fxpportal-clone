@@ -24,7 +24,7 @@ import { secondPaymentOverdue } from "@/lib/payment-plan";
 import { ONBOARDING_HREF, ONBOARDING_LOCK_MESSAGE, ONBOARDING_OVERDUE, STAFF_ONBOARDING_LOCK_LINE } from "@/lib/onboard-by";
 import { onboardState } from "./onboard-by";
 import { MATCHED_WAITING_LABEL, MATCHED_WAITING_STAFF_LABEL, requestStage, stageLabel } from "@/lib/opportunity-responses";
-import { matchedOpportunityIds, OPPORTUNITY_CHANGED, playerDeclines, playerPresentations, readGuarantee, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
+import { judgedLevel, matchedOpportunityIds, OPPORTUNITY_CHANGED, playerDeclines, playerPresentations, readGuarantee, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
 import type { AdminDecline } from "./opportunity-record";
 import type { PresentationRow } from "@/lib/opportunity-presentations";
 import type { GuaranteeState } from "@/lib/opportunity-decline";
@@ -286,7 +286,7 @@ export async function requestOpportunity(deps: { database: D1Database; zone?: st
   try {
     const [written] = await database.batch([
       database.prepare(`INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by, requested_by) SELECT ?,?,?,'requested',?,?,?,? ${STILL_AS_JUDGED}`)
-        .bind(requestId, row.id, accountId, at, at, actorId, actorId, row.id, row.levelTier),
+        .bind(requestId, row.id, accountId, at, at, actorId, actorId, row.id, judgedLevel(row.levelTier)),
       ...(submission ? [planEvent(database, submission.id, at, "opportunity_requested", actorId, { requestId, opportunityId: row.id, country: row.country }, requestId)] : []),
       adminRequestNotice(database, requestId, titleOf(row), at),
     ]);

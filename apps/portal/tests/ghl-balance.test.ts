@@ -74,11 +74,11 @@ const BALANCE_FIELDS = [
   { id: "nd", name: "FXP Next Due Date", fieldKey: "contact.fxp_next_due_date", dataType: "DATE" },
   { id: PLAYING_LEVEL_FIELD_ID, name: "What level are you currently playing?", fieldKey: "contact.application_playing_level", dataType: "SINGLE_OPTIONS" },
 ];
-/** An Active contact with the balance fields as given (undefined: not set) and a Semi pro level, so only the balance can lock. */
+/** An Active contact with the balance fields as given (undefined: not set) and a Semi Pro level, so only the balance can lock. */
 const contact = (id: string, balance: { total?: unknown; paid?: unknown; due?: unknown; fxpPaid?: unknown }): FakeContact => {
   const base = person(id, "Pat", id, { tags: ACTIVE });
   const entries: [string, unknown][] = [["tp", balance.total], ["ap", balance.paid], ["nd", balance.due], ["fxp-ap", balance.fxpPaid]];
-  return { ...base, customFields: [...base.customFields, { id: PLAYING_LEVEL_FIELD_ID, value: "Semi pro" }, ...entries.filter(([, value]) => value !== undefined).map(([id, value]) => ({ id, value }))] };
+  return { ...base, customFields: [...base.customFields, { id: PLAYING_LEVEL_FIELD_ID, value: "Semi Pro" }, ...entries.filter(([, value]) => value !== undefined).map(([id, value]) => ({ id, value }))] };
 };
 
 let ghl: FakeGhl = fakeGhl();
@@ -86,7 +86,7 @@ const realFetch = globalThis.fetch;
 test.before(() => { globalThis.fetch = ((input: unknown, init?: RequestInit) => ghlFetch(ghl)(input as string, init)) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
 
-/** The four fixtures, imported (accounts created), each with an approved CV and a linked video, and one open Semi pro role that fits. */
+/** The four fixtures, imported (accounts created), each with an approved CV and a linked video, and one open Semi Pro role that fits. */
 async function world() {
   const opened = await importWorld(), { database } = opened;
   ghl = { ...fakeGhl([
@@ -105,7 +105,7 @@ async function world() {
     await database.prepare("INSERT INTO player_video_youtube(video_id,url,set_at,set_by) VALUES (?,'https://youtu.be/abc','t','admin-1')").bind(`v-${id}`).run();
   }
   await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
-    VALUES ('se','SE','Semi pro','ST','trial','2026-12-20','any','t','t','Division 2',?, 'open')`).bind(JSON.stringify(["ST"])).run();
+    VALUES ('se','SE','Semi Pro','ST','trial','2026-12-20','any','t','t','Division 2',?, 'open')`).bind(JSON.stringify(["ST"])).run();
   const deps = { database, zone: ZONE, now: () => NOW };
   const ask = async (accountId: string) => {
     const context = await fitContext(database, accountId, { positions: ["ST"], passports: ["Brazil"] }, ZONE, NOW);

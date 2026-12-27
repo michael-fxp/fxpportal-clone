@@ -1,7 +1,7 @@
 "use client";
 import type { ReactNode } from "react";
 import { Alert, Button, CheckboxGroup, DatePicker, Dropdown, FormField, Input, Modal, Textarea } from "@fxp/design-system";
-import { LEVEL_OPTIONS } from "@/lib/registration";
+import { levelOptions } from "@/lib/levels";
 import {
   MINIMUM_LEVEL_HELP, MINIMUM_LEVEL_LABEL,
   OPPORTUNITY_KINDS, OPPORTUNITY_PERKS_MAX, OPPORTUNITY_POSITIONS_MAX, OPPORTUNITY_REQUIREMENTS_MAX, OPPORTUNITY_SALARY_MAX, OPPORTUNITY_TEXT_MAX, PASSPORT_REQUIREMENTS, SALARY_HELP,
@@ -44,7 +44,7 @@ export function OpportunityFormModal({ title, draft, onChange, onCancel, onSave,
       <div className="fxp-stack">
         {intro}
         <FormField label="Country" required><Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={draft.country} onChange={country => onChange({ country })} /></FormField>
-        <FormField label={MINIMUM_LEVEL_LABEL} help={MINIMUM_LEVEL_HELP} required><Dropdown name="levelTier" options={LEVEL_OPTIONS} placeholder="Choose a level" value={draft.levelTier} onChange={levelTier => onChange({ levelTier })} /></FormField>
+        <FormField label={MINIMUM_LEVEL_LABEL} help={MINIMUM_LEVEL_HELP} required><Dropdown name="levelTier" options={levelOptions(draft.levelTier)} placeholder="Choose a level" value={draft.levelTier} onChange={levelTier => onChange({ levelTier })} /></FormField>
         <CheckboxGroup label={`Positions (up to ${OPPORTUNITY_POSITIONS_MAX})`} name="positions" required options={POSITION_OPTIONS} value={draft.positions}
           disabledValues={draft.positions.length >= OPPORTUNITY_POSITIONS_MAX ? POSITION_OPTIONS.map(option => option.value).filter(value => !draft.positions.includes(value)) : []}
           onChange={(value, checked) => onChange({ positions: checked ? [...draft.positions, value] : draft.positions.filter(item => item !== value) })} />

@@ -42,9 +42,9 @@ const partners = { key: PARTNERS_EDIT_KEY, label: "Partners", ids: ["p1", "p2"] 
 
 test("sendEdit: the contact first (GHL, then the D1 copy), then the partners; a write with nothing to send is skipped; the labels come back in that order", async () => {
   const both = recorder({ body: { fields: ["Last Name", "Application Playing Level"] } }, { body: { partners: [] } });
-  assert.deepEqual(await sendEdit({ contactId: "c 1", contact: { "std.lastName": "Two", [LEVEL_EDIT_KEY]: "Low pro" }, partners }, both.request), { labels: ["Last Name", "Application Playing Level", "Partners"], keys: ["std.lastName", LEVEL_EDIT_KEY, PARTNERS_EDIT_KEY] });
+  assert.deepEqual(await sendEdit({ contactId: "c 1", contact: { "std.lastName": "Two", [LEVEL_EDIT_KEY]: "Entry Pro" }, partners }, both.request), { labels: ["Last Name", "Application Playing Level", "Partners"], keys: ["std.lastName", LEVEL_EDIT_KEY, PARTNERS_EDIT_KEY] });
   assert.deepEqual(both.sent.map(call => [call.method, call.url, call.body]), [
-    ["PATCH", "/api/players/c%201", { changes: { "std.lastName": "Two", [LEVEL_EDIT_KEY]: "Low pro" } }],
+    ["PATCH", "/api/players/c%201", { changes: { "std.lastName": "Two", [LEVEL_EDIT_KEY]: "Entry Pro" } }],
     ["PUT", "/api/players/c%201/partners", { partnerIds: ["p1", "p2"] }],
   ], "the contact PATCH comes before the partners PUT, and the ID is encoded");
 
@@ -101,7 +101,7 @@ test("the form route: 401 signed out, 403 for staff, 404 for no player, 409 for 
   resetFieldCache();
   const { proxy, database, files } = await importWorld();
   try {
-    ghl = { ...fakeGhl([{ ...person("c1", "Ann", "One", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, { id: PLAYING_LEVEL_FIELD_ID, value: "Semi pro" }] }]), fields: [...FIELDS, LEVEL_FIELD] };
+    ghl = { ...fakeGhl([{ ...person("c1", "Ann", "One", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, { id: PLAYING_LEVEL_FIELD_ID, value: "Semi Pro" }] }]), fields: [...FIELDS, LEVEL_FIELD] };
     await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c1", status: "active" }]);
     await database.prepare("INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,answers_json,files_json,status,ghl_contact_id) VALUES ('s1','t','t','t','po@example.test','{}','[]','approved','skipped-1')").run();
     const deps = { database, now: () => Date.parse("2026-12-18T10:00:00Z"), newId: () => "p-club" };
@@ -122,7 +122,7 @@ test("the form route: 401 signed out, 403 for staff, 404 for no player, 409 for 
     const state = await ok.json() as { name: string; edit: EditForm; guardian: unknown };
     assert.equal(state.name, "Ann One");
     assert.deepEqual(state.edit.fields.filter(field => field.tab === "opportunities").map(field => [field.key, field.kind, field.value, field.names]), [[PARTNERS_EDIT_KEY, "partners", club.id, { [club.id]: "Club A" }]], "Partners sits in Opportunities, with the player's partners and their names");
-    assert.equal(state.edit.fields.find(field => field.key === LEVEL_EDIT_KEY)?.value, "Semi pro", "the same form as the page: the level is on it");
+    assert.equal(state.edit.fields.find(field => field.key === LEVEL_EDIT_KEY)?.value, "Semi Pro", "the same form as the page: the level is on it");
     assert.ok(!ghl.calls.some(call => call.method !== "GET" && call.method !== "POST"), "reading the form writes nothing to GHL");
     assert.equal(await count(database, "audit_events WHERE action = 'player.edited'"), edited, "and writes no audit row");
   } finally { await proxy.dispose(); }
@@ -132,7 +132,7 @@ test("the modal's one save: a level change and a partners change go through the 
   resetFieldCache();
   const { proxy, database, files } = await importWorld();
   try {
-    ghl = { ...fakeGhl([{ ...person("c1", "Ann", "One", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, { id: PLAYING_LEVEL_FIELD_ID, value: "Semi pro" }] }]), fields: [...FIELDS, LEVEL_FIELD] };
+    ghl = { ...fakeGhl([{ ...person("c1", "Ann", "One", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, { id: PLAYING_LEVEL_FIELD_ID, value: "Semi Pro" }] }]), fields: [...FIELDS, LEVEL_FIELD] };
     await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c1", status: "active" }]);
     const deps = { database, now: () => Date.parse("2026-12-18T10:00:00Z"), newId: (() => { let next = 0; return () => `p${++next}`; })() };
     const [a, b] = [await createPartner(deps, "admin-1", { name: "Club A" }), await createPartner(deps, "admin-1", { name: "Agency B" })];
@@ -141,16 +141,16 @@ test("the modal's one save: a level change and a partners change go through the 
     const staff = await cookieFor(database, "staff-1");
     ghl.calls = [];
 
-    const refused = await sendEdit({ contactId: "c1", contact: { [LEVEL_EDIT_KEY]: "Low pro" }, partners: { ...partners, ids: [a.id] } }, asUser(database, files, staff, "c1")).then(() => undefined, (error: unknown) => error as EditSaveError);
+    const refused = await sendEdit({ contactId: "c1", contact: { [LEVEL_EDIT_KEY]: "Entry Pro" }, partners: { ...partners, ids: [a.id] } }, asUser(database, files, staff, "c1")).then(() => undefined, (error: unknown) => error as EditSaveError);
     assert.equal(refused?.message, "Not allowed.", "staff: the contact write is refused, so the partners are never sent");
     const partnersAlone = await quietly(() => sendEdit({ contactId: "c1", contact: {}, partners: { ...partners, ids: [a.id] } }, asUser(database, files, staff, "c1"))).then(() => undefined, (error: unknown) => error as EditSaveError);
     assert.match(partnersAlone?.message ?? "", /do not have access/, "staff: the partners write is refused on its own");
-    assert.deepEqual([await level(), await assigned(), ghl.calls.filter(call => call.method === "PUT").length], ["Semi pro", [], 0], "nothing changed, GHL never written");
+    assert.deepEqual([await level(), await assigned(), ghl.calls.filter(call => call.method === "PUT").length], ["Semi Pro", [], 0], "nothing changed, GHL never written");
 
-    const saved = await sendEdit({ contactId: "c1", contact: { [LEVEL_EDIT_KEY]: "Low pro" }, partners: { ...partners, ids: [a.id, b.id] } }, asUser(database, files, await cookieFor(database, "admin-1"), "c1"));
+    const saved = await sendEdit({ contactId: "c1", contact: { [LEVEL_EDIT_KEY]: "Entry Pro" }, partners: { ...partners, ids: [a.id, b.id] } }, asUser(database, files, await cookieFor(database, "admin-1"), "c1"));
     assert.deepEqual(saved, { labels: ["Application Playing Level", "Partners"], keys: [LEVEL_EDIT_KEY, PARTNERS_EDIT_KEY] });
-    assert.deepEqual(ghl.calls.filter(call => call.method === "PUT").map(call => call.body?.customFields), [[{ id: PLAYING_LEVEL_FIELD_ID, field_value: "Low pro" }]], "GHL gets the tier, not the partners (they live in D1)");
-    assert.deepEqual([await level(), await assigned()], ["Low pro", [b.id, a.id].sort()], "after a reload: the tier in the copy and both partners");
+    assert.deepEqual(ghl.calls.filter(call => call.method === "PUT").map(call => call.body?.customFields), [[{ id: PLAYING_LEVEL_FIELD_ID, field_value: "Entry Pro" }]], "GHL gets the tier, not the partners (they live in D1)");
+    assert.deepEqual([await level(), await assigned()], ["Entry Pro", [b.id, a.id].sort()], "after a reload: the tier in the copy and both partners");
     assert.deepEqual((await audits(database, "player.edited")).map(row => row.metadata.fields), [["Application Playing Level"], ["Partners"]], "one audit row for each write");
 
     const cleared = await sendEdit({ contactId: "c1", contact: {}, partners: { ...partners, ids: [] } }, asUser(database, files, await cookieFor(database, "admin-1"), "c1"));
@@ -186,7 +186,7 @@ async function openLoader(answer: Response | Promise<Response>, initialTab?: Par
 }
 
 test("the Players table's entry point: the loader reads the form for the player, then opens the modal on Overview, or on the tab it is given", async () => {
-  const contact = { id: "c1", firstName: "Ann", lastName: "One", email: "ann@example.test", customFields: [{ id: PLAYING_LEVEL_FIELD_ID, value: "Semi pro" }] };
+  const contact = { id: "c1", firstName: "Ann", lastName: "One", email: "ann@example.test", customFields: [{ id: PLAYING_LEVEL_FIELD_ID, value: "Semi Pro" }] };
   const edit = editForm(editSpecs(contact, [...FIELDS, LEVEL_FIELD]), []);
   const state = () => Response.json({ name: "Ann One", edit, guardian: null });
   const overview = await openLoader(state());

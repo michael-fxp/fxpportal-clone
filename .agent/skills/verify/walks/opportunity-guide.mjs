@@ -17,13 +17,13 @@ const CLEAN = `DELETE FROM opportunity_requests WHERE opportunity_id LIKE 'verif
   DELETE FROM session WHERE userId LIKE 'verify825%'; DELETE FROM credential WHERE userId LIKE 'verify825%'; DELETE FROM audit_events WHERE actor_user_id LIKE 'verify825%' OR action LIKE 'opportunity_video.%'; DELETE FROM account WHERE id LIKE 'verify825%'; DELETE FROM auth_rate_limits`;
 const now = new Date().toISOString(), today = now.slice(0, 10);
 const role = (id, country, timing) => `INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status, timing, requirements)
-  VALUES ('${id}','${country}','Semi pro','ST','trial','${today}','any','${now}','${now}','Division 2','["ST"]','open','${timing}','Work visa for players from outside the EU')`;
+  VALUES ('${id}','${country}','Semi Pro','ST','trial','${today}','any','${now}','${now}','Division 2','["ST"]','open','${timing}','Work visa for players from outside the EU')`;
 const staff = (id, kind) => `INSERT INTO account(id, name, email, role, status, emailVerified, password_reset_required, must_change_password) VALUES ('${id}','Verify ${kind}','${id}@example.test','${kind}','active',1,0,0);
   INSERT INTO credential(id, accountId, providerId, userId, password) SELECT '${id}','${id}','credential','${id}', password FROM credential WHERE userId = (SELECT id FROM account WHERE email = 'verify-admin@example.test') AND providerId = 'credential'`;
 
 if (existsSync(FILE)) throw new Error(`${FILE} is there already: remove it first.`);
 execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24:duration=6", "-c:v", "libvpx", "-b:v", "600k", FILE]);
-sql(`${CLEAN}; UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = '{"dateOfBirth":"2005-03-01","passports":"Brazil","positions":["ST"]}' WHERE submission_id = '${SUB}';
+sql(`${CLEAN}; UPDATE payment_plans SET playing_level = 'Semi Pro', profile_json = '{"dateOfBirth":"2005-03-01","passports":"Brazil","positions":["ST"]}' WHERE submission_id = '${SUB}';
   INSERT INTO payment_plan_extras(submission_id, profile_live_at, club_outreach_started_at) VALUES ('${SUB}','${now}','${now}') ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at, club_outreach_started_at = excluded.club_outreach_started_at;
   ${role("verify825-se", "SE", "January 2027")}; ${role("verify825-dk", "DK", "February 2027")}; ${staff("verify825-closer", "closer")}; ${staff("verify825-admin", "admin")}`);
 

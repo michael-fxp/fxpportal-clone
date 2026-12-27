@@ -6,7 +6,7 @@ import { REGIONS, regionOf } from "../src/lib/regions";
 
 /* Issue #184: the Results the unpaid Home shows. The two tests the issue asks for: the region fallback rule and the permission filter. Fake labels only. */
 const row = (id: string, patch: Partial<Result> = {}): Result => ({
-  id, label: "A.B.", country: "SE", levelTier: "Semi pro", outcome: "signed", month: "2026-10",
+  id, label: "A.B.", country: "SE", levelTier: "Semi Pro", outcome: "signed", month: "2026-10",
   permissionConfirmed: true, permissionConfirmedAt: "2026-11-01T00:00:00.000Z", permissionConfirmedBy: "admin-1", archived: false, ...patch,
 });
 const ids = (rows: Result[]) => rows.map(item => item.id);
@@ -15,8 +15,8 @@ test("region fallback rule: 3 or more permitted results in the player's region, 
   assert.equal(regionOf("se"), "target_nordics", "the countries table of issue #790");
   assert.equal(regionOf("DE"), "target_central_eastern_europe");
   assert.equal(regionOf(null), null);
-  const strong = [row("us-paid", { country: "US", outcome: "signed_paid", levelTier: "Mid pro" }), row("au-paid", { country: "AU", outcome: "signed_paid", levelTier: "Low pro" }),
-    row("ca-paid", { country: "CA", outcome: "signed_paid", levelTier: "Low pro", month: "2026-11" })];
+  const strong = [row("us-paid", { country: "US", outcome: "signed_paid", levelTier: "Mid-Level Pro" }), row("au-paid", { country: "AU", outcome: "signed_paid", levelTier: "Entry Pro" }),
+    row("ca-paid", { country: "CA", outcome: "signed_paid", levelTier: "Entry Pro", month: "2026-11" })];
   const nordic = [row("se-trial", { outcome: "trial" }), row("no-signed", { country: "NO" }), row("ee-signed", { country: "EE", month: "2026-11" })];
   // Exactly 3 in the region: the region's own, strongest first (signed before trial; newest month first on a tie).
   assert.deepEqual(ids(pickResults([...strong, ...nordic], ["target_nordics", "target_baltics"])), ["ee-signed", "no-signed", "se-trial"]);
@@ -43,5 +43,5 @@ test("permission filter: unpermitted and archived rows count for nothing and are
   assert.deepEqual(pickResults(rows.filter(item => !item.permissionConfirmed || item.archived), []), [], "no permitted results: the Results part is hidden");
   // What reaches the player: label, country, level, outcome and month only.
   const stored = { ...row("r1", { label: "J.", outcome: "signed_paid", month: "2026-11" }), surname: "Secretname", club: "Secret FC" } as Result;
-  assert.deepEqual(resultCard(stored), { id: "r1", label: "J.", country: "Sweden", level: "Semi pro", outcome: "Signed paid contract", month: "November 2026" });
+  assert.deepEqual(resultCard(stored), { id: "r1", label: "J.", country: "Sweden", level: "Semi Pro", outcome: "Signed paid contract", month: "November 2026" });
 });

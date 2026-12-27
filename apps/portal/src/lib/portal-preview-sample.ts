@@ -15,7 +15,7 @@ export function previewSample(href: string) {
   const home: Pick<PaidHome, "status" | "oneThing" | "result"> = {
     status: { stage: 2, title: "Being presented", meta: "Stage 2 of 5" },
     oneThing: { title: "Add a full match from this season", action: { label: "Add clips", href } },
-    result: { id: "sample-result-1", label: "Midfielder, 21", country: "Norway", level: "Semi pro", outcome: "Trial", month: "October 2026" },
+    result: { id: "sample-result-1", label: "Midfielder, 21", country: "Norway", level: "Semi Pro", outcome: "Trial", month: "October 2026" },
   };
   const market: Omit<PlayerMarket, "unpaidLine"> = {
     title: "Actively being presented",
@@ -27,9 +27,9 @@ export function previewSample(href: string) {
       { stage: 5, name: "Signed", state: "future", date: "" },
     ],
     markets: [
-      { id: "sample-market-1", country: "SE", countryName: "Sweden", levelTier: "Semi pro" },
-      { id: "sample-market-2", country: "PT", countryName: "Portugal", levelTier: "Semi pro" },
-      { id: "sample-market-3", country: "AU", countryName: "Australia", levelTier: "Mid pro" },
+      { id: "sample-market-1", country: "SE", countryName: "Sweden", levelTier: "Semi Pro" },
+      { id: "sample-market-2", country: "PT", countryName: "Portugal", levelTier: "Semi Pro" },
+      { id: "sample-market-3", country: "AU", countryName: "Australia", levelTier: "Mid-Level Pro" },
     ],
     feedback: [
       { id: "sample-feedback-1", topic: "Video", body: "The coach liked your pressing in the clips and asked for a full match from this season.", action: { label: "Add clips", href }, done: null },
@@ -39,13 +39,13 @@ export function previewSample(href: string) {
   const opportunity = (id: string, title: string, timing: string, chips: string[], fits: boolean, strong = false) =>
     ({ id: `sample-opportunity-${id}`, title, detail: timing, salary: null, chips, facts: [], fits, strong, levelBlock: null, request: null, matched: false });
   const fits = [
-    opportunity("1", "Sweden · Second tier", "Trial · January", ["Age 18 to 24", "Any passport", "Minimum level: Semi pro"], true, true),
-    opportunity("2", "Portugal · Third tier", "Signing · Summer", ["Age 18 to 26", "Any passport", "Minimum level: Semi pro"], true),
-    opportunity("3", "Australia · State league", "Trial · February", ["Age 18 to 25", "Any passport", "Minimum level: Mid pro"], true),
+    opportunity("1", "Sweden · Second tier", "Trial · January", ["Age 18 to 24", "Any passport", "Minimum level: Semi Pro"], true, true),
+    opportunity("2", "Portugal · Third tier", "Signing · Summer", ["Age 18 to 26", "Any passport", "Minimum level: Semi Pro"], true),
+    opportunity("3", "Australia · State league", "Trial · February", ["Age 18 to 25", "Any passport", "Minimum level: Mid-Level Pro"], true),
   ];
   const opportunities: Omit<PlayerOpportunities, "settle"> = {
     fits,
-    all: [...fits, opportunity("4", "Japan · Regional league", "Signing · Spring", ["Age 20 to 28", "Non-EU", "Minimum level: Mid pro"], false)],
+    all: [...fits, opportunity("4", "Japan · Regional league", "Signing · Spring", ["Age 20 to 28", "Non-EU", "Minimum level: Mid-Level Pro"], false)],
     requested: [
       { id: "sample-request-1", title: "Norway · Second tier", detail: "Trial · January", status: "sent_to_club", statusLabel: "Sent to club", stage: "sent_to_club", response: null, opportunityId: "sample-opportunity-5", matched: false },
       { id: "sample-request-2", title: "Denmark · Third tier", detail: "Signing · Summer", status: "requested", statusLabel: "Requested", stage: "requested", response: null, opportunityId: "sample-opportunity-6", matched: false },

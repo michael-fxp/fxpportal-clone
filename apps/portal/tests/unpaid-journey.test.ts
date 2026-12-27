@@ -21,31 +21,31 @@ import { levelTier } from "../src/lib/registration";
 Object.assign(globalThis, { React });
 
 const TODAY = "2026-11-23";
-const row = (id: string, patch: Partial<Opportunity> = {}): Opportunity => ({ id, country: "SE", levelTier: "Semi pro", position: "CM", kind: "trial", opportunityOn: "2026-11-01", passport: "any", archived: false, ...patch });
+const row = (id: string, patch: Partial<Opportunity> = {}): Opportunity => ({ id, country: "SE", levelTier: "Semi Pro", position: "CM", kind: "trial", opportunityOn: "2026-11-01", passport: "any", archived: false, ...patch });
 
 test("opportunity matching: not archived, last 90 days (issue #362; was 60), the player's position, tier and passport; newest first, at most 3", () => {
   const rows = [
     row("old", { opportunityOn: "2026-08-24" }), row("edge", { opportunityOn: "2026-08-25" }), row("future", { opportunityOn: "2026-11-24" }),
-    row("archived", { archived: true }), row("other-position", { position: "ST" }), row("other-tier", { levelTier: "Mid pro" }),
+    row("archived", { archived: true }), row("other-position", { position: "ST" }), row("other-tier", { levelTier: "Mid-Level Pro" }),
     row("eu-only", { passport: "eu", opportunityOn: "2026-11-20" }), row("non-eu", { passport: "non_eu", opportunityOn: "2026-11-21" }),
     row("today", { opportunityOn: TODAY }), row("a", { opportunityOn: "2026-11-10" }),
   ];
   const ids = (player: Parameters<typeof matchOpportunities>[1]) => matchOpportunities(rows, player, TODAY).map(item => item.id);
   // A full name from GHL matches the code; newest first, three at most.
-  assert.deepEqual(ids({ positions: ["Central Midfielder"], passport: "Non-EU", tier: "Semi pro" }), ["today", "non-eu", "a"]);
-  assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: "Semi pro" }), ["today", "eu-only", "a"]);
+  assert.deepEqual(ids({ positions: ["Central Midfielder"], passport: "Non-EU", tier: "Semi Pro" }), ["today", "non-eu", "a"]);
+  assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: "Semi Pro" }), ["today", "eu-only", "a"]);
   // An unknown passport sees only "any" rows; the 90-day edge is in, day 91 is out.
-  assert.deepEqual(matchOpportunities(rows.filter(item => item.id !== "today" && item.id !== "a"), { positions: ["CM"], passport: "", tier: "Semi pro" }, TODAY).map(item => item.id), ["edge"]);
+  assert.deepEqual(matchOpportunities(rows.filter(item => item.id !== "today" && item.id !== "a"), { positions: ["CM"], passport: "", tier: "Semi Pro" }, TODAY).map(item => item.id), ["edge"]);
   // No tier or no position: nothing.
   assert.deepEqual(ids({ positions: ["CM"], passport: "EU", tier: null }), []);
-  assert.deepEqual(ids({ positions: [], passport: "EU", tier: "Semi pro" }), []);
+  assert.deepEqual(ids({ positions: [], passport: "EU", tier: "Semi Pro" }), []);
   // Issue #764: a row's level is its minimum. A higher player sees the lower rows; a lower one sees none of them.
-  assert.deepEqual(ids({ positions: ["CM"], passport: "Non-EU", tier: "Mid pro" }), ["today", "non-eu", "a"]);
-  assert.deepEqual(ids({ positions: ["CM"], passport: "Non-EU", tier: "Low semi pro" }), []);
+  assert.deepEqual(ids({ positions: ["CM"], passport: "Non-EU", tier: "Mid-Level Pro" }), ["today", "non-eu", "a"]);
+  assert.deepEqual(ids({ positions: ["CM"], passport: "Non-EU", tier: "Entry Semi Pro" }), []);
 });
 
 test("opportunities, issue #202: the ticked regions rank first (before the cut to 3), newest first in each group; a country with no region goes second", () => {
-  const player = { positions: ["CM"], passport: "EU" as const, tier: "Semi pro" as const };
+  const player = { positions: ["CM"], passport: "EU" as const, tier: "Semi Pro" as const };
   const rows = [
     row("us-1", { country: "US", opportunityOn: "2026-11-20" }), row("us-2", { country: "US", opportunityOn: "2026-11-19" }), row("us-3", { country: "US", opportunityOn: "2026-11-18" }),
     row("no-region", { country: "BR", opportunityOn: "2026-11-21" }), row("se-old", { country: "SE", opportunityOn: "2026-10-01" }), row("de-old", { country: "DE", opportunityOn: "2026-09-30" }),
@@ -59,16 +59,16 @@ test("opportunities, issue #202: the ticked regions rank first (before the cut t
 });
 
 test("opportunities, issue #202: the filter still applies before ranking", () => {
-  const player = { positions: ["CM"], passport: "Non-EU" as const, tier: "Semi pro" as const };
+  const player = { positions: ["CM"], passport: "Non-EU" as const, tier: "Semi Pro" as const };
   const rows = [
-    row("us", { country: "US", opportunityOn: "2026-11-20" }), row("se-tier", { levelTier: "Mid pro" }), row("se-eu", { passport: "eu" }), row("se-st", { position: "ST" }),
+    row("us", { country: "US", opportunityOn: "2026-11-20" }), row("se-tier", { levelTier: "Mid-Level Pro" }), row("se-eu", { passport: "eu" }), row("se-st", { position: "ST" }),
     row("se-archived", { archived: true }), row("se-91", { opportunityOn: "2026-08-24" }), row("se", { opportunityOn: "2026-10-01" }),
   ];
   assert.deepEqual(matchOpportunities(rows, player, TODAY, ["target_nordics"]).map(item => item.id), ["se", "us"]);
 });
 
 test("opportunities, issue #202: no regions, or all 8 (a saved Open to anywhere, #243), keep newest first", () => {
-  const player = { positions: ["CM"], passport: "EU" as const, tier: "Semi pro" as const };
+  const player = { positions: ["CM"], passport: "EU" as const, tier: "Semi Pro" as const };
   const rows = [row("se", { opportunityOn: "2026-10-01" }), row("us-1", { country: "US", opportunityOn: "2026-11-20" }), row("us-2", { country: "US", opportunityOn: "2026-11-19" }),
     row("us-3", { country: "US", opportunityOn: "2026-11-18" })];
   for (const regions of [[], REGIONS.map(item => item.value)]) assert.deepEqual(matchOpportunities(rows, player, TODAY, regions).map(item => item.id), ["us-1", "us-2", "us-3"]);
@@ -142,21 +142,21 @@ test("no club name and no salary rendered: an opportunity card shows only countr
   // Issue #489: a log row may now hold a salary (live players' cards only); the unpaid Home's card and modal still never show it.
   const stored = { ...row("o1", { kind: "signing", opportunityOn: "2026-11-05" }), club: "Secret FC", salary: "€9,999 a month" } as Opportunity;
   const card = opportunityCard(stored);
-  assert.deepEqual(card, { id: "o1", country: "Sweden", level: "Semi pro", position: "Central Midfielder", kind: "Signing", month: "November 2026" });
+  assert.deepEqual(card, { id: "o1", country: "Sweden", level: "Semi Pro", position: "Central Midfielder", kind: "Signing", month: "November 2026" });
   const html = renderToStaticMarkup(createElement(UnpaidHomeView, { home: {
     welcomeVideo: null, countdown: windowMessage({ today: TODAY, country: null, rows: [] }),
-    cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [card], market: { count: 1, regionsText: "Scandinavia", cards: [card] },
+    cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi Pro" }, opportunities: [card], market: { count: 1, regionsText: "Scandinavia", cards: [card] },
     likeYou: [], pathway: null, spotHeld: null, marketLine: null, daysToWindow: null, program: null,
   } }));
   // Issue #362: the cards show in the Opportunities card's modal, blurred.
   const modal = renderToStaticMarkup(createElement(MarketModal, { market: { count: 1, regionsText: "Scandinavia", cards: [card] }, onClose: () => undefined }));
   for (const markup of [html, modal]) for (const forbidden of ["Secret FC", "9,999", "€", /salary/i, /\bclub name\b/i, /your opportunities/i]) assert.ok(typeof forbidden === "string" ? !markup.includes(forbidden) : !forbidden.test(markup), String(forbidden));
   assert.ok(html.includes("1 opportunity in Scandinavia in the last 90 days"));
-  assert.ok(modal.includes("Signing · Central Midfielder") && modal.includes("Sweden · Semi pro · November 2026") && modal.includes("Complete onboarding to request"));
+  assert.ok(modal.includes("Signing · Central Midfielder") && modal.includes("Sweden · Semi Pro · November 2026") && modal.includes("Complete onboarding to request"));
   assert.ok(html.includes(SECURE_LABEL), "the payment is the main button");
   // Screen 01: the CV tile says what it unlocks; its tap shows the blurred draft with the player's name.
   assert.ok(html.includes(CV_LOCKED) && CV_LOCKED === "Goes live to clubs once your CV and video are approved");
-  assert.ok(renderToStaticMarkup(createElement(DraftCvPreview, { cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" } })).includes("Sam Player"));
+  assert.ok(renderToStaticMarkup(createElement(DraftCvPreview, { cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi Pro" } })).includes("Sam Player"));
 });
 
 test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), passports split, positions kept; level tiers shared with the closer form", () => {
@@ -165,19 +165,19 @@ test("#194 closer profile: profile_json read null-safe (older plans, bad JSON), 
   // Issue #658: a nationality an older plan stored is left alone and not read.
   assert.deepEqual(planProfile(JSON.stringify({ dateOfBirth: "2004-01-02", nationality: " Irish ", passports: "Ireland, Canada", positions: ["CM", "", 7] })),
     { passports: ["Ireland", "Canada"], positions: ["CM"], dateOfBirth: "2004-01-02" });
-  assert.equal(levelTier("  semi   PRO "), "Semi pro");
+  assert.equal(levelTier("  semi   PRO "), "Semi Pro");
   assert.equal(levelTier("Top flight"), null);
 });
 
 /* Issue #234: the accepted screen matches the pack. */
 const NOW_MS = Date.parse("2026-11-23T10:00:00Z");
 const opportunity = (id: string) => opportunityCard(row(id, { opportunityOn: "2026-11-05" }));
-const result = (id: string, videoUrl: string | null = null) => ({ id, label: `Player ${id}`, outcome: "Signed", country: "Sweden", level: "Semi pro", month: "October 2026", route: "North America to Scandinavia", videoUrl });
-const PATHWAY = { label: "Two Window Pathway", windows: "January 2027 and window 2", target: targetSentence("Low pro"),
-  steps: [{ label: "Window 1 · January 2027", level: "SEMI PRO", why: "" }, { label: "Window 2", level: "LOW PRO", why: "The why line.", target: targetSentence("Low pro") }] };
+const result = (id: string, videoUrl: string | null = null) => ({ id, label: `Player ${id}`, outcome: "Signed", country: "Sweden", level: "Semi Pro", month: "October 2026", route: "North America to Scandinavia", videoUrl });
+const PATHWAY = { label: "Two Window Pathway", windows: "January 2027 and window 2", target: targetSentence("Entry Pro"),
+  steps: [{ label: "Window 1 · January 2027", level: "SEMI PRO", why: "" }, { label: "Window 2", level: "ENTRY PRO", why: "The why line.", target: targetSentence("Entry Pro") }] };
 const fullHome = (patch: Partial<UnpaidHome> = {}): UnpaidHome => ({
   welcomeVideo: { url: "https://player.example.test/jay", closed: false }, countdown: { rule: 1, text: "69 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
-  cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" }, opportunities: [opportunity("o1"), opportunity("o2")],
+  cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi Pro" }, opportunities: [opportunity("o1"), opportunity("o2")],
   market: { count: 23, regionsText: "Central Europe and Scandinavia", cards: [opportunity("o1"), opportunity("o2")] }, likeYou: [result("r1", "https://www.youtube-nocookie.com/embed/abc123def"), result("r2")], pathway: PATHWAY,
   spotHeld: { deadlineMs: NOW_MS + 2 * 86_400_000, expiresText: "25/11/2026", timed: false, nowMs: NOW_MS }, marketLine: "Your market: Scandinavia and Central Europe",
   daysToWindow: { days: 69, label: "Days until the January window closes" }, program: "Two Window", ...patch,
@@ -223,12 +223,12 @@ test("#362 Waiting for you inside (screen 01: four tiles, 2 by 2): CV & Highligh
   // Players like you: open (no lock); its modal lists the route on each result, Watch only with a video.
   assert.ok(!tile("Players like you").includes(", locked.") && tile("Players like you").includes(LIKE_YOU_CARD.line));
   const likeYou = renderToStaticMarkup(createElement(LikeYouList, { cards: fullHome().likeYou, onPlay: () => undefined }));
-  assert.ok(likeYou.includes("Player r1 · Signed") && likeYou.includes("North America to Scandinavia · Sweden · Semi pro · October 2026"));
+  assert.ok(likeYou.includes("Player r1 · Signed") && likeYou.includes("North America to Scandinavia · Sweden · Semi Pro · October 2026"));
   assert.equal([...likeYou.matchAll(/>Watch<\/button>/g)].length, 1, "only the result with a video has Watch");
   // Your pathway: open; the windows line on the tile, the letter's steps in its modal.
-  assert.ok(!tile("Your pathway").includes(", locked.") && tile("Your pathway").includes("Two Window Pathway · January 2027 and window 2. Your next target: Low pro. This is what we"));
+  assert.ok(!tile("Your pathway").includes(", locked.") && tile("Your pathway").includes("Two Window Pathway · January 2027 and window 2. Your next target: Entry Pro. This is what we"));
   const pathway = renderToStaticMarkup(createElement(PathwaySteps, { pathway: PATHWAY }));
-  assert.ok(pathway.includes("Window 1 · January 2027") && pathway.includes("SEMI PRO") && pathway.includes("Window 2") && pathway.includes("Your next target: Low pro. This is what we"));
+  assert.ok(pathway.includes("Window 1 · January 2027") && pathway.includes("SEMI PRO") && pathway.includes("Window 2") && pathway.includes("Your next target: Entry Pro. This is what we"));
   // Issue #789: without an ideal level, window 2 shows its why line and no target sentence, on the tile and in the modal.
   const none = { ...PATHWAY, target: "", steps: [PATHWAY.steps[0], { label: "Window 2", level: "", why: "The why line." }] };
   const bare = renderToStaticMarkup(createElement(PathwaySteps, { pathway: none })) + render(fullHome({ pathway: none }));

@@ -10,7 +10,7 @@ const PAGE_TABS = [["overview", "Overview"], ["ghl", "GHL Details"], ["assets", 
 const READ_ONLY = ["Current Location", "Pathway", "Payment Status", "Balance", "Next due date", "Assigned Staff", "Guardian", "Filming guide", "Country", "CV Image Upload", "Show empty fields"];
 const ALIAS = { Position: ["Primary Position", "Secondary Position"], Level: ["Application Playing Level"], Passport: ["Passport Countries"], CV: ["CV Link"], "Highlight video": ["Highlight Video"], "Partner access": ["Partners"],
   "Transfermarkt Link": ["Transfermarkt"], "Passports Held": ["Passport Countries"], "Preferred Countries": ["Target Markets"] };
-const NEW_TIER = "Mid pro";
+const NEW_TIER = "Mid-Level Pro";
 
 const PARTNER_NAME = "E657 Verify Partner";
 /** The partners the Opportunities tab lists: the list items of the panel that carry a test partner's name. */

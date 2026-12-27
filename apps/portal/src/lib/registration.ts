@@ -2,7 +2,7 @@ import { phoneCountries } from "@fxp/design-system/phone";
 import { COUNTRY_ZONES } from "./country-zones";
 import { isEuPassportCountry, parsePassportCountries } from "./passport-region";
 import { customValue, customValues } from "./players";
-import { LEVEL_TIERS, tierOf } from "./levels";
+import { levelOptions, tierChoiceOk, tierOf } from "./levels";
 import { MAX_PASSPORTS, fitPositions, normalizePassport, normalizePassports, prefillPositions } from "./field-lists";
 import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
@@ -83,7 +83,7 @@ export const PAYER_KINDS = [{ value: "parent", label: "Parent" }, { value: "othe
 
 export { LEVEL_TIERS, levelTier, tierOf, tierOk } from "./levels";
 export type { LevelTier } from "./levels";
-export const LEVEL_OPTIONS = LEVEL_TIERS.map(tier => ({ value: tier, label: tier }));
+export const LEVEL_OPTIONS = levelOptions();
 /* ---------- Route (5.7) ---------- */
 
 const NORTH_AMERICA = ["US", "CA", "MX"], OCEANIA = ["AU", "NZ"], UK = ["GB"];
@@ -255,7 +255,8 @@ export function leadPrefill(contact: GhlContact & { country?: string }, fields: 
   const goals = goalPrefill({ legacyGoal: customValue(contact, defs.legacyGoal), nextMovePurpose: customValue(contact, defs.nextMovePurpose),
     countriesPreferred: customValues(contact, defs.preferredCountries), preferredRegion: customValue(contact, defs.preferredRegion) }, activeStruggles, options.regions);
   const parent = parentPrefill(contact, defs);
-  const tier = tierOf(level), phone = leadWhatsapp(text(customValue(contact, defs.whatsapp)), contact.phone ?? "");
+  // Issue #815: an application that reads as College or academy picks no tile (it is not offered); its words fill the level detail when there is no playing history.
+  const read = tierOf(level), tier = tierChoiceOk(read) ? read : "", phone = leadWhatsapp(text(customValue(contact, defs.whatsapp)), contact.phone ?? "");
   // Issue #334 (3.2, decision 2): the pre-call playing history fills the level detail in full; the closer shortens it to 200 before sending.
   const history = oneLine(customValue(contact, defs.playingInfo), PREFILL_TEXT_MAX);
   return {

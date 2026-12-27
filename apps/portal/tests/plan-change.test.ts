@@ -91,7 +91,7 @@ async function world(state: SeedState = "awaiting_payment", options: { letterSen
     database.prepare(`UPDATE payment_plans SET price_row_id = 'pr-up-one', price_list_name = 'Up', bt_price_minor = 160000, standard_price_minor = 160000, saving_minor = 0,
       split_first_minor = CASE WHEN payment_option = 'split' THEN 90000 ELSE split_first_minor END, split_second_minor = CASE WHEN payment_option = 'split' THEN 70000 ELSE split_second_minor END WHERE submission_id = ?`).bind(id),
     database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version,
-      one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi pro', 'mens_minutes', 12, 'Low pro', 'full_season', 'full', 160000, 250000, ?, ?)`).bind(id, at, at),
+      one_window_minor, two_window_minor, created_at, updated_at) VALUES (?, 'undecided', 0, '2027-01', 'Semi Pro', 'mens_minutes', 12, 'Entry Pro', 'full_season', 'full', 160000, 250000, ?, ?)`).bind(id, at, at),
     // The first letter went: its step is complete and its PDF is stored (version 1 keeps it).
     database.prepare("INSERT INTO letter_files(submission_id, object_key, values_hash, stored_at) VALUES (?, ?, 'h1', ?)").bind(id, `letters/${id}/FXP-FIRST.pdf`, at),
     ...(options.letterSent === false ? [] : [database.prepare("INSERT INTO scheduled_sends(key, sent_at, completed_at) VALUES (?, ?, ?)").bind(`activation:letter:${id}`, at, at)]),

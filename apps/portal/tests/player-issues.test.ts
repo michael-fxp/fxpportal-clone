@@ -11,7 +11,7 @@ import type { Player } from "../src/lib/players";
 /* Issue #356: the pure parts: `playerIssues`, the `issues` and `manager` URL keys, the `issues` sort, the Manager column defaults and `roleLine`. */
 
 const player = (patch: Partial<IssueInput["player"]> = {}): IssueInput["player"] => ({
-  id: "c1", passportRegion: "EU", positions: ["ST"], age: 22, level: "Low pro", payment: { plan: "Full", state: "Paid in full" }, video: "OK", ...patch,
+  id: "c1", passportRegion: "EU", positions: ["ST"], age: 22, level: "Entry Pro", payment: { plan: "Full", state: "Paid in full" }, video: "OK", ...patch,
 });
 const codes = (input: IssueInput) => { const found = playerIssues(input); return { issues: found.issues.map(item => item.code), critical: found.critical.map(item => item.code) }; };
 

@@ -17,10 +17,10 @@ type Row = { id: string; name: string; status: [string, ChipTone]; age: number; 
 const gap = (code: string, label: string): IssueItem => ({ code, label, href: "#edit" });
 const critical = (code: string, label: string): IssueItem => ({ code, label, href: "#fix", critical: true });
 const rows: Row[] = [
-  { id: "1", name: "Chukwuebuka Ezennaya", status: ["Active", "success"], age: 28, passport: "Non-EU", primary: ["ST"], secondary: ["RW", "LW"], level: "Low pro", manager: "", payment: ["Paid in full", "success"], issues: [], video: ["OK", "neutral"] },
-  { id: "2", name: "Akos Schneider", status: ["Active", "success"], age: 18, passport: "EU", primary: ["GK"], secondary: [], level: "Semi pro", manager: "Jaden M", payment: ["Payment recorded", "neutral"], issues: [gap("level_missing", "Level not set")], video: ["OK", "neutral"] },
-  { id: "3", name: "Andrew Maranta", status: ["Onboarding", "info"], age: 23, passport: "EU", primary: ["CAM"], secondary: ["CM"], level: "Mid pro", manager: "Christian P", payment: ["Overdue", "danger"], issues: [critical("payment_overdue", "Payment overdue"), gap("dob_missing", "Date of birth missing")], video: ["Broken", "danger"] },
-  { id: "4", name: "Domenic-Shawn Davis", status: ["Paused", "warning"], age: 22, passport: "EU", primary: ["ST"], secondary: ["LW"], level: "Low pro", manager: "", payment: ["No payment", "neutral"], issues: [], video: ["In progress", "warning"] },
+  { id: "1", name: "Chukwuebuka Ezennaya", status: ["Active", "success"], age: 28, passport: "Non-EU", primary: ["ST"], secondary: ["RW", "LW"], level: "Entry Pro", manager: "", payment: ["Paid in full", "success"], issues: [], video: ["OK", "neutral"] },
+  { id: "2", name: "Akos Schneider", status: ["Active", "success"], age: 18, passport: "EU", primary: ["GK"], secondary: [], level: "Semi Pro", manager: "Jaden M", payment: ["Payment recorded", "neutral"], issues: [gap("level_missing", "Level not set")], video: ["OK", "neutral"] },
+  { id: "3", name: "Andrew Maranta", status: ["Onboarding", "info"], age: 23, passport: "EU", primary: ["CAM"], secondary: ["CM"], level: "Mid-Level Pro", manager: "Christian P", payment: ["Overdue", "danger"], issues: [critical("payment_overdue", "Payment overdue"), gap("dob_missing", "Date of birth missing")], video: ["Broken", "danger"] },
+  { id: "4", name: "Domenic-Shawn Davis", status: ["Paused", "warning"], age: 22, passport: "EU", primary: ["ST"], secondary: ["LW"], level: "Entry Pro", manager: "", payment: ["No payment", "neutral"], issues: [], video: ["In progress", "warning"] },
 ];
 const columns: DataTableColumn<Row>[] = [
   { key: "name", header: "Player", render: row => <strong>{row.name}</strong> },

@@ -73,14 +73,14 @@ export const TilesAndStruckOptions: Story = {
   name: "ChoiceGroup tiles and CheckboxGroup tiles",
   render: () => {
     function Demo() {
-      const [level, setLevel] = useState("Semi pro");
+      const [level, setLevel] = useState("Semi Pro");
       const [purposes, setPurposes] = useState<string[]>(["minutes"]);
-      const options = [{ value: "Amateur", label: "Amateur" }, { value: "Low semi pro", label: "Low semi pro" }, { value: "Semi pro", label: "Semi pro" }];
+      const options = [{ value: "Amateur", label: "Amateur" }, { value: "Entry Semi Pro", label: "Entry Semi Pro" }, { value: "Semi Pro", label: "Semi Pro" }];
       const reasons = [{ value: "minutes", label: "Get regular men's minutes" }, { value: "seen", label: "Get seen by clubs" }, { value: "living", label: "Earn a living from football" }];
       return (
         <div className="story-grid">
           <ChoiceGroup variant="tiles" label="Current level" name="level" options={options} value={level} onChange={setLevel} />
-          <ChoiceGroup variant="segmented" label="Window 2 level" name="window2" aside={<ToneChip>Must be higher</ToneChip>} options={options.map((option, index) => (index < 2 ? { ...option, disabled: true, struck: true } : option))} value="Semi pro" onChange={() => undefined} />
+          <ChoiceGroup variant="segmented" label="Window 2 level" name="window2" aside={<ToneChip>Must be higher</ToneChip>} options={options.map((option, index) => (index < 2 ? { ...option, disabled: true, struck: true } : option))} value="Semi Pro" onChange={() => undefined} />
           <CheckboxGroup variant="tiles" columns={1} label="What it's for" name="purposes" aside={`${purposes.length} / 2 selected`} options={reasons} value={purposes} disabledValues={purposes.length >= 2 ? reasons.map(item => item.value).filter(value => !purposes.includes(value)) : []} onChange={(value, checked) => setPurposes(current => (checked ? [...current, value] : current.filter(item => item !== value)))} />
         </div>
       );

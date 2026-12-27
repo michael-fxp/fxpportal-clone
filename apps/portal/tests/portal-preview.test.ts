@@ -28,9 +28,9 @@ Object.assign(globalThis, { React });
 const NOW_MS = Date.parse("2026-11-27T09:00:00Z");
 const HOME: UnpaidHome = {
   welcomeVideo: null, countdown: { rule: 1, text: "35 days until the January window closes in Sweden.", date: { label: "Closes", on: "2027-01-31", about: false, window: "Winter" } },
-  cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi pro" },
-  opportunities: [{ id: "o1", country: "Sweden", level: "Semi pro", position: "CM", kind: "Trial", month: "November 2026" }, { id: "o2", country: "Norway", level: "Semi pro", position: "CM", kind: "Trial", month: "November 2026" }],
-  results: [{ id: "real-result", label: "Real Result Label", country: "Iceland", level: "Low pro", outcome: "Signed", month: "September 2026" }],
+  cv: { name: "Sam Player", position: "Central Midfielder", nationality: "Canada", level: "Semi Pro" },
+  opportunities: [{ id: "o1", country: "Sweden", level: "Semi Pro", position: "CM", kind: "Trial", month: "November 2026" }, { id: "o2", country: "Norway", level: "Semi Pro", position: "CM", kind: "Trial", month: "November 2026" }],
+  results: [{ id: "real-result", label: "Real Result Label", country: "Iceland", level: "Entry Pro", outcome: "Signed", month: "September 2026" }],
   spotHeld: null, marketLine: "Your market: Scandinavia and Central Europe", daysToWindow: { days: 65, label: "Days until the January window closes" }, program: "One Window",
   own: { positionCode: "CM", nationalityCode: "CA", passport: { region: "Non-EU", countries: [{ code: "CA", name: "Canada" }] } },
 };
@@ -53,7 +53,7 @@ test("own values first: name, position, nationality, level, regions, days to the
   assert.equal(view.home.opportunities, 2, "the unpaid Home's matched count");
   assert.deepEqual(view.me.position, { code: "CM", name: "Central Midfielder" });
   assert.deepEqual(view.me.nationality, { name: "Canada", code: "CA" });
-  assert.deepEqual(view.me.target, { level: "Semi pro", regions: ["Scandinavia and Central Europe"] });
+  assert.deepEqual(view.me.target, { level: "Semi Pro", regions: ["Scandinavia and Central Europe"] });
   assert.deepEqual(view.me.passport, HOME.own!.passport);
   assert.equal(view.membership.name, "Sam Player");
   assert.deepEqual(view.membership.program, { label: "One Window", window1: "January 2027", window2: null });

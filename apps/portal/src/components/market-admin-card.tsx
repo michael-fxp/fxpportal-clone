@@ -5,7 +5,7 @@ import { Alert, Button, Card, FieldGrid, FormField, Item, Select, StatusBadge, T
 import { FEEDBACK_ACTIONS, FEEDBACK_ACTION_LABEL, FEEDBACK_KINDS, FEEDBACK_KIND_LABEL, FEEDBACK_MAX } from "@/lib/market";
 import type { FeedbackRow, MarketChange, MarketRow } from "@/lib/market";
 import { COUNTRIES } from "@/lib/payment-plan";
-import { LEVEL_OPTIONS } from "@/lib/registration";
+import { levelOptions } from "@/lib/levels";
 import { playerDate } from "@/lib/dates";
 import type { AdminMarket } from "@/server/market";
 
@@ -38,7 +38,7 @@ function MarketFields({ country, tier, setCountry, setTier, disabled }: { countr
   return (
     <FieldGrid>
       <FormField label="Country"><Select value={country} disabled={disabled} onChange={event => setCountry(event.target.value)}>{countryOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></FormField>
-      <FormField label="Level tier"><Select value={tier} disabled={disabled} onChange={event => setTier(event.target.value)}><option value="">Choose the level tier</option>{LEVEL_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></FormField>
+      <FormField label="Level tier"><Select value={tier} disabled={disabled} onChange={event => setTier(event.target.value)}><option value="">Choose the level tier</option>{levelOptions(tier).map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}</Select></FormField>
     </FieldGrid>
   );
 }

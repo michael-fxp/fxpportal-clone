@@ -78,7 +78,7 @@ async function seeded() {
   await run("INSERT INTO player_video_events(id,video_id,actor_id,from_status,to_status,note,created_at) VALUES ('ve1','v1','acc-1',NULL,'uploaded',NULL,'2026-11-18T13:00:00.000Z')");
   await run("INSERT INTO player_video_events(id,video_id,actor_id,from_status,to_status,note,created_at,event_kind) VALUES ('ve2','v1','admin-1','ready_for_editing','ready_for_editing',NULL,'2026-11-18T13:30:00.000Z','assigned')");
   await run("INSERT INTO player_stage_history(id,account_id,stage,set_at,set_by) VALUES ('h1','acc-1',2,'2026-11-18T14:00:00.000Z','admin-1')");
-  await run(`INSERT INTO opportunities(id,country,level_tier,position,kind,opportunity_on,passport,created_at,updated_at) VALUES ('o1','SE','Semi pro','ST','trial','2026-12-01','any','t','t')`);
+  await run(`INSERT INTO opportunities(id,country,level_tier,position,kind,opportunity_on,passport,created_at,updated_at) VALUES ('o1','SE','Semi Pro','ST','trial','2026-12-01','any','t','t')`);
   await run("INSERT INTO opportunity_requests(id,opportunity_id,account_id,status,created_at,status_at,status_by) VALUES ('r1','o1','acc-1','sent_to_club','2026-11-18T14:30:00.000Z','2026-11-18T15:00:00.000Z','admin-1')");
   await run("INSERT INTO contact_log(id,submission_id,player_account_id,kind,target,body,actor_user_id,at) VALUES ('k1','s1','acc-1','whatsapp_tap','closer',NULL,NULL,'2026-11-18T15:30:00.000Z')");
   await run("INSERT INTO contact_log(id,submission_id,player_account_id,kind,target,body,actor_user_id,at) VALUES ('k2','s1',NULL,'staff_note',NULL,'Called the parent at home','admin-1','2026-11-18T16:00:00.000Z')");

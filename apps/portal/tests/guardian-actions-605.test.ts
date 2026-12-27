@@ -52,9 +52,9 @@ async function seeded() {
     database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('parent-pat', ?)").bind(SPLIT),
     database.prepare("INSERT OR REPLACE INTO player_contacts (contact_id, first_name, last_name, email, status, added_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)").bind(CONTACT, "Pay", "Funds", "pay-funds-received@example.test", "active", "admin-1", AT, AT),
     database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at").bind(seedSubmissionId("funds_received"), "2026-11-01T09:00:00Z"),
-    database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), seedSubmissionId("funds_received")),
+    database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), seedSubmissionId("funds_received")),
     database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
-      VALUES ('opp-1','SE','Semi pro','ST','trial','2026-11-20','any',?,?,'Division 2','["ST"]','open')`).bind(AT, AT),
+      VALUES ('opp-1','SE','Semi Pro','ST','trial','2026-11-20','any',?,?,'Division 2','["ST"]','open')`).bind(AT, AT),
   ]);
   const flow: FlowDeps = { database, files, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => NOW, flowEnabled: async () => true };
   /** The player the routes serve for the guardian, picked as the cookie picks it: `resolvePortalContext` is the real boundary. */

@@ -1,5 +1,6 @@
 import { KIND_LABEL, positionsText, storedPositions } from "@/lib/opportunities";
 import type { OpportunityKind } from "@/lib/opportunities";
+import { storedNames } from "@/lib/levels";
 import { ACTIVE_GUARANTEE, GUARANTEE_STATUSES } from "@/lib/opportunity-decline";
 import type { DeclineAction, DeclineDecision, DeclineReason, GuaranteeState, GuaranteeStatus } from "@/lib/opportunity-decline";
 import type { NotifiedVia, PresentationChannel, PresentationKind, PresentationRow } from "@/lib/opportunity-presentations";
@@ -20,8 +21,10 @@ export type PresentationWrite = {
   /** The opportunity in words as it is now (`opportunitySentence`); kept from the first write. */ shown: string;
 };
 
-/** Issue #764: the guard of a new request's row, so it is written only while the opportunity is still as it was judged; bind the opportunity id, then the level. */
-export const STILL_AS_JUDGED = "WHERE EXISTS (SELECT 1 FROM opportunities WHERE id = ? AND status = 'open' AND archived_at IS NULL AND level_tier = ?)";
+/** Issue #764: the guard of a new request's row, so it is written only while the opportunity is still as it was judged; bind the opportunity id, then `judgedLevel(level)`. */
+export const STILL_AS_JUDGED = "WHERE EXISTS (SELECT 1 FROM opportunities WHERE id = ? AND status = 'open' AND archived_at IS NULL AND level_tier IN (SELECT value FROM json_each(?)))";
+/** Issue #815: the level as judged, by every name the row can hold it under. */
+export const judgedLevel = (level: string) => JSON.stringify(storedNames(level));
 /** The guard of every other write in that batch, so none stays without the request row; bind the request id. */
 export const WITH_REQUEST = "WHERE EXISTS (SELECT 1 FROM opportunity_requests WHERE id = ?)";
 export const OPPORTUNITY_CHANGED = "This opportunity changed while it was being saved. Try again.";
