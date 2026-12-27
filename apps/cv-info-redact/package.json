@@ -1,9 +1,13 @@
 {
   "name": "@fxp/cv-info-redact",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "exports": {
+    "./sizes": {
+      "types": "./src/sizes.ts",
+      "default": "./src/sizes.ts"
+    },
     "./text": {
       "types": "./src/text.ts",
       "default": "./src/text.ts"

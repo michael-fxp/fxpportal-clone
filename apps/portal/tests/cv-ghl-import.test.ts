@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PDFDocument } from "pdf-lib";
 import * as React from "react";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -9,7 +10,7 @@ import { GET as ownFileRoute } from "../src/app/api/player/cv/file/route";
 import { PlayerClubCard } from "../src/components/player-club-card";
 import { CvAdminSummary } from "../src/components/cv-card";
 import { cvHistoryItems, cvSourceLabel } from "../src/components/cv-review-detail";
-import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE, CV_IMPORT_FAILURE_LABEL, GOOGLE_FILE_ID, checkApprovedPdf, cvCountsText, cvFetchPlan, cvImportHostAllowed, cvRedirectAllowed, cvRunText, driveConfirmUrl, pdfEncrypted } from "../src/lib/cv-ghl-import";
+import { CV_ATTACHED_NOTE, CV_ATTACHED_WITH_COPY_NOTE, CV_IMPORTED_NOTE, CV_IMPORT_FAILURE_LABEL, GOOGLE_FILE_ID, checkApprovedPdf, cvCountsText, cvFetchPlan, cvImportHostAllowed, cvRedirectAllowed, cvRunText, driveConfirmUrl, pdfEncrypted } from "../src/lib/cv-ghl-import";
 import type { CvImportReport } from "../src/lib/cv-ghl-import";
 import { cvDownload, shareCardPath } from "../src/lib/club-card";
 import { cvPhase } from "../src/lib/player-wizard";
@@ -17,6 +18,8 @@ import { cvSummary, readCvReview } from "../src/server/cv";
 import { fetchApprovedCv, importApprovedCvs } from "../src/server/cv-ghl-import";
 import { localRewrite } from "../src/server/cv-ghl-import-runtime";
 import { clubCard, publicClubCard } from "../src/server/player-card";
+import type { CvRow } from "../src/server/cv";
+import { readPartnerSection } from "../src/server/cv-redact";
 import type { FakeContact, FakeGhl } from "./player-import-fixtures";
 import { ACTIVE, ORIGIN, STUB, audits, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, person, routeRequest, withBindings, seedPlayers as seedFromGhl } from "./player-import-fixtures";
 
@@ -53,9 +56,10 @@ const quiet = () => { const errors = console.error, log = console.log, lines: st
 const ADMIN = { id: "admin-1" };
 const accountDeps = (database: D1Database) => ({ database, environment: "production" as const, testRecipients: [] });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
-async function multipart(path: string, cookie: string, file: File) {
+async function multipart(path: string, cookie: string, file: File, partner?: File) {
   const form = new FormData();
   form.append("file", file);
+  if (partner) form.append("partner", partner);
   const probe = new Response(form), body = await probe.arrayBuffer();
   return new Request(`${ORIGIN}${path}`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, ...(cookie ? { cookie } : {}), "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }, body });
 }
@@ -307,6 +311,33 @@ test("Attach approved CV: 200 for a contact with no CV, 409 when one exists, 403
     const [audit] = await audits(database, "cv.attached");
     assert.deepEqual(audit.metadata, { contactId: "c-ann" });
     assert.doesNotMatch(log.lines.join("\n"), /@example\.test|Ann One/);
+  } finally { log.restore(); await proxy.dispose(); }
+});
+
+test("issue #742: Attach approved CV with a partner copy: a bad copy refuses the whole attach; a good one is the copy to review, and the CV Link waits for it", async () => {
+  const { proxy, database, files } = await importWorld(), log = quiet();
+  try {
+    storage = { calls: [], files: {} };
+    await seedPlayers(database, [person("c-ann", "Ann", "One", { tags: ACTIVE })]);
+    const admin = await cookieFor(database, "admin-1"), waits: Promise<unknown>[] = [];
+    const attach = async (partner: File) => withBindings(database, files, async () => attachRoute(await multipart("/api/cv-review/c-ann/attach", admin, pdfFile(), partner), params("c-ann")), { APP_URL: "http://127.0.0.1:3000" }, waits);
+    const doc = await PDFDocument.create();
+    doc.addPage([595, 842]);
+    const copy = pdfFile(new Uint8Array(await doc.save()), "partner.pdf");
+    assert.equal((await attach(pdfFile())).status, 422, "the CV itself as the copy");
+    assert.equal((await attach(pdfFile(LOCKED))).status, 422, "a password-protected copy");
+    assert.equal((await attach(new File(["x"], "copy.png", { type: "image/png" }))).status, 415, "a picture");
+    assert.equal(await count(database, "player_cvs"), 0, "nothing is approved with a bad copy");
+    const ok = await attach(copy);
+    assert.deepEqual([ok.status, await ok.json()], [200, { status: "approved", partnerCopy: "stored" }]);
+    await Promise.all(waits);
+    assert.deepEqual((await audits(database, "cv.link_not_switched")).map(entry => entry.metadata), [{ contactId: "c-ann", reason: "no_partner_copy", trigger: "approval" }]);
+    const review = await readCvReview(database, "c-ann");
+    assert.equal(review?.history[0].note, CV_ATTACHED_WITH_COPY_NOTE);
+    assert.equal(cvSourceLabel(review!), "Approved CV attached by staff");
+    const section = (await readPartnerSection({ DB: database, PORTAL_FILES: files }, (await database.prepare("SELECT * FROM player_cvs WHERE contact_id = 'c-ann'").first<CvRow>())!, "admin-1"))!.section;
+    assert.equal(section.candidate?.state, "ready");
+    assert.deepEqual((await audits(database, "cv.attached"))[0].metadata, { contactId: "c-ann", partnerCopy: true });
   } finally { log.restore(); await proxy.dispose(); }
 });
 
