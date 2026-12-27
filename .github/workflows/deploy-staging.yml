@@ -290,7 +290,7 @@ jobs:
 
       - name: Deploy
         working-directory: apps/portal
-        run: pnpm exec opennextjs-cloudflare deploy --env staging
+        run: pnpm exec tsx scripts/opennext.ts deploy-built --env staging
 
       - name: Health check
         run: |
