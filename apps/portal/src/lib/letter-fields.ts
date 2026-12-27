@@ -14,7 +14,7 @@ import type { StruggleLine } from "./line-library";
 import { OTHER } from "./struggles";
 import { pathwaySnapshot } from "./pathway";
 import { INCLUDED_EVERY, INCLUDED_TWO_WINDOW, focusParagraphs, guaranteeSection, letterPrograms, pathwaySection, struggleRows } from "./letter-sections";
-import type { LetterGuarantee, LetterPathway, StruggleRow } from "./letter-sections";
+import type { LetterGuarantee, LetterLine, LetterPathway, StruggleRow } from "./letter-sections";
 import type { PathwaySnapshot, PlanPathwayRow } from "./pathway";
 import { fullNameOf, letterHeader, nextSteps, parentNameOf, paymentSection, playerTable } from "./letter-header";
 import type { LetterHeader, LetterNextSteps, LetterPayment, LetterPlayer, PlanMinors } from "./letter-header";
@@ -437,10 +437,10 @@ export function letterPlan(plan: Pick<LetterPlanRow, "payment_option" | "bt_pric
  * zone, labelled with that zone, never "your time". `baseUrl` (APP_URL) gives the absolute Terms of Service link.
  */
 /**
- * Issue #224: `lines` are the Line library rows of the plan's struggles (`letterLines`: at most 3, library order), `regions` the target regions and `passports` the closer form's
- * passports. They are read when the snapshot is built and frozen with it, so a later library or profile edit never changes a sent letter.
+ * Issue #224: `lines` are the Line library rows of the plan's struggles (`letterLines`: at most 3, library order), `struggles` every ticked key (issue #816),
+ * `regions` the target regions and `passports` the closer form's passports. They are read when the snapshot is built and frozen with it, so a later library or profile edit never changes a sent letter.
  */
-export type SnapshotSources = { lines?: readonly Pick<StruggleLine, "problemLine" | "fixLine">[]; regions?: readonly string[]; passports?: readonly string[]; letter?: LetterSources };
+export type SnapshotSources = { lines?: readonly LetterLine[]; struggles?: readonly string[]; regions?: readonly string[]; passports?: readonly string[]; letter?: LetterSources };
 /**
  * Issue #225: what the title block, the player table and sections 7 and 8 read, all at snapshot time and then frozen: the letter number (assigned once), the closer's name, the
  * registration answers and the closer form's profile, the offer currency (`offerCurrencyOf` with the bank details and the locked rates now) with its rates and the day they
@@ -490,7 +490,7 @@ export function buildSnapshot(plan: LetterPlanRow, input: { firstName: unknown; 
   const row = pathwayRowOf(plan), frozen = row ? pathwaySnapshot(row, plan.playing_level ?? "", plan.offer_expires_on) : null, path = frozen ? { pathway: frozen } : {};
   if (!personalised(plan)) return { ...base, ...path, personalised: null };
   const rows = struggleRows(input.lines ?? []), name = headlineName(input.firstName);
-  const section = frozen ? pathwaySection(frozen, name, rows[0]?.found ?? "") : null, programs = letterPrograms(frozen?.version ?? null, plan.package);
+  const section = frozen ? pathwaySection(frozen, name, input.lines ?? [], input.struggles ?? []) : null, programs = letterPrograms(frozen?.version ?? null, plan.package);
   const focus = focusParagraphs(input.regions ?? [], input.passports ?? []), guarantee = guaranteeSection(programs);
   const shape = letterPlan(plan);
   const pack = packSections(plan, input, shape, offerDeadlineDay({ deadlineAt: base.deadlineAt, zone, heldUntil }), frozen?.window1.label ?? plan.windows);

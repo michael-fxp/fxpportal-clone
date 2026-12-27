@@ -26,6 +26,8 @@ Issue #225 (0.5.0) adds the pack's page 1 and payment page: the full company blo
 
 Issue #428 (0.8.0) adds two optional keys to `pay.bank`, `intermediaryBank` and `intermediaryBic` (the EUR SWIFT account's intermediary bank, printed after the bank address), and `pay.note`, one line printed under the bank details ("Paying from elsewhere? See your portal for other bank details.") when FXP has a second EUR account. The portal sends them only when they are set, so a letter without a SWIFT account is the same payload as before. Deploy this Worker before anyone enters the EUR SWIFT account: the old Worker refuses the new keys.
 
+Issue #816: a staircase box grows when its text needs more than one line ("AMATEUR, NO MEN'S MINUTES"); a one-line level keeps the heights 46 and 96. The payload has no new keys.
+
 Signature: put Jaden's signature as `assets/signature.png` (transparent background, about 600 x 200 px) and run `pnpm run signature:embed`; it writes `src/signature-png.ts`. Until then the module is empty and the letter prints the text signature (rule, name, title).
 
 The logo is `assets/futxperform-logo.png` (the design system badge at 1024 px), embedded as `src/logo-png.ts` by `pnpm run logo:embed`. To use the owner's letterhead artwork, replace the PNG and run the script again.
