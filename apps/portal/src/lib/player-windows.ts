@@ -1,4 +1,5 @@
 import { openWindows, windowLabel } from "./pathway";
+import { currentLevel } from "./levels";
 
 /**
  * Issue #141: the Double Window alert. Pure: the dates, the day count, the options, the alert state, the pre-fill and who is eligible. The server (`server/player-windows.ts`)
@@ -118,7 +119,7 @@ export function adminWindowBlock(input: { submissionId: string; name: string; ro
   const prefill = input.row ? null : prefillProgramEnd(input.activatedAt);
   return {
     submissionId: input.submissionId, name: input.name, firstWindowEndsOn: input.row?.firstWindowEndsOn ?? "", programEndsOn: input.row ? input.row.programEndsOn ?? "" : prefill ?? "",
-    prefilled: !!prefill, preferredLabel: preferredLabel(input.row?.preferredWindow), answeredAt: input.row?.answeredAt ?? null, window2Level: input.window2Level ?? "",
+    prefilled: !!prefill, preferredLabel: preferredLabel(input.row?.preferredWindow), answeredAt: input.row?.answeredAt ?? null, window2Level: currentLevel(input.window2Level ?? ""),
   };
 }
 

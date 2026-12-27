@@ -104,8 +104,8 @@ test("labels and the admin block: saved values win, the pre-fill only without a 
   assert.equal(preferredLabel("2028-01"), "Early 2028 (Jan to Mar)");
   assert.equal(preferredLabel(NOT_SURE), "Not sure yet");
   assert.equal(preferredLabel(null), NO_ANSWER);
-  const fresh = adminWindowBlock({ submissionId: "s", name: "A", row: null, activatedAt: "2026-05-10T00:00:00Z", window2Level: "Low pro" });
-  assert.deepEqual([fresh.programEndsOn, fresh.prefilled, fresh.window2Level], ["2027-11-10", true, "Low pro"]);
+  const fresh = adminWindowBlock({ submissionId: "s", name: "A", row: null, activatedAt: "2026-05-10T00:00:00Z", window2Level: "Entry Pro" });
+  assert.deepEqual([fresh.programEndsOn, fresh.prefilled, fresh.window2Level], ["2027-11-10", true, "Entry Pro"]);
   const cleared = adminWindowBlock({ submissionId: "s", name: "A", row: row({ programEndsOn: null }), activatedAt: "2026-05-10T00:00:00Z", window2Level: null });
   assert.deepEqual([cleared.programEndsOn, cleared.prefilled], ["", false], "a cleared program end is not re-filled");
 });
@@ -152,9 +152,9 @@ test("answered shows the answer and Change, no quiet wrapper; 0 days shows the a
 });
 
 test("the admin card shows both dates, the ideal level of window 2, the preferred window, and Save with its notice area", () => {
-  const block = adminWindowBlock({ submissionId: "s1", name: "Ana Cruz", row: row({ preferredWindow: "2027-07", answeredAt: "2027-02-02T10:00:00Z" }), activatedAt: null, window2Level: "Low pro" });
+  const block = adminWindowBlock({ submissionId: "s1", name: "Ana Cruz", row: row({ preferredWindow: "2027-07", answeredAt: "2027-02-02T10:00:00Z" }), activatedAt: null, window2Level: "Entry Pro" });
   const html = render(h(WindowsAdminCard, { contactId: "c1", blocks: [block, { ...block, submissionId: "s2", name: "Ben Cruz" }] }));
-  for (const text of ["Windows", "First window ends on", "Program ends on", "Window 2 ideal level", "Low pro", "Preferred next window", "Mid 2027 (Jun to Sep)", "Ana Cruz", "Ben Cruz", ">Save<"]) assert.ok(html.includes(text), text);
+  for (const text of ["Windows", "First window ends on", "Program ends on", "Window 2 ideal level", "Entry Pro", "Preferred next window", "Mid 2027 (Jun to Sep)", "Ana Cruz", "Ben Cruz", ">Save<"]) assert.ok(html.includes(text), text);
   const single = render(h(WindowsAdminCard, { contactId: "c1", blocks: [block] }));
   assert.ok(!single.includes("<h3>"), "one registration: no name heading");
 });

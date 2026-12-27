@@ -28,13 +28,13 @@ test("nationalityOf: the first passport country with its flag code; unknown answ
 });
 
 test("DraftCvPreview: the Nationality fact is shown with a passport and left out, with no empty row, without one", () => {
-  const cv = { name: "Sam Player", position: "Striker", level: "Semi pro" };
+  const cv = { name: "Sam Player", position: "Striker", level: "Semi Pro" };
   const withPassport = renderToStaticMarkup(createElement(DraftCvPreview, { cv: { ...cv, nationality: "Nigeria" } }));
   assert.match(withPassport, /<dt>Nationality<\/dt><dd>Nigeria<\/dd>/);
   const without = renderToStaticMarkup(createElement(DraftCvPreview, { cv: { ...cv, nationality: null } }));
   assert.ok(!without.includes("Nationality"), "no Nationality label");
   assert.match(without, /<dt>Position<\/dt><dd>Striker<\/dd>/);
-  assert.match(without, /<dt>Level<\/dt><dd>Semi pro<\/dd>/);
+  assert.match(without, /<dt>Level<\/dt><dd>Semi Pro<\/dd>/);
 });
 
 test("the unpaid home: nationality from the first passport, not a stored nationality; none without a passport; the stored value stays in the row", async () => {

@@ -56,13 +56,13 @@ const FIELDS = [
 
 /* ---------- 1 to 7: the lead lookup ---------- */
 
-test("1. GHL fields by ID first: a legacy field of the same name with Professional never outranks the Application's Semi pro; the passport countries field by ID wins too", () => {
-  const lead = leadPrefill(contactOf({ "f-legacy-level": "Professional", [PLAYING_LEVEL_FIELD_ID]: "Semi pro", "f-legacy-pass": "Narnia", [PASSPORT_COUNTRIES_FIELD_ID]: "Italy" }), FIELDS);
-  assert.equal(lead.level, "Semi pro");
+test("1. GHL fields by ID first: a legacy field of the same name with Professional never outranks the Application's Semi Pro; the passport countries field by ID wins too", () => {
+  const lead = leadPrefill(contactOf({ "f-legacy-level": "Professional", [PLAYING_LEVEL_FIELD_ID]: "Semi Pro", "f-legacy-pass": "Narnia", [PASSPORT_COUNTRIES_FIELD_ID]: "Italy" }), FIELDS);
+  assert.equal(lead.level, "Semi Pro");
   assert.equal(lead.passports, "IT");
   assert.deepEqual(lead.unmapped.passports, ["Narnia"], "the label match still reads, after the ID");
   // Without the ID field the labels still fill.
-  assert.equal(leadPrefill(contactOf({ "f-legacy-level": "Professional" }), FIELDS).level, "Mid pro");
+  assert.equal(leadPrefill(contactOf({ "f-legacy-level": "Professional" }), FIELDS).level, "Mid-Level Pro");
 });
 
 test("2. country: the contact's own country, else Current Country of Residence (blank or unreadable)", () => {
@@ -72,9 +72,9 @@ test("2. country: the contact's own country, else Current Country of Residence (
   assert.equal(leadPrefill(contactOf({}), FIELDS).country, "");
 });
 
-test("3. tierOf reads the live Application options whole first: Amateur or youth is Amateur; Professional stays Mid pro (decision 8); the Players table level follows", () => {
-  assert.deepEqual(["Amateur or youth", "College or university", "International academy programme", "Semi pro", "Professional", "Semi-pro (lower league)", "NCAA Division II", "youth academy"].map(tierOf),
-    ["Amateur", "College or academy", "College or academy", "Semi pro", "Mid pro", "Semi pro", "College or academy", "College or academy"]);
+test("3. tierOf reads the live Application options whole first: Amateur or youth is Amateur; Professional stays Mid-Level Pro (decision 8); the Players table level follows", () => {
+  assert.deepEqual(["Amateur or youth", "College or university", "International academy programme", "Semi Pro", "Professional", "Semi-pro (lower league)", "NCAA Division II", "youth academy"].map(tierOf),
+    ["Amateur", "College or academy", "College or academy", "Semi Pro", "Mid-Level Pro", "Semi Pro", "College or academy", "College or academy"]);
   const player = mapPlayer({ id: "c-1", firstName: "A", lastName: "B", customFields: [{ id: PLAYING_LEVEL_FIELD_ID, value: "Amateur or youth" }] }, matchFieldDefs([]));
   assert.equal(player.level, "Amateur");
 });
@@ -159,7 +159,7 @@ test("3.1 call day: a real date today or earlier fills the strategy call date; a
 test("3.2 playing history fills the level detail in full; the form shows the count and the save waits until it is 200 or fewer", () => {
   const history = `${"Played four seasons in the US college system, ".repeat(7)}then a year of semi pro.`.trim();
   assert.ok(history.length > 300);
-  const lead = leadPrefill(contactOf({ "f-info": `  ${history.replace(/ /g, "  ")} `, [PLAYING_LEVEL_FIELD_ID]: "Semi pro" }), FIELDS);
+  const lead = leadPrefill(contactOf({ "f-info": `  ${history.replace(/ /g, "  ")} `, [PLAYING_LEVEL_FIELD_ID]: "Semi Pro" }), FIELDS);
   assert.equal(lead.levelDetail, history, "in full, spaces collapsed");
   assert.equal(leadPrefill(contactOf({ [PLAYING_LEVEL_FIELD_ID]: "Sunday league" }), FIELDS).levelDetail, "Sunday league", "no history: the level text fallback stays");
   const setup = { ...emptySetup(), ...LETTER_SETUP, playingLevelDetail: history };
@@ -251,10 +251,10 @@ test("10. a restored draft of lead A, then a pick of lead B with blank fields: n
   // The device draft holds lead A's answers; the setup starts empty but the closer had picked lead A and it filled.
   const draft = parseDraft(JSON.stringify({ version: 1, answers: { ...emptyAnswers(), firstName: "Alice", lastName: "Alpha", playerEmail: "alice@example.test", phoneCountry: "gb", whatsappNational: "7700900123" } }));
   const session = new LeadSession();
-  const leadA = leadPrefill(contactOf({ "f-tried": "Spain", [PLAYING_LEVEL_FIELD_ID]: "Semi pro", [RESIDENCE_FIELD_ID]: "United Kingdom" }, { id: "lead-a", firstName: "Alice" }), FIELDS, undefined, { today: TODAY });
+  const leadA = leadPrefill(contactOf({ "f-tried": "Spain", [PLAYING_LEVEL_FIELD_ID]: "Semi Pro", [RESIDENCE_FIELD_ID]: "United Kingdom" }, { id: "lead-a", firstName: "Alice" }), FIELDS, undefined, { today: TODAY });
   let state = { answers: draft?.answers ?? emptyAnswers(), setup: { ...emptySetup(), strategyCallOn: TODAY, payerIsPlayer: "yes", expiryPreset: "48h", currency: "EUR", route: "uk_to_europe", caseStudy: "s-1" } as SetupAnswers };
   state = { answers: leadAnswers(state.answers, leadA, session), setup: leadSetup(state.setup, leadA, session, { nowMs: NOW, today: TODAY }) };
-  assert.deepEqual([state.setup.countriesTried, state.setup.playingLevel, state.setup.country], ["Spain", "Semi pro", "GB"]);
+  assert.deepEqual([state.setup.countriesTried, state.setup.playingLevel, state.setup.country], ["Spain", "Semi Pro", "GB"]);
   // Lead B: the pick resets first (also with no lead ID on the form), then B's blank answer fills nothing.
   const turn = session.pick();
   state = resetForLead(state, TODAY, "lead-b");

@@ -47,7 +47,7 @@ async function winger(status: "active" | "paused" | "completed", { live = true }
   await run(seedSettingsSql("2026-11-01T00:00:00Z"));
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES (?,?,?,'admin','active',1)").bind(ADMIN.id, "Lore", "lore@example.test").run();
   await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2027-01-27" }));
-  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
+  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', offer_zone = ?, profile_json = ? WHERE submission_id = ?")
     .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["RW", "LW"] }), submission).run();
   if (live) await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?1, ?2) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at").bind(submission, "2026-11-01T00:00:00Z").run();
   await database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at) VALUES (?1,'Wim','Winger','wim@example.test',?2,'portal','t','t') ON CONFLICT(contact_id) DO UPDATE SET status = excluded.status")
@@ -55,7 +55,7 @@ async function winger(status: "active" | "paused" | "completed", { live = true }
   let clock = NOW;
   const flow: FlowDeps = { database, mailer: async mail => { sent.push(mail); }, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: ZONE, now: () => clock };
   /** One open role that fits, added `days` ago, with every fact the preview must not show. */
-  const role = (roleId: string, { country = "SE", level = "Semi pro", position = "RW", passport = "any", days = 1, open = true, archived = false } = {}) => database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind,
+  const role = (roleId: string, { country = "SE", level = "Semi Pro", position = "RW", passport = "any", days = 1, open = true, archived = false } = {}) => database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind,
     opportunity_on, passport, created_at, updated_at, division, positions_json, status, archived_at, salary, perks, requirements) VALUES (?,?,?,?,'trial','2026-12-20',?,?,?,'Allsvenskan',?,?,?,'€9,999 / month','Free housing','Two caps')`)
     .bind(roleId, country, level, position, passport, new Date(NOW - days * DAY).toISOString(), "t", JSON.stringify([position]), open ? "open" : "closed", archived ? "t" : null).run();
   /** `count` more roles, each a copy of one, as `<id>-1` and on. */
@@ -78,8 +78,8 @@ async function winger(status: "active" | "paused" | "completed", { live = true }
 }
 
 test("preview words: the count line names the player's position, one role is singular, no role has no line", () => {
-  const roles = (count: number): PreviewRole[] => Array.from({ length: count }, () => ({ country: "SE", levelTier: "Semi pro", positions: ["RW"], passport: "any" }));
-  const player = { positions: ["RW"], passport: "Non-EU", tier: "Semi pro" } as const;
+  const roles = (count: number): PreviewRole[] => Array.from({ length: count }, () => ({ country: "SE", levelTier: "Semi Pro", positions: ["RW"], passport: "any" }));
+  const player = { positions: ["RW"], passport: "Non-EU", tier: "Semi Pro" } as const;
   assert.equal(rolePreview(roles(8), player).line, "8 new roles for wingers");
   assert.equal(rolePreview(roles(1), player).line, "1 new role for wingers");
   assert.deepEqual(rolePreview([], player), { line: null, roles: [] });
@@ -93,10 +93,10 @@ for (const live of [true, false]) {
     const s = await winger("completed", { live });
     try {
       await s.role("secret-role-1", { days: 1 });
-      await s.role("secret-role-2", { country: "FI", level: "Low semi pro", position: "LW", passport: "non_eu", days: 29 });
-      for (const [index, other] of [{ days: 31 }, { level: "Low pro" }, { position: "GK" }, { passport: "eu" }, { open: false }, { archived: true }].entries()) await s.role(`secret-role-no-${index}`, other);
+      await s.role("secret-role-2", { country: "FI", level: "Entry Semi Pro", position: "LW", passport: "non_eu", days: 29 });
+      for (const [index, other] of [{ days: 31 }, { level: "Entry Pro" }, { position: "GK" }, { passport: "eu" }, { open: false }, { archived: true }].entries()) await s.role(`secret-role-no-${index}`, other);
       const data = await s.preview();
-      assert.deepEqual(data, { line: "2 new roles for wingers", roles: ["Sweden, semi pro", "Finland, low semi pro"], requests: [] });
+      assert.deepEqual(data, { line: "2 new roles for wingers", roles: ["Sweden, semi pro", "Finland, entry semi pro"], requests: [] });
       const markup = renderToStaticMarkup(createElement(CompletedOpportunitiesView, { data }));
       for (const secret of SECRETS) assert.ok(!markup.includes(secret) && !JSON.stringify(data).includes(secret), secret);
       assert.ok(markup.includes("Sweden, semi pro") && markup.includes(MIGRATED_LOCKS.membership_completed.message));
@@ -189,7 +189,7 @@ test("Home and Market: a completed player keeps the timeline and the feedback's 
   try {
     await s.role("se");
     await s.database.batch([
-      s.database.prepare("INSERT INTO player_markets(id, account_id, country, level_tier, sort, active, created_by, created_at, updated_by, updated_at) VALUES ('m1',?,'NO','Semi pro',1,1,?,'t',?,'t')").bind(s.id, ADMIN.id, ADMIN.id),
+      s.database.prepare("INSERT INTO player_markets(id, account_id, country, level_tier, sort, active, created_by, created_at, updated_by, updated_at) VALUES ('m1',?,'NO','Semi Pro',1,1,?,'t',?,'t')").bind(s.id, ADMIN.id, ADMIN.id),
       s.database.prepare("INSERT INTO club_feedback(id, account_id, body, kind, action, created_by, created_at) VALUES ('f1',?,'Show more one on ones','video','upload_extra_clips',?,'2026-12-01T00:00:00Z')").bind(s.id, ADMIN.id),
     ]);
     const market = await playerMarket(s.database, s.id, ZONE), markup = renderToStaticMarkup(createElement(PlayerMarketView, { market }));

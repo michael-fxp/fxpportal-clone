@@ -37,7 +37,7 @@ function answers(overrides: Partial<CvAnswers> = {}): CvAnswers {
 }
 const plan = (overrides: Partial<CardPlan> = {}): CardPlan => ({
   playing_level: "semi pro", target_country: "SE", profile_json: JSON.stringify({ nationality: "Brazilian", passports: "Brazil, Portugal" }),
-  regions_json: JSON.stringify(["scandinavia", "uk_ireland"]), window1_level: "Low pro", ...overrides,
+  regions_json: JSON.stringify(["scandinavia", "uk_ireland"]), window1_level: "Entry Pro", ...overrides,
 });
 const TODAY = "2026-11-25";
 const leaks = (text: string) => [PHONE, EMAIL, REF_EMAIL, REF_PHONE, "7911", "secret.player", "Coach Ref"].filter(value => text.includes(value));
@@ -51,8 +51,8 @@ test("issue #232: the card picks the football facts from the CV answers and the 
   assert.equal(card.foot, "Left");
   assert.deepEqual(card.nationality, { name: "Brazil", code: "br" });
   assert.equal(card.photoUrl, `/api/player/cv/photo/${PHOTO}`, "the player's own card uses their own photo route");
-  assert.deepEqual(card.now, { club: "Santos B", level: "Semi pro" });
-  assert.deepEqual(card.target, { level: "Low pro", regions: ["Nordics", "Baltics", "Western Europe"] });
+  assert.deepEqual(card.now, { club: "Santos B", level: "Semi Pro" });
+  assert.deepEqual(card.target, { level: "Entry Pro", regions: ["Nordics", "Baltics", "Western Europe"] });
   assert.equal(card.passport.region, "EU");
   assert.deepEqual(card.passport.countries.map(country => country.code), ["br", "pt"]);
   assert.deepEqual(card.video, { kind: "file", src: "/api/player/video/files/" + "b".repeat(32) + ".mp4" });
@@ -114,7 +114,7 @@ const SUPPORT = "https://wa.me/447700900000?text=hi", MESSAGES = "/player/messag
 test("issue #232: the player's card shows the facts, tiles, highlights and the three actions, with no player contact details", () => {
   const card = clubCardData({ contactId: "c1", audience: "player", today: TODAY, answers: answers(), plan: plan(), mapping: regionOf });
   const html = renderToStaticMarkup(h(PlayerClubCard, { card, audience: "player", contactHref: MESSAGES, download: cvDownload({ status: "approved" }), shareUrl: shareCardPath("c1") }));
-  for (const text of ["How clubs see you", "Ana Striker", "Striker", "22", "183 cm", "Left", "Brazil", "Santos B", "Semi pro", "Low pro", "Nordics, Baltics, Western Europe", "EU", "Contact via FXP", "Download CV", "Share card", HIGHLIGHT_WAITING])
+  for (const text of ["How clubs see you", "Ana Striker", "Striker", "22", "183 cm", "Left", "Brazil", "Santos B", "Semi Pro", "Entry Pro", "Nordics, Baltics, Western Europe", "EU", "Contact via FXP", "Download CV", "Share card", HIGHLIGHT_WAITING])
     assert.ok(html.includes(text), `shows ${text}`);
   assert.ok(html.includes(`href="${MESSAGES}"`));
   assert.ok(html.includes('href="/api/player/cv/file?download=1"'));
@@ -174,11 +174,11 @@ test("issue #232: the public card exists only for a contact with an approved CV;
     await run(seedSettingsSql("2026-11-01T00:00:00Z"));
     await run(seedPlayerSql(state, { passwordHash: "hash", now: at, offerExpiresOn: "2026-11-27" }));
     const submission = seedSubmissionId(state), contactId = seedContactId(state), accountId = `seed-pay-${state}`;
-    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', target_country = 'SE', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ nationality: "Brazilian", passports: "Brazil" }), submission).run();
+    await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', target_country = 'SE', profile_json = ? WHERE submission_id = ?").bind(JSON.stringify({ nationality: "Brazilian", passports: "Brazil" }), submission).run();
     await database.prepare("INSERT OR REPLACE INTO player_goals(submission_id, move_key, purposes_json, regions_json, struggles_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?)")
       .bind(submission, "abroad", "[]", JSON.stringify(["asia"]), "[]", at, at).run();
     await database.prepare(`INSERT OR REPLACE INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, one_window_minor, two_window_minor, created_at, updated_at)
-      VALUES (?, 'undecided', 0, '2027-01', 'Low pro', 'w', 6, 'Mid pro', 'w', 'full', 100, 200, ?, ?)`).bind(submission, at, at).run();
+      VALUES (?, 'undecided', 0, '2027-01', 'Entry Pro', 'w', 6, 'Mid-Level Pro', 'w', 'full', 100, 200, ?, ?)`).bind(submission, at, at).run();
     const stored = JSON.stringify(answers());
     await database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, submitted_answers, submitted_revision, portal_flow, submitted_at, updated_at) VALUES (?,?,1,?,1,1,?,?)").bind(contactId, stored, stored, at, at).run();
     const cv = (status: string) => database.prepare("INSERT OR REPLACE INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)")
@@ -198,8 +198,8 @@ test("issue #232: the public card exists only for a contact with an approved CV;
     const card = await publicClubCard(database, contactId);
     assert.ok(card);
     assert.equal(card.name, "Ana Striker");
-    assert.deepEqual(card.target, { level: "Low pro", regions: ["Asia", "Middle East"] });
-    assert.deepEqual(card.now, { club: "Santos B", level: "Semi pro" });
+    assert.deepEqual(card.target, { level: "Entry Pro", regions: ["Asia", "Middle East"] });
+    assert.deepEqual(card.now, { club: "Santos B", level: "Semi Pro" });
     assert.deepEqual(card.video, { kind: "file", src: cardVideoPath(contactId) });
     assert.deepEqual(leaks(JSON.stringify(card)), []);
     assert.equal(await publicCardPhotoKey(database, contactId), `cvs/${contactId}/answers-photo-${PHOTO}`);
@@ -208,7 +208,7 @@ test("issue #232: the public card exists only for a contact with an approved CV;
 
     // The player's own card reads their own registration only: another account's id finds no plan.
     const own = await clubCard(database, { contactId, audience: "player", accountId, now: Date.parse(`${TODAY}T10:00:00Z`) });
-    assert.equal(own.target.level, "Low pro");
+    assert.equal(own.target.level, "Entry Pro");
     const other = await clubCard(database, { contactId, audience: "player", accountId: "someone-else" });
     assert.deepEqual(other.target, { level: "", regions: [] });
   } finally { await proxy.dispose(); }

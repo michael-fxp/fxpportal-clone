@@ -10,7 +10,7 @@ import { fitContext, lockMessage, requestLock } from "./opportunity-requests";
 import { levelBlock } from "@/lib/levels";
 import type { LevelBlock } from "@/lib/levels";
 import { can } from "@/lib/permissions";
-import { OPPORTUNITY_CHANGED, playerZone, presentationStatement, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
+import { judgedLevel, OPPORTUNITY_CHANGED, playerZone, presentationStatement, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
 import { NOT_LIVE_LINE, accountForContact, readLiveState } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
 import type { Mail } from "@/lib/approval-notice";
@@ -73,7 +73,7 @@ export async function matchOpportunity(deps: Partial<ResponseDeps> & { database:
     const [written] = await database.batch([
       // Issue #764: the level is judged above; the row is written only while the role still has it, and the rest only with the row.
       database.prepare(`INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at, status_by) SELECT ?,?,?,'sent_to_club',?,?,? ${STILL_AS_JUDGED}`)
-        .bind(requestId, opportunityId, accountId, at, at, actor.id, opportunityId, row.levelTier),
+        .bind(requestId, opportunityId, accountId, at, at, actor.id, opportunityId, judgedLevel(row.levelTier)),
       database.prepare(`INSERT INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) SELECT ?,?,?,? ${WITH_REQUEST}`).bind(requestId, at, actor.id, deadlineAt, requestId),
       presentationStatement(database, { opportunityId, accountId, kind: "matched", via: "portal", at, by: actor.id, shown: opportunityLine(row) }, requestId),
       database.prepare(`INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT ?,?,?,?,?,?,? ${WITH_REQUEST}`)

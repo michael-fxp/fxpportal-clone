@@ -302,13 +302,13 @@ async function seedLocalDatabase(): Promise<void> {
      VALUES ('slide-wd-1', 'ALL', 'Winter', ${q(day(42))}, ${q(day(72))}, 'confirmed', ${q(now)}, ${q(now)}, 'slide-admin');`,
     `INSERT INTO results(id, label, country, level_tier, outcome, result_month, permission_confirmed, permission_confirmed_at, permission_confirmed_by, created_at, updated_at, route_from, route_to, level_tag)
      VALUES
-       ('slide-res-1', 'Lucas M. (ST)', 'SE', 'Semi pro', 'signed_paid', '2026-08', 1, ${q(now)}, 'slide-admin', ${q(now)}, ${q(now)}, 'western_europe', 'scandinavia', 'Semi pro'),
-       ('slide-res-2', 'Diego R. (RW)', 'NO', 'Low pro', 'trial', '2026-09', 1, ${q(now)}, 'slide-admin', ${q(now)}, ${q(now)}, 'western_europe', 'scandinavia', 'Low pro');`,
+       ('slide-res-1', 'Lucas M. (ST)', 'SE', 'Semi Pro', 'signed_paid', '2026-08', 1, ${q(now)}, 'slide-admin', ${q(now)}, ${q(now)}, 'western_europe', 'scandinavia', 'Semi Pro'),
+       ('slide-res-2', 'Diego R. (RW)', 'NO', 'Entry Pro', 'trial', '2026-09', 1, ${q(now)}, 'slide-admin', ${q(now)}, ${q(now)}, 'western_europe', 'scandinavia', 'Entry Pro');`,
     `INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, created_by, updated_at, updated_by, status, division, positions_json, age_min, age_max, timing)
      VALUES
-       ('slide-opp-1', 'SE', 'Semi pro', 'ST', 'trial', ${q(day(20))}, 'eu', ${q(now)}, 'slide-admin', ${q(now)}, 'slide-admin', 'open', 'Division 2', '["ST","RW"]', 18, 26, 'Winter 2027'),
-       ('slide-opp-2', 'NO', 'Low pro', 'RW', 'signing', ${q(day(25))}, 'any', ${q(now)}, 'slide-admin', ${q(now)}, 'slide-admin', 'open', '2. divisjon', '["RW","ST"]', 18, 25, 'Winter 2027'),
-       ('slide-opp-3', 'DE', 'Semi pro', 'ST', 'trial', ${q(day(30))}, 'eu', ${q(now)}, 'slide-admin', ${q(now)}, 'slide-admin', 'open', 'Oberliga', '["ST"]', 19, 27, 'Winter 2027');`,
+       ('slide-opp-1', 'SE', 'Semi Pro', 'ST', 'trial', ${q(day(20))}, 'eu', ${q(now)}, 'slide-admin', ${q(now)}, 'slide-admin', 'open', 'Division 2', '["ST","RW"]', 18, 26, 'Winter 2027'),
+       ('slide-opp-2', 'NO', 'Entry Pro', 'RW', 'signing', ${q(day(25))}, 'any', ${q(now)}, 'slide-admin', ${q(now)}, 'slide-admin', 'open', '2. divisjon', '["RW","ST"]', 18, 25, 'Winter 2027'),
+       ('slide-opp-3', 'DE', 'Semi Pro', 'ST', 'trial', ${q(day(30))}, 'eu', ${q(now)}, 'slide-admin', ${q(now)}, 'slide-admin', 'open', 'Oberliga', '["ST"]', 19, 27, 'Winter 2027');`,
 
     // Step 4: Invited player (Set password)
     accountSql("slide-invited", "Mateo Alvarez", "mateo.invited@example.test", "player", "invited"),
@@ -323,9 +323,9 @@ async function seedLocalDatabase(): Promise<void> {
     `INSERT INTO onboarding_submissions(id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email, submitted_by_user_id, player_account_id, ghl_contact_id, flow_version)
      VALUES ('slide-sub-unpaid', ${q(iso(-1))}, ${q(iso(-1))}, ${q(now)}, 'mateo.unpaid@example.test', ${q(makeAnswers("Mateo", "Alvarez", "mateo.unpaid@example.test"))}, '[]', 'awaiting_payment', 1, 'slide-closer@example.test', 'slide-closer', 'slide-unpaid', 'skipped-slide-unpaid', 2);`,
     `INSERT INTO payment_plans(submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, split_first_minor, split_second_minor, offer_expires_on, offer_expires_time, offer_zone, offer_deadline_at, country, settlement_currency, fx_rates_json, payer_name, payer_email, payer_whatsapp, activated_at, letter_sent_at, invite_sent_at, profile_json, price_list_name, playing_level, created_at, updated_at)
-     VALUES ('slide-sub-unpaid', 'SLD56U', 'FXP-SLD56U', 'two_window', 'Winter 2027 and Summer 2027', 'split', 260000, 250000, 0, 160000, 100000, ${q(day(3))}, '23:59', 'Europe/Madrid', ${q(iso(3))}, 'ES', 'EUR', ${q(fxRatesJson)}, 'Mateo Alvarez', 'mateo.unpaid@example.test', '+34600555010', ${q(iso(-1))}, ${q(iso(-1))}, ${q(iso(-1))}, ${q(profileJson)}, 'Main', 'Semi pro', ${q(iso(-1))}, ${q(now)});`,
+     VALUES ('slide-sub-unpaid', 'SLD56U', 'FXP-SLD56U', 'two_window', 'Winter 2027 and Summer 2027', 'split', 260000, 250000, 0, 160000, 100000, ${q(day(3))}, '23:59', 'Europe/Madrid', ${q(iso(3))}, 'ES', 'EUR', ${q(fxRatesJson)}, 'Mateo Alvarez', 'mateo.unpaid@example.test', '+34600555010', ${q(iso(-1))}, ${q(iso(-1))}, ${q(iso(-1))}, ${q(profileJson)}, 'Main', 'Semi Pro', ${q(iso(-1))}, ${q(now)});`,
     `INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, one_window_minor, two_window_minor, created_at, updated_at)
-     VALUES ('slide-sub-unpaid', 'committed_two', 0, '2027-01', 'Semi pro', 'senior_minutes', 6, 'Low pro', 'step_up', 'two_only', 160000, 250000, ${q(iso(-1))}, ${q(now)});`,
+     VALUES ('slide-sub-unpaid', 'committed_two', 0, '2027-01', 'Semi Pro', 'senior_minutes', 6, 'Entry Pro', 'step_up', 'two_only', 160000, 250000, ${q(iso(-1))}, ${q(now)});`,
     `INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, list_json, added_by, created_at, updated_at, contact_json)
      VALUES ('skipped-slide-unpaid', 'Mateo', 'Alvarez', 'mateo.unpaid@example.test', 'onboarding', ${q(listJsonFor("Mateo Alvarez", ["ST", "RW"], ["ES", "IT"]))}, 'portal-approval', ${q(now)}, ${q(now)}, '{}');`,
 
@@ -406,7 +406,7 @@ async function seedLocalDatabase(): Promise<void> {
     `INSERT INTO onboarding_submissions(id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email, submitted_by_user_id, player_account_id, ghl_contact_id, flow_version)
      VALUES ('slide-sub-live', ${q(iso(-14))}, ${q(iso(-14))}, ${q(now)}, 'mateo.live@example.test', ${q(makeAnswers("Mateo", "Alvarez", "mateo.live@example.test"))}, '[]', 'funds_received', 1, 'slide-closer@example.test', 'slide-closer', 'slide-live', 'skipped-slide-live', 2);`,
     `INSERT INTO payment_plans(submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, activated_at, letter_sent_at, invite_sent_at, terms_accepted_at, terms_version, funds_received_at, funds_received_by, first_funds_on, paid_in_full_at, welcome_sent_at, youre_in_seen_at, profile_json, playing_level, created_at, updated_at)
-     VALUES ('slide-sub-live', 'SLD12L', 'FXP-SLD12L', 'two_window', 'Winter 2027 and Summer 2027', 'full', 250000, 250000, 0, ${q(day(-7))}, 'ES', 'EUR', 'Mateo Alvarez', 'mateo.live@example.test', '+34600555010', ${q(iso(-14))}, ${q(iso(-14))}, ${q(iso(-14))}, ${q(iso(-13))}, '2026-11', ${q(iso(-12))}, 'slide-admin', ${q(day(-12))}, ${q(iso(-12))}, ${q(iso(-12))}, ${q(iso(-11))}, ${q(profileJson)}, 'Semi pro', ${q(iso(-14))}, ${q(now)});`,
+     VALUES ('slide-sub-live', 'SLD12L', 'FXP-SLD12L', 'two_window', 'Winter 2027 and Summer 2027', 'full', 250000, 250000, 0, ${q(day(-7))}, 'ES', 'EUR', 'Mateo Alvarez', 'mateo.live@example.test', '+34600555010', ${q(iso(-14))}, ${q(iso(-14))}, ${q(iso(-14))}, ${q(iso(-13))}, '2026-11', ${q(iso(-12))}, 'slide-admin', ${q(day(-12))}, ${q(iso(-12))}, ${q(iso(-12))}, ${q(iso(-11))}, ${q(profileJson)}, 'Semi Pro', ${q(iso(-14))}, ${q(now)});`,
     `INSERT INTO plan_payments(id, submission_id, seq, uploaded_at, created_at, method, amount_minor, received_on, recorded_at, checked_at, declared_currency)
      VALUES ('slide-pp-12', 'slide-sub-live', 1, ${q(iso(-13))}, ${q(iso(-13))}, 'bank_transfer', 250000, ${q(day(-12))}, ${q(iso(-12))}, ${q(iso(-12))}, 'EUR');`,
     `INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at)
@@ -615,7 +615,7 @@ async function captureStep3LetterAndPdf(browser: Browser, device: Device): Promi
           packageLabel: "Two Window Pathway",
           windows: "Winter 2027 and Summer 2027",
           goal: "Play regular senior football in Northern or Central Europe and step up inside two transfer windows.",
-          playingLevel: "Semi pro",
+          playingLevel: "Semi Pro",
           playingLevelDetail: "Spanish regional senior football",
           pathway: "Window one secures senior minutes and footage; window two uses them to step up a level.",
           opening: "You want regular senior football abroad and a clear route up within two windows. Right now you have the game film and passport eligibility, and need direct club introductions.",

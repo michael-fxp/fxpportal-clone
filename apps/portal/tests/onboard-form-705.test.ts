@@ -244,7 +244,7 @@ test.describe("the why lines", () => {
       await page.choose("window1", "2027-01");
       assert.ok(pathway(page).includes(WHY1.first), "the first window 1 line");
       assert.ok(pathway(page).includes(WHY2.full), "the first window 2 line");
-      await page.choose("window1Level", "Semi pro"); await page.choose("window2Level", "Low pro");
+      await page.choose("window1Level", "Semi Pro"); await page.choose("window2Level", "Entry Pro");
       // The closer picks other lines in the modal.
       await page.press(page.button("Edit why lines", page.section("pathway")));
       await page.pick("window1Why", WHY1.pro + ", so clubs see you at that level.");
@@ -252,7 +252,7 @@ test.describe("the why lines", () => {
       await page.press(page.button("Save changes", page.dialog()!));
       assert.ok(pathway(page).includes(WHY1.pro) && pathway(page).includes(WHY2.higher), "their picks show");
       // Another window and another higher level: the lines still fit, so they stay.
-      await page.choose("window1", "2027-07"); await page.choose("window2Level", "Mid pro");
+      await page.choose("window1", "2027-07"); await page.choose("window2Level", "Mid-Level Pro");
       assert.ok(pathway(page).includes(WHY1.pro), "window 1 keeps the chosen line");
       assert.ok(pathway(page).includes(WHY2.higher), "the higher tier line still fits");
     } finally { await page.unmount(); }
@@ -260,11 +260,11 @@ test.describe("the why lines", () => {
 
   // Issue #789: "higher tier" and "move up" are said only for a level strictly above window 1.
   test("the same level, or no level, takes the higher tier line and the move up text away", async () => {
-    for (const change of [["window2Level", "Semi pro"], ["window2Level", ""], ["window1Level", "Low pro"]] as const) {
+    for (const change of [["window2Level", "Semi Pro"], ["window2Level", ""], ["window1Level", "Entry Pro"]] as const) {
       const page = await mount();
       try {
         await page.choose("package", "two_window");
-        await page.choose("window1", "2027-01"); await page.choose("window1Level", "Semi pro"); await page.choose("window2Level", "Low pro");
+        await page.choose("window1", "2027-01"); await page.choose("window1Level", "Semi Pro"); await page.choose("window2Level", "Entry Pro");
         await page.press(page.button("Edit why lines", page.section("pathway")));
         await page.pick("window2Why", WHY2.higher + ", with better terms.");
         await page.press(page.button("Save changes", page.dialog()!));
@@ -282,13 +282,13 @@ test.describe("the why lines", () => {
     const page = await mount();
     try {
       await page.choose("package", "two_window");
-      await page.choose("window1", "2027-01"); await page.choose("window1Level", "Semi pro"); await page.choose("window2Level", "Low pro");
+      await page.choose("window1", "2027-01"); await page.choose("window1Level", "Semi Pro"); await page.choose("window2Level", "Entry Pro");
       await page.press(page.button("Edit copy & route", page.section("letter")));
       const field = () => page.field("pathway", page.dialog()!) as HTMLTextAreaElement | null;
       await page.type(field(), `${field()!.value} You told us you are ready.`);
       await page.press(page.button("Save changes", page.dialog()!));
       assert.match(page.text(page.section("letter")), /to move up.*You told us you are ready\./);
-      await page.choose("window2Level", "Semi pro"); await page.settle(150);
+      await page.choose("window2Level", "Semi Pro"); await page.settle(150);
       assert.match(page.text(page.section("letter")), /Window two builds on them.*You told us you are ready\./);
       assert.doesNotMatch(document.body.textContent ?? "", /move up/i);
     } finally { await page.unmount(); }

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { EXTRA_CLIPS_MAX, FEEDBACK_ACTION_LABEL, FEEDBACK_KIND_LABEL, feedbackActionHref, marketChangeSchema, marketRow, marketTimeline, openAction } from "@/lib/market";
+import { currentLevel, tierChoiceOk } from "@/lib/levels";
+import { EXTRA_CLIPS_MAX, FEEDBACK_ACTION_LABEL, FEEDBACK_KIND_LABEL, MARKET_LEVEL_ERROR, feedbackActionHref, marketChangeSchema, marketRow, marketTimeline, openAction } from "@/lib/market";
 import type { FeedbackAction, FeedbackKind, FeedbackRow, MarketRow, TimelineItem } from "@/lib/market";
 import { STAGE_UNPAID_LINE, stageName } from "@/lib/player-stage";
 import type { ClubFeedback } from "@/lib/player-stage";
@@ -118,14 +119,15 @@ export async function changeMarket(deps: { database: D1Database; now?: () => num
         if (!row.active) return { ok: true, id: change.id };
         await database.batch([
           database.prepare("UPDATE player_markets SET active = 0, updated_by = ?, updated_at = ? WHERE id = ?").bind(actor.id, at, change.id),
-          ...logged("market_removed", { country: row.country, levelTier: row.level_tier }),
+          ...logged("market_removed", { country: row.country, levelTier: currentLevel(row.level_tier) }),
         ]);
         return { ok: true, id: change.id };
       }
-      if (row.country === change.country && row.level_tier === change.levelTier) return { ok: true, id: change.id };
+      if (!tierChoiceOk(change.levelTier, row.level_tier)) return { ok: false, status: 400, error: MARKET_LEVEL_ERROR };
+      if (row.country === change.country && currentLevel(row.level_tier) === change.levelTier) return { ok: true, id: change.id };
       await database.batch([
         database.prepare("UPDATE player_markets SET country = ?, level_tier = ?, updated_by = ?, updated_at = ? WHERE id = ?").bind(change.country, change.levelTier, actor.id, at, change.id),
-        ...logged("market_updated", { from: { country: row.country, levelTier: row.level_tier }, to: { country: change.country, levelTier: change.levelTier } }),
+        ...logged("market_updated", { from: { country: row.country, levelTier: currentLevel(row.level_tier) }, to: { country: change.country, levelTier: change.levelTier } }),
       ]);
       return { ok: true, id: change.id };
     }

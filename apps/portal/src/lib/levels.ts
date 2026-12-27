@@ -1,49 +1,68 @@
 /**
  * The playing level tiers (5.7) and how free text maps to one. No imports, so `lib/players.ts` (the GHL snapshot) and `lib/registration.ts` (the closer form) can both use it.
  * Issue #153 (plan 0115 PR B): the Players table's Level column, filter and sort use these tiers, never free text.
+ * Issue #815: the seven tiers every level choice offers, lowest first.
  */
-export const LEVEL_TIERS = ["Amateur", "Low semi pro", "Semi pro", "Low pro", "Mid pro", "College or academy"] as const;
-export type LevelTier = typeof LEVEL_TIERS[number];
-export const tierOk = (value: string): value is LevelTier => (LEVEL_TIERS as readonly string[]).includes(value);
+export const LEVEL_TIERS = ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro"] as const;
+/** Issue #815 decision 3: no longer offered, but a stored value stays, still shows and counts as Entry Semi Pro for a minimum level. GHL answers can still read as it. */
+export const RETIRED_TIER = "College or academy";
+/** Every tier a stored level can hold: the offered seven and the retired one. */
+export const STORED_TIERS = [...LEVEL_TIERS, RETIRED_TIER] as const;
+export type LevelTier = typeof STORED_TIERS[number];
+export const tierOk = (value: string): value is LevelTier => (STORED_TIERS as readonly string[]).includes(value);
+/** May this level be saved? One of the seven, or the value the record already holds, so a stored College or academy survives an edit of another field. */
+export const tierChoiceOk = (value: string, stored?: string | null) => (LEVEL_TIERS as readonly string[]).includes(value) || (value === RETIRED_TIER && stored === RETIRED_TIER);
+export type LevelOption = { value: LevelTier; label: string; disabled?: boolean };
+/** The options of a level choice: the seven. A record that holds College or academy also shows it, disabled, so its value is not blank and cannot be chosen again. */
+export const levelOptions = (stored?: string | null): LevelOption[] =>
+  [...LEVEL_TIERS.map(tier => ({ value: tier, label: tier })), ...(stored === RETIRED_TIER ? [{ value: RETIRED_TIER, label: RETIRED_TIER, disabled: true } as const] : [])];
 /** Issue #764: the Level filter's "No level" choice (no admin level and no plan level). */
 export const NO_LEVEL = "none";
 export type LevelFilter = LevelTier | typeof NO_LEVEL | "";
-/** The tier a free-text level names (case and spaces ignored), or null: an older plan's free text that is not a tier matches no opportunity (issue #179). */
+/** Issue #815: the names before the rename, which GHL, an old link, a form left open or a row the old Worker wrote during the deploy can still hold. A Map, so a text such as "constructor" finds nothing. */
+const RENAMED_TIERS: ReadonlyMap<string, LevelTier> = new Map([["Low semi pro", "Entry Semi Pro"], ["Semi pro", "Semi Pro"], ["Low pro", "Entry Pro"], ["Mid pro", "Mid-Level Pro"]]);
+const TIER_BY_TEXT: ReadonlyMap<string, LevelTier> = new Map([...RENAMED_TIERS, ...STORED_TIERS.map(tier => [tier, tier] as const)].map(([name, tier]) => [name.toLowerCase(), tier]));
+/** The tier a free-text level names (case and spaces ignored, an old name read as its new one), or null: an older plan's free text that is not a tier matches no opportunity (issue #179). */
 export function levelTier(value: string | null | undefined): LevelTier | null {
-  const text = (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-  return LEVEL_TIERS.find(tier => tier.toLowerCase() === text) ?? null;
+  return TIER_BY_TEXT.get((value ?? "").trim().replace(/\s+/g, " ").toLowerCase()) ?? null;
 }
+/** Issue #815: a stored or sent level by its name today. A text that is no tier stays as it is. */
+export const currentLevel = (value: string): string => levelTier(value) ?? value;
+/** Issue #815: every name a row with this level can hold, for a check in SQL: the name today and the one before the rename. */
+export const storedNames = (level: string): string[] => [level, ...[...RENAMED_TIERS].filter(([, tier]) => tier === level).map(([old]) => old)];
 
 /**
  * Issue #334: the live Application options of "What level are you currently playing?" (GHL `QLlLDsofbMdl5ZRlrfq0`), matched whole before the word rules. "Amateur or youth" is
- * Amateur (the word rule for "youth" read it as College or academy). "Professional" stays Mid pro (decision 8), through the word rules.
+ * Amateur (the word rule for "youth" read it as College or academy). "Professional" stays the top tier (decision 8), through the word rules.
  */
 const EXACT_TIERS: Readonly<Record<string, LevelTier>> = {
-  "amateur or youth": "Amateur", "college or university": "College or academy", "international academy programme": "College or academy", "international academy program": "College or academy",
-  "semi pro": "Semi pro",
+  "amateur or youth": "Amateur", "college or university": RETIRED_TIER, "international academy programme": RETIRED_TIER, "international academy program": RETIRED_TIER,
+  "semi pro": "Semi Pro",
 };
-/** The tier a free-text level from GHL or the pre-call form names, when it names one ("Semi-pro" is Semi pro). Empty when it names none. */
+/** The word rules, first match wins. "low" is the old word for "entry" (issue #815), and "level" may follow the first word ("entry level pro", "mid-level pro"). */
+const TIER_RULES: readonly [RegExp, LevelTier][] = [
+  [/\b(college|academy|university|ncaa|youth)\b/, RETIRED_TIER], [/\b(low|lower|entry)( level)? semi\b/, "Entry Semi Pro"],
+  [/\bhigh(er)?( level)? semi\b/, "High Semi Pro"], [/\bsemi\b/, "Semi Pro"],
+  [/\b(low|lower|entry)( level)? pro(s|fessionals?)?\b/, "Entry Pro"], [/\b(mid|middle)( level)? pro(s|fessionals?)?\b/, "Mid-Level Pro"],
+  [/\bhigh(er)?( level)? amateur\b/, "High Amateur"], [/\bamateur\b/, "Amateur"], [/\bpro(fessional)?\b/, "Mid-Level Pro"],
+];
+/** The tier a free-text level from GHL or the pre-call form names, when it names one ("Semi-pro" is Semi Pro). Empty when it names none. */
 export function tierOf(text: string): LevelTier | "" {
   const plain = text.toLowerCase().replace(/[^a-z]+/g, " ").trim();
   if (!plain) return "";
-  if (EXACT_TIERS[plain]) return EXACT_TIERS[plain];
-  const rules: [RegExp, LevelTier][] = [
-    [/\b(college|academy|university|ncaa|youth)\b/, "College or academy"], [/\blow(er)? semi\b/, "Low semi pro"], [/\bsemi\b/, "Semi pro"],
-    [/\blow(er)? pro/, "Low pro"], [/\b(mid|middle) pro/, "Mid pro"], [/\bamateur\b/, "Amateur"], [/\bpro(fessional)?\b/, "Mid pro"],
-  ];
-  return rules.find(([pattern]) => pattern.test(plain))?.[1] ?? "";
+  return EXACT_TIERS[plain] ?? TIER_RULES.find(([pattern]) => pattern.test(plain))?.[1] ?? "";
 }
 
 /** A stored level (a tier from the closer dropdown, or older free text) as a tier, "" when it names none. */
 export const asTier = (value: string | null | undefined): LevelTier | "" => levelTier(value) ?? tierOf(value ?? "");
 
 /**
- * Sort rank of a tier (issue #153 decision 2): Amateur 1 up to Mid pro 5 in `LEVEL_TIERS` order; College or academy is 0, outside the pro scale, and sorts after it in
+ * Sort rank of a tier (issue #153 decision 2): Amateur 1 up to Mid-Level Pro 7 in `LEVEL_TIERS` order; College or academy is 0, outside the pro scale, and sorts after it in
  * both directions; null for no level (blank, last of all).
  */
 export function levelRank(tier: string | null | undefined): number | null {
   if (!tier || !tierOk(tier)) return null;
-  return tier === "College or academy" ? 0 : LEVEL_TIERS.indexOf(tier) + 1;
+  return tier === RETIRED_TIER ? 0 : LEVEL_TIERS.indexOf(tier) + 1;
 }
 
 /**
@@ -55,9 +74,9 @@ export const playerTier = (ghlLevel: string | null | undefined, planLevel: strin
 
 /**
  * Issue #764: THE "at or above" rule of an opportunity's minimum level, read by the player's list, both Homes, the request, the role alert and staff matching. College or
- * academy counts the same as Low semi pro. Not `levelRank`, which is the Players list's sort order.
+ * academy counts the same as Entry Semi Pro. Not `levelRank`, which is the Players list's sort order.
  */
-const REQUIREMENT_STEP: Readonly<Record<LevelTier, number>> = { Amateur: 1, "Low semi pro": 2, "College or academy": 2, "Semi pro": 3, "Low pro": 4, "Mid pro": 5 };
+const REQUIREMENT_STEP: Readonly<Record<LevelTier, number>> = { Amateur: 1, "High Amateur": 2, "Entry Semi Pro": 3, "College or academy": 3, "Semi Pro": 4, "High Semi Pro": 5, "Entry Pro": 6, "Mid-Level Pro": 7 };
 export type LevelBlock = "level_missing" | "below_level";
 /** Why a player's level keeps them from a role with this minimum, or null when it does not. A minimum that names no tier lets nobody through. */
 export function levelBlock(tier: LevelTier | null, minimum: string): LevelBlock | null {

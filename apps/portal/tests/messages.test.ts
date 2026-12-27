@@ -172,7 +172,7 @@ test("announcements reach exactly their group, resolved when posted; players rea
     // The new-flow player: live, window 1 January 2027. Alice: live by an admin stage (3). Bob: not live. A disabled live player gets nothing.
     await database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at").bind(submission, at).run();
     await database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, created_at, updated_at)
-      VALUES (?, 'undecided', 0, '2027-01', 'Semi pro', 'why', 6, 'Mid pro', 'why', 'full', ?, ?)`).bind(submission, at, at).run();
+      VALUES (?, 'undecided', 0, '2027-01', 'Semi Pro', 'why', 6, 'Mid-Level Pro', 'why', 'full', ?, ?)`).bind(submission, at, at).run();
     await database.prepare("INSERT INTO player_stages(account_id, stage, set_at) VALUES ('player-a', 3, ?)").bind(at).run();
     await add("player-off", "player", "disabled");
     await database.prepare("INSERT INTO player_stages(account_id, stage, set_at) VALUES ('player-off', 3, ?)").bind(at).run();

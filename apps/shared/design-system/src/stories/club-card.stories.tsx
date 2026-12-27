@@ -14,7 +14,7 @@ const position = { code: "ST", name: "Striker" };
 const facts: ClubCardFact[] = [{ label: "Age", value: "21" }, { label: "Height", value: "185 cm" }, { label: "Preferred foot", value: "Right foot" }, { label: "Nationality", value: "USA" }];
 const tiles: ClubCardTile[] = [
   { label: "Now", icon: "t-shirt", title: "College D1", detail: "Amateur" },
-  { label: "Target", icon: "target", title: "Semi pro EU", detail: "Scandinavia", highlight: true },
+  { label: "Target", icon: "target", title: "Semi Pro EU", detail: "Scandinavia", highlight: true },
   { label: "Passport", icon: "globe", title: "Non-EU" },
 ];
 const frame = { maxWidth: 375, margin: "0 auto" }; // ds-allow-hardcode: the 375px phone the card is checked at

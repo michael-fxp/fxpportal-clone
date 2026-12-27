@@ -19,8 +19,8 @@ test("the timeline shows every stage: reached ones with their date, the current 
 test("the header, market cards and their empty line", () => {
   assert.equal(renderToStaticMarkup(createElement(MarketHeader, { eyebrow: "Your market", title: "Actively being presented" })),
     '<header class="ds-market-header"><p class="ds-market-header__eyebrow">Your market</p><h1 class="ds-market-header__title ds-display">Actively being presented</h1></header>');
-  const cards = renderToStaticMarkup(createElement(MarketCards, { title: "Markets we are working" }, [createElement(MarketCard, { key: "se", country: "Sweden", level: "Semi pro" })]));
-  assert.match(cards, /<h2 class="ds-market-cards__title">Markets we are working<\/h2><ul class="ds-market-cards__list"><li class="ds-market-card"><span class="ds-market-card__country">Sweden<\/span><span class="ds-market-card__level">Semi pro<\/span><\/li><\/ul>/);
+  const cards = renderToStaticMarkup(createElement(MarketCards, { title: "Markets we are working" }, [createElement(MarketCard, { key: "se", country: "Sweden", level: "Semi Pro" })]));
+  assert.match(cards, /<h2 class="ds-market-cards__title">Markets we are working<\/h2><ul class="ds-market-cards__list"><li class="ds-market-card"><span class="ds-market-card__country">Sweden<\/span><span class="ds-market-card__level">Semi Pro<\/span><\/li><\/ul>/);
   const empty = renderToStaticMarkup(createElement(MarketCards, { title: "Markets we are working", empty: "Nothing yet." }, []));
   assert.match(empty, /<p class="ds-market-cards__empty">Nothing yet.<\/p>/);
   assert.doesNotMatch(empty, /<ul/);

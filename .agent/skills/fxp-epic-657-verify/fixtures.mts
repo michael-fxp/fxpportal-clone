@@ -65,7 +65,7 @@ function planSql(entry: (typeof PLAN_SLOTS)[number], passwordHash: string, now: 
     // The two cards the owner's screenshot shows on the Awaiting record: Goal and struggles, and Pathway (preconditions for the baseline comparison).
     ...(entry.goals ? [
       `INSERT OR REPLACE INTO player_goals(submission_id, move_key, purposes_json, regions_json, struggles_json, created_at, updated_at) VALUES (${q(submissionId(slot))},'abroad','["playing_time"]','["scandinavia"]','["agent"]',${q(at)},${q(at)})`,
-      `INSERT OR REPLACE INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, one_window_minor, two_window_minor, created_at, updated_at) VALUES (${q(submissionId(slot))},'committed_two',0,'2027-01','Semi pro','game_time',6,'Low pro','half_season','two_only',139900,250000,${q(at)},${q(at)})`] : []),
+      `INSERT OR REPLACE INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level, window1_why, window2_months, window2_level, window2_why, letter_version, one_window_minor, two_window_minor, created_at, updated_at) VALUES (${q(submissionId(slot))},'committed_two',0,'2027-01','Semi Pro','game_time',6,'Entry Pro','half_season','two_only',139900,250000,${q(at)},${q(at)})`] : []),
   ];
   return `${sql};\n${extras.join(";\n")}${extras.length ? ";" : ""}`;
 }
@@ -127,8 +127,8 @@ function localFields(): Field[] {
 
 /** The #659 players: a D1 contact copy of a made-up player (portal-only `skipped-` contact: GHL never has it), two partners and a Partner Access assignment. */
 const EDIT_SLOTS = [
-  { slot: "pat", first: "E657 Verify", last: "Pat", level: "Semi pro", dob: "2007-03-14", phone: "+34 600 111 222", positions: "CM, RW", second: "CAM", club: "CD Example Juvenil", countries: "Spain, Italy", passports: "Spain, Argentina", cv: "https://example.test/old-cv-pat", video: "https://example.test/video-pat", tm: "https://example.test/tm-pat", insta: "e657verify_pat" },
-  { slot: "quin", first: "E657 Verify", last: "Quin", level: "Low pro", dob: "2006-11-02", phone: "+49 170 111 3344", positions: "CB", second: "RB", club: "FC Sample U19", countries: "Germany", passports: "Germany", cv: "", video: "", tm: "", insta: "" },
+  { slot: "pat", first: "E657 Verify", last: "Pat", level: "Semi Pro", dob: "2007-03-14", phone: "+34 600 111 222", positions: "CM, RW", second: "CAM", club: "CD Example Juvenil", countries: "Spain, Italy", passports: "Spain, Argentina", cv: "https://example.test/old-cv-pat", video: "https://example.test/video-pat", tm: "https://example.test/tm-pat", insta: "e657verify_pat" },
+  { slot: "quin", first: "E657 Verify", last: "Quin", level: "Entry Pro", dob: "2006-11-02", phone: "+49 170 111 3344", positions: "CB", second: "RB", club: "FC Sample U19", countries: "Germany", passports: "Germany", cv: "", video: "", tm: "", insta: "" },
 ] as const;
 const PARTNERS = [[`${PREFIX}-pt-1`, "E657 Verify Partner One"], [`${PREFIX}-pt-2`, "E657 Verify Partner Two"], [`${PREFIX}-pt-3`, "E657 Verify Partner Three"]] as const;
 

@@ -41,13 +41,13 @@ const importedSteps = () => wizardSteps({ onboarding: null, cv: null, video: nul
 type Options = { status?: string; cv?: boolean; video?: boolean; level?: string };
 /**
  * One migrated player (account p-mig, contact c-mig) in `status`, with or without an approved CV and a YouTube-linked video, the GHL level stored in the contact copy
- * (`list_json.level`, "Semi pro" unless given; "" is none), and one open Semi pro opportunity that fits.
+ * (`list_json.level`, "Semi Pro" unless given; "" is none), and one open Semi Pro opportunity that fits.
  */
 async function migrated(options: Options = {}) {
   const opened = await openPortalDb(), { database } = opened;
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('p-mig','Mika Migrated','mika@example.test','player','active',1)").run();
   await database.prepare(`INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at,migrated_live_at,ghl_status,list_json)
-    VALUES ('c-mig','Mika','Migrated','mika@example.test',?,'import','t','t',?,?,?)`).bind(options.status ?? "onboarding", MIGRATED_AT, options.status ?? "onboarding", JSON.stringify({ level: options.level ?? "Semi pro" })).run();
+    VALUES ('c-mig','Mika','Migrated','mika@example.test',?,'import','t','t',?,?,?)`).bind(options.status ?? "onboarding", MIGRATED_AT, options.status ?? "onboarding", JSON.stringify({ level: options.level ?? "Semi Pro" })).run();
   await database.prepare("INSERT INTO player_account_contacts(account_id,contact_id,created_by) VALUES ('p-mig','c-mig','admin')").run();
   if (options.cv) await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,created_at,updated_at) VALUES ('c-mig','p-mig','Mika Migrated','own','approved','t','t')").run();
   if (options.video) {
@@ -55,7 +55,7 @@ async function migrated(options: Options = {}) {
     await database.prepare("INSERT INTO player_video_youtube(video_id,url,set_at,set_by) VALUES ('v-1','https://youtu.be/abc','t','admin')").run();
   }
   await database.prepare(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
-    VALUES ('se','SE','Semi pro','ST','trial','2026-12-20','any','t','t','Division 2',?, 'open')`).bind(JSON.stringify(["ST"])).run();
+    VALUES ('se','SE','Semi Pro','ST','trial','2026-12-20','any','t','t','Division 2',?, 'open')`).bind(JSON.stringify(["ST"])).run();
   const deps = { database, zone: ZONE, now: () => NOW };
   // A migrated player has no payment plan: the tier is the GHL level stored in the contact copy (#502), so the role fits and the lock alone decides.
   const context = await fitContext(database, "p-mig", { positions: ["ST"], passports: ["Brazil"] }, ZONE, NOW);
@@ -297,20 +297,20 @@ test("status sync: a contact with no GHL status seen yet (before migration 0105)
 test("tier (#502): the import keeps the Application Playing Level's tier, else GHL's \"Level\" text, else \"\"; every Application option maps", () => {
   const defs = matchFieldDefs([{ id: "f-level", name: "Level", fieldKey: "contact.level", dataType: "TEXT" }]);
   const level = (fields: Record<string, string>) => mapPlayer({ id: "c-1", customFields: Object.entries(fields).map(([id, value]) => ({ id, value })) }, defs).level;
-  assert.deepEqual(["Amateur or youth", "College or university", "Semi pro", "International academy programme", "Professional"].map(option => level({ [PLAYING_LEVEL_FIELD_ID]: option })),
-    ["Amateur", "College or academy", "Semi pro", "College or academy", "Mid pro"], "the live Application options");
-  assert.equal(level({ [PLAYING_LEVEL_FIELD_ID]: "Professional", "f-level": "Amateur" }), "Mid pro", "the Application level wins");
-  assert.equal(level({ "f-level": "Semi-pro (lower league)" }), "Semi pro", "the Level text when the Application level is empty");
+  assert.deepEqual(["Amateur or youth", "College or university", "Semi Pro", "International academy programme", "Professional"].map(option => level({ [PLAYING_LEVEL_FIELD_ID]: option })),
+    ["Amateur", "College or academy", "Semi Pro", "College or academy", "Mid-Level Pro"], "the live Application options");
+  assert.equal(level({ [PLAYING_LEVEL_FIELD_ID]: "Professional", "f-level": "Amateur" }), "Mid-Level Pro", "the Application level wins");
+  assert.equal(level({ "f-level": "Semi-pro (lower league)" }), "Semi Pro", "the Level text when the Application level is empty");
   assert.equal(level({ "f-level": "unsure" }), "", "unknown text is no tier");
   assert.equal(level({}), "");
 });
 
-test("tier (#502): a migrated player with no plan fits by the stored GHL level (the Semi pro opportunity is Fits me and Apply goes through); with none, Playing level is on the card and nothing fits", async () => {
+test("tier (#502): a migrated player with no plan fits by the stored GHL level (the Semi Pro opportunity is Fits me and Apply goes through); with none, Playing level is on the card and nothing fits", async () => {
   const s = await migrated({ status: "active", cv: true, video: true });
   try {
-    assert.equal(await accountTier(s.database, "p-mig", null), "Semi pro");
+    assert.equal(await accountTier(s.database, "p-mig", null), "Semi Pro");
     const context = await fitContext(s.database, "p-mig", { positions: ["ST"], passports: ["Brazil"] }, ZONE, NOW);
-    assert.equal(context.player.tier, "Semi pro");
+    assert.equal(context.player.tier, "Semi Pro");
     assert.deepEqual((await s.page()).fits.map(item => item.id), ["se"], "Fits me");
     assert.equal((await s.ask()).status, 200, "Apply goes through");
     assert.equal(await accountTier(s.database, "nobody", null), null, "no such account: no stored tier");
@@ -349,11 +349,11 @@ test("tier (#502 QA fix): staff set Application Playing Level on Player Detail (
     const deps = { database, zone: ZONE, now: () => NOW };
     const before = await requestLock(deps, accountId);
     assert.ok(before.locked && before.reasons.map(item => item.reason).join() === "level_missing", "no level: only level_missing");
-    const saved = await withBindings(database, files, async () => editRoute(routeRequest("/api/players/c-l", { changes: { [`cf.${PLAYING_LEVEL_FIELD_ID}`]: "Semi pro" } }, await cookieFor(database, "admin-1"), "PATCH"), { params: Promise.resolve({ id: "c-l" }) }));
+    const saved = await withBindings(database, files, async () => editRoute(routeRequest("/api/players/c-l", { changes: { [`cf.${PLAYING_LEVEL_FIELD_ID}`]: "Semi Pro" } }, await cookieFor(database, "admin-1"), "PATCH"), { params: Promise.resolve({ id: "c-l" }) }));
     assert.equal(saved.status, 200, "the staff save goes through (GHL mocked to accept the write)");
     assert.ok(ghl.calls.some(call => call.method === "PUT"), "the level is written to GHL");
-    assert.equal(await accountTier(database, accountId, null), "Semi pro", "the copy stores the tier");
+    assert.equal(await accountTier(database, accountId, null), "Semi Pro", "the copy stores the tier");
     assert.deepEqual(await requestLock(deps, accountId), { locked: false }, "Apply unlocks");
-    assert.equal((await fitContext(database, accountId, { positions: ["ST"], passports: ["Brazil"] }, ZONE, NOW)).player.tier, "Semi pro");
+    assert.equal((await fitContext(database, accountId, { positions: ["ST"], passports: ["Brazil"] }, ZONE, NOW)).player.tier, "Semi Pro");
   } finally { await proxy.dispose(); }
 });

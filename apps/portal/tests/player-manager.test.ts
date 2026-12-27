@@ -43,7 +43,7 @@ async function setup() {
     return login.headers.get("set-cookie")!.split(";")[0];
   };
   await run("INSERT INTO player_seed(id,apply_id,applied_by,applied_at) VALUES (1,'a','adm','t')");
-  const full = { passportRegion: "EU", positions: ["ST"], primaryPositions: ["ST"], secondaryPositions: [], dateOfBirth: "2000-01-01", level: "Low pro" };
+  const full = { passportRegion: "EU", positions: ["ST"], primaryPositions: ["ST"], secondaryPositions: [], dateOfBirth: "2000-01-01", level: "Entry Pro" };
   const players: [string, string, object][] = [
     ["c-ok", "Ana Ok", full],
     ["c-gaps", "Bo Gaps", { passportRegion: "", positions: [], dateOfBirth: null, level: "" }],

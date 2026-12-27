@@ -45,10 +45,10 @@ export async function receiptUploaded(database: D1Database, id: string, files?: 
 export const LETTER_SETUP = {
   // Issue #360: the closer form's date of birth is required (an adult, so the payer rules are unchanged).
   dateOfBirth: "2001-04-09",
-  strategyCallOn: "2026-01-05", goalMove: "first_abroad", goalPurposes: "regular_minutes", targetRegions: "target_nordics", playingLevel: "Semi pro", playingLevelDetail: "",
+  strategyCallOn: "2026-01-05", goalMove: "first_abroad", goalPurposes: "regular_minutes", targetRegions: "target_nordics", playingLevel: "Semi Pro", playingLevelDetail: "",
   pathway: "Two steps, not one.", route: "north_america_to_europe", caseStudy: "none", euHome: "no",
   // Issue #223: the Pathway section (Full letter: undecided, no proven spender).
-  commitment: "undecided", window1: "2027-01", window1Level: "Semi pro", window1Why: "mens_minutes", window2Level: "Low pro", window2Why: "full_season",
+  commitment: "undecided", window1: "2027-01", window1Level: "Semi Pro", window1Why: "mens_minutes", window2Level: "Entry Pro", window2Why: "full_season",
 } as const;
 
 /**

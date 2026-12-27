@@ -23,15 +23,15 @@ Object.assign(globalThis, { React });
  */
 const ref = (n: number) => n.toString(16).padStart(32, "0");
 const player = (n: number, extra: Partial<PartnerPlayer> = {}): PartnerPlayer =>
-  ({ ref: ref(n), name: `Player ${String(n).padStart(2, "0")}`, position: "Striker", age: 20, passport: "EU", level: "Semi pro", cv: false, video: false, ...extra });
-const ana = player(1, { name: "Ana Striker", cv: true, video: true, level: "Low pro" });
+  ({ ref: ref(n), name: `Player ${String(n).padStart(2, "0")}`, position: "Striker", age: 20, passport: "EU", level: "Semi Pro", cv: false, video: false, ...extra });
+const ana = player(1, { name: "Ana Striker", cv: true, video: true, level: "Entry Pro" });
 const bo = player(2, { name: "Bo Keeper", position: "Goalkeeper", passport: "Non-EU", level: "Amateur" });
 const submission = (n: number, extra: Partial<PartnerSubmission> = {}): PartnerSubmission => ({
   id: `s${n}`, createdAt: `2026-12-${String(n % 28 + 1).padStart(2, "0")}T10:00:00Z`, country: "PT", team: `Team ${n}`, positions: ["ST", "LW"], passport: "any", kind: "trial",
-  levelTier: "Semi pro", offer: "EUR 2,000", notes: null, status: "submitted", declineReason: null, ...extra,
+  levelTier: "Semi Pro", offer: "EUR 2,000", notes: null, status: "submitted", declineReason: null, ...extra,
 });
 const declined = submission(1, { team: "UD Sierra Alta", country: "ES", positions: ["GK"], passport: "non_eu", status: "declined", declineReason: "Outside the leagues we cover." });
-const published = submission(2, { team: "CD Norte", passport: "eu", kind: "signing", levelTier: "Low pro", status: "published" });
+const published = submission(2, { team: "CD Norte", passport: "eu", kind: "signing", levelTier: "Entry Pro", status: "published" });
 const rowsOf = (html: string) => html.match(/<tbody>.*<\/tbody>/)?.[0].match(/<tr[ >]/g)?.length ?? 0;
 
 test("My players: a search and one table with Player, Age, Passport, Level, CV, Video and Open; 20 rows a page in the compact footer", () => {
@@ -49,11 +49,11 @@ test("My players: a search and one table with Player, Age, Passport, Level, CV, 
   assert.ok(!html.includes("/cv/") && !html.includes("/card/"));
 });
 
-test("My players: chips and badges carry words; Passport EU blue, Non-EU amber; Level Low pro gold, Semi pro green", () => {
+test("My players: chips and badges carry words; Passport EU blue, Non-EU amber; Level Entry Pro gold, Semi Pro and High Semi Pro green", () => {
   const html = renderToStaticMarkup(h(PartnerHome, { players: [ana, bo] }));
   assert.match(html, /CV ready/); assert.match(html, /Video ready/); assert.match(html, /CV not available/); assert.match(html, /Video not ready/);
   assert.deepEqual([partnerPassportTone("EU"), partnerPassportTone("Non-EU"), partnerPassportTone("")], ["info", "warning", "neutral"]);
-  assert.deepEqual([partnerLevelTone("Low pro"), partnerLevelTone("Semi pro"), partnerLevelTone("Amateur")], ["gold", "success", "neutral"]);
+  assert.deepEqual([partnerLevelTone("Entry Pro"), partnerLevelTone("High Semi Pro"), partnerLevelTone("Semi Pro"), partnerLevelTone("Amateur")], ["gold", "success", "success", "neutral"]);
   assert.match(html, /<small>Goalkeeper<\/small>/, "the position under the name");
 });
 
@@ -62,7 +62,7 @@ test("My players search: name, position, passport and level, never the ref; the 
   const find = (search: string) => localTableRows(players, { text: partnerPlayerSearchText, search }).map(item => item.name);
   assert.deepEqual(find("keeper"), ["Bo Keeper"]);
   assert.deepEqual(find("non-eu"), ["Bo Keeper"]);
-  assert.deepEqual(find("low pro"), ["Ana Striker"]);
+  assert.deepEqual(find("entry pro"), ["Ana Striker"]);
   assert.deepEqual(find("ana"), ["Ana Striker"]);
   assert.deepEqual(find(ref(1)), [], "the ref is not searchable");
   assert.match(renderToStaticMarkup(h(PartnerHome, { players: [] })), /No players are assigned to you yet/);
@@ -104,7 +104,7 @@ test("Opportunities: a declined row has its reason on a line under it; the other
   const html = renderToStaticMarkup(h(PartnerSubmissionList, { submissions: [declined, published, submission(3)] }));
   assert.equal(html.match(/class="ds-table-subrow"/g)?.length, 1);
   assert.match(html, /<tr data-has-subrow="true"><td class="partner-cell--strong">UD Sierra Alta<\/td>.*?<\/tr><tr class="ds-table-subrow"><td colSpan="7"><div class="ds-table-subrow__body">Reason: Outside the leagues we cover.<\/div>/);
-  for (const words of ["Declined", "Published", "Under review", "Non EU ok", "EU only", "Any passport", "Direct signing", "Low pro", "Spain", "Goalkeeper", "2026-12-02"]) assert.ok(html.includes(words), words);
+  for (const words of ["Declined", "Published", "Under review", "Non EU ok", "EU only", "Any passport", "Direct signing", "Entry Pro", "Spain", "Goalkeeper", "2026-12-02"]) assert.ok(html.includes(words), words);
   assert.deepEqual(PARTNER_PASSPORT_TONE, { eu: "info", non_eu: "warning", any: "neutral" });
   assert.equal(submissionPositions(["ST", "LW"]), "Striker, Left Winger");
   assert.match(renderToStaticMarkup(h(PartnerSubmissionList, { submissions: [] })), /You have not sent an opportunity yet/);
