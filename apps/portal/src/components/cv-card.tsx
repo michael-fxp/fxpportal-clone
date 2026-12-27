@@ -31,8 +31,8 @@ function PdfLink({ onOpen, children, variant = "secondary", className, href = FI
 }
 
 /** The PDF upload box of the player's card and of CV Review. A refused file goes to `onRefused`, so its reason shows with the form's other notices under the button. */
-export function CvDropzone({ id, label, files, onFiles, onRefused, disabled }: { id: string; label: string; files: File[]; onFiles: (files: File[]) => void; onRefused: (message: string) => void; disabled?: boolean }) {
-  return <UploadDropzone id={id} label={label} accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} prompt={CV_PROMPT} help="One PDF file, up to 10 MB." value={files} onChange={onFiles} onReject={onRefused} singleFileName disabled={disabled} />;
+export function CvDropzone({ id, label, help = "One PDF file, up to 10 MB.", files, onFiles, onRefused, disabled }: { id: string; label: string; help?: string; files: File[]; onFiles: (files: File[]) => void; onRefused: (message: string) => void; disabled?: boolean }) {
+  return <UploadDropzone id={id} label={label} accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} prompt={CV_PROMPT} help={help} value={files} onChange={onFiles} onReject={onRefused} singleFileName disabled={disabled} />;
 }
 
 /**

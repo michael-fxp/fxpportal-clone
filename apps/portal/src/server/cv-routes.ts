@@ -43,19 +43,29 @@ export async function redactEnv() { return (await getCloudflareContext({ async: 
 
 export async function cvFiles() { return ((await getCloudflareContext({ async: true })).env as { PORTAL_FILES?: R2Bucket }).PORTAL_FILES; }
 
-/** The one file of a multipart upload, capped while reading. Its type, name and first bytes are checked by `checkCvFile`. */
-export async function readCvUpload(request: Request): Promise<File> {
+/** A multipart upload of the CV routes, capped at `limit` bytes while reading. */
+async function readUploadForm(request: Request, limit: number): Promise<FormData> {
   const contentType = request.headers.get("content-type") ?? "", length = request.headers.get("content-length");
   if (!contentType.toLowerCase().startsWith("multipart/form-data")) throw new CvError(CV_MESSAGES.missing, 400);
   if (!length || !Number.isFinite(Number(length))) throw new CvError("The request needs a length.", 411);
-  if (Number(length) > MAX_UPLOAD_BYTES) throw new CvError(CV_MESSAGES.tooLarge, 413);
-  const bytes = await readCapped(request, MAX_UPLOAD_BYTES);
+  if (Number(length) > limit) throw new CvError(CV_MESSAGES.tooLarge, 413);
+  const bytes = await readCapped(request, limit);
   if (!bytes) throw new CvError(CV_MESSAGES.tooLarge, 413);
-  let form: FormData;
-  try { form = await new Response(bytes, { headers: { "content-type": contentType } }).formData(); } catch { throw new CvError(CV_MESSAGES.missing, 400); }
-  const entry = form.get("file"), keys = [...form.keys()];
-  if (keys.length !== 1 || entry === null || typeof entry === "string") throw new CvError(CV_MESSAGES.missing, 400);
+  try { return await new Response(bytes, { headers: { "content-type": contentType } }).formData(); } catch { throw new CvError(CV_MESSAGES.missing, 400); }
+}
+
+/** The one file of a multipart upload. Its type, name and first bytes are checked by `checkCvFile`. */
+export async function readCvUpload(request: Request): Promise<File> {
+  const form = await readUploadForm(request, MAX_UPLOAD_BYTES), entry = form.get("file");
+  if ([...form.keys()].length !== 1 || entry === null || typeof entry === "string") throw new CvError(CV_MESSAGES.missing, 400);
   return entry;
+}
+
+/** Issue #742: the Attach approved CV upload: the CV (`file`) and, when the admin chose one, its blacked-out partner copy (`partner`). */
+export async function readAttachUpload(request: Request): Promise<{ file: File; partner?: File }> {
+  const form = await readUploadForm(request, MAX_UPLOAD_BYTES * 2), file = form.get("file"), partner = form.get("partner");
+  if ([...form.keys()].length !== (partner === null ? 1 : 2) || file === null || typeof file === "string" || typeof partner === "string") throw new CvError(CV_MESSAGES.missing, 400);
+  return { file, ...(partner ? { partner } : {}) };
 }
 
 /** A thrown Response is the answer; a `CvError` or `GhlError` shows its message and moved nothing; anything else is logged by event name only. */
