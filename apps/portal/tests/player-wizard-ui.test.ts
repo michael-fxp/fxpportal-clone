@@ -149,7 +149,7 @@ test("a done step opens again in read-only mode: the approved CV has no upload o
   assert.match(html, CONTINUE);
 });
 
-test("Shortlist and Opportunities say Coming soon in a full-width card (owner, 18 Nov), under the step header (screens 05 and 06)", () => {
+test("Opportunities, and the Shortlist form while it is off, say Coming soon in a full-width card (owner, 18 Nov), under the step header (screens 05 and 06)", () => {
   for (const id of ["shortlist", "opportunities"] as const) {
     const html = view({ onboarding: "approved", cv: null, video: null }, id);
     assert.match(html, /ds-wizard-panel--wide/, id);
@@ -185,7 +185,7 @@ test("owner, 18 Nov: the player sidebar's steps are numbered, Continue keeps the
   const wizard = renderToStaticMarkup(createElement(PlayerWizardView, { detail, steps, selected: "onboarding", onSelect: () => undefined }));
   const sidebar = view({ onboarding: "approved", cv: null, video: null }, "onboarding").slice(wizard.length);
   assert.deepEqual([...sidebar.matchAll(/<span class="ds-step-list__number">(\d)(?:<!-- -->)?\. <\/span>([^<]+)/g)].map(match => `${match[1]}. ${match[2]}`),
-    ["1. Payment & approval", "2. CV upload", "3. Video highlights", "4. Shortlist", "5. Opportunities"].map(text => text.replace("&", "&amp;")));
+    ["1. Payment & approval", "2. CV upload", "3. Video highlights", "4. Shortlist form", "5. Opportunities"].map(text => text.replace("&", "&amp;")));
   assert.match(wizard, /ds-wizard-panel__action"><button class="btn btn-primary" type="button"><svg [^>]*class="ds-icon-motion ds-icon-motion--nudge"[^]*?<\/svg>Continue<\/button>/, "a default button, not the large one (issue #300: with the nudge icon)");
   assert.doesNotMatch(css("../../shared/design-system/src/styles/wizard-layout.css"), /\.ds-wizard-panel__action>[^{]*\{width:100%/, "no rule stretches Continue");
   assert.match(css("../src/components/portal-shell.tsx"), /inset=\{user\.key === "player"\}/, "only players get the inset card");

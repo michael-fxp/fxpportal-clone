@@ -439,13 +439,13 @@ test("e2e cleanup removes the Shortlist rows of the PWTest registrations only", 
 
 /* ---------- The card ---------- */
 
-test("the card: Fill in your Shortlist form with its button; grandfathered: Check; submitted: Submitted with View / Edit", () => {
+test("the card: the form with its button; grandfathered: check the copied answers; submitted: Submitted with View / Edit", () => {
   const open = render(createElement(ShortlistFormCard, { form: null }));
-  assert.ok(open.includes(SHORTLIST_CARD.title) && open.includes('href="/player/shortlist"') && open.includes(SHORTLIST_CARD.action));
+  assert.ok(open.includes('href="/player/shortlist"') && open.includes(SHORTLIST_CARD.action));
   const review = render(createElement(ShortlistFormCard, { form: { submittedAt: null, grandfatheredAt: "2026-12-22T10:00:00Z" } }));
-  assert.ok(review.includes(SHORTLIST_CARD.reviewTitle) && !review.includes(SHORTLIST_CARD.title));
+  assert.ok(review.includes(SHORTLIST_CARD.reviewLine) && review.includes(SHORTLIST_CARD.edit) && !review.includes(SHORTLIST_CARD.action));
   const done = render(createElement(ShortlistFormCard, { form: { submittedAt: "2026-12-22T10:00:00Z", grandfatheredAt: null } }));
-  assert.ok(done.includes(SHORTLIST_CARD.submitted) && done.includes(SHORTLIST_CARD.edit) && done.includes('href="/player/shortlist"') && !done.includes(SHORTLIST_CARD.title));
+  assert.ok(done.includes(SHORTLIST_CARD.submitted) && done.includes(SHORTLIST_CARD.edit) && done.includes('href="/player/shortlist"') && !done.includes(SHORTLIST_CARD.action));
 });
 
 test("the grandfathering route refuses a call without the cron secret", async () => {
@@ -566,7 +566,7 @@ test("Home: the Shortlist card through every state: none while off, fill in, sub
     const form = (await home(grand)).shortlist?.form;
     assert.ok(form?.grandfatheredAt && !form.submittedAt, "grandfathered and not submitted: the review card");
     const html = render(createElement(ShortlistFormCard, { form }));
-    assert.ok(html.includes(SHORTLIST_CARD.reviewTitle) && html.includes(SHORTLIST_CARD.edit) && html.includes('href="/player/shortlist"'));
+    assert.ok(html.includes(SHORTLIST_CARD.reviewLine) && html.includes(SHORTLIST_CARD.edit) && html.includes('href="/player/shortlist"'));
   } finally { await grand.proxy.dispose(); }
   const unpaid = await world({ paid: false });
   try { assert.deepEqual((await home(unpaid)).shortlist, { form: null }, "a balance: the same card"); } finally { await unpaid.proxy.dispose(); }
@@ -606,7 +606,7 @@ test("old flow with no portal video: open once paid; the GHL video link is the p
     assert.deepEqual([got.open, got.view.answers.videoHighlight, got.view.answers.fullMatch],
       [true, "https://www.youtube.com/watch?v=eeeeeeeeeee", "https://www.dropbox.com/s/old/full.mp4"]);
     const saved = await noNetwork(() => s.route("PUT", VALID));
-    assert.deepEqual(await saved.json(), { submittedAt: new Date(NOW).toISOString(), kind: "submitted", youtubeSynced: false });
+    assert.deepEqual(await saved.json(), { submittedAt: new Date(NOW).toISOString(), kind: "submitted", youtubeSynced: false, teamSees: "all" });
     assert.equal((await readShortlistForm(s.database, "c-old", "p-old"))?.answers.videoHighlight, LINK, "the link is kept in the answers");
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM player_video_youtube"), 0, "no #701 link without a portal video");
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM plan_events WHERE kind = 'youtube_link_set'"), 0);

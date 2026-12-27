@@ -304,7 +304,7 @@ test("AC9: staff see a draft as not submitted with what is missing; the player i
     assert.ok(html.includes("Draft, not submitted") && html.includes("Missing: Video highlight"));
     assert.deepEqual(await s.card(), { form: null, linkOnly: true });
     const home = render(createElement(ShortlistFormCard, (await s.card())!));
-    assert.ok(home.includes(SHORTLIST_CARD.continueTitle));
+    assert.ok(home.includes(SHORTLIST_CARD.continueLine));
     assert.equal(await count(s.database, "SELECT COUNT(*) n FROM notifications"), 0);
 
     assert.equal((await s.form("PUT", VALID)).status, 200);
@@ -524,9 +524,9 @@ test("AC2, AC15: the approved video's card and the readiness Home show the form 
   const video: PlayerVideo = { status: "done", onScreenLabel: "Header goal", clipNote: "", missingFilesNote: null, revisionsLeft: 3, photos: [], clips: [], finalUrl: FILES[0].url, deliverables: FILES, revisions: [] };
   const board = (shortlist?: ShortlistCardData) => render(createElement(PlayerVideoDetail, { card: { state: "video", cvUrl: "", video, ...(shortlist ? { shortlist } : {}) }, onDone: () => undefined }));
   const on = board({ form: null });
-  assert.ok(on.includes(SHORTLIST_CARD.title) && on.includes('href="/player/shortlist"'));
-  assert.ok(!on.includes("Upload your video to YouTube") && !board().includes(SHORTLIST_CARD.title));
+  assert.ok(on.includes(SHORTLIST_CARD.action) && on.includes('href="/player/shortlist"'));
+  assert.ok(!on.includes("Upload your video to YouTube") && !board().includes(SHORTLIST_CARD.action));
   const readiness = { score: 75, rows: [], next: undefined };
   const home = render(createElement(ReadinessHomeView, { readiness, plan: null, shortlist: createElement(ShortlistHomeCards, { data: { form: null } }) }));
-  assert.ok(home.includes(SHORTLIST_CARD.title));
+  assert.ok(home.includes(SHORTLIST_CARD.action));
 });

@@ -2,7 +2,7 @@ import { SETTING_NOT_FOUND } from "@/lib/shortlist";
 import type { FormByPayment } from "@/lib/shortlist";
 import {
   EDIT_AFTER_FUNDS, SHORTLIST_FIELDS, SHORTLIST_NOT_OPEN, changedFields, draftAnswers, missingFields, parseShortlistAnswers, shortlistPrefill, storedAnswers, shortlistNoticeHref } from "@/lib/shortlist-form";
-import type { ShortlistAnswers, ShortlistCardData, ShortlistErrors, ShortlistField, ShortlistFormState, ShortlistProfile, ShortlistSources, ShortlistVersion, ShortlistView } from "@/lib/shortlist-form";
+import type { ShortlistAnswers, ShortlistCardData, ShortlistErrors, ShortlistField, ShortlistFormState, ShortlistProfile, ShortlistSources, ShortlistStepData, ShortlistVersion, ShortlistView, TeamSees } from "@/lib/shortlist-form";
 import { intakeSections, shortlistGhlValues } from "@/lib/intake-fields";
 import type { IntakeSection } from "@/lib/intake-fields";
 import { CV_OWN_FILE, cvReviewFile } from "@/lib/cv";
@@ -179,8 +179,9 @@ export async function shortlistView(database: D1Database, contactId: string, acc
  */
 export async function shortlistCard(deps: Deps, accountId: string, contactId: string): Promise<ShortlistCardData | null> {
   const access = await shortlistFormAccess(deps, accountId, contactId);
-  if (!access.open) return null;
-  const { form, video } = access;
+  return access.open ? openCard(deps, accountId, contactId, access) : null;
+}
+async function openCard(deps: Deps, accountId: string, contactId: string, { form, video }: Extract<ShortlistFormAccess, { open: true }>): Promise<ShortlistCardData> {
   if (!form?.submittedAt) {
     const draft = form ? null : await readShortlistDraft(deps.database, contactId, accountId);
     if (!draft) return { form };
@@ -198,15 +199,32 @@ export async function ownShortlistCard(deps: Deps, accountId: string): Promise<S
   return contactId ? shortlistCard(deps, accountId, contactId) : null;
 }
 
+/**
+ * Issue #824: the old flow's Shortlist step, or null while `shortlist_v1` is off (the step then says "Coming soon"). Not open to the player yet: what opens it. A failed read, a
+ * player with no contact yet, or a contact of another account: neither, so the step shows the form's name and reason only.
+ */
+export async function ownShortlistStep(deps: Deps, accountId: string): Promise<ShortlistStepData | null> {
+  if (!(await shortlistEnabled(deps.database))) return null;
+  try {
+    const contactId = await ownContactId(deps.database, accountId);
+    if (!contactId) return { card: null };
+    const access = await shortlistFormAccess(deps, accountId, contactId);
+    if (access.open) return { card: await openCard(deps, accountId, contactId, access) };
+    const opens = { video: VIDEO_FIRST, settle: SHORTLIST_NOT_OPEN, closed: SHORTLIST_NOT_OPEN, off: undefined, owner: undefined }[access.reason];
+    return { card: null, ...(opens ? { opens } : {}) };
+  } catch { log("home_shortlist_failed"); return { card: null }; }
+}
+
 /* ---------- Saves ---------- */
 
 export type SaveWho = { contactId: string; accountId: string; /** The account that pressed Save (an admin, a guardian, or the player). */ actorId: string; admin: boolean; playerName: string };
 /**
+ * `teamSees`: what staff see of the saved form, by the rules of the staff reads (`footageOpenSql`, `formHeldSql`), read in the save's batch; only the player's route answers it.
  * `submittedAt`: the stored first submit (from the row the batch wrote). `youtubeSynced`: the save also changed the #701 YouTube link (a finished portal video and a changed link).
  * 404: the batch wrote nothing, because the contact is another account's (or has another account's row) or the account was anonymised. 409: the batch wrote nothing, because
  * the video the player sees changed after the save read it (a replacement arrived).
  */
-export type SaveResult = { ok: true; submittedAt: string; kind: "submitted" | "edited" | "admin_edited"; youtubeSynced: boolean }
+export type SaveResult = { ok: true; submittedAt: string; kind: "submitted" | "edited" | "admin_edited"; youtubeSynced: boolean; teamSees: TeamSees }
   | { ok: false; status: 400; errors: ShortlistErrors } | { ok: false; status: 404 | 409; error: string };
 export const NOT_THIS_ACCOUNT = "This form is not open to this account.";
 export const VIDEO_CHANGED = "Your video changed. Reload the page.";
@@ -332,15 +350,15 @@ export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVi
     database.prepare(`DELETE FROM shortlist_drafts WHERE contact_id = ? AND account_id = ? AND ${mine.sql} AND ${sameVideo.sql}
       AND EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = ? AND f.account_id = ? AND f.updated_at = ? AND f.updated_by = ?)`)
       .bind(who.contactId, who.accountId, ...mine.values, ...sameVideo.values, who.contactId, who.accountId, at, who.actorId),
-    database.prepare(`SELECT ${mine.sql} AS mine, ${sameVideo.sql} AS same, ${current?.sql ?? "1"} AS current`).bind(...mine.values, ...sameVideo.values, ...(current?.values ?? [])),
+    database.prepare(`SELECT ${mine.sql} AS mine, ${sameVideo.sql} AS same, ${current?.sql ?? "1"} AS current, ${footageOpenSql("?")} AS open,
+      (SELECT ${formHeldSql("f.contact_id", "f.submitted_at")} FROM shortlist_forms f WHERE f.contact_id = ?) AS held`).bind(...mine.values, ...sameVideo.values, ...(current?.values ?? []), who.contactId, who.contactId),
   ]);
-  const row = (results[guarded.length].results as { submitted_at: string | null }[])[0];
+  const now = (results.at(-1)?.results as { mine: number; same: number; current: number; open: number; held: number }[])[0], row = (results[guarded.length].results as { submitted_at: string | null }[])[0];
   if (!row) {
-    const now = (results.at(-1)?.results as { mine: number; same: number; current: number }[])[0];
     return !now?.mine ? { ok: false, status: 404, error: NOT_THIS_ACCOUNT } : !now.same ? { ok: false, status: 409, error: VIDEO_CHANGED } : { ok: false, status: 409, error: PLAYER_CHANGED };
   }
   const youtubeSynced = !!link && !!results[decide.length + link.upsert].meta.changes;
-  return { ok: true, submittedAt: row.submitted_at ?? at, kind: who.admin ? "admin_edited" : results[1].meta.changes ? "submitted" : "edited", youtubeSynced };
+  return { ok: true, submittedAt: row.submitted_at ?? at, kind: who.admin ? "admin_edited" : results[1].meta.changes ? "submitted" : "edited", youtubeSynced, teamSees: now?.open ? "all" : now?.held ? "none" : "answers" };
 }
 
 export const ALREADY_SUBMITTED = "This form is already submitted. Reload the page.";
@@ -370,7 +388,7 @@ export async function saveShortlistDraft(deps: Deps, who: Pick<SaveWho, "contact
 
 /* ---------- Routes ---------- */
 
-const saved = (result: SaveResult) => result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind, youtubeSynced: result.youtubeSynced })
+const saved = (result: SaveResult, more: { teamSees?: TeamSees } = {}) => result.ok ? answer({ submittedAt: result.submittedAt, kind: result.kind, youtubeSynced: result.youtubeSynced, ...more })
   : result.status === 400 ? answer({ error: "Check the fields marked in the form.", errors: result.errors }, 400) : answer({ error: result.error }, result.status);
 /** Issue #769: the page that sent this was read for another account, contact or video, or before the key existed (no key). */
 const stalePage = async (body: unknown, accountId: string, contactId: string, video: ShownVideo | null) =>
@@ -405,7 +423,8 @@ export async function playerShortlistRoute(request: Request, deps: Deps & { own:
     const who = { contactId: own.contactId, accountId: viewer.id, actorId: actorIdOf(viewer), admin: false, playerName: own.player.name };
     const body = await request.json().catch(() => undefined);
     if (await stalePage(body, viewer.id, own.contactId, access.video)) return answer({ error: VIDEO_CHANGED }, 409);
-    return saved(await saveShortlistForm(deps, who, access.video, body));
+    const result = await saveShortlistForm(deps, who, access.video, body);
+    return saved(result, result.ok ? { teamSees: result.teamSees } : {});
   } catch { log("shortlist_form_failed"); return answer({ error: "Your form could not be saved. Try again." }, 500); }
 }
 
