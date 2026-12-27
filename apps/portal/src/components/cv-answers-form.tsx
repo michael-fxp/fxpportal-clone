@@ -6,7 +6,7 @@ import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_
 import type { CvLanguageLevel } from "@/lib/cv-answers";
 import type { CvAnswers } from "@/lib/cv-answers";
 import type { CvNote } from "@/lib/cv-prefill";
-import { CV_IMPORT_LABEL, applyCvFacts, cvStillNeeded, intakeAnswerCurrent, intakeAttemptKey, restoreFields, snapshotFields } from "@/lib/cv-import";
+import { CV_IMPORT_FIELDS, CV_IMPORT_LABEL, applyCvFacts, blankFacts, cvStillNeeded, intakeAnswerCurrent, intakeAttemptKey, intakeMark, offerInMark, restoreFields, snapshotFields, stillWaiting } from "@/lib/cv-import";
 import type { CvFacts, CvImportField, CvImportPrevious } from "@/lib/cv-import";
 import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_HELP, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
@@ -43,9 +43,9 @@ export async function requestCvAnswers(): Promise<Loaded | null> {
 type Mode = "choose" | "upload" | "form";
 /**
  * What an upload or the pre-call CV filled in, shown until the player saves, clears or edits it. Issue #334: `previous` holds the filled fields' values before (Clear puts back
- * exactly those) and `wasDirty` whether unsaved edits were waiting then.
+ * exactly those) and `wasDirty` whether unsaved edits were waiting then. Issue #817: `alone` when only these fields wait, while the other answers autosave.
  */
-type Imported = { filled: CvImportField[]; previous: CvImportPrevious; wasDirty: boolean };
+type Imported = { filled: CvImportField[]; previous: CvImportPrevious; wasDirty: boolean; alone?: boolean };
 
 /** The words of the start choice (issue #235, owner decision 8). */
 export const CV_START_OPTIONS = [
@@ -56,6 +56,13 @@ export const CV_START_OPTIONS = [
 export const cvImportedNotice = (filled: readonly CvImportField[]) => filled.length
   ? `We filled ${filled.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ")} from your CV. Check each one, then save. Nothing is saved until you do.`
   : "We read your CV but found no date of birth, passport, club, height, weight, foot or club history to fill in. Fill in the form below.";
+
+const named = (fields: readonly CvImportField[]) => fields.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ");
+/** Issue #817: the notice while details an AI model read wait for the player and the other answers autosave. */
+export const cvWaitingNotice = (filled: readonly CvImportField[]) => `These details from your CV are not saved yet: ${named(filled)}. Check each one, then save them. Your other answers save as you type.`;
+/** Issue #817: the offer to let an AI model read the pre-call CV. Nothing is sent until the person presses the button. */
+export const cvAiOfferText = (blank: readonly CvImportField[]) => `We could not find everything in the CV you sent before your call. Still blank: ${named(blank)}. An AI model can read that CV to look for them. You check what it finds before it is saved.`;
+export const CV_AI_NOTHING = "We found nothing more in your CV. Fill in the rest below.";
 
 /** Issue #334: the notice when the pre-call CV filled blank fields while the player was already editing (nothing is held: the form saves as usual). */
 export const cvFilledNotice = (filled: readonly CvImportField[]) => `We filled ${filled.map(field => CV_IMPORT_LABEL[field].toLowerCase()).join(", ")} from the CV you sent before your call. Check each one.`;
@@ -82,6 +89,10 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   const [imported, setImported] = useState<Imported | null>(null), [refused, setRefused] = useState(""), holding = useRef(false);
   // Issue #334: GHL values not on the lists (shown in the pickers until that field is edited), the pre-call CV import's status, and its notice when it filled fields mid-edit.
   const [unmapped, setUnmapped] = useState<Unmapped>(NO_UNMAPPED), [intakeStatus, setIntakeStatus] = useState(""), [filledNote, setFilledNote] = useState("");
+  // Issue #817: what was there before the details an AI model read, by field. These fields wait for the player: every save leaves them out until the player confirms them (AC11).
+  const waiting = useRef<CvImportPrevious>({}), isWaiting = () => Object.keys(waiting.current).length > 0;
+  // Issue #817: the blank facts a model could look for in the pre-call CV if the player asks, whether it is reading now, and what came of it.
+  const [aiOffer, setAiOffer] = useState<readonly CvImportField[]>([]), [aiReading, setAiReading] = useState(false), [aiNote, setAiNote] = useState("");
   // Issue #455 PR 3: the answer paths filled from GHL, labelled "from application" until that field is edited (or its list changes).
   const [prefilled, setPrefilled] = useState<ReadonlySet<string>>(() => new Set());
   // Each load has a number: an import answer for an older load (a 409 reload) is stale. `modeNow`, `sendingNow` and `mounted` are read by that late answer.
@@ -106,7 +117,8 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       }
       // Used once: a later load (a 409) asks the server again.
       early.current = null;
-      answers.current = data.answers; revision.current = data.revision; dirty.current = false; holding.current = false;
+      answers.current = data.answers; revision.current = data.revision; dirty.current = false; holding.current = false; waiting.current = {};
+      setAiOffer([]); setAiNote("");
       setLoaded(data); setImported(null); setUnmapped(data.unmapped ?? NO_UNMAPPED); setFilledNote(""); setIntakeStatus(""); setPrefilled(new Set(data.filled ?? []));
       // Only the first load decides the start screen and reads the pre-call CV; a later reload (a 409) never moves the player.
       if (!initialized.current) {
@@ -123,14 +135,14 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   const sections = useMemo(() => (loaded?.editable ? cvSectionsDone(loaded.answers) : undefined), [loaded]);
   useJourneyLive("cvSections", sections);
 
-  /** Writes the current answers once; a save already running is waited for first, so saves never overlap and each sends the revision the last one returned. */
+  /** Writes the current answers once (issue #817: without the details that still wait for the player); a save already running is waited for first, so saves never overlap and each sends the revision the last one returned. */
   const save = useCallback(async (): Promise<boolean> => {
     if (saving.current) await saving.current;
     if (!dirty.current || !answers.current) return true;
     const run = (async () => {
       dirty.current = false; setStatus("Saving…");
       try {
-        const response = await fetch(ANSWERS_PATH, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: answers.current, revision: revision.current }) });
+        const response = await fetch(ANSWERS_PATH, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: restoreFields(answers.current!, waiting.current), revision: revision.current }) });
         if (response.status === 409) { setStatus(""); setNotice(await failureMessage(response, "Your answers changed elsewhere.")); await load(); return false; }
         if (!response.ok) {
           dirty.current = true; setStatus("Not saved");
@@ -140,7 +152,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
           return false;
         }
         revision.current = (await response.json() as { revision: number }).revision;
-        setStatus("Saved"); setNotice("");
+        setStatus(isWaiting() ? "Saved, except the details from your CV" : "Saved"); setNotice("");
         return true;
       } catch { dirty.current = true; setStatus("Not saved"); setNotice("Unable to connect. Your answers will save when you are back online."); return false; }
     })();
@@ -148,10 +160,18 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     try { return await run; } finally { if (saving.current === run) saving.current = null; }
   }, [load]);
 
+  /** Issue #817: the banner for the details that still wait alone, or none. */
+  function showWaiting() {
+    const previous = waiting.current, filled = CV_IMPORT_FIELDS.filter(field => previous[field] !== undefined);
+    setImported(filled.length ? { filled, previous, wasDirty: false, alone: true } : null);
+  }
+
   /** Changes the answers and schedules the autosave. The changed field's error clears, and (issue #334) its unrecognised GHL values. */
   function change(next: (current: CvAnswers) => CvAnswers, path?: string) {
     if (!answers.current) return;
-    answers.current = next(answers.current); dirty.current = true;
+    const before = answers.current, waited = holding.current || isWaiting();
+    answers.current = next(before); dirty.current = true;
+    waiting.current = stillWaiting(waiting.current, before, answers.current);
     setLoaded(current => current && { ...current, answers: answers.current! });
     if (path) setErrors(current => { if (!(path in current)) return current; const rest = { ...current }; delete rest[path]; return rest; });
     if (path === "position") setUnmapped(current => (current.positions.length ? { ...current, positions: [] } : current));
@@ -164,15 +184,21 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     }
     clearTimeout(timer.current);
     // Issue #334: an edit (or a photo) while filled details wait releases the hold: the banner closes and autosave saves everything, the filled details too.
-    if (holding.current) { holding.current = false; setImported(null); }
+    // Issue #817: but not what an AI model read: those fields keep waiting, and the banner stays for them alone.
+    holding.current = false;
+    if (waited) showWaiting();
     timer.current = setTimeout(() => void save(), AUTOSAVE_MS);
   }
 
-  /** Fills the blank fields from facts and holds autosave until the player saves, clears or edits (owner decision 7). `previous` lets Clear put back exactly what was there. */
-  function holdImport(merged: { answers: CvAnswers; filled: CvImportField[] }) {
+  /**
+   * Fills the blank fields from facts and holds autosave until the player saves, clears or edits (owner decision 7). `previous` lets Clear put back exactly what was there.
+   * Issue #817: the fields in `fromAi` wait on past an edit, until the player confirms them.
+   */
+  function holdImport(merged: { answers: CvAnswers; filled: CvImportField[] }, fromAi: readonly CvImportField[] = []) {
     if (!answers.current) return;
     const previous = snapshotFields(answers.current, merged.filled), wasDirty = dirty.current;
     clearTimeout(timer.current);
+    waiting.current = snapshotFields(answers.current, merged.filled.filter(field => fromAi.includes(field)));
     answers.current = merged.answers; dirty.current = true; holding.current = true;
     setLoaded(current => current && { ...current, answers: merged.answers });
     setStatus("Not saved yet");
@@ -188,17 +214,18 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     const file = data.intakeCv;
     if (!file || !data.editable || data.revision !== 0 || attempted.current) return;
     const mark = intakeAttemptKey(file.key);
-    try { if (window.sessionStorage.getItem(mark)) return; } catch { /* storage blocked: read once per page */ }
+    try { const seen = window.sessionStorage.getItem(mark); if (seen) { setAiOffer(offerInMark(seen)); return; } } catch { /* storage blocked: read once per page */ }
     attempted.current = true;
     const controller = new AbortController();
     importAbort.current = controller;
     setIntakeStatus(cvReadingNotice(file.fileName));
     const current = () => intakeAnswerCurrent({ gen, currentGen: loadGen.current, mode: modeNow.current, sending: sendingNow.current, mounted: mounted.current, aborted: controller.signal.aborted });
-    let settled = false;
+    let settled = false, offer: CvImportField[] = [];
     try {
       const response = await fetch(INTAKE_PATH, { method: "POST", signal: controller.signal });
-      const body = response.ok ? await response.json().catch(() => ({})) as { facts?: CvFacts } : {};
-      settled = true;
+      const body = response.ok ? await response.json().catch(() => ({})) as { facts?: CvFacts; aiOffer?: CvImportField[] } : {};
+      settled = true; offer = body.aiOffer ?? [];
+      if (current()) setAiOffer(offer);
       if (!current() || !body.facts || !answers.current) return;
       const merged = applyCvFacts(answers.current, body.facts);
       if (!merged.filled.length) return;
@@ -212,9 +239,40 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       holdImport(merged);
     } catch { /* aborted or offline: nothing to tell */ }
     finally {
-      if (settled && !controller.signal.aborted) { try { window.sessionStorage.setItem(mark, "1"); } catch { /* storage blocked */ } }
+      if (settled && !controller.signal.aborted) { try { window.sessionStorage.setItem(mark, intakeMark(offer)); } catch { /* storage blocked */ } }
       if (importAbort.current === controller) importAbort.current = null;
       if (mounted.current && gen === loadGen.current) setIntakeStatus("");
+    }
+  }
+
+  /**
+   * Issue #817: the player asked for the pre-call CV to be read with AI. What comes back fills only fields that are blank when it arrives, and waits for the player whatever else happens
+   * meanwhile: an edit made while it was reading (or after) is autosaved without it.
+   */
+  async function readIntakeWithAi() {
+    const gen = loadGen.current, controller = new AbortController(), key = loaded?.intakeCv?.key;
+    importAbort.current?.abort(); importAbort.current = controller;
+    setAiReading(true); setAiNote("");
+    const current = () => intakeAnswerCurrent({ gen, currentGen: loadGen.current, mode: modeNow.current, sending: sendingNow.current, mounted: mounted.current, aborted: controller.signal.aborted });
+    try {
+      const response = await fetch(INTAKE_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ai: true }), signal: controller.signal });
+      const failure = response.ok ? "" : await failureMessage(response, "Your CV could not be read. Please try again.");
+      const { facts = {} } = response.ok ? await response.json() as { facts?: CvFacts } : {};
+      if (!current() || !answers.current) return;
+      if (failure) { setAiNote(failure); return; }
+      setAiOffer([]);
+      if (key) { try { window.sessionStorage.setItem(intakeAttemptKey(key), intakeMark([])); } catch { /* storage blocked */ } }
+      const merged = applyCvFacts(answers.current, facts);
+      if (!merged.filled.length) { setAiNote(CV_AI_NOTHING); return; }
+      const previous = snapshotFields(answers.current, merged.filled), alone = !holding.current;
+      waiting.current = { ...waiting.current, ...previous };
+      answers.current = merged.answers;
+      setLoaded(existing => existing && { ...existing, answers: merged.answers });
+      setImported(now => ({ filled: CV_IMPORT_FIELDS.filter(field => merged.filled.includes(field) || now?.filled.includes(field)), previous: { ...now?.previous, ...previous }, wasDirty: now?.wasDirty ?? false, alone }));
+    } catch { if (current()) setAiNote("Unable to connect. Please try again."); }
+    finally {
+      if (importAbort.current === controller) importAbort.current = null;
+      if (mounted.current) setAiReading(false);
     }
   }
 
@@ -231,15 +289,17 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       const response = await fetch("/api/player/cv/upload", { method: "POST", body: form });
       if (response.status === 422) { setRefused(await failureMessage(response, "We could not read this PDF. Fill in the form below instead.")); goTo("form"); return; }
       if (!response.ok) { setUploadError(await failureMessage(response, "Your CV could not be read.")); return; }
-      const { facts } = await response.json() as { facts: CvFacts };
+      const { facts, fromAi } = await response.json() as { facts: CvFacts; fromAi?: CvImportField[] };
       if (!answers.current) return;
       // Issue #334: details still held from an earlier import are put back first, so this PDF replaces them rather than being blocked by them.
-      if (holding.current && imported) {
-        answers.current = restoreFields(answers.current, imported.previous); dirty.current = imported.wasDirty; holding.current = false;
+      if ((holding.current || isWaiting()) && imported) {
+        answers.current = restoreFields(answers.current, imported.previous);
+        if (holding.current) dirty.current = imported.wasDirty;
+        holding.current = false; waiting.current = {};
         setLoaded(current => current && { ...current, answers: answers.current! });
       }
       const merged = applyCvFacts(answers.current, facts);
-      if (merged.filled.length) holdImport(merged);
+      if (merged.filled.length) holdImport(merged, fromAi);
       else {
         setImported({ filled: [], previous: {}, wasDirty: dirty.current });
         if (dirty.current) { clearTimeout(timer.current); timer.current = setTimeout(() => void save(), AUTOSAVE_MS); }
@@ -251,8 +311,10 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
 
   /** The player keeps the filled values: they are saved now, and autosave runs again. */
   async function keepImported() {
-    holding.current = false; dirty.current = true;
-    if (await save()) setImported(null);
+    clearTimeout(timer.current);
+    holding.current = false; waiting.current = {}; dirty.current = true;
+    // An AI read may have answered while this saved: its details still wait.
+    if (await save()) showWaiting();
   }
 
   /**
@@ -263,10 +325,12 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     if (!imported || !answers.current) return;
     clearTimeout(timer.current);
     answers.current = restoreFields(answers.current, imported.previous);
-    holding.current = false; dirty.current = imported.wasDirty;
+    // Issue #817: details that waited alone leave the other answers as they were: saved, or still to save.
+    const unsaved = holding.current ? imported.wasDirty : dirty.current;
+    holding.current = false; waiting.current = {}; dirty.current = unsaved;
     setLoaded(current => current && { ...current, answers: answers.current! });
     setImported(null);
-    if (imported.wasDirty) { setStatus(""); timer.current = setTimeout(() => void save(), AUTOSAVE_MS); }
+    if (unsaved) { setStatus(""); timer.current = setTimeout(() => void save(), AUTOSAVE_MS); }
     else setStatus(revision.current > 0 ? "Saved" : "");
   }
 
@@ -303,7 +367,9 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     sendingNow.current = true; importAbort.current?.abort(); setIntakeStatus("");
     try {
       clearTimeout(timer.current);
-      holding.current = false;
+      // The player sends the form as it shows, the details from the CV too.
+      if (isWaiting()) dirty.current = true;
+      holding.current = false; waiting.current = {};
       // Issue #334: an unedited prefilled form has no saved revision yet: it is saved first, so Send never fails with "Save your answers first."
       if (revision.current === 0) dirty.current = true;
       if (!(await save())) return;
@@ -364,6 +430,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       {uploadError && <Alert tone="error">{uploadError}</Alert>}
     </div>
   );
+  const offered = blankFacts(value, aiOffer);
   const stillNeeded = imported ? cvStillNeeded(value) : [];
   const positions = normalizePositions(value.position), passports = normalizePassports(value.personal.passport), choices = positionChoices(positions.codes);
   return (
@@ -377,10 +444,18 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       )}
       {intakeStatus && <p className="muted" role="status">{intakeStatus}</p>}
       {filledNote && <Alert tone="info">{filledNote}</Alert>}
+      {/* Issue #817: the pre-call CV goes to an AI model only when the player presses this. */}
+      {loaded.editable && (aiReading || offered.length > 0) && (
+        <div className="cv-form__ai">
+          <p className="cv-card__text">{aiReading ? "Reading your CV…" : cvAiOfferText(offered)}</p>
+          <div className="cv-card__actions"><Button type="button" variant="secondary" size="small" icon="sparkle" loading={aiReading} disabled={locked} onClick={() => void readIntakeWithAi()}>Read my CV with AI</Button></div>
+        </div>
+      )}
+      {aiNote && <Alert tone="info">{aiNote}</Alert>}
       {refused && <Alert tone="warning" title="We could not use your CV">{refused}</Alert>}
       {imported && (
         <Alert tone="info" title="Check the details from your CV">
-          <p>{cvImportedNotice(imported.filled)}</p>
+          <p>{imported.alone ? cvWaitingNotice(imported.filled) : cvImportedNotice(imported.filled)}</p>
           <CheckChips label="Found in your CV" items={imported.filled.map(field => CV_IMPORT_LABEL[field])} />
           {stillNeeded.length > 0 && <p>Still needed: {stillNeeded.join(", ")}.</p>}
           {imported.filled.length > 0 && (

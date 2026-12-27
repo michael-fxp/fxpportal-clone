@@ -131,7 +131,7 @@ test("story 4a: the key scan finds what the code reads, and a key in neither fil
 
 // Issues #468, #478 and #493: the Airwallex web settings have safe defaults; the two local test hooks must stay out of both committed files.
 test("Airwallex web settings and local test hooks are optional in the code scan; a local hook in a committed file fails; SUPPORT_WHATSAPP may be missing in production", () => {
-  const keys = ["AIRWALLEX_WEB_URL", "AIRWALLEX_WEB_BALANCE_PATH", "AIRWALLEX_WEB_CONVERSION_PATH", "CV_IMPORT_LOCAL_ORIGIN", "LAUNCH_TEST_CODE"];
+  const keys = ["AIRWALLEX_WEB_URL", "AIRWALLEX_WEB_BALANCE_PATH", "AIRWALLEX_WEB_CONVERSION_PATH", "CV_IMPORT_LOCAL_ORIGIN", "CV_AI_LOCAL_ORIGIN", "LAUNCH_TEST_CODE"];
   for (const check of codeKeyChecks("portal", keys, { staging: [], production: [] })) assert.equal(check.status, "pass", check.name);
   for (const env of ["staging", "production"] as const) {
     assert.deepEqual(by(keyParity("portal", env, { staging: ["LAUNCH_TEST_CODE"], production: ["LAUNCH_TEST_CODE"] }), "portal LAUNCH_TEST_CODE"), { name: "portal LAUNCH_TEST_CODE", status: "fail", detail: "set, but local only (a test hook): remove it" });

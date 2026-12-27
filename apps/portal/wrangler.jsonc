@@ -28,6 +28,8 @@
   // and the live chat Worker (apps/portal-chat, issue #375: socket upgrades and publishes). Service bindings are not inherited by the env blocks, so each one repeats them.
   // These Workers have to be deployed before a portal deploy that carries these bindings (the workflows order them). Locally a missing Worker only turns its feature off.
   "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator" }, { "binding": "CV_REDACT", "service": "cv-info-redact" }, { "binding": "CHAT", "service": "portal-chat-local" }],
+  // Issue #817: Workers AI (binding AI) is in the staging and production blocks only. It has no local version: a binding here would make `next dev`, the tests and the build start a
+  // remote session that needs a Cloudflare login. Without it a local run reads CVs by the rules alone. Off everywhere until an admin turns on the `cv_ai` setting.
   "vars": {
     "APP_URL": "http://localhost:3000",
     "BUSINESS_TIME_ZONE": "Asia/Manila",
@@ -48,6 +50,7 @@
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-staging" }],
       "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-staging" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator-staging" }, { "binding": "CV_REDACT", "service": "cv-info-redact-staging" }, { "binding": "CHAT", "service": "portal-chat-staging" }],
+      "ai": { "binding": "AI" },
       "observability": { "enabled": true },
     },
     "production": {
@@ -62,6 +65,7 @@
       ],
       "r2_buckets": [{ "binding": "PORTAL_FILES", "bucket_name": "portal-files-production" }],
       "services": [{ "binding": "SEARCH_ENGINE", "service": "portal-search-engine-production" }, { "binding": "WELCOME_PDF", "service": "welcome-pdf-generator-production" }, { "binding": "CV_REDACT", "service": "cv-info-redact-production" }, { "binding": "CHAT", "service": "portal-chat-production" }],
+      "ai": { "binding": "AI" },
       // Workers Logs for production (Cloudflare dashboard > Workers > portal-production > Observability).
       "observability": { "enabled": true },
     },

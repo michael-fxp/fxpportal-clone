@@ -90,9 +90,9 @@ test("the policy module: the published policy on futxperform.com; player answers
   assert.deepEqual(receiptNames(JSON.stringify([{ key: "submissions/x/a.pdf", name: "a.pdf" }, { key: "k" }])), ["a.pdf"]);
 });
 
-test("retention: every period but On hold is to confirm, and a to-confirm rule is never due, so nothing is removed until the owner sets it", () => {
+test("retention: every period but On hold and the referral applications (no time limit, #787) is to confirm, and a rule with no days is never due, so nothing is removed until the owner sets it", () => {
   assert.equal(retentionRule("on_hold")?.days, 180);
-  for (const rule of RETENTION_RULES.filter(rule => rule.key !== "on_hold")) { assert.equal(rule.days, null, rule.key); assert.equal(rule.status, "to confirm", rule.key); }
+  for (const rule of RETENTION_RULES.filter(rule => rule.key !== "on_hold")) { assert.equal(rule.days, null, rule.key); assert.equal(rule.status, rule.key === "referral_applications" ? "confirmed" : "to confirm", rule.key); }
   assert.equal(retentionDue({ days: null }, "2000-01-01T00:00:00Z", NOW), false);
   assert.equal(retentionDue({ days: 180 }, "2026-01-01T00:00:00Z", NOW), true);
   assert.equal(retentionDue({ days: 180 }, "2026-11-01T00:00:00Z", NOW), false);
