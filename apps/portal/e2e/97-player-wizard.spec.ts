@@ -62,14 +62,9 @@ test.describe("player", () => {
     await expect(page.getByRole("navigation", { name: "Your journey" }).locator(".ds-journey__sub").filter({ hasText: "Footage" })).toContainText(/Photos · 0:00 of 2:00/);
     await expect(page).toHaveURL(/[?&]part=photos/);
     const prep = page.getByRole("region", { name: "Before you start" });
-    const toggle = prep.getByRole("button", { name: /before you start/i });
-    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
     await expect(prep.getByText(/JPG, PNG or WebP, up to \d+ MB/)).toBeVisible();
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await page.reload();
-    await expect(page.getByRole("region", { name: "Before you start" }).getByRole("button", { name: /before you start/i })).toHaveAttribute("aria-expanded", "false");
-    await page.getByRole("region", { name: "Before you start" }).getByRole("button", { name: /before you start/i }).click();
+    // Issue #821: the instructions cannot be hidden before the player has gone past Photos.
+    await expect(prep.getByRole("button")).toHaveCount(0);
     // Next stays on Photos with the first box in focus.
     await page.getByRole("button", { name: "Next: Clips" }).click();
     await expect(page).toHaveURL(/[?&]part=photos/);

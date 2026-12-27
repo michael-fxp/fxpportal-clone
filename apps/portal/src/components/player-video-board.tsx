@@ -340,7 +340,8 @@ export const FOOTAGE_PARTS = ["photos", "clips", "details", "review"] as const;
 export type FootagePart = (typeof FOOTAGE_PARTS)[number];
 /** The parts' names (issue #368: the journey tracker's Footage sub-step names the part on screen; this form has no stepper of its own). */
 export const PART_STEPS: readonly { title: string }[] = [{ title: "Photos" }, { title: "Clips" }, { title: "Details" }, { title: "Review & send" }];
-const PREP_KEY = "fxp.footage.prep", FILMING_KEY = "fxp.footage.filming";
+/** `prep2`: the instructions changed with issue #821, so a choice to hide the old ones does not hide these. */
+const PREP_KEY = "fxp.footage.prep2", FILMING_KEY = "fxp.footage.filming";
 
 /** A list is ready to leave: no row with a problem, no failed upload, and enough files in or on their way (an upload still going may finish on a later part). */
 function listReady(rows: readonly Row[], kind: FootageKind, min: number) {
@@ -364,29 +365,31 @@ export function reachablePart(asked: string | null | undefined, ready: Record<Fo
   return blocked < 0 ? FOOTAGE_PARTS[at] : FOOTAGE_PARTS[blocked];
 }
 
-/** What to have ready, from the same rules and hints the fields use. */
-export const FOOTAGE_PREP: readonly PrepItem[] = [
-  { id: "photos", icon: "camera", title: `${PHOTOS_MIN} or ${PHOTOS_MAX} photos`, text: `${fileHint("photo")} each. Clear, well-lit photos of you.` },
-  { id: "clips", icon: "film", title: `1 to ${CLIPS_MAX} clips, at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} in total`, text: `${fileHint("clip")} each, or a YouTube link (set to unlisted). You can pick several files at once. A link counts its start and end times.` },
-  { id: "rule", icon: "clock", title: "Titles and timestamps", text: <>Title: {CLIP_TITLE_HINT}<br />Timestamps: {CLIP_TIMESTAMPS_HINT}</> },
-];
-
-/** How to film the clips, at the top of Clips: its own heading and hide choice, so hiding Before you start does not hide it. Copy from the Technical Writer (issue #183), to be confirmed by Jaden. */
+/** How to film and add the clips. Copy from the Technical Writer (issue #183), to be confirmed by Jaden. */
 export const FILMING_GUIDE_TITLE = "How to film your clips";
 export const FILMING_GUIDE: readonly PrepItem[] = [
   { id: "what", icon: "star", title: "What clips work", text: "Real match footage of you, on the ball and off it (runs, defending). Start a few seconds before your action and stop after it. Send your best moments, not full halves without timestamps." },
   { id: "how", icon: "video-camera", title: "How to film", text: "Landscape and held steady (a tripod, or a high spot near halfway). Wide enough to show the play around you, close enough to see you. Good light; no zooming in and out, no filters, music or slow motion." },
+  { id: "add", icon: "upload", title: "How to add clips", text: `Upload files on the Clips part, several at once if you like: ${fileHint("clip")} each. Or paste a YouTube link set to unlisted; it counts its start and end times. Links from other sites are not accepted.` },
   { id: "mark", icon: "t-shirt", title: "Mark yourself", text: "Add your shirt colour and number in Clip note on the Details part. If they change between clips, say so in the clip title." },
-  { id: "files", icon: "upload", title: "Files", text: `${fileHint("clip")} each, or a YouTube link set to unlisted. Links from other sites are not accepted.` },
 ];
 
-export const GUIDE_UNLOCKED = "Clips unlocked. Add them below.";
-export const GUIDE_CHECKLIST = "Watch the filming guide and tick the box";
+/** Issue #821: the written instructions at the top of the form, above the guide video and Photos: what to include, photo quality, then how to film and add clips. The numbers and file rules are the fields' own. */
+export const FOOTAGE_PREP: readonly PrepItem[] = [
+  { id: "include", icon: "film", title: "What to include", text: `${PHOTOS_MIN} or ${PHOTOS_MAX} photos, and 1 to ${CLIPS_MAX} clips with at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} in total.` },
+  { id: "photos", icon: "camera", title: "Photo quality", text: `Sharp, well-lit photos where you are easy to see. Send the original file, not a screenshot, with no filters or text on it. ${fileHint("photo")} each.` },
+  ...FILMING_GUIDE,
+  { id: "rule", icon: "clock", title: "Titles and timestamps", text: <>Title: {CLIP_TITLE_HINT}<br />Timestamps: {CLIP_TIMESTAMPS_HINT}</> },
+];
+
+export const GUIDE_UNLOCKED = "Form unlocked. Add your photos below.";
+/** Next while the form is locked: it moves focus to the guide. */
+export const GUIDE_NEXT = "Watch the guide first";
 const GUIDE_ICONS = { best: "star", label: "t-shirt", youtube: "youtube-logo" } as const;
 
 /**
- * Issue #228: the filming guide gate at the top of Clips. `gate` is the card's `guide` (a new form only); the tick is stored on the server and opens the clips without a reload.
- * The written steps (`FILMING_GUIDE`) stay under the video. Returns the gate's state for the form and the element to show.
+ * Issue #228: the filming guide gate, above Photos since issue #821. `gate` is the card's `guide` (a new form only); the tick is stored on the server and opens the form without a
+ * reload. Returns the gate's state for the form and the element to show.
  */
 function useFilmingGuide(gate: FilmingGuideGate | undefined) {
   const [watchedAt, setWatchedAt] = useState(gate?.watchedAt ?? null), [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -405,13 +408,11 @@ function useFilmingGuide(gate: FilmingGuideGate | undefined) {
   return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={busy} error={error} onConfirm={() => void markWatched()} /> : null };
 }
 
-/** The gate's markup (pure, for the markup tests): screen 06's title, video, numbered rules and tick, then the written steps. The step's eyebrow and step bar are the wizard's own header. */
+/** The gate's markup (pure, for the markup tests): screen 06's title, video, numbered rules and tick. The step's eyebrow and step bar are the wizard's own header. */
 export function FilmingGuidePanel({ videoUrl, done, busy = false, error = "", onConfirm, defaultEnded }: { videoUrl: string; done: boolean; busy?: boolean; error?: string; onConfirm: () => void; defaultEnded?: boolean }) {
   return (
     <GuideVideoGate numbered title={GUIDE_TITLE} src={videoUrl} caption={GUIDE_CAPTION} tickLabel={GUIDE_TICK} lockedNote={GUIDE_LOCKED_NOTE} unlockedNote={GUIDE_UNLOCKED}
-      rules={GUIDE_RULES.map(rule => ({ id: rule.id, icon: GUIDE_ICONS[rule.id], text: rule.text }))} done={done} busy={busy} error={error} onConfirm={onConfirm} defaultEnded={defaultEnded}>
-      <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />
-    </GuideVideoGate>
+      rules={GUIDE_RULES.map(rule => ({ id: rule.id, icon: GUIDE_ICONS[rule.id], text: rule.text }))} done={done} busy={busy} error={error} onConfirm={onConfirm} defaultEnded={defaultEnded} />
   );
 }
 
@@ -483,16 +484,21 @@ export function LabelField({ label, suggestion, suggesting, disabled, onSuggest,
 
 const SUGGESTION_TONE: Record<LabelState, StatusTone> = { suggested: "info", approved: "success", declined: "warning" };
 
+/** Where a locked form sends the player: the tick once the video has ended, else the video. */
+const focusGuide = (section: HTMLElement | null) => { const guide = section?.querySelector(".ds-guide"); (guide?.querySelector<HTMLElement>("input:enabled") ?? guide?.querySelector<HTMLElement>("video"))?.focus(); };
+
 /** The heading of a part, focused when the part opens so a screen reader starts there. */
 const focusPart = (section: HTMLElement | null) => requestAnimationFrame(() => section?.querySelector<HTMLElement>(".ds-footage-section__title")?.focus());
 
 /**
- * The footage form as a wizard: a numbered bar (Photos, Clips, Details, Review & send), Before you start on the first part, then one part at a time with
+ * The footage form as a wizard: a numbered bar (Photos, Clips, Details, Review & send), the written instructions and the guide video on the first part, then one part at a time with
  * Back and Next. Next checks only the part on screen, shows each problem under its field and moves focus to the first one. Every part stays mounted (only
  * hidden), so uploads keep going and answers stay while the player moves between parts. Finished parts can be pressed; a later part opens only once every
  * part before it is ready. With `partInUrl` (the Home step) the part is kept in `?part=`, so a refresh opens the same part when it may be opened (read after
  * mount, so the server's markup and the first client render agree). Footage sent before (files missing) opens on the review, every part done, with Edit on
  * each card. The request is the same as before: photos, clips, on-screen label and clip note.
+ * Issue #821: while the guide is not watched and ticked the form stays on Photos with every field off, and the instructions cannot be hidden. Without a guide link nothing is
+ * locked, and the instructions can be hidden once the player has gone past Photos.
  */
 export function SubmissionForm({ video, label = "", applicationVideo = "", guide, onDone, partInUrl = false, path = SUBMIT_PATH }: { /** Issue #490: `/api/player/video/new-footage` for new footage from a live player. */ path?: string; video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; /** Issue #334: the Application's video link, clip 1 of a new form. */ applicationVideo?: string;
   /** Issue #228: the filming guide gate of a new form (the card's `guide`). Ignored for footage sent before: a resubmission is never gated. */ guide?: FilmingGuideGate; onDone: () => void; partInUrl?: boolean }) {
@@ -503,7 +509,7 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
   const [suggestion, setSuggestion] = useState(kept), [suggesting, setSuggesting] = useState(Boolean(kept)), [clipNote, setClipNote] = useState(video?.clipNote ?? "");
   const ready = footagePartsReady(photos, clips);
   // Sent footage opens on the review when it is all still good; a new form on Photos. The address is read after mount (below), never during render.
-  const [part, setPart] = useState<FootagePart>(() => (video ? reachablePart("review", ready) : "photos"));
+  const [chosen, setPart] = useState<FootagePart>(() => (video ? reachablePart("review", ready) : "photos"));
   const [tried, setTried] = useState({ photos: false, clips: false });
   // The part the address asked for when the form opened. Read once and kept, so React's development double mount (which drops `?part=` on its unmount) cannot lose it.
   const [askedPart] = useState(() => (partInUrl && typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("part") : null));
@@ -515,10 +521,12 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
   const focusNext = useRef<((section: HTMLElement | null) => void) | null>(null);
   const form = useRef<HTMLFormElement>(null), action = useVideoAction(path, () => { if (keepDraft) writeDraft(null); onDone(); });
   const sections: Record<FootagePart, RefObject<HTMLElement | null>> = { photos: useRef(null), clips: useRef(null), details: useRef(null), review: useRef(null) };
-  // Issue #228: while the guide is not watched and ticked, the clips and Send are locked (a new form only).
-  const filming = useFilmingGuide(video ? undefined : guide), locked = filming.state === "locked";
+  // Issue #228: while the guide is not watched and ticked, the whole form is locked (a new form only) and stays on Photos, where the guide is (issue #821).
+  const filming = useFilmingGuide(video ? undefined : guide), locked = filming.state === "locked", part = locked ? "photos" : chosen, off = action.busy || locked;
+  // The instructions count as read once the guide is ticked or the player has gone past Photos (in this form, so another player on this device still sees them first).
+  const [passed, setPassed] = useState(Boolean(video)), read = passed || filming.state === "open";
   const { uploading, failed } = uploadState([...photos, ...clips]), at = FOOTAGE_PARTS.indexOf(part);
-  const readiness: ReadinessItem[] = [...(locked ? [{ id: "guide", done: false, label: GUIDE_CHECKLIST }] : []), ...footageReadiness(photos, clips)];
+  const readiness = footageReadiness(photos, clips);
   const total = footageTotal(clips), short = total < FOOTAGE_MIN_SECONDS, suggested = suggesting ? suggestion.trim() : "";
   const body = () => ({ photos: filled(photos).map(row => row.url.trim()), clips: clipBody(clips), labelSuggestion: suggested, clipNote });
 
@@ -531,7 +539,8 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
       setSuggestion(kept); setSuggesting(Boolean(kept)); setClipNote(typeof draft.clipNote === "string" ? draft.clipNote : "");
       setRestored(true);
     }
-    if (!askedPart) return;
+    // A locked form starts at the guide, and stays there when the tick opens it.
+    if (!askedPart || locked) return;
     const target = reachablePart(askedPart, footagePartsReady(rows.photos, rows.clips));
     setPart(target);
     // Only on open: later changes of the rows never move the player.
@@ -567,6 +576,7 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
     const focus = focusNext.current;
     focusNext.current = null;
     focus?.(sections[part].current);
+    if (part !== "photos") setPassed(true);
   }, [part]);
   // The part in the address, replaced (not pushed) so Back in the browser still leaves the page; dropped when the form goes (sent, or another step).
   useEffect(() => {
@@ -592,15 +602,13 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
   }
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (locked) { focusGuide(sections.photos.current); return; }
     if (part !== "review") {
-      // Issue #228: Next on a locked Clips part goes to the guide, not to the locked clip boxes.
-      if (part === "clips" && locked && !ready.clips) { focusPart(sections.clips.current); return; }
       if (!ready[part]) { stopAt(part); return; }
       go(FOOTAGE_PARTS[at + 1]);
       return;
     }
     if (uploading || failed || action.busy) return;
-    if (locked) { go("clips"); return; }
     const blocked = FOOTAGE_PARTS.find(item => item !== "review" && !ready[item]);
     if (blocked) { setTried({ photos: true, clips: true }); stopAt(blocked); return; }
     // Only an upload still going or failed is left here, and Send is off for both; the checklist says which, so focus goes to the part's heading above it.
@@ -615,20 +623,22 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
   return (
     <form ref={form} className="video-card__form footage-form footage-wizard" noValidate onSubmit={submit} onDragOver={event => event.preventDefault()} onDrop={event => event.preventDefault()}>
       <section ref={sections.photos} className="footage-wizard__part" hidden={part !== "photos"}>
-        <PrepPanel items={FOOTAGE_PREP} storageKey={PREP_KEY} />
-        <FootageList kind="photo" title="Photos" intro={photos.some(row => row.upload?.name === CV_PHOTO_NAME && row.url) ? "We added your CV photo as photo 1. Replace or remove it if you like." : undefined} rows={photos} setRows={setPhotos} min={PHOTOS_MIN} max={PHOTOS_MAX} showErrors={tried.photos} disabled={action.busy} />
+        <PrepPanel items={FOOTAGE_PREP} storageKey={PREP_KEY} pinned={!read} />
+        {filming.panel}
+        <FootageList kind="photo" title="Photos" intro={locked ? GUIDE_LOCKED_NOTE : photos.some(row => row.upload?.name === CV_PHOTO_NAME && row.url) ? "We added your CV photo as photo 1. Replace or remove it if you like." : undefined} rows={photos} setRows={setPhotos} min={PHOTOS_MIN} max={PHOTOS_MAX} showErrors={tried.photos} disabled={off} />
       </section>
       <section ref={sections.clips} className="footage-wizard__part" hidden={part !== "clips"}>
-        {filming.panel ?? <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />}
-        <FootageList kind="clip" title="Clips" intro={locked ? GUIDE_LOCKED_NOTE : undefined} rows={clips} setRows={setClips} min={1} max={CLIPS_MAX} showErrors={tried.clips && !locked} disabled={action.busy || locked} />
+        {/* Footage sent before opens past Photos, so its Clips part keeps the filming help. */}
+        {video && <PrepPanel title={FILMING_GUIDE_TITLE} items={FILMING_GUIDE} storageKey={FILMING_KEY} />}
+        <FootageList kind="clip" title="Clips" rows={clips} setRows={setClips} min={1} max={CLIPS_MAX} showErrors={tried.clips} disabled={off} />
         <FootageTotal seconds={total} />
       </section>
       <section ref={sections.details} className="footage-wizard__part" hidden={part !== "details"}>
         <FootageSection title="For the editor" count="Optional">
           <div className="footage-form__extras-grid">
-            <FormField label="Clip note" help="Your shirt colour and number."><TextareaField disabled={action.busy} value={clipNote} maxLength={NOTE_MAX} counter={false} rows={2} placeholder="e.g. White shirt, number 9" onChange={event => setClipNote(event.target.value)} /></FormField>
+            <FormField label="Clip note" help="Your shirt colour and number."><TextareaField disabled={off} value={clipNote} maxLength={NOTE_MAX} counter={false} rows={2} placeholder="e.g. White shirt, number 9" onChange={event => setClipNote(event.target.value)} /></FormField>
           </div>
-          <LabelField label={label} suggestion={suggestion} suggesting={suggesting} disabled={action.busy}
+          <LabelField label={label} suggestion={suggestion} suggesting={suggesting} disabled={off}
             onSuggest={() => setSuggesting(true)} onChange={setSuggestion} onCancel={() => { setSuggesting(false); setSuggestion(""); }} />
         </FootageSection>
       </section>
@@ -653,10 +663,9 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
       </section>
       <div className="footage-form__send">
         <WizardActions showBack={at > 0} onBack={() => go(FOOTAGE_PARTS[at - 1])}
-          nextLabel={part === "review" ? (uploading ? "Uploading…" : action.busy ? "Sending…" : "Send for review") : `Next: ${PART_STEPS[at + 1].title}`}
+          nextLabel={locked ? GUIDE_NEXT : part === "review" ? (uploading ? "Uploading…" : action.busy ? "Sending…" : "Send for review") : `Next: ${PART_STEPS[at + 1].title}`}
           // Issue #367: Send stays off until the clips add up to 2:00 (the server refuses less too).
-          // Issue #228: and while the filming guide is not watched and ticked.
-          nextProps={part === "review" ? { disabled: action.busy || uploading > 0 || failed || short || locked, "aria-busy": action.busy || undefined } : undefined} />
+          nextProps={part === "review" ? { disabled: action.busy || uploading > 0 || failed || short, "aria-busy": action.busy || undefined } : undefined} />
         <Notice text={failed ? failedNotice([uploadState(photos).failed && "Photos", uploadState(clips).failed && "Clips"].filter(Boolean).join(" and ")) : action.problem} />
       </div>
     </form>

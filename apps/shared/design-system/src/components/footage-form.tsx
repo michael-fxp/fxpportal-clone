@@ -367,13 +367,15 @@ const prepStored = (key: string) => { try { return window.localStorage.getItem(k
  * "Before you start": what to have ready before a form, as a short list with an icon each. The player can hide it; the choice is kept on this device under
  * `storageKey`, so a player who has read it once is not shown it again. The heading and the Hide or Show button stay, so it can be opened later.
  * It renders open and reads the choice after mount, so the server's markup and the first client render agree.
+ * `pinned` keeps it open with no Hide button, whatever was stored, until the caller knows it was read. A panel that starts pinned stays open when it is let go,
+ * so nothing above the player's place collapses.
  */
-export function PrepPanel({ title = "Before you start", intro, items, storageKey }: { title?: string; intro?: ReactNode; items: readonly PrepItem[]; storageKey: string }) {
-  const id = "prep-" + useId().replaceAll(":", ""), [closed, setClosed] = useState(false);
-  useEffect(() => { if (prepStored(storageKey)) setClosed(true); }, [storageKey]);
+export function PrepPanel({ title = "Before you start", intro, items, storageKey, pinned = false }: { title?: string; intro?: ReactNode; items: readonly PrepItem[]; storageKey: string; pinned?: boolean }) {
+  const id = "prep-" + useId().replaceAll(":", ""), [hidden, setHidden] = useState(false), closed = hidden && !pinned;
+  useEffect(() => { if (!pinned && prepStored(storageKey)) setHidden(true); }, [storageKey]);
   function toggle() {
     const next = !closed;
-    setClosed(next);
+    setHidden(next);
     try { window.localStorage.setItem(storageKey, next ? "closed" : "open"); } catch { /* private mode: it only stays for this visit */ }
   }
   return (
@@ -381,9 +383,9 @@ export function PrepPanel({ title = "Before you start", intro, items, storageKey
       <div className="ds-prep__head">
         <span className="ds-prep__mark" aria-hidden="true"><Icon name="lightbulb" size={18} /></span>
         <h3 id={id + "-title"} className="ds-prep__title">{title}</h3>
-        <button type="button" className="ds-prep__toggle" aria-expanded={!closed} aria-controls={id + "-body"} onClick={toggle}>
+        {!pinned && <button type="button" className="ds-prep__toggle" aria-expanded={!closed} aria-controls={id + "-body"} onClick={toggle}>
           {closed ? "Show" : "Hide"}<span className="sr-only"> {title.toLowerCase()}</span><Icon name={closed ? "chevron" : "chevron-up"} size={14} />
-        </button>
+        </button>}
       </div>
       <div id={id + "-body"} className="ds-prep__body" hidden={closed}>
         {intro && <p className="ds-prep__intro">{intro}</p>}
