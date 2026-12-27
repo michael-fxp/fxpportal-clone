@@ -3,11 +3,11 @@ import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 export { WAITING_FOR_FUNDS };
 /**
  * Board routing (plan 2, item 18; issue #366, R2 §6.4). Two facts about a contact's newest new-flow registration, for every staff read:
- * - Waiting for funds (`waitingForFundsSql`, `waitingForFunds`): the first funds are not confirmed yet (not Funds received). Staff see the work, but the CV Review "Approve" and the footage
- *   "Send to editor" are refused (and shown "Waiting for funds") until the funds are confirmed.
+ * - Waiting for funds (`waitingForFundsSql`, `waitingForFunds`): the first funds are not confirmed yet (not Funds received). Staff see the CV, marked "Waiting for funds", and its approval
+ *   is refused. Issue #819: they see no footage at all (`footageOpenSql`): no list, page, count, alert, file or archive has it, and direct access answers as if it were missing.
  * - Held (`notHeldSql`, `isHeld`): waiting for funds AND the CV and footage steps are not open to the player, that is no invoice details yet (they are sent after the proof, issue #176).
- *   A held player is left out of the boards and answers as missing. Issue #366: a player at Proof uploaded with invoice details is no longer held, so the CV Review queue, the Videos
- *   board and their files show the work as it comes in. A rejected proof (back to Awaiting payment) keeps the invoice details, so the saved work stays visible, still waiting for funds.
+ *   A held player's CV is left out of CV Review and answers as missing. Issue #366: a player at Proof uploaded with invoice details is no longer held, so CV Review shows the CV as it
+ *   comes in. A rejected proof (back to Awaiting payment) keeps the invoice details, so the saved CV stays visible, still waiting for funds.
  * Old-flow records are never held or waiting. A contact links to its account through the submission, the stored login link or the CV row. `column` is the board's contact column.
  */
 const WAITING = `held_s.flow_version = 2 AND held_s.status NOT IN ('funds_received', 'approved')
@@ -27,13 +27,26 @@ const matches = (predicate: string, column: string) => `EXISTS (SELECT 1 FROM on
 export const notHeldSql = (column: string) => `NOT ${matches(HELD, column)}`;
 /** Issue #366: true (SQL) while the contact's first funds are not confirmed. */
 export const waitingForFundsSql = (column: string) => matches(WAITING, column);
+/** The contacts `waitingForFundsSql` is true for, as one list, so a query over many rows works it out once. */
+const WAITING_CONTACTS = `SELECT held_s.ghl_contact_id FROM onboarding_submissions held_s WHERE ${WAITING} AND held_s.ghl_contact_id IS NOT NULL
+  UNION SELECT held_l.contact_id FROM onboarding_submissions held_s JOIN player_account_contacts held_l ON held_l.account_id = held_s.player_account_id WHERE ${WAITING}
+  UNION SELECT held_c.contact_id FROM onboarding_submissions held_s JOIN player_cvs held_c ON held_c.player_account_id = held_s.player_account_id WHERE ${WAITING}`;
+/** Issue #819: true (SQL) when the team may see the contact's footage: its first funds are confirmed, or it never waits for any (an old-flow player). Every staff read of footage has it. */
+export const footageOpenSql = (column: string) => `${column} NOT IN (${WAITING_CONTACTS})`;
+/**
+ * Issue #819: true (SQL) for a `plan_events` row (alias `event`) the team may see. The player's "footage received" email, sent or not, is logged on every registration of theirs and would
+ * tell the team about footage that is still hidden, so it is left out while any of them waits for funds.
+ */
+export const footageMailOpenSql = (event: string) => `(CASE WHEN json_valid(${event}.detail_json) THEN json_extract(${event}.detail_json, '$.template') END IS NOT 'footage_received'
+  OR NOT EXISTS (SELECT 1 FROM onboarding_submissions held_e JOIN onboarding_submissions held_s ON held_s.id = held_e.id OR held_s.player_account_id = held_e.player_account_id
+    OR held_s.ghl_contact_id = held_e.ghl_contact_id WHERE held_e.id = ${event}.submission_id AND ${WAITING}))`;
 
 /**
- * Review round 5, item 2: true while the contact is held. The boards leave held players out, and direct access (CV Review detail, its file, admin moves, a video's actions and files)
- * answers as if the record were missing, so a URL cannot reach a player before their work is open.
+ * Review round 5, item 2: true while the contact is held. CV Review leaves held players out, and direct access (its detail page, its file, admin moves) answers as if the record
+ * were missing, so a URL cannot reach a player before their work is open.
  */
 export const isHeld = async (database: D1Database, contactId: string) =>
   Boolean(await database.prepare(`SELECT 1 AS held WHERE NOT ${notHeldSql("?1")}`).bind(contactId).first());
-/** Issue #366: true while the contact's first funds are not confirmed: CV approval and the editor assignment are refused. */
+/** Issue #366: true while the contact's first funds are not confirmed: CV approval is refused and the footage is hidden from the team. */
 export const waitingForFunds = async (database: D1Database, contactId: string) =>
   Boolean(await database.prepare(`SELECT 1 AS waiting WHERE ${waitingForFundsSql("?1")}`).bind(contactId).first());

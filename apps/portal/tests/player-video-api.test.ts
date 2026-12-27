@@ -20,7 +20,7 @@ import { GET as editingBoard } from "../src/app/api/videos/editing/route";
 import { GET as adminBoard } from "../src/app/api/videos/route";
 import type { AdminVideo, PlayerVideoCardData } from "../src/lib/video";
 import { ghlStubAnswer } from "../scripts/verify/ghl-read-stub-answer";
-import { carryOverPasswords, openPortalDb } from "./portal-db";
+import { approvedCv, carryOverPasswords, openPortalDb } from "./portal-db";
 import { attachItems } from "./video-items";
 
 /*
@@ -107,7 +107,8 @@ function assertOnlyGhlReads() {
 }
 async function staffSide(database: D1Database) { return { admin: await signedIn(database, "boss", "admin"), carla: await signedIn(database, "carla", "staff", ["highlight_editors"]) }; }
 /** Moves a submitted video on to Player Review, through the real staff routes. */
-async function toPlayerReview(id: string, admin: string, carla: string, version = 1) {
+async function toPlayerReview(database: D1Database, id: string, admin: string, carla: string, version = 1) {
+  await approvedCv(database, (await database.prepare("SELECT ghl_contact_id FROM player_videos WHERE id = ?").bind(id).first<{ ghl_contact_id: string }>())!.ghl_contact_id);
   for (const [action, cookie, body] of [
     ...(version === 1 ? [["assign", admin, {}], ["start", carla, {}]] as const : []),
     ["final", carla, { finalUrl: `https://example.com/final-${version}.mp4`, capcutUrl: "https://example.com/capcut" }],
@@ -136,6 +137,7 @@ test("a full player run across the three boards: submit, missing files, correct,
     assert.deepEqual([back.id, back.status, back.photos, back.clipNote, back.missingFilesNote], [row.id, "admin_review", corrected, "Jersey 10", null], "the same video, back in Review, with the new links only");
     assert.deepEqual((await eventsOf(database, row.id)).slice(-2).map(event => [event.from_status, event.to_status]), [["files_missing", "uploaded"], ["uploaded", "admin_review"]]);
 
+    await approvedCv(database, "c-pia");
     await staff("assign", row.id, admin, {});
     let seen = await read(pia);
     assert.ok(seen.state === "video" && seen.video.finalUrl === "", "no final link yet");
@@ -155,7 +157,7 @@ test("a full player run across the three boards: submit, missing files, correct,
     assert.ok(seen.state === "video" && seen.video.status === "revision" && seen.video.revisionsLeft === 2 && seen.video.finalUrl === "");
     const onEditing = (await listEditingVideos(database, { kind: "editor", id: "carla" }))[0];
     assert.deepEqual([onEditing.status, onEditing.latestNote, onEditing.revisionCount], ["revision", "Trim the intro", 1], "the editor gets the player's note");
-    await toPlayerReview(row.id, admin, carla, 2);
+    await toPlayerReview(database, row.id, admin, carla, 2);
     seen = await read(pia);
     assert.ok(seen.state === "video" && seen.video.finalUrl === "https://example.com/final-2.mp4", "the newest final link");
 
@@ -200,7 +202,7 @@ test("no route can reach another player's video: the contact comes from the sess
     const { admin, carla } = await staffSide(database), ann = await player(database, "ann"), bea = await player(database, "bea");
     assert.equal((await send(ann, { ...VALID, clipNote: "Ann's note" })).status, 200);
     const anns = (await rowOf(database, "c-ann"))!;
-    await toPlayerReview(anns.id, admin, carla);
+    await toPlayerReview(database, anns.id, admin, carla);
 
     assert.deepEqual(await read(bea), { state: "form", cvUrl: LEGACY_CV, label: "Player bea" }, "Bea sees her own empty state, nothing of Ann's");
     const before = await snapshot(database);
@@ -250,7 +252,7 @@ test("one open video: a second submission is refused, in every status past the f
     assert.equal(second.status, 409);
     assert.match(await errorOf(second), /already have a video/);
     assert.equal(await snapshot(database), before);
-    await toPlayerReview(row.id, admin, carla);
+    await toPlayerReview(database, row.id, admin, carla);
     assert.equal((await send(pia)).status, 409, "during Player Review");
     assert.equal((await decision(pia, { decision: "approve" })).status, 200);
     const third = await send(pia);
@@ -278,12 +280,12 @@ test("the limit of 3: the fourth request sent straight to the route is refused a
     const { admin, carla } = await staffSide(database), pia = await player(database, "pia");
     await send(pia);
     const { id } = (await rowOf(database, "c-pia"))!;
-    await toPlayerReview(id, admin, carla);
+    await toPlayerReview(database, id, admin, carla);
     for (const round of [1, 2, 3]) {
       assert.equal((await decision(pia, { decision: "revise", note: `Change ${round}` })).status, 200);
       const seen = await read(pia);
       assert.ok(seen.state === "video" && seen.video.revisionsLeft === 3 - round, `${3 - round} left`);
-      await toPlayerReview(id, admin, carla, round + 1);
+      await toPlayerReview(database, id, admin, carla, round + 1);
     }
     const before = await snapshot(database), refused = await decision(pia, { decision: "revise", note: "A fourth one" });
     assert.equal(refused.status, 409);
@@ -303,7 +305,7 @@ test("a move from the wrong status is refused and changes nothing, and a double 
     let before = await snapshot(database);
     for (const body of [{ decision: "approve" }, { decision: "revise", note: "Too early" }]) assert.equal((await decision(pia, body)).status, 409, "still in Review");
     assert.equal(await snapshot(database), before);
-    await toPlayerReview(id, admin, carla);
+    await toPlayerReview(database, id, admin, carla);
     const [first, second] = await Promise.all([decision(pia, { decision: "revise", note: "Once" }), decision(pia, { decision: "revise", note: "Twice" })]);
     assert.deepEqual([first.status, second.status].sort(), [200, 409]);
     assert.equal((await rowOf(database, "c-pia"))!.revision_count, 1);
@@ -428,18 +430,18 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
     const { admin, carla } = await staffSide(database), pia = await player(database, "pia"), ola = await player(database, "ola");
     for (const cookie of [pia, ola]) assert.equal((await send(cookie)).status, 200);
     const { id } = (await rowOf(database, "c-pia"))!, other = (await rowOf(database, "c-ola"))!.id;
-    await toPlayerReview(id, admin, carla);
+    await toPlayerReview(database, id, admin, carla);
     let seen = await read(pia);
     assert.ok(seen.state === "video");
     assert.deepEqual(seen.video.revisions, [], "no request yet");
-    await toPlayerReview(other, admin, carla);
+    await toPlayerReview(database, other, admin, carla);
     assert.equal((await decision(ola, { decision: "revise", note: "OLA-PRIVATE-NOTE" })).status, 200);
 
     assert.equal((await decision(pia, { decision: "revise", note: "Trim the intro.\n<b>Not bold</b>" })).status, 200);
     // The editor's next cut is returned by the admin with a staff note before it reaches the player again.
     assert.equal((await staff("final", id, carla, { finalUrl: "https://example.com/final-x.mp4", capcutUrl: "https://example.com/capcut-secret" })).status, 200);
     assert.equal((await staff("check", id, admin, { decision: "return", note: "STAFF-SECRET-NOTE" })).status, 200);
-    await toPlayerReview(id, admin, carla, 2);
+    await toPlayerReview(database, id, admin, carla, 2);
     const late = { url: "https://youtu.be/lategoal", title: "Late goal", timestamps: "", durationSeconds: null }, untitled = { ...late, url: "https://youtu.be/volley", title: "Volley" }; // A clip without a title is an upload (unit test in player-revisions.test.ts).
     const added = await decision(pia, { decision: "revise", note: "Add my late goal", clips: [late, untitled] });
     assert.equal(added.status, 200, await added.clone().text());
@@ -500,6 +502,7 @@ test("issue #367: the label is built from the CV, follows its primary position, 
     await cvAnswers(database, "c-pia", { name: "Pia Cruz", position: "CAM", personal: { dob: "2007-04-12" } });
     board = (await listAdminVideos(database))[0];
     assert.equal(board.onScreenLabel, "Pia Cruz · CAM · 2007", "an open video follows the CV");
+    await approvedCv(database, "c-pia");
     await staff("assign", id, admin, {});
     const editing = (await listEditingVideos(database, { kind: "editor", id: "carla" }))[0];
     assert.equal(editing.onScreenLabel, "Pia Cruz · CAM · 2007", "the editor board gets the same label");
@@ -646,14 +649,14 @@ test("issue #228: clip links are YouTube only on the server; photo links keep an
 /**
  * Issue #769: the approval opens the Shortlist form. The answer says so only with `shortlist_v1` on, and the Done card then carries the form's card, with no YouTube step.
  */
-test("issue #769: with shortlist_v1 on, Approve answers that the form is next and the Done card carries its card; off, neither", async () => {
+test("issue #769: with shortlist_v1 on, the video card carries the form's card and Approve answers that the form is next; off, neither", async () => {
   for (const flag of ["on", "off"]) await run(async database => {
     const { admin, carla } = await staffSide(database), pia = await player(database, "pia");
     await database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', ?, '2026-12-01T00:00:00.000Z') ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(flag).run();
     const cardOf = async () => { const seen = await read(pia); assert.equal(seen.state, "video"); return seen.state === "video" ? seen.shortlist : undefined; };
     assert.equal((await send(pia)).status, 200);
-    await toPlayerReview((await rowOf(database, "c-pia"))!.id, admin, carla);
-    assert.equal(await cardOf(), undefined, "in Player Review: no card yet");
+    await toPlayerReview(database, (await rowOf(database, "c-pia"))!.id, admin, carla);
+    assert.deepEqual(await cardOf(), flag === "on" ? { form: null } : undefined, "issue #819: there since the footage was sent");
     const approved = await decision(pia, { decision: "approve" });
     assert.equal(approved.status, 200);
     const answer = await approved.json() as { form?: boolean; payment?: boolean };

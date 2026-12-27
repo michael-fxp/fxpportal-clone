@@ -7,7 +7,7 @@ import { failureMessage } from "@/lib/http";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITIONS, POSITION_HELP, POSITION_NAMES, positionChoices } from "@/lib/field-lists";
 import type { PositionCode } from "@/lib/field-lists";
 import { YOUTUBE_HINT, youtubeHowTo } from "@/lib/shortlist";
-import { MAX_COUNTRY_PREFERENCES, NEW_VIDEO_LINK, SHORTLIST_DRAFT_ENDPOINT, SHORTLIST_OWING, SHORTLIST_SAVED, answerRows, dayText, formStatusLine, parseShortlistAnswers } from "@/lib/shortlist-form";
+import { LINK_LATER_HELP, MAX_COUNTRY_PREFERENCES, NEW_VIDEO_LINK, SHORTLIST_DRAFT_ENDPOINT, SHORTLIST_OWING, SHORTLIST_SAVED, answerRows, dayText, formStatusLine, parseShortlistAnswers } from "@/lib/shortlist-form";
 import type { ShortlistAnswers, ShortlistBalance, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView } from "@/lib/shortlist-form";
 import type { PlayerDeliverable } from "@/lib/video";
 import { DeliveredRows } from "./editor-deliverables";
@@ -89,7 +89,7 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
 
   async function save() {
     setNotice(null);
-    const parsed = parseShortlistAnswers(answers);
+    const parsed = parseShortlistAnswers(answers, view);
     if (!parsed.ok) { setErrors(parsed.errors); setNotice({ tone: "error", text: fixText(Object.keys(parsed.errors).length) }); return; }
     setBusy(true); draft.saver?.hold();
     let sent = false;
@@ -167,9 +167,9 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
         </FormSection>
         <FormSection title="Links" card compact action={<CvStatus url={view.profile.cvUrl} />} errorCount={count(["videoHighlight", "fullMatch", "transfermarkt"])}>
           {!!files?.length && <YoutubeUpload files={files} />}
-          {view.newVideo && <Alert tone="warning" title={NEW_VIDEO_LINK}>The team keeps your old link until you save the new one.</Alert>}
+          {view.newVideo && <Alert tone="warning" title={NEW_VIDEO_LINK}>{view.newVideo.previousLink ? "The team keeps your old link until you save the new one." : "You sent the form before your video was ready."}</Alert>}
           <div className="wizard-grid">
-            <FormField label="Video highlight" required wide error={err("videoHighlight")} help={`${YOUTUBE_HINT}.`}>
+            <FormField label="Video highlight" required={!view.linkLater} markOptional={view.linkLater} wide error={err("videoHighlight")} help={view.linkLater && audience === "player" ? LINK_LATER_HELP : `${YOUTUBE_HINT}.`}>
               <Input name="videoHighlight" type="url" inputMode="url" value={answers.videoHighlight} maxLength={500} placeholder="https://www.youtube.com/watch?v=…" onChange={event => set({ videoHighlight: event.target.value })} />
             </FormField>
             <FormField label="Full match link" markOptional error={err("fullMatch")} help="A link to one full match. Dropbox link is ideal.">

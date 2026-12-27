@@ -125,8 +125,9 @@ test("GET /api/players: a failing plan lookup is logged with no personal data an
       assert.deepEqual((await plans("tab=active", admin)).byId, { c1: "full", c2: "" });
     });
     // The Onboarding count reads the same table, so the tab counts are hidden (null) too: logged, with no personal data. Issue #356: the critical-issue lookup reads it too
-    // (logged once). Issue #501: so does the migrated-contact lookup, which then hides only the GHL balances.
-    assert.deepEqual(logged.mock.calls.map(call => call.arguments[0]).sort(), ["players_counts_failed", "players_issues_lookup_failed", "players_level_lookup_failed", "players_migrated_lookup_failed", "players_payment_lookup_failed"].map(event => JSON.stringify({ event })));
+    // (logged once). Issue #501: so does the migrated-contact lookup, which then hides only the GHL balances. Issue #819: and the video lookup, so no footage
+    // status shows when the portal cannot tell whether the funds are in.
+    assert.deepEqual(logged.mock.calls.map(call => call.arguments[0]).sort(), ["players_counts_failed", "players_issues_lookup_failed", "players_level_lookup_failed", "players_migrated_lookup_failed", "players_payment_lookup_failed", "players_video_lookup_failed"].map(event => JSON.stringify({ event })));
   } finally { await proxy.dispose(); }
 });
 

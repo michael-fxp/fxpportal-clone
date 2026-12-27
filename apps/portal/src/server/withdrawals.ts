@@ -5,6 +5,7 @@ import type { VideoActor, VideoStatus } from "@/lib/video";
 import { CvError, ownContact, readCv } from "./cv";
 import { dropPublicPhoto } from "./cv-public-photo";
 import type { GhlConfig } from "./ghl";
+import { waitingForFunds } from "./held-players";
 import type { OwnAccount } from "./own-contact";
 import { VideoError } from "./videos";
 
@@ -117,7 +118,8 @@ export async function withdrawPlayerVideo(database: D1Database, files: Pick<R2Bu
         (SELECT json_group_array(file_key) FROM (SELECT file_key FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL ORDER BY created_at, rowid)), ?
       FROM player_videos v WHERE v.id = ? AND v.ghl_contact_id = ? AND v.status = ? AND v.assigned_editor_id IS NULL AND v.updated_at = ?`).bind(id, videoActorId(actor), videoId, videoId, videoId, at, ...guard.values),
     database.prepare(`INSERT OR IGNORE INTO deleted_file_keys (file_key, created_at) SELECT file_key, ? FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL AND ${videoExists}`).bind(at, videoId, ...guard.values),
-    adminNotice(database, { deletionId: id, kind: "video_withdrawn", title: `${nameOf(row.player_name)} withdrew their highlight submission`, body: "Their photos and clips were deleted. They can send a new submission.", href: playerHref(contactId), at }),
+    // Issue #819: the admins never heard of footage that waits for funds.
+    ...(await waitingForFunds(database, contactId) ? [] : [adminNotice(database, { deletionId: id, kind: "video_withdrawn", title: `${nameOf(row.player_name)} withdrew their highlight submission`, body: "Their photos and clips were deleted. They can send a new submission.", href: playerHref(contactId), at })]),
     // The files and events cascade (`ON DELETE CASCADE`); their copy is in the snapshot.
     database.prepare(`DELETE FROM player_videos WHERE ${guard.sql}`).bind(...guard.values),
   ]);

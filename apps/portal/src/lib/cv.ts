@@ -190,7 +190,8 @@ export type PlayerCv = { status: CvStoredStatus; source: CvSource; note: string 
 
 /** One row of the admin's queue. */
 export type CvQueueRow = { contactId: string; playerName: string; source: CvSource; status: CvStoredStatus; hasFile: boolean; reviewUrl: string | null; updatedAt: string; portalFlow?: boolean;
-  /** Issue #490: a live player asked for a CV update and it is still open: the row waits on an admin although the CV stays approved. */ updateRequested?: boolean };
+  /** Issue #490: a live player asked for a CV update and it is still open: the row waits on an admin although the CV stays approved. */ updateRequested?: boolean;
+  /** Issue #366: the player's first funds are not confirmed yet: the list says so, Approve shows "Waiting for funds" and the server refuses it. */ waitingForFunds?: boolean };
 /** One stored version of a player's CV (issue #182), kept for admin history. The portal no longer makes a PDF (issue #695): the first three triggers only name versions it made earlier; new ones are `admin_upload`. */
 export type CvVersionTrigger = "form_submit" | "video_approved" | "admin_regenerate" | "admin_upload";
 export type CvVersion = { id: string; versionNumber: number; fileName: string; highlightVideoUrl: string | null; trigger: CvVersionTrigger; createdAt: string };
@@ -205,7 +206,6 @@ export type CvPrefillUpload = { id: string; actorName: string | null; at: string
 /** Issue #164: `answers` is the submitted copy (never the live draft), `submissionId` the submission it belongs to, `latestNote` the newest change-request note. */
 export type CvReview = CvQueueRow & { fileName: string | null; approvedAt: string | null; history: { id: string; from: CvStatus; to: CvStoredStatus; note: string | null; actorName: string | null; at: string; firstUpload?: boolean; /** Issue #360: the height flag ticked on this approval. */ heightCheck?: string | null }[]; answers?: CvAnswers | null;
   /** Issue #360: the height flag of the submitted answers (staff only), null when there is nothing to check. */ heightFlag?: HeightFlag | null; submissionId?: string | null; latestNote?: string | null; generatorUrl?: string; versions?: CvVersion[];
-  /** Issue #366: the player's first funds are not confirmed yet: Approve shows "Waiting for funds" and the server refuses it. */ waitingForFunds?: boolean;
   /** Issue #619: the prefill PDFs the player or their guardian uploaded, newest first. */ prefillUploads?: CvPrefillUpload[];
   /** Issue #667: the GHL CV Link rows (switched, or not switched and why), newest first. */ cvLinks?: CvLinkHistoryEntry[];
   /** Issue #654: who asked for the newest change, when there was one. The note is `latestNote`. */ revisionBy?: CvActor;

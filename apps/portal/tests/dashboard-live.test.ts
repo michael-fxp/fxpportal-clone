@@ -203,12 +203,14 @@ test("admin: every card with the exact count of each figure; held players, other
   } finally { await proxy.dispose(); }
 });
 
-test("issue #366: once the held player sends the invoice details after the proof, their work counts (waiting for funds), as the boards show it", async () => {
+test("issue #366: once the held player sends the invoice details after the proof, their CV counts, as CV Review shows it; issue #819: their footage only once the funds are confirmed", async () => {
   const { proxy, database } = await world();
   try {
     await run(database, "INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (?, ?, 'Pay', '1 St', 'Town', '1', 'US', 'pay@example.test', 'x', ?)",
       seedSubmissionId(HELD_STATE), account(HELD_STATE), OLD);
     for (const contact of [HELD, `${HELD}-v1`, `${HELD}-v3`]) assert.equal(await isHeld(database, contact), false, `${contact} is shown`);
+    assert.deepEqual(values((await load(database, ADMIN)).assets), { cvs: 4, videos: 2, editing: 0, broken: 1, clips: 2 });
+    await run(database, "UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?", seedSubmissionId(HELD_STATE));
     assert.deepEqual(values((await load(database, ADMIN)).assets), { cvs: 4, videos: 3, editing: 0, broken: 2, clips: 3 });
   } finally { await proxy.dispose(); }
 });

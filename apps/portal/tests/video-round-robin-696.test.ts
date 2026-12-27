@@ -7,7 +7,7 @@ import type { VideoGhlDeps } from "../src/server/video-ghl-writes";
 import { ASSIGN_TAGS, OWNER_UNMATCHED, ghlUserFor, ownerWarning, stepsDue } from "../src/server/video-ghl-payload";
 import { resetUsersCache } from "../src/server/ghl";
 import type { GhlConfig } from "../src/server/ghl";
-import { openPortalDb } from "./portal-db";
+import { approvedCv, openPortalDb } from "./portal-db";
 
 /*
  * Issue #696 (epic #703): the Highlight Editor is picked by true round robin (a pointer in D1, written in the batch of the assignment), and after the assignment is saved a retried job
@@ -32,6 +32,7 @@ async function editors(database: D1Database, rows: readonly (readonly [id: strin
 const POOL = [["boss", "admin", "active", false], ["a", "staff", "active", true], ["b", "staff", "active", true], ["c", "staff", "active", true], ["gone", "staff", "disabled", true], ["nohub", "staff", "active", false], ["pia", "player", "active", true]] as const;
 async function video(database: D1Database, id: string, status = "admin_review", contact = `contact-${id}`) {
   await database.prepare("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,on_screen_label,clip_note,created_at,updated_at) VALUES (?,?,?,?,'Header goal','Jersey 9','2026-12-01T00:00:00.000Z','2026-12-01T00:00:00.000Z')").bind(id, contact, `Player ${id}`, status).run();
+  await approvedCv(database, contact);
   await database.prepare("INSERT INTO player_video_files(id,video_id,kind,url,created_at) VALUES (?,?,'photo','https://example.com/p.jpg','2026-12-01T00:00:00.000Z')").bind(`file-${id}`, id).run();
 }
 const editorOf = async (database: D1Database, id: string) => (await database.prepare("SELECT assigned_editor_id e FROM player_videos WHERE id=?").bind(id).first<{ e: string | null }>())?.e;

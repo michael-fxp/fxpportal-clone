@@ -9,6 +9,7 @@ import { eurTolerance, toleranceAccepts } from "@/lib/payment-tolerance";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import { applicantName, inlineDisposition } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
+import { fundsReceivedVideoNotice } from "./notifications";
 import { mailAllowed } from "@/lib/mail-guard";
 import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } from "@/lib/receipt";
 import type { Mail } from "@/lib/approval-notice";
@@ -50,6 +51,7 @@ import { canUseCloserDashboard } from "@/lib/hubs";
 import type { GhlConfig } from "./ghl";
 import { failedGhlWrites, resolveGhlPaymentWrite, retryGhlPaymentWrite } from "./ghl-payment-writes";
 import type { FailedGhlWrite } from "./ghl-payment-writes";
+import { footageMailOpenSql, footageOpenSql } from "./held-players";
 import type { LockedRates } from "@/lib/fx";
 import { takeRates } from "./fx-rates";
 import { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
@@ -1782,7 +1784,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
       voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null; paid_rate: string | null; declared_currency: string | null; declared_amount_minor: number | null; received_in?: string | null; written_off_minor: number | null }>(),
     database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name AS actor_name, a.role AS actor_role FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id
-      WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; detail_json: string; actor_name: string | null; actor_role: string | null }>(),
+      WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageMailOpenSql("e")} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; detail_json: string; actor_name: string | null; actor_role: string | null }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
     database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
     secondPayment(database, plan),
@@ -2306,6 +2308,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       database.prepare(`UPDATE card_links SET closed_at = ? WHERE submission_id = ? AND closed_at IS NULL AND ${claimed}`).bind(at, id, eventId),
       // Issue #164: CV answers sent while the player was held reach CV Review now; their admins' notice is written here, read in SQL after the status update (a no-op if the claim lost).
       fundsReceivedCvNotice(database, id, at),
+      // Issue #819: the same for footage sent while the player waited for funds: it reaches the video queue now.
+      fundsReceivedVideoNotice(database, id, at),
     ]);
     if (results[0].meta.changes !== 1) return stale();
     // Issue #594: funds received (within the tolerance, or the approver's override) ends the first payment's "Short payment over tolerance" flags.
@@ -3066,14 +3070,14 @@ export async function evidenceRows(database: D1Database, id: string): Promise<Ev
   const account = plan.player_account_id ?? "";
   const contacts = `SELECT contact_id FROM player_cvs WHERE player_account_id = ?1 UNION SELECT contact_id FROM player_account_contacts WHERE account_id = ?1 UNION SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?1 AND ghl_contact_id IS NOT NULL`;
   const [events, decisions, cv, video] = await Promise.all([
-    database.prepare(`SELECT e.at, e.kind, ${ACTOR_SQL} AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
+    database.prepare(`SELECT e.at, e.kind, ${ACTOR_SQL} AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageMailOpenSql("e")} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     database.prepare("SELECT d.decided_at AS at, d.decision AS kind, COALESCE(a.name, '') AS actor, COALESCE(d.reason, '') AS detail FROM onboarding_decisions d LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ?").bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     // Review round 2, item 6: besides the approvals, the player-visible portal messages with their text, actor and time: a CV rejection note (own_failed), changes or a revision
     // requested on a CV, the video's missing-files message and the player's video revision request.
     database.prepare(`SELECT e.created_at AS at, 'cv_' || e.to_status AS kind, ${ACTOR_SQL} AS actor, COALESCE(e.note, '') AS detail FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id
       WHERE e.to_status IN ('approved', 'own_failed', 'revision_requested') AND e.from_status != e.to_status AND e.contact_id IN (${contacts})`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
     database.prepare(`SELECT e.created_at AS at, 'video_' || e.to_status AS kind, ${ACTOR_SQL} AS actor, COALESCE(e.note, '') AS detail FROM player_video_events e JOIN player_videos v ON v.id = e.video_id LEFT JOIN account a ON a.id = e.actor_id
-      WHERE e.to_status IN ('done', 'files_missing', 'revision') AND (e.from_status IS NULL OR e.from_status != e.to_status) AND v.ghl_contact_id IN (${contacts})`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
+      WHERE e.to_status IN ('done', 'files_missing', 'revision') AND (e.from_status IS NULL OR e.from_status != e.to_status) AND v.ghl_contact_id IN (${contacts}) AND ${footageOpenSql("v.ghl_contact_id")}`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
   ]);
   return [
     ...events.results.map(row => ({ ...row, source: "payment" })), ...decisions.results.map(row => ({ ...row, source: "approval" })),

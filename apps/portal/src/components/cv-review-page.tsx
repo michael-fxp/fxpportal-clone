@@ -7,6 +7,7 @@ import { CV_STATUS_LABEL, CV_STATUS_TONE, cvNeedsAdmin } from "@/lib/cv";
 import type { CvQueueRow } from "@/lib/cv";
 import { eventDate, relativeTime } from "@/lib/player-detail";
 import { cvOpenedKey, markCvOpened, openPdfProps } from "@/lib/cv-opened";
+import { WAITING_FOR_FUNDS } from "@/lib/invoice";
 import { CV_UPDATE_REQUESTED } from "@/lib/live-self-service";
 
 const PAGE_SIZES = [25, 50, 100] as const;
@@ -16,8 +17,8 @@ const reviewHref = (row: CvQueueRow) => `/cv-review/${encodeURIComponent(row.con
 /** The queue's columns. A `form_sent` row stays visible even though its form may never be filled: the portal gets no signal from GHL (plan 0075, Risks). */
 export const cvQueueColumns = (now: number): DataTableColumn<CvQueueRow>[] => [
   { key: "name", header: "Player name", render: row => <NavLink className="player-name-link" href={reviewHref(row)}>{row.playerName || "Unnamed player"}</NavLink> },
-  // Issue #490: a live player's open update request shows beside the status, which stays Approved.
-  { key: "status", header: "Status", render: row => <span className="cv-queue__status"><StatusBadge tone={CV_STATUS_TONE[row.status]}>{CV_STATUS_LABEL[row.status]}</StatusBadge>{row.updateRequested && <StatusBadge tone="warning">{CV_UPDATE_REQUESTED}</StatusBadge>}</span> },
+  // Issue #490: a live player's open update request shows beside the status, which stays Approved. Issue #819: so does a CV that waits for funds.
+  { key: "status", header: "Status", render: row => <span className="cv-queue__status"><StatusBadge tone={CV_STATUS_TONE[row.status]}>{CV_STATUS_LABEL[row.status]}</StatusBadge>{row.updateRequested && <StatusBadge tone="warning">{CV_UPDATE_REQUESTED}</StatusBadge>}{row.waitingForFunds && <StatusBadge tone="neutral">{WAITING_FOR_FUNDS}</StatusBadge>}</span> },
   { key: "source", header: "Source", render: row => (row.source === "own" ? "Own CV" : "CV form") },
   { key: "link", header: "CV review link", render: row => (row.reviewUrl ? <a className="player-link" href={row.reviewUrl} target="_blank" rel="noopener noreferrer">Open</a> : <span className="muted">—</span>) },
   { key: "ready", header: "Ready CV", render: row => (row.hasFile ? <a className="player-link" href={`/api/cv-review/${encodeURIComponent(row.contactId)}/file`} {...openPdfProps(() => markCvOpened(cvOpenedKey(row.contactId, row.updatedAt)))}>Open PDF</a> : <span className="muted">—</span>) },

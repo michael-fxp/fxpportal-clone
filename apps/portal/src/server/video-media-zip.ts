@@ -4,7 +4,7 @@ import type { MediaCheck } from "@/lib/media-download";
 import { footageIdOf } from "@/lib/video-files";
 import type { VideoActor } from "@/lib/video";
 import { deletedKeys } from "./deleted-keys";
-import { notHeldSql } from "./held-players";
+import { footageOpenSql } from "./held-players";
 import { hasSessionCookie } from "./session-cookie";
 import { VideoError } from "./videos";
 import { handOverPlan, zipResponse } from "./media-zip-gate";
@@ -15,7 +15,7 @@ import { zipName } from "./zip-stream";
  * Issue #697: Download all. `GET /api/videos/<id>/media.zip` streams every photo and clip the player uploaded, from R2 into one ZIP with no compression (see zip-stream.ts), so a clip of
  * several GB costs no memory. Each file keeps its original name (a duplicate gets " (2)"); a file sent before names were kept is "Photo 1.jpg" or "Clip 2.mp4". Clips and photos that are
  * links cannot be downloaded, so `links.txt` lists each with its title and times.
- * The same rule as reading the files: the video's assigned editor, or an admin; another editor's video, a missing one and a held player's all answer 404.
+ * The same rule as reading the files: the video's assigned editor, or an admin; another editor's video, a missing one and one waiting for funds (issue #819) all answer 404.
  */
 type MediaFiles = Pick<R2Bucket, "head" | "get">;
 type MediaRow = { kind: "photo" | "clip"; url: string; title: string | null; timestamps: string | null; file_key: string | null; file_name: string | null };
@@ -37,7 +37,7 @@ export function linksText(rows: readonly (MediaRow & { label: string })[]): stri
 type MediaPlan = { player: string; entries: PlannedEntry[]; missing: string[] };
 
 async function mediaPlan(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor): Promise<MediaPlan> {
-  const video = await database.prepare(`SELECT player_name, assigned_editor_id FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(videoId).first<{ player_name: string; assigned_editor_id: string | null }>();
+  const video = await database.prepare(`SELECT player_name, assigned_editor_id FROM player_videos WHERE id = ? AND ${footageOpenSql("player_videos.ghl_contact_id")}`).bind(videoId).first<{ player_name: string; assigned_editor_id: string | null }>();
   if (!video || (actor.kind !== "admin" && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError("Video not found.", 404);
   const { results } = await database.prepare("SELECT kind, url, title, timestamps, file_key, file_name FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip') ORDER BY created_at, rowid").bind(videoId).all<MediaRow>();
   const gone = await deletedKeys(database, results.flatMap(row => (row.file_key ? [row.file_key] : [])));

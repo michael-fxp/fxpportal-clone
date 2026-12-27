@@ -9,7 +9,7 @@ import { openPortalDb } from "./portal-db";
 
 /*
  * Plan 0108, plan 2. Steps 1 to 5 gating and board routing (AC 8, 11, 13; item 18): a new-flow player's CV information and footage stay off the CV Review and Videos boards until
- * Funds received, then show with nothing moved; later items show when sent; the editor assignment is unchanged; old-flow players are never held.
+ * Funds received (issue #819; the CV: from Proof uploaded), then show with nothing moved; later items show when sent; the editor assignment is unchanged; old-flow players are never held.
  */
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const AT = "2026-11-18T00:00:00.000Z";
@@ -23,7 +23,7 @@ test("Steps 1 to 5: open at Proof uploaded and Funds received, locked in Awaitin
   assert.equal(playerGate(null), null);
 });
 
-test("item 18 and issue #366: the CV Review and Videos boards hold a new-flow player's material until their work opens (Proof uploaded with the invoice details); old-flow players and the assignment are unchanged", async () => {
+test("item 18, issues #366 and #819: CV Review holds a new-flow player's CV until their work opens (Proof uploaded with the invoice details), the video boards their footage until Funds received; old-flow players and the assignment are unchanged", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('editor-1','Eddie','eddie@example.test','staff','active',1)").run();
@@ -41,9 +41,8 @@ test("item 18 and issue #366: the CV Review and Videos boards hold a new-flow pl
       admin: (await listAdminVideos(database)).map(row => row.contactId).sort(),
       editor: (await listEditingVideos(database, { kind: "editor", id: "editor-1" })).map(row => row.playerName).sort(),
     });
-    // Issue #366: Proof uploaded with the invoice details: the material shows at once (waiting for funds); the card player (no payment sent) stays held.
-    assert.deepEqual(await boards(), { cv: ["c-new", "c-old"], admin: ["c-new", "c-old"], editor: ["c-new", "c-old"] }, "Proof uploaded with details shows; old flow unaffected");
-    assert.deepEqual((await listAdminVideos(database)).map(row => [row.contactId, row.waitingForFunds ?? false]).sort(), [["c-new", true], ["c-old", false]]);
+    // Proof uploaded with the invoice details: the CV shows at once, the footage does not; the card player (no payment sent) stays held.
+    assert.deepEqual(await boards(), { cv: ["c-new", "c-old"], admin: ["c-old"], editor: ["c-old"] }, "Proof uploaded with details shows the CV; old flow unaffected");
     assert.equal(await playerRedirect(database, { id: "seed-pay-proof_uploaded", role: "player", status: "active" }), null, "the player still works on the steps");
     // Without the invoice details the Proof uploaded player is held.
     const details = await database.prepare("SELECT * FROM invoice_details WHERE submission_id = ?").bind(seedSubmissionId("proof_uploaded")).first<Record<string, unknown>>();
@@ -51,10 +50,9 @@ test("item 18 and issue #366: the CV Review and Videos boards hold a new-flow pl
     assert.deepEqual(await boards(), { cv: ["c-old"], admin: ["c-old"], editor: ["c-old"] }, "held before the invoice details");
     await database.prepare(`INSERT INTO invoice_details(${Object.keys(details!).join(",")}) VALUES (${Object.keys(details!).map(() => "?").join(",")})`).bind(...Object.values(details!)).run();
 
-    // Funds received: the same material, unchanged, with its editor assignment, no longer waiting.
+    // Funds received: the same material, unchanged, with its editor assignment.
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("proof_uploaded")).run();
     assert.deepEqual(await boards(), { cv: ["c-new", "c-old"], admin: ["c-new", "c-old"], editor: ["c-new", "c-old"] });
-    assert.deepEqual((await listAdminVideos(database)).map(row => row.waitingForFunds ?? false), [false, false]);
     // The card player is held until their own Funds received.
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("card_link_sent")).run();
     assert.deepEqual((await boards()).cv, ["c-card", "c-new", "c-old"]);

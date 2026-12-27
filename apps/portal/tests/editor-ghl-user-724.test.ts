@@ -13,7 +13,7 @@ import { userById } from "../src/server/users";
 import { ownerWarning } from "../src/server/video-ghl-payload";
 import { runVideoGhlWrite } from "../src/server/video-ghl-writes";
 import { assignEditor, listAdminVideos } from "../src/server/videos";
-import { TEST_SECRET, openPortalDb, sessionCookieFor } from "./portal-db";
+import { approvedCv, TEST_SECRET, openPortalDb, sessionCookieFor } from "./portal-db";
 
 /*
  * Issue #724: an admin saves the GHL user of a Highlight Editor, and Owner on video assignment uses it before the email match. A local D1 and a fake GHL (its fetch, on a dead
@@ -75,6 +75,7 @@ const link = (database: D1Database, id: string, userId: string | null) => databa
 async function assign(database: D1Database, id: string) {
   await database.prepare("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,created_at,updated_at) VALUES (?,?,?,'admin_review',?,?)").bind(id, `contact-${id}`, `Player ${id}`, T0, T0).run();
   await database.prepare("INSERT INTO player_video_files(id,video_id,kind,url,created_at) VALUES (?,?,'photo','https://example.com/p.jpg',?)").bind(`file-${id}`, id, T0).run();
+  await approvedCv(database, `contact-${id}`);
   await assignEditor(database, id, boss, {}, T0);
 }
 const run = ({ database, ghl, clock }: World, id: string) => quietly(() => runVideoGhlWrite({ database, ghl: ghl.config, environment: "production", now: () => clock.now }, id));

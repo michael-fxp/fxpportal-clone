@@ -76,7 +76,7 @@ test("round 5 item 1: a rejected top-up proof keeps Proof uploaded; the player s
   } finally { await proxy.dispose(); }
 });
 
-test("round 5 item 2: CV Review and Videos direct access is closed for a held player (404) and opens with the invoice details (issue #366) and at Funds received; no premature CV Review link", async () => {
+test("round 5 item 2: CV Review and Videos direct access is closed for a held player (404) and opens at Funds received (the CV with the invoice details, issue #366); no premature CV Review link", async () => {
   const { proxy, database } = await openPortalDb();
   try {
     await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('editor-1','Eddie','eddie@example.test','staff','active',1)").run();
@@ -113,10 +113,11 @@ test("round 5 item 2: CV Review and Videos direct access is closed for a held pl
     assert.ok(!JSON.stringify(next).includes("/cv-review/"));
     assert.ok(renderToStaticMarkup(createElement(CvAdminSummary, { cv: { ...held, held: false } })).includes("/cv-review/c-new"));
 
-    // Issue #366: the invoice details sent at Proof uploaded open the same record to staff, waiting for funds.
+    // Issue #366: the invoice details sent at Proof uploaded open the CV to staff, waiting for funds; issue #819: not the footage.
     await database.prepare(`INSERT INTO invoice_details(${Object.keys(details!).join(",")}) VALUES (${Object.keys(details!).map(() => "?").join(",")})`).bind(...Object.values(details!)).run();
     assert.equal((await readCvReview(database, "c-new"))?.waitingForFunds, true);
-    assert.equal(await footageKeyFor(database, { kind: "admin" }, "0123456789abcdef0123456789abcdef.jpg"), fileKey);
+    assert.equal(await footageKeyFor(database, { kind: "admin" }, "0123456789abcdef0123456789abcdef.jpg"), undefined);
+    await rejects(() => editTarget(database, "v-new", admin), 404);
 
     // Funds received: the same record opens, no longer waiting.
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("proof_uploaded")).run();

@@ -26,9 +26,9 @@ export async function GET(request: Request) {
     const label = await cvLabelFor(database, own.contactId, own.player.name);
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
-      // Issue #769: the Shortlist form's card once the video is approved and `shortlist_v1` is on. A failed read hides it.
+      // Issue #819: the Shortlist form's card from the moment the footage is sent, while `shortlist_v1` is on. A failed read hides it.
       const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || undefined;
-      const shortlist = video.status === "done" ? await shortlistCard({ database, zone }, actor.id, own.contactId).catch(() => { console.error(JSON.stringify({ event: "video_shortlist_card_failed" })); return null; }) : null;
+      const shortlist = await shortlistCard({ database, zone }, actor.id, own.contactId).catch(() => { console.error(JSON.stringify({ event: "video_shortlist_card_failed" })); return null; });
       return videoAnswer({ state: "video", cvUrl, video, label, ...(support ? { support } : {}), ...(shortlist ? { shortlist } : {}) } satisfies PlayerVideoCardData);
     }
     if (own.player.videoUrl) return videoAnswer({ state: "complete", cvUrl, videoUrl: own.player.videoUrl } satisfies PlayerVideoCardData);

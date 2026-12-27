@@ -3,6 +3,7 @@ import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
 import { byNewest, describeRow, isActivityType, planKindTypeSql, readFilters } from "@/lib/activity-log";
 import type { ActivityFilters, ActivityPage, ActivityRow, ActivitySourceKey, ActivityType, ActorOption, LogEntry } from "@/lib/activity-log";
 import { zonedInstant } from "@/lib/letter-fields";
+import { footageMailOpenSql, footageOpenSql } from "./held-players";
 import { workflowDenied } from "./player-workflow";
 import { containsSql } from "./sql-text";
 
@@ -14,6 +15,7 @@ import { containsSql } from "./sql-text";
  *
  * Extension point: a new source is one entry in `ACTIVITY_SOURCES` (and a describer in lib/activity-log.ts). Messaging (#266), fixed prices (#257) and privacy requests (#279)
  * are added this way; the overdue request lock (#264) is a `plan_events` kind, so the plan source shows it already.
+ * Issue #819: the footage rows of a player whose first funds are not confirmed are left out, as the boards leave the footage out.
  * Kinds that a dedicated table already records are left out of `plan_events` (`PLAN_DUPLICATES`), so each event shows once.
  */
 export type ActivitySource = { key: ActivitySourceKey; playerTab: boolean; sql: string };
@@ -31,17 +33,17 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   // The new payment flow's evidence log (plan_events): payments, tasks, market changes, club feedback, emails and the rest.
   { key: "plan", playerTab: true, sql: `SELECT 'plan-' || e.id AS id, ${iso("e.at")} AS at, 'plan' AS source, e.kind AS kind, ${planKindTypeSql("e.kind")} AS type, ${contactOfSubmission("s")} AS contact_id,
       e.submission_id AS submission_id, e.submission_id AS ref_id, e.actor_user_id AS actor_id, CASE WHEN json_valid(e.detail_json) THEN e.detail_json ELSE '{}' END AS detail_json
-    FROM plan_events e JOIN onboarding_submissions s ON s.id = e.submission_id WHERE e.kind NOT IN (${PLAN_DUPLICATES.map(kind => `'${kind}'`).join(", ")}) AND e.kind NOT IN ${INTERNAL_EVENTS_SQL}` },
+    FROM plan_events e JOIN onboarding_submissions s ON s.id = e.submission_id WHERE e.kind NOT IN (${PLAN_DUPLICATES.map(kind => `'${kind}'`).join(", ")}) AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageMailOpenSql("e")}` },
   { key: "cv", playerTab: true, sql: `SELECT 'cv-' || rowid, ${iso("created_at")}, 'cv', to_status, 'cv', contact_id, NULL, contact_id, actor_account_id, json_object('from', from_status) FROM player_cv_events` },
   // Issue #619: a PDF the player or their guardian uploaded to prefill the CV form (an audit row: no CV status moves).
   { key: "cv_upload", playerTab: true, sql: `SELECT 'cv-upload-' || id, ${iso("created_at")}, 'cv_upload', 'prefill_uploaded', 'cv', json_extract(metadata_json, '$.contactId'), NULL, json_extract(metadata_json, '$.contactId'), actor_user_id, '{}'
     FROM audit_events WHERE action = '${CV_PREFILL_UPLOADED}' AND json_valid(metadata_json)` },
   // Issue #699: an editor's item save or removal is an event with no move (same status, no kind): it reads as a deliverable update, not a move.
   { key: "video", playerTab: true, sql: `SELECT 'video-' || e.id, ${iso("e.created_at")}, 'video', CASE WHEN e.event_kind IS NULL AND e.from_status IS e.to_status THEN 'deliverable' ELSE COALESCE(e.event_kind, e.to_status) END, 'video', v.ghl_contact_id, NULL, e.video_id, e.actor_id, json_object('from', e.from_status, 'to', e.to_status)
-    FROM player_video_events e JOIN player_videos v ON v.id = e.video_id` },
+    FROM player_video_events e JOIN player_videos v ON v.id = e.video_id WHERE ${footageOpenSql("v.ghl_contact_id")}` },
   // Issue #367: the latest decision on a player's suggested on-screen label (who and when are stored on the video; a new suggestion replaces the old one).
   { key: "video", playerTab: true, sql: `SELECT 'video-label-' || v.id || '-' || v.label_decided_at, ${iso("v.label_decided_at")}, 'video', 'label_' || v.label_state, 'video', v.ghl_contact_id, NULL, v.id, v.label_decided_by, json_object('label', v.label_suggestion)
-    FROM player_videos v WHERE v.label_decided_at IS NOT NULL AND v.label_state IN ('approved', 'declined')` },
+    FROM player_videos v WHERE v.label_decided_at IS NOT NULL AND v.label_state IN ('approved', 'declined') AND ${footageOpenSql("v.ghl_contact_id")}` },
   { key: "stage", playerTab: true, sql: `SELECT 'stage-' || h.id, ${iso("h.set_at")}, 'stage', 'stage_' || h.stage, 'status', ${contactOfAccount("h.account_id")}, NULL, h.account_id, h.set_by, json_object('stage', h.stage, 'cause', h.cause) FROM player_stage_history h` },
   // A request, then its current status (the table keeps the latest status only).
   { key: "opportunity", playerTab: true, sql: `SELECT 'opp-' || r.id, ${iso("r.created_at")}, 'opportunity', 'requested', 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, COALESCE(r.requested_by, r.account_id),
@@ -104,7 +106,7 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
     FROM audit_events l WHERE l.action IN ('launch_code_sent', 'launch_code_failed', 'launch_code_locked', 'launch_completed', 'launch.on', 'launch.off', 'launch.mode', 'launch.pilot_on', 'launch.pilot_off')` },
   // Issue #163: a deleted CV or withdrawn highlight submission (the audit row; the deleted rows' own events are gone). The player page shows it through `activityFrom`.
   { key: "withdrawal", playerTab: false, sql: `SELECT 'withdrawn-' || d.id, ${iso("d.created_at")}, 'withdrawal', d.kind, d.kind, d.contact_id, NULL, d.id, d.actor_account_id, json_object('from', d.from_status)
-    FROM player_asset_deletions d` },
+    FROM player_asset_deletions d WHERE (d.kind <> 'video' OR ${footageOpenSql("d.contact_id")})` },
 ];
 
 type Raw = { id: string; at: string; source: ActivitySourceKey; kind: string; type: string; contact_id: string | null; submission_id: string | null; ref_id: string | null; actor_id: string | null; detail_json: string | null;
