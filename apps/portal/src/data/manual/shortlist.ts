@@ -1,3 +1,4 @@
+import { SHORTLIST_WHY } from "@/lib/shortlist-copy";
 import type { Manual } from "./types";
 
 /**
@@ -8,7 +9,7 @@ export const shortlistManual: Manual = {
   id: "shortlist",
   title: "Shortlist form",
   summary: "The form a player fills in after they approve the highlight video. The answers stay in the portal. Staff read and edit them on Player Detail.",
-  lastChecked: "24 Dec 2026",
+  lastChecked: "28 Dec 2026",
   sections: [
     {
       title: "Overview: when the form opens",
@@ -25,6 +26,9 @@ export const shortlistManual: Manual = {
     {
       title: "Player: fill in the form",
       lines: [
+        "The card, the form and the Shortlist form step have the same name, Shortlist form.",
+        "They all give the player this reason:",
+        SHORTLIST_WHY,
         "When you click Approve on your video, the portal opens the form. Until you submit it, your Home and the video step show its card. Click Open the form.",
         "The portal saves your answers while you type. You can stop and continue later, on any device. A draft is not a submitted form.",
         "Your name, email, date of birth, WhatsApp and country come from your profile. To change them, click Change in Profile.",
@@ -34,7 +38,7 @@ export const shortlistManual: Manual = {
         "Pick 1 to 5 passports. Pick your primary position first, then up to 2 secondary positions.",
         "Enter your available date and the countries you want to play in.",
         "The video highlight is a YouTube link, and you must enter it. Download the final video and the YouTube Cover above the field. Open How to upload for the steps. Then paste the link.",
-        "When only the link is missing, the card shows Continue: add your YouTube link.",
+        "When only the link is missing, the card shows Add your YouTube link. Click Continue.",
         "The full match link and the Transfermarkt link are optional. A Dropbox link is ideal for the full match.",
         "Click Submit. A field with a problem shows a red message under it.",
         "If you still owe money, you then see Submitted. You'll be shortlisted once your balance is paid, and your balance. Your Home shows the same.",
@@ -45,7 +49,7 @@ export const shortlistManual: Manual = {
       title: "Player: change your answers",
       lines: [
         "Open the form again from the card. The card now shows Submitted and View / Edit.",
-        "If you were on the Shortlist before the form, the card shows Review your Shortlist form and View / Edit. Check the answers we copied and save any change.",
+        "If you were on the Shortlist before the form, the card says You are on the Shortlist. Click View / Edit. Check the answers we copied and save any change.",
         "Click Edit answers. Change the answers. Click Save changes.",
         "You can change your answers at any time. The portal keeps a log of each save.",
         "When you approve a new video, the card shows Add the link of your new video. Only the video highlight is empty. You stay shortlisted. The team sees your old link until you save the new one.",

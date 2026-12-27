@@ -7,6 +7,7 @@ import { failureMessage } from "@/lib/http";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITIONS, POSITION_HELP, POSITION_NAMES, positionChoices } from "@/lib/field-lists";
 import type { PositionCode } from "@/lib/field-lists";
 import { YOUTUBE_HINT, youtubeHowTo } from "@/lib/shortlist";
+import { SHORTLIST_FORM_NAME, SHORTLIST_WHY } from "@/lib/shortlist-copy";
 import { LINK_LATER_HELP, MAX_COUNTRY_PREFERENCES, NEW_VIDEO_LINK, SHORTLIST_DRAFT_ENDPOINT, SHORTLIST_OWING, SHORTLIST_SAVED, answerRows, dayText, formStatusLine, parseShortlistAnswers } from "@/lib/shortlist-form";
 import type { ShortlistAnswers, ShortlistBalance, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView } from "@/lib/shortlist-form";
 import type { PlayerDeliverable } from "@/lib/video";
@@ -112,7 +113,7 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
       {off && read === "reading" && <p className="field-help" role="status">Loading your draft…</p>}
       {read === "stale" && <Alert tone="warning" title="Reload the page">This page is out of date, so nothing on it is saved.</Alert>}
       <fieldset className="shortlist-form__fields fxp-stack" disabled={off}>
-        <FormSection title={details} description={audience === "player" ? "From your profile. Clubs see these with your answers." : "From the player's profile. Read only here."} card compact
+        <FormSection title={details} description={audience === "player" ? "From your profile. We use these with your answers." : "From the player's profile. Read only here."} card compact
           action={audience === "player" ? <a className="player-link" href={PROFILE_HREF}>Change in Profile <Icon name="arrow-right" size={16} /></a> : undefined}>
           <ProfileBlock profile={view.profile} label={details} />
         </FormSection>
@@ -219,7 +220,7 @@ export function ShortlistFormPage({ view, balance, files }: { view: ShortlistVie
     const shown = view.newVideo && !answers.videoHighlight ? { ...answers, videoHighlight: view.newVideo.previousLink } : answers;
     return (
       <div className="shortlist-page fxp-stack">
-        <AnswerHeader title="Shortlist form" titleRef={title} status={status} intro="Clubs read these answers when the team puts you forward. You can change them at any time."
+        <AnswerHeader title={SHORTLIST_FORM_NAME} titleRef={title} status={status} intro={SHORTLIST_WHY}
           action={<Button type="button" variant="secondary" icon="edit" onClick={() => show(true)}>Edit</Button>} />
         {balance && <><Alert tone="info" title={SHORTLIST_OWING} /><ShortlistBalanceCard balance={balance} /></>}
         <ShortlistSubmitted answers={shown} />
@@ -230,8 +231,8 @@ export function ShortlistFormPage({ view, balance, files }: { view: ShortlistVie
   }
   return (
     <div className="shortlist-page fxp-stack">
-      <AnswerHeader title={submitted ? "Edit shortlist form" : "Shortlist form"} titleRef={title} status={status}
-        intro={view.newVideo ? `${NEW_VIDEO_LINK} under Links. Your other answers are kept.` : "Clubs read these answers when the team puts you forward."}
+      <AnswerHeader title={submitted ? `Edit ${SHORTLIST_FORM_NAME}` : SHORTLIST_FORM_NAME} titleRef={title} status={status}
+        intro={view.newVideo ? <>{NEW_VIDEO_LINK} under Links. Your other answers are kept.<br />{SHORTLIST_WHY}</> : SHORTLIST_WHY}
         back={submitted ? <Button type="button" variant="clear" icon="arrow-left" onClick={() => show(false)}>Back</Button> : undefined} />
       {!submitted && view.grandfatheredAt && <Alert tone="info" title="We copied your earlier answers">You are already on the Shortlist. Check the answers and submit them when you can.</Alert>}
       <ShortlistForm view={{ ...view, answers }} endpoint="/api/player/shortlist" audience="player" submitLabel={submitted ? "Save changes" : "Submit"} onCancel={submitted ? () => show(false) : undefined}

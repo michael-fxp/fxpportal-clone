@@ -3,18 +3,20 @@ import { cvAwaitsPlayer } from "./cv";
 import type { CvActor, CvStoredStatus } from "./cv";
 import type { RegistrationStatus } from "./player-approvals";
 import type { PlayerTasksView } from "./player-tasks";
+import { SHORTLIST_FORM_NAME } from "./shortlist-copy";
 import type { VideoStatus } from "./video";
 
 /**
  * The player wizard's steps (issue #143), pure. Every state comes from D1 status columns that already exist: `onboarding_submissions.status`,
  * `player_cvs.status` and `player_videos.status`. No table, no GHL write.
  * Linear, except that CV and video both open once onboarding is done (Q3). Shortlist and Opportunities are locked, "Coming soon" (Q4).
+ * Issue #824: the Shortlist step is the Shortlist form. While `shortlist_v1` is on, Home gives its content; its phase stays `soon`, because it never counts for the live check.
  */
 export const WIZARD_STEPS = [
   { id: "onboarding", title: "Payment & approval" },
   { id: "cv", title: "CV upload" },
   { id: "video", title: "Video highlights" },
-  { id: "shortlist", title: "Shortlist" },
+  { id: "shortlist", title: SHORTLIST_FORM_NAME },
   { id: "opportunities", title: "Opportunities" },
 ] as const;
 /**

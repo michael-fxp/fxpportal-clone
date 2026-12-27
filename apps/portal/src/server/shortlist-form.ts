@@ -2,7 +2,7 @@ import { SETTING_NOT_FOUND } from "@/lib/shortlist";
 import type { FormByPayment } from "@/lib/shortlist";
 import {
   EDIT_AFTER_FUNDS, SHORTLIST_FIELDS, SHORTLIST_NOT_OPEN, changedFields, draftAnswers, missingFields, parseShortlistAnswers, shortlistPrefill, storedAnswers, shortlistNoticeHref } from "@/lib/shortlist-form";
-import type { ShortlistAnswers, ShortlistCardData, ShortlistErrors, ShortlistField, ShortlistFormState, ShortlistProfile, ShortlistSources, ShortlistVersion, ShortlistView } from "@/lib/shortlist-form";
+import type { ShortlistAnswers, ShortlistCardData, ShortlistErrors, ShortlistField, ShortlistFormState, ShortlistProfile, ShortlistSources, ShortlistStepData, ShortlistVersion, ShortlistView } from "@/lib/shortlist-form";
 import { intakeSections, shortlistGhlValues } from "@/lib/intake-fields";
 import type { IntakeSection } from "@/lib/intake-fields";
 import { CV_OWN_FILE, cvReviewFile } from "@/lib/cv";
@@ -179,8 +179,9 @@ export async function shortlistView(database: D1Database, contactId: string, acc
  */
 export async function shortlistCard(deps: Deps, accountId: string, contactId: string): Promise<ShortlistCardData | null> {
   const access = await shortlistFormAccess(deps, accountId, contactId);
-  if (!access.open) return null;
-  const { form, video } = access;
+  return access.open ? openCard(deps, accountId, contactId, access) : null;
+}
+async function openCard(deps: Deps, accountId: string, contactId: string, { form, video }: Extract<ShortlistFormAccess, { open: true }>): Promise<ShortlistCardData> {
   if (!form?.submittedAt) {
     const draft = form ? null : await readShortlistDraft(deps.database, contactId, accountId);
     if (!draft) return { form };
@@ -196,6 +197,22 @@ export async function shortlistCard(deps: Deps, accountId: string, contactId: st
 export async function ownShortlistCard(deps: Deps, accountId: string): Promise<ShortlistCardData | null> {
   const contactId = await ownContactId(deps.database, accountId);
   return contactId ? shortlistCard(deps, accountId, contactId) : null;
+}
+
+/**
+ * Issue #824: the old flow's Shortlist step, or null while `shortlist_v1` is off (the step then says "Coming soon"). Not open to the player yet: what opens it. A failed read, a
+ * player with no contact yet, or a contact of another account: neither, so the step shows the form's name and reason only.
+ */
+export async function ownShortlistStep(deps: Deps, accountId: string): Promise<ShortlistStepData | null> {
+  if (!(await shortlistEnabled(deps.database))) return null;
+  try {
+    const contactId = await ownContactId(deps.database, accountId);
+    if (!contactId) return { card: null };
+    const access = await shortlistFormAccess(deps, accountId, contactId);
+    if (access.open) return { card: await openCard(deps, accountId, contactId, access) };
+    const opens = { video: VIDEO_FIRST, settle: SHORTLIST_NOT_OPEN, closed: SHORTLIST_NOT_OPEN, off: undefined, owner: undefined }[access.reason];
+    return { card: null, ...(opens ? { opens } : {}) };
+  } catch { log("home_shortlist_failed"); return { card: null }; }
 }
 
 /* ---------- Saves ---------- */

@@ -7,7 +7,7 @@ import type { ShortlistAnswers } from "@/lib/shortlist-form";
 const LINKS = [["videoHighlight", "play-circle"], ["fullMatch", "film"], ["transfermarkt", "globe"]] as const satisfies readonly (readonly [keyof ShortlistAnswers, IconName])[];
 const countries = (codes: readonly string[]) => codes.map(passportName).join(", ");
 
-/** The player's saved answers as clubs read them: the club and dates, the positions and papers, then the links that were given. Staff see `ShortlistAnswersSummary`. */
+/** The player's saved answers, read only: the club and dates, the positions and papers, then the links that were given. Staff see `ShortlistAnswersSummary`. */
 export function ShortlistSubmitted({ answers }: { answers: ShortlistAnswers }) {
   const visa = answers.noVisa ? "None" : [answers.visasHeld, answers.visaExpiry && `expires ${dayText(answers.visaExpiry)}`].filter(Boolean).join(", ");
   const links = LINKS.filter(([field]) => answers[field]);

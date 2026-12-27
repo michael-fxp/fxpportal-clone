@@ -15,8 +15,8 @@ import { flowDeps } from "@/server/payment-flow-runtime";
 import { PaidHomeView } from "@/components/paid-home";
 import { paidHome } from "@/server/paid-home";
 import { onePayButton, readPayRest } from "@/server/pay-early";
-import { ownShortlistCard } from "@/server/shortlist-form";
-import { ShortlistHomeCards } from "@/components/shortlist-form-card";
+import { ownShortlistCard, ownShortlistStep } from "@/server/shortlist-form";
+import { ShortlistHomeCards, ShortlistStep } from "@/components/shortlist-form-card";
 import { playerIsLive, readLiveState, readMigratedLiveAt } from "@/server/player-stage";
 import { db } from "@/server/db";
 import { safePlayerWindowAlert } from "@/server/player-windows";
@@ -100,8 +100,10 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   // The step list is Home on plain Home, and on every step for an old-flow player who is not live yet: the step list writes `?step=` into the address as it loads.
   const stepListHome = !!player && !readiness && (!query.step || !await playerLiveNow(player.id));
   // Issue #769: the Shortlist card is on every Home, so an approved video leads back to the form before the profile is live too.
-  const shortlist = !paid && !completed && player && (showsReadiness(query, readiness) || stepListHome)
-    ? await ownShortlistCard(flow ?? await flowDeps(), player.id).catch(() => { console.error(JSON.stringify({ event: "home_shortlist_failed" })); return null; }) : null;
+  // Issue #824: the old flow (no readiness) has a Shortlist step too. Its steps are switched in the browser, so the step's content is read whichever step is asked for.
+  const formPlayer = !paid && !completed ? player : null, shortlistStep = formPlayer && !readiness ? await ownShortlistStep(await flowDeps(), formPlayer.id) : null;
+  const shortlist = !readiness ? (stepListHome && shortlistStep?.card) || null : formPlayer && showsReadiness(query, readiness)
+    ? await ownShortlistCard(flow!, formPlayer.id).catch(() => { console.error(JSON.stringify({ event: "home_shortlist_failed" })); return null; }) : null;
   // Issue #762: the getting-ready Home offers to pay the rest of a split plan; the live Home reads it with its other blocks (`paidHome`).
   const rest = !paid && showsReadiness(query, readiness) ? await readPayRest(flow!.database, player!.id, { zone: flow!.zone, nowMs: Date.now() }) : null;
   const { payRest, shortlist: shown } = onePayButton(rest, shortlist);
@@ -112,7 +114,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   if (paid?.nextWindow) paid.nextWindow = cardWithCredit(paid.nextWindow, referral?.progress?.price);
   const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
     ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} shortlist={shortlistCards} payRest={payRest} />
-    : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={paying ? steps.slice(0, 1) : steps} welcomeVideo={stepListHome ? welcomeVideo : null} shortlist={shortlistCards} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
+    : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={paying ? steps.slice(0, 1) : steps} welcomeVideo={stepListHome ? welcomeVideo : null} shortlist={shortlistCards} shortlistStep={shortlistStep ? <ShortlistStep data={shortlistStep} /> : undefined} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
   const windows = player ? await safePlayerWindowAlert(await db(), player.id, Date.now()) : null;
   const content = <>{body}{referral && <ReferralCard link={referral.link} progress={referral.progress} playerName={player!.name} />}</>;
   const home = windows ? <DoubleWindowAlert alert={windows}>{content}</DoubleWindowAlert> : content;

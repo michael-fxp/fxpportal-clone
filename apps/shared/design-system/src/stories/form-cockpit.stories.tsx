@@ -99,7 +99,7 @@ export const SavedAnswers: Story = {
   name: "AnswerHeader, AnswerCard, RankedPositions, LinkRow and SaveRow",
   render: () => (
     <div className="fxp-stack" style={{ maxWidth: 420 }}>
-      <AnswerHeader title="Shortlist form" status="Submitted on 23 Dec 2026" intro="Clubs read these answers when the team puts you forward." action={<Button type="button" variant="secondary" icon="edit">Edit</Button>} />
+      <AnswerHeader title="Shortlist form" status="Submitted on 23 Dec 2026" intro="We use these answers when we put you forward to clubs, so they can say yes faster." action={<Button type="button" variant="secondary" icon="edit">Edit</Button>} />
       <AnswerCard title="Club & availability" badge={<StatusBadge tone="gold">Active</StatusBadge>}>
         <SummaryGrid variant="facts" items={[{ key: "club", label: "Current club", value: "FC Madeup" }, { key: "contract", label: "Contract expiry", value: "30 Jun 2027", figure: true }, { key: "from", label: "Available date", value: "20 Jan 2027", figure: true }, { key: "where", label: "Preferences", value: "Spain" }]} />
       </AnswerCard>

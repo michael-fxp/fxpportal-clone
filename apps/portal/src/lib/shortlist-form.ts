@@ -225,6 +225,8 @@ export type ShortlistView = {
 };
 /** Issue #819: `held`: the player's links were not shown, because the footage waits for funds. */
 export type ShortlistVersion = { form: string | null; draft: string | null; held?: true };
+/** Issue #824: the old flow's Shortlist step while the form is on: its card, or (`card` null) the line that says when the form opens, when that is known. */
+export type ShortlistStepData = { card: ShortlistCardData | null; opens?: string };
 /** The form's state on the cards: not stored yet (null) or its two dates. */
 export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: string | null } | null;
 /** The form counts for the Shortlist once it was submitted, or when the player was grandfathered. */
@@ -250,10 +252,8 @@ export const NEW_VIDEO_LINK = "Add the link of your new video";
 export const EDIT_AFTER_FUNDS = "You can edit the answers when the player's first payment is confirmed.";
 export const LINK_LATER_HELP = "Leave this empty for now. We ask for the link once you approve your highlights video.";
 export const SHORTLIST_CARD = {
-  continueTitle: "Continue: add your YouTube link", continueLine: "Your other answers are saved.", continueAction: "Continue",
-  title: "Fill in your Shortlist form", line: "Clubs see these answers. It takes about 5 minutes.", action: "Open the form",
-  reviewTitle: "Review your Shortlist form", reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.",
-  submittedTitle: "Shortlist form", submitted: "Submitted", edit: "View / Edit",
+  continueLine: "Add your YouTube link. Your other answers are saved.", continueAction: "Continue", action: "Open the form",
+  reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.", submitted: "Submitted", edit: "View / Edit",
 } as const;
 export const SHORTLIST_SAVED = "Saved. The team can see your answers.";
 export const SHORTLIST_NOT_OPEN = "The Shortlist form opens once your payment is complete.";
