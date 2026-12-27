@@ -3,6 +3,7 @@ import { MAX_PAGES, Refusal, type ContactValue } from "./contract";
 import { Scanner, type PageScan, type Run, type Source } from "./extract";
 import { buildLines } from "./lines";
 import { match } from "./match";
+import { pageSize } from "./sizes";
 
 export type Redacted = { pdf: Uint8Array; count: number; sizes: [number, number][] };
 
@@ -83,10 +84,7 @@ export async function redact(bytes: Uint8Array, values: ContactValue[]): Promise
     page.node.set(PDFName.of("Contents"), ctx.register(ctx.flateStream(out)));
   });
 
-  const sizes = pages.map(p => {
-    const box = p.getCropBox(), rot = ((p.getRotation().angle % 360) + 360) % 360;
-    return (rot === 90 || rot === 270 ? [box.height, box.width] : [box.width, box.height]) as [number, number];
-  });
+  const sizes = pages.map(pageSize);
   const pdf = await doc.save();
 
   // Re-check: the output is read again from its bytes and matched the same way; any hit means a partial redaction, which is never returned.

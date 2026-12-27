@@ -34,6 +34,8 @@ export const partnerScale = (width: number, height: number) => Math.min(2, PARTN
 export const versionPart = (version: number) => String(version).padStart(4, "0");
 export const stemPrefix = (contactId: string, version: number) => `cv-redacted/${contactId}/${versionPart(version)}-`;
 export const partnerPrefix = (contactId: string, version: number) => `${stemPrefix(contactId, version)}partner-`;
+/** Issue #742: names the newest partner copy an admin uploaded for this approval (its sha256 is the object's metadata). The copy itself is `<stem>.pdf`, as a redacted copy is. */
+export const uploadedCopyKey = (contactId: string, version: number) => `${stemPrefix(contactId, version)}uploaded`;
 const HEX16 = /^[0-9a-f]{16}$/, HEX64 = /^[0-9a-f]{64}$/;
 export const isSha256 = (value: unknown): value is string => typeof value === "string" && HEX64.test(value);
 /** A candidate stem of this contact and version: `cv-redacted/<contact>/<vvvv>-<16 hex>`. */
@@ -77,7 +79,7 @@ export type PartnerSection = {
   /** The stored pointer's id (also when its stem was rejected): Confirm sends it as `expectedConfirmationId`. */
   pointerConfirmationId?: string;
   published?: { confirmationId: string; stem: string; key: string; sha256: string; by: string; at: string };
-  candidate?: { stem: string; sha256?: string; state: "failed" | "ready" | "pending"; reason?: PartnerFailure; prepared?: { key: string; sha256: string; reviewed: boolean } };
+  candidate?: { stem: string; sha256?: string; state: "failed" | "ready" | "pending"; reason?: PartnerFailure; /** The hosted link shows the CV itself: a picture CV that staff attached alone (owner decision, 18 Dec 2026). */ shownAsIs?: boolean; prepared?: { key: string; sha256: string; reviewed: boolean } };
   /** The contact values could not be read: the candidate part is hidden. */
   valuesUnavailable?: boolean;
 };
@@ -85,10 +87,12 @@ export type PartnerSection = {
 /** The published copy's line (plan 0113). */
 export const publishedNotice = (published: NonNullable<PartnerSection["published"]>) => `Partners can see the copy confirmed by ${published.by} on ${new Date(published.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}.`;
 
+export const SHOWN_AS_IS_NOTICE = "Clubs see this CV as it is at the hosted link: it is a picture, so contact details cannot be removed. If it shows any, upload your own partner copy.";
 /** The candidate's line, or the unreadable-values line when nothing is published; null when there is nothing to say. */
 export function candidateNotice(section: PartnerSection): { tone: "warning" | "neutral"; text: string } | null {
   const { published, candidate } = section;
   if (!candidate) return section.valuesUnavailable && !published ? { tone: "warning", text: "The partner copy could not be checked. Reload the page." } : null;
+  if (candidate.shownAsIs && !published) return { tone: "warning", text: SHOWN_AS_IS_NOTICE };
   if (candidate.state === "failed") { const reason = PARTNER_FAILURE_REASON[candidate.reason ?? "invalid_pdf"]; return { tone: "warning", text: published ? `The new partner copy could not be made: ${reason}.` : `Partners cannot see this CV: ${reason}.` }; }
   if (candidate.state === "ready") return { tone: "warning", text: published ? "Check the new partner copy. Partners see the published copy until you confirm it." : "Check the partner copy before partners can see it." };
   return { tone: "neutral", text: "The partner copy is being made. Reload the page in a minute." };

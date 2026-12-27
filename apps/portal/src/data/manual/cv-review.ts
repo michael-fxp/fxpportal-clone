@@ -17,7 +17,7 @@ export const cvReviewManual: Manual = {
   id: ID,
   title: "CV Review",
   summary: "The CV flow of the player and the admin: upload or form, check, review, change and approval. The manual shows the two CV emails.",
-  lastChecked: "21 Dec 2026",
+  lastChecked: "27 Dec 2026",
   sections: [
     {
       title: "Overview: two paths and the statuses",
@@ -175,6 +175,19 @@ export const cvReviewManual: Manual = {
         "On staging, and when GHL is read-only, the portal does not change GHL. The CV history says so.",
       ],
       image: image("admin-approved", "The CV Review page of one player in Approved with the hosted link and the start of the CV & Versions section."),
+    },
+    {
+      title: "Admin: attach an approved CV and its partner copy",
+      lines: [
+        "Use this when a player has an approved CV outside the portal and no CV in it.",
+        "Open the player in CV Review. Put the CV in the Approved CV box as one PDF. It keeps all its contact details. Only the player and staff see it.",
+        "Put the same CV with the phone number, email and home address blacked out in the Partner copy box.",
+        "If the CV is a picture or a scan and shows contact details, always add a partner copy. Without one, clubs see that CV as it is.",
+        `Click Attach approved CV. The status is ${admin.approved}. The player gets no email.`,
+        "In the Partner copy section, click Prepare partner copy. Look at each page. Then click Confirm it is clean. Clubs cannot see the CV before that.",
+        "If a contact detail still shows, click Not clean. Then put a corrected copy in the Your own partner copy box and click Upload partner copy.",
+        "The same box shows when the portal cannot make a partner copy of a CV.",
+      ],
     },
     {
       title: "Player: the approved CV Upload tab",
