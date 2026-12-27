@@ -1,8 +1,10 @@
-import { PARTNER_PAGE_MAX_BYTES, PARTNER_TOTAL_MAX_BYTES, REDACTOR_VERSION, STORED_FAILURES, isPartnerKeyOf, isSha256, isStemOf, partnerPrefix, redactionStem, sha256Hex } from "@/lib/cv-redact";
+import { readPageSizes } from "@fxp/cv-info-redact/sizes";
+import { PARTNER_PAGE_MAX_BYTES, PARTNER_TOTAL_MAX_BYTES, REDACTOR_VERSION, STORED_FAILURES, isPartnerKeyOf, isSha256, isStemOf, partnerPrefix, redactionStem, sha256Hex, uploadedCopyKey } from "@/lib/cv-redact";
 import type { PartnerFailure, PartnerSection, StoredFailure } from "@/lib/cv-redact";
 import { CvError, publicCv } from "./cv";
 import type { CvRow } from "./cv";
-import { CV_ATTACHED_NOTE } from "@/lib/cv-ghl-import";
+import { CV_MESSAGES, checkCvFile } from "@/lib/cv";
+import { CV_ATTACHED_NOTE, checkApprovedPdf } from "@/lib/cv-ghl-import";
 import { readContactValues } from "./cv-contact-values";
 
 /**
@@ -18,11 +20,16 @@ const STALE = "This CV has changed since this page loaded. Reload the page.";
 
 export const currentVersion = async (database: D1Database, contactId: string) => (await database.prepare(`SELECT max(1, (SELECT COUNT(*) FROM player_cv_events ve WHERE ve.contact_id = ? AND ve.to_status = 'approved')) AS version`).bind(contactId).first<{ version: number }>())?.version ?? 1;
 
-/** The candidate stem for this approved CV now, or null when the contact values cannot be read. */
-export async function candidateStem(database: D1Database, row: Pick<CvRow, "contact_id" | "file_key">, version: number) {
+/** The stem of a partner copy an admin uploaded (issue #742): by the copy's own bytes, not by the contact values, so a new upload is a new candidate and a changed phone number is not. */
+const uploadedStem = (row: Pick<CvRow, "contact_id" | "file_key">, version: number, sha256: string) => redactionStem(row.contact_id, version, `${row.file_key}#${sha256}`, []);
+
+/** The candidate stem for this approved CV now: the newest uploaded partner copy, else the Worker's redacted copy. Null when the contact values cannot be read. */
+export async function candidateStem(env: Pick<RedactEnv, "DB" | "PORTAL_FILES">, row: Pick<CvRow, "contact_id" | "file_key">, version: number) {
   if (!row.file_key) return null;
-  const values = await readContactValues(database, row.contact_id);
-  return values ? { stem: await redactionStem(row.contact_id, version, row.file_key, values), values } : null;
+  const uploaded = (await env.PORTAL_FILES?.head(uploadedCopyKey(row.contact_id, version)))?.customMetadata?.sha256;
+  if (uploaded) return { stem: await uploadedStem(row, version, uploaded), values: [], uploaded: true };
+  const values = await readContactValues(env.DB, row.contact_id);
+  return values ? { stem: await redactionStem(row.contact_id, version, row.file_key, values), values, uploaded: false } : null;
 }
 
 /** Conditional put: never replaces. `null` from R2 means it was already there, which counts as stored. */
@@ -37,8 +44,9 @@ export async function getRedactedCv(env: RedactEnv, contactId: string, version: 
   try {
     const files = env.PORTAL_FILES, row = await publicCv(env.DB, contactId, version);
     if (!files || !row?.file_key) return;
-    const candidate = await candidateStem(env.DB, row, version);
+    const candidate = await candidateStem(env, row, version);
     if (!candidate) { log("cv_redact_failed", { code: "values_unavailable" }); return; }
+    if (candidate.uploaded) return;
     if (await files.head(`${candidate.stem}.pdf`) || await files.head(`${candidate.stem}.failed`)) return;
     if (!env.CV_REDACT) { log("cv_redact_failed", { code: "unconfigured" }); return; }
     const original = await files.get(row.file_key);
@@ -97,12 +105,13 @@ export async function partnerCv(env: RedactEnv, contactId: string, version: numb
 
 /**
  * Owner decision, 18 Dec 2026: a CV staff attached (issue #488) that the Worker refused for having no text layer (an image-only PDF) can never get a partner copy, so the
- * hosted link shows it as it is, contact details included. An imported CV, any other refusal or no answer yet is not shown.
+ * hosted link shows it as it is, contact details included. An imported CV, any other refusal or no answer yet is not shown. Issue #742: nor is a CV with an uploaded partner copy
+ * (its note differs, or its candidate is that copy): it is shown only as the confirmed copy.
  */
 async function attachedImageCv(env: RedactEnv, row: Pick<CvRow, "contact_id" | "file_key">, version: number) {
   const approval = await env.DB.prepare("SELECT note FROM player_cv_events WHERE contact_id = ? AND to_status = 'approved' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(row.contact_id).first<{ note: string | null }>();
   if (approval?.note !== CV_ATTACHED_NOTE || !env.PORTAL_FILES) return false;
-  const candidate = await candidateStem(env.DB, row, version);
+  const candidate = await candidateStem(env, row, version);
   if (!candidate) return false;
   const state = await stemState(env.PORTAL_FILES, candidate.stem);
   return state.state === "failed" && state.reason === "no_text_layer";
@@ -149,18 +158,63 @@ export async function readPartnerSection(env: RedactEnv, row: CvRow, adminId: st
     const valid = await validPointer(env, contactId, version, pointer), section: PartnerSection = {};
     if (pointer) section.pointerConfirmationId = pointer.confirmation_id;
     if (valid) section.published = { confirmationId: valid.confirmation_id, stem: valid.stem, key: valid.partner_key, sha256: valid.sha256, by: valid.by_name ?? "an admin", at: valid.confirmed_at };
-    const candidate = await candidateStem(env.DB, row, version);
+    const candidate = await candidateStem(env, row, version);
     if (!candidate) { log("cv_redact_failed", { code: "values_unavailable" }); section.valuesUnavailable = true; return { section }; }
     if (valid && valid.stem === candidate.stem) return { section };
     const stem = candidate.stem;
     if (await stemRejected(env.DB, stem)) { section.candidate = { stem, state: "failed", reason: "rejected" }; return { section }; }
     const state = await stemState(env.PORTAL_FILES, stem);
-    if (state.state === "failed") { section.candidate = { stem, state: "failed", reason: state.reason as PartnerFailure }; return { section }; }
+    if (state.state === "failed") { section.candidate = { stem, state: "failed", reason: state.reason as PartnerFailure, ...(await attachedImageCv(env, row, version) ? { shownAsIs: true } : {}) }; return { section }; }
     if (state.state === "pending") { section.candidate = { stem, state: "pending" }; return { section, trigger: { contactId, version } }; }
     const prepared = await env.DB.prepare("SELECT partner_key, sha256, reviewed_at FROM cv_partner_prepared WHERE stem = ? AND prepared_by = ? ORDER BY prepared_at DESC, rowid DESC LIMIT 1").bind(stem, adminId).first<{ partner_key: string; sha256: string; reviewed_at: string | null }>();
     section.candidate = { stem, state: "ready", ...(state.sha256 ? { sha256: state.sha256 } : {}), ...(prepared ? { prepared: { key: prepared.partner_key, sha256: prepared.sha256, reviewed: Boolean(prepared.reviewed_at) } } : {}) };
     return { section };
   } catch { log("cv_partner_section_failed"); return null; }
+}
+
+/* ---------- A partner copy an admin uploads (issue #742) ---------- */
+
+export const PARTNER_UPLOAD_MESSAGES = {
+  protected: "The partner copy is password protected. Choose a PDF without a password.",
+  unreadable: "The partner copy could not be read. Choose a PDF with 1 to 20 pages.",
+  same: "The partner copy is the same file as the CV. Choose the copy with the contact details blacked out.",
+  rejected: "This partner copy was marked as not clean. Upload a corrected copy.",
+  storage: "The partner copy could not be stored. Try again.",
+} as const;
+export type PartnerUpload = { bytes: ArrayBuffer; sha256: string; pages: string };
+
+/** Checks an uploaded partner copy before anything is stored: a PDF of at most 10 MB, no password, 1 to 20 pages, and not the CV itself (`original`). */
+export async function readPartnerUpload(file: File, original: ArrayBuffer): Promise<PartnerUpload> {
+  const checked = await checkCvFile(file);
+  if (!checked.ok) throw new CvError(`Partner copy: ${checked.message}`, checked.status);
+  const bytes = await file.arrayBuffer(), problem = checkApprovedPdf(new Uint8Array(bytes));
+  if (problem === "protected") throw new CvError(PARTNER_UPLOAD_MESSAGES.protected, 422);
+  if (problem) throw new CvError(`Partner copy: ${problem === "too_large" ? CV_MESSAGES.tooLarge : CV_MESSAGES.content}`, problem === "too_large" ? 413 : 415);
+  const sha256 = await sha256Hex(bytes);
+  if (sha256 === await sha256Hex(original)) throw new CvError(PARTNER_UPLOAD_MESSAGES.same, 422);
+  const pages = JSON.stringify(await readPageSizes(new Uint8Array(bytes)));
+  if (!validSizes(pages)) throw new CvError(PARTNER_UPLOAD_MESSAGES.unreadable, 422);
+  return { bytes, sha256, pages };
+}
+
+/** Makes `upload` the candidate of this approval. It takes the place of the Worker's redacted copy, so an admin still prepares, reviews and confirms it before partners see it. */
+export async function storePartnerUpload(env: Pick<RedactEnv, "DB" | "PORTAL_FILES">, row: Pick<CvRow, "contact_id" | "file_key">, version: number, upload: PartnerUpload) {
+  if (!env.PORTAL_FILES || !row.file_key) throw new CvError(PARTNER_UPLOAD_MESSAGES.storage, 503);
+  const stem = await uploadedStem(row, version, upload.sha256);
+  if (await stemRejected(env.DB, stem)) throw new CvError(PARTNER_UPLOAD_MESSAGES.rejected, 409);
+  await putOnce(env.PORTAL_FILES, `${stem}.pdf`, upload.bytes, { httpMetadata: { contentType: "application/pdf" }, customMetadata: { sha256: upload.sha256, pages: upload.pages } });
+  await env.PORTAL_FILES.put(uploadedCopyKey(row.contact_id, version), upload.sha256, { httpMetadata: { contentType: "text/plain" }, customMetadata: { sha256: upload.sha256 } });
+  log("cv_partner_uploaded");
+}
+
+/** POST …/redaction/upload: an admin's own blacked-out copy of an approved CV, for one the Worker cannot redact or whose copy was not clean. One audit row. */
+export async function uploadPartnerCopy(env: RedactEnv, row: CvRow, version: number, adminId: string, file: File) {
+  const original = await env.PORTAL_FILES?.get(row.file_key ?? "");
+  if (!original) throw new CvError(PARTNER_UPLOAD_MESSAGES.storage, 503);
+  await storePartnerUpload(env, row, version, await readPartnerUpload(file, await original.arrayBuffer()));
+  await env.DB.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) VALUES (?, ?, 'cv.partner_uploaded', ?, ?)")
+    .bind(crypto.randomUUID(), adminId, row.player_account_id, JSON.stringify({ contactId: row.contact_id })).run().catch(() => log("cv_partner_upload_audit_failed"));
+  return { uploaded: true };
 }
 
 /* ---------- Admin actions (routes under /api/cv-review/<id>/) ---------- */
@@ -176,7 +230,7 @@ export async function approvedFor(env: RedactEnv, row: CvRow | null) {
 /** The current candidate stem, or a 409 when `stem` is not it (or the values cannot be read). */
 async function requireCandidate(env: RedactEnv, row: CvRow, version: number, stem: unknown) {
   if (!isStemOf(stem, row.contact_id, version)) throw new CvError(STALE, 409);
-  const candidate = await candidateStem(env.DB, row, version);
+  const candidate = await candidateStem(env, row, version);
   if (!candidate || candidate.stem !== stem) throw new CvError(STALE, 409);
   return stem;
 }
@@ -246,7 +300,7 @@ export async function markReviewed(env: RedactEnv, row: CvRow, version: number, 
 export async function confirmPartnerCopy(env: RedactEnv, row: CvRow, version: number, adminId: string, input: unknown) {
   const { key, sha256, expectedConfirmationId } = bodyOf(input);
   if (!isPartnerKeyOf(key, row.contact_id, version) || !isSha256(sha256) || !(expectedConfirmationId === null || typeof expectedConfirmationId === "string")) throw new CvError(STALE, 409);
-  const candidate = await candidateStem(env.DB, row, version);
+  const candidate = await candidateStem(env, row, version);
   if (!candidate) throw new CvError(STALE, 409);
   const contactId = row.contact_id, id = crypto.randomUUID(), at = new Date().toISOString(), expected = expectedConfirmationId;
   // ?1 contact, ?2 version, ?3 new confirmation id, ?4 admin, ?5 time, ?6 key, ?7 sha256, ?8 candidate stem, ?9 expected pointer id (or null).

@@ -105,6 +105,8 @@ export const CV_IMPORT_MAX_REDIRECTS = 3;
 /** The event notes staff read in the CV history. */
 export const CV_IMPORTED_NOTE = "Imported from GHL";
 export const CV_ATTACHED_NOTE = "Attached by staff";
+/** Issue #742: attached together with a blacked-out partner copy. Never `CV_ATTACHED_NOTE`, so the hosted link cannot show the CV itself, whatever happens to the copy. */
+export const CV_ATTACHED_WITH_COPY_NOTE = "Attached by staff with a partner copy";
 
 /** The host of a link, or "" when it is not a web address. For the counts of hosts outside the allow-list (Check counts); never logged. */
 export function linkHost(url: string): string {
