@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
 import { Alert, Button, Checkbox, Dropdown, FormField, Input, Modal, RecordDataTable, StatusBadge } from "@fxp/design-system";
-import { LEVEL_OPTIONS } from "@/lib/registration";
+import { levelOptions } from "@/lib/levels";
 import { RESULT_OUTCOMES, VIDEO_URL_MAX, outcomeLabel, resultMonth, routeRegionOptions, routeText } from "@/lib/results";
 import type { Result } from "@/lib/results";
 import { COUNTRIES, countryName } from "@/lib/payment-plan";
@@ -12,7 +12,6 @@ type Draft = { label: string; country: string; levelTier: string; outcome: strin
 const blank = (): Draft => ({ label: "", country: "", levelTier: "", outcome: "signed", month: "", permissionConfirmed: false, videoUrl: "", routeFrom: "", routeTo: "", levelTag: "" });
 /** Issue #362: the optional tags start blank ("Not set"). */
 const NOT_SET = { value: "", label: "Not set" };
-const LEVEL_TAG_OPTIONS = [NOT_SET, ...LEVEL_OPTIONS];
 const draftOf = (row: Result): Draft => ({ label: row.label, country: row.country, levelTier: row.levelTier, outcome: row.outcome, month: row.month, permissionConfirmed: row.permissionConfirmed,
   videoUrl: row.videoUrl ?? "", routeFrom: row.routeFrom ?? "", routeTo: row.routeTo ?? "", levelTag: row.levelTag ?? "" });
 
@@ -69,14 +68,14 @@ export function ResultsPage({ initial }: { initial: Result[] }) {
           <div className="fxp-stack">
             <FormField label="First name or initials" required><Input name="label" value={editing.draft.label} maxLength={20} autoComplete="off" onChange={event => set({ label: event.target.value })} /></FormField>
             <FormField label="Country" required><Dropdown name="country" options={COUNTRIES} placeholder="Choose a country" value={editing.draft.country} onChange={country => set({ country })} /></FormField>
-            <FormField label="Level tier" required><Dropdown name="levelTier" options={LEVEL_OPTIONS} placeholder="Choose a tier" value={editing.draft.levelTier} onChange={levelTier => set({ levelTier })} /></FormField>
+            <FormField label="Level tier" required><Dropdown name="levelTier" options={levelOptions(editing.draft.levelTier)} placeholder="Choose a tier" value={editing.draft.levelTier} onChange={levelTier => set({ levelTier })} /></FormField>
             <FormField label="Outcome" required><Dropdown name="outcome" options={RESULT_OUTCOMES} value={editing.draft.outcome} onChange={outcome => set({ outcome })} /></FormField>
             <FormField label="Month" required><Input type="month" name="month" value={editing.draft.month} onChange={event => set({ month: event.target.value })} /></FormField>
             <FormField label="Video link" help="Optional. A short https link (YouTube, Vimeo or a page that allows embedding). Players can watch it under Players like you.">
               <Input type="url" name="videoUrl" value={editing.draft.videoUrl} maxLength={VIDEO_URL_MAX} placeholder="https://" autoComplete="off" onChange={event => set({ videoUrl: event.target.value })} /></FormField>
             <FormField label="Route from" help="Optional. The region the player came from."><Dropdown name="routeFrom" options={[NOT_SET, ...routeRegionOptions(editing.saved.routeFrom)]} value={editing.draft.routeFrom} onChange={routeFrom => set({ routeFrom })} /></FormField>
             <FormField label="Route to" help="Optional. The region of the move. Set both route regions, or neither."><Dropdown name="routeTo" options={[NOT_SET, ...routeRegionOptions(editing.saved.routeTo)]} value={editing.draft.routeTo} onChange={routeTo => set({ routeTo })} /></FormField>
-            <FormField label="Level tag" help="Optional. The player's level when they joined FXP."><Dropdown name="levelTag" options={LEVEL_TAG_OPTIONS} value={editing.draft.levelTag} onChange={levelTag => set({ levelTag })} /></FormField>
+            <FormField label="Level tag" help="Optional. The player's level when they joined FXP."><Dropdown name="levelTag" options={[NOT_SET, ...levelOptions(editing.draft.levelTag)]} value={editing.draft.levelTag} onChange={levelTag => set({ levelTag })} /></FormField>
             <Checkbox name="permissionConfirmed" label="The player gave permission to show this result" description="Unticked results are never shown to players."
               checked={editing.draft.permissionConfirmed} onChange={event => set({ permissionConfirmed: event.target.checked })} />
             {error && <Alert tone="error">{error}</Alert>}

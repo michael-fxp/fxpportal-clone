@@ -16,16 +16,16 @@ import { seedTestPriceList } from "./onboarding-fixtures";
  * "Not a fit" and the manual unpause, requests refused while paused, the Home tile count, and the migration's existing rows closed with the unpaid "recent" rule unchanged.
  */
 const live = (id: string, patch: Partial<LiveOpportunity> = {}): LiveOpportunity => ({
-  id, country: "SE", levelTier: "Semi pro", position: "ST", kind: "trial", opportunityOn: "2026-11-20", passport: "any", archived: false,
+  id, country: "SE", levelTier: "Semi Pro", position: "ST", kind: "trial", opportunityOn: "2026-11-20", passport: "any", archived: false,
   status: "open", division: "Division 2", positions: ["ST"], ageMin: null, ageMax: null, timing: null, salary: null, ...patch,
 });
-const player = (patch: Partial<FitPlayer> = {}): FitPlayer => ({ positions: ["Striker"], passport: "Non-EU", tier: "Semi pro", age: 21, ...patch });
+const player = (patch: Partial<FitPlayer> = {}): FitPlayer => ({ positions: ["Striker"], passport: "Non-EU", tier: "Semi Pro", age: 21, ...patch });
 
 test("fits: position, passport, age and level all match; an unknown age fits only without a range; strong fit adds a target-region country", () => {
   assert.equal(fitsOpportunity(live("a"), player()), true);
   assert.equal(fitsOpportunity(live("b", { positions: ["LW", "ST"] }), player()), true, "one of several positions");
   assert.equal(fitsOpportunity(live("c", { positions: ["CM"] }), player()), false, "position");
-  assert.equal(fitsOpportunity(live("d", { levelTier: "Mid pro" }), player()), false, "level");
+  assert.equal(fitsOpportunity(live("d", { levelTier: "Mid-Level Pro" }), player()), false, "level");
   assert.equal(fitsOpportunity(live("e"), player({ tier: null })), false, "no tier");
   assert.equal(fitsOpportunity(live("f", { passport: "eu" }), player()), false, "EU only, non-EU player");
   assert.equal(fitsOpportunity(live("g", { passport: "eu" }), player({ passport: "EU" })), true);
@@ -50,7 +50,7 @@ async function seeded() {
   await run(seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(seedPlayerSql(state, { passwordHash: "hash", now: "2026-11-18T02:00:00Z", offerExpiresOn: "2026-11-27" }));
   const submission = seedSubmissionId(state), at = "2026-11-18T02:00:00Z";
-  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?")
+  await database.prepare("UPDATE payment_plans SET playing_level = 'Semi Pro', profile_json = ? WHERE submission_id = ?")
     .bind(JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), submission).run();
   await database.prepare("INSERT INTO player_goals(submission_id, move_key, purposes_json, regions_json, struggles_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?)")
     .bind(submission, "abroad", "[]", JSON.stringify(["scandinavia"]), "[]", at, at).run();
@@ -58,7 +58,7 @@ async function seeded() {
   // Rows as an admin stores them; `status` left out reads the migration's default.
   const row = (id: string, values: { country?: string; positions?: string[]; ageMin?: number | null; status?: "open" | "closed"; on?: string } = {}) => database.prepare(
     `INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, age_min ${values.status ? ", status" : ""})
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,? ${values.status ? ",?" : ""})`).bind(id, values.country ?? "SE", "Semi pro", (values.positions ?? ["ST"])[0], "trial", values.on ?? "2026-11-20", "any", at, at,
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,? ${values.status ? ",?" : ""})`).bind(id, values.country ?? "SE", "Semi Pro", (values.positions ?? ["ST"])[0], "trial", values.on ?? "2026-11-20", "any", at, at,
     "Division 2", JSON.stringify(values.positions ?? ["ST"]), values.ageMin ?? null, ...(values.status ? [values.status] : [])).run();
   return { ...opened, database, submission, row, accountId: `seed-pay-${state}`, contactId: seedContactId(state) };
 }
@@ -75,9 +75,9 @@ test("existing rows start closed; the unpaid recent rule still lists them; only 
     await row("old");
     assert.equal((await listOpportunities(database))[0].status, "closed");
     const recent = await recentOpportunities(database, "2026-09-26");
-    assert.deepEqual(matchOpportunities(recent, { positions: ["ST"], passport: "Non-EU", tier: "Semi pro" }, "2026-11-25").map(item => item.id), ["old"], "the 60-day rule ignores status");
+    assert.deepEqual(matchOpportunities(recent, { positions: ["ST"], passport: "Non-EU", tier: "Semi Pro" }, "2026-11-25").map(item => item.id), ["old"], "the 60-day rule ignores status");
     const context = await fitContext(database, accountId, { positions: [], passports: [] }, "Europe/London", NOW);
-    assert.deepEqual([context.player.age, context.player.tier, context.player.passport], [21, "Semi pro", "Non-EU"], "age from the registration date of birth");
+    assert.deepEqual([context.player.age, context.player.tier, context.player.passport], [21, "Semi Pro", "Non-EU"], "age from the registration date of birth");
     assert.deepEqual((await playerOpportunities(database, accountId, context)).all, []);
   } finally { await proxy.dispose(); }
 });
@@ -98,7 +98,7 @@ test("a request: tick required, saved once, refused when it does not fit; status
     const page = await playerOpportunities(database, accountId, context);
     assert.deepEqual(page.fits.map(card => [card.id, card.strong]), [["se", true], ["dk", true], ["pl", false], ["cz", false]], "regions first, then newest");
     assert.deepEqual(page.all.map(card => card.id).sort(), ["cm", "cz", "dk", "old", "pl", "se"]);
-    assert.deepEqual(page.fits[0].chips, ["Any passport", "Minimum level: Semi pro"]);
+    assert.deepEqual(page.fits[0].chips, ["Any passport", "Minimum level: Semi Pro"]);
 
     const ask = async (body: unknown, user: { id: string; role: string; status: string } = { id: accountId, role: "player", status: "active" }) => {
       const response = await playerRequestRoute(request("/api/player/opportunities/requests", "POST", body), deps(database), user, async () => true, async () => context);

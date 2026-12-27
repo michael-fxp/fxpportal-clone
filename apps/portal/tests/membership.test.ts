@@ -26,7 +26,7 @@ const quietly = async <T>(work: () => Promise<T>) => { const error = console.err
 const player = (state: SeedState) => ({ id: `seed-pay-${state}`, name: `Pay ${state}`, role: "player", status: "active" });
 const pathway = (database: D1Database, state: SeedState, oneMinor: number | null = 160000) => database.prepare(`INSERT INTO plan_pathway(submission_id, commitment, proven_spender, window1, window1_level,
   window1_why, window2_months, window2_level, window2_why, letter_version, one_window_minor, two_window_minor, created_at, updated_at)
-  VALUES (?, 'undecided', 0, '2027-01', 'Semi pro', 'mens_minutes', 6, 'Low pro', 'half_season', 'full', ?, 250000, ?, ?)`).bind(seedSubmissionId(state), oneMinor, AT, AT).run();
+  VALUES (?, 'undecided', 0, '2027-01', 'Semi Pro', 'mens_minutes', 6, 'Entry Pro', 'half_season', 'full', ?, 250000, ?, ?)`).bind(seedSubmissionId(state), oneMinor, AT, AT).run();
 
 async function seeded(states: SeedState[]) {
   const opened = await openPortalDb(), { database } = opened;
@@ -40,7 +40,7 @@ async function seeded(states: SeedState[]) {
 }
 
 const FACTS: MembershipFacts = {
-  name: "Pay Funds", reference: "FXP-QAFUND", fundsReceivedAt: "2026-11-22T10:00:00.000Z", zone: "UTC", package: "one_window", window1: "2027-01", window2Level: "Low pro", windows: "January 2027",
+  name: "Pay Funds", reference: "FXP-QAFUND", fundsReceivedAt: "2026-11-22T10:00:00.000Z", zone: "UTC", package: "one_window", window1: "2027-01", window2Level: "Entry Pro", windows: "January 2027",
   oneWindowMinor: 160000, twoWindowMinor: 250000, split: false, parts: 1, paidParts: 1, next: null, invoices: [], upgradeRequestedAt: null,
   // Issue #363: the 3-day offer is open (it opened when the final video was delivered).
   upgradeOfferClosesAt: "2026-11-27T10:00:00.000Z",
@@ -59,7 +59,7 @@ test("the investment state: paid in full, part 1 of 2 paid with the next amount 
 
 test("the program block: One Window shows window 1; Two Window adds the target of window 2, never a date; a plan before #223 keeps its windows line", () => {
   assert.deepEqual(programBlock(FACTS), { label: "One Window", window1: "Early 2027 (Jan to Mar)", window2: null });
-  assert.deepEqual(programBlock({ ...FACTS, package: "two_window" }), { label: "Two Window", window1: "Early 2027 (Jan to Mar)", window2: targetSentence("Low pro") });
+  assert.deepEqual(programBlock({ ...FACTS, package: "two_window" }), { label: "Two Window", window1: "Early 2027 (Jan to Mar)", window2: targetSentence("Entry Pro") });
   assert.deepEqual(programBlock({ ...FACTS, package: "two_window", window2Level: "" }).window2, null, "no ideal level: no window 2 row");
   assert.deepEqual(programBlock({ ...FACTS, window1: null, window2Level: null, windows: "Winter 2027" }), { label: "One Window", window1: "Winter 2027", window2: null });
 });
@@ -110,7 +110,7 @@ test("the page markup: documents with the Player Agreement and the empty invoice
   // Screen 12: the upgrade CTA only for an eligible member (One Window with the 3-day offer open): no open offer, no next move card and no upgrade button.
   const closed = renderToStaticMarkup(createElement(MembershipPageView, { view: { ...membershipView(FACTS), upgrade: null }, invoicing: true }));
   assert.doesNotMatch(closed, /ds-upgrade/); assert.doesNotMatch(closed, new RegExp(MEMBERSHIP_COPY.upgradeButton));
-  assert.match(two, /Your next target: Low pro\./);
+  assert.match(two, /Your next target: Entry Pro\./);
 });
 
 test("the page state: paid in full, split part 1 paid, Two Window (no card), unpaid back to Home, no plan being set up", async () => {
@@ -139,7 +139,7 @@ test("the page state: paid in full, split part 1 paid, Two Window (no card), unp
     await database.prepare("UPDATE payment_plans SET package = 'two_window' WHERE submission_id = ?").bind(seedSubmissionId("funds_received")).run();
     const two = await membershipState(deps, player("funds_received"));
     assert.equal(two.kind === "member" && two.view.upgrade, null, "Two Window: no upgrade card");
-    assert.equal(two.kind === "member" && two.view.program.window2, targetSentence("Low pro"));
+    assert.equal(two.kind === "member" && two.view.program.window2, targetSentence("Entry Pro"));
 
     assert.deepEqual(await membershipState(deps, player("awaiting_payment")), { kind: "unpaid" });
     assert.deepEqual(await membershipState(deps, { id: "nobody", name: "Old Flow" }), { kind: "setting_up" });

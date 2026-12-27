@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LEVEL_TIERS } from "./levels";
+import { levelField } from "./level-field";
 import { KIND_LABEL, MINIMUM_LEVEL_HELP, MINIMUM_LEVEL_LABEL, OPPORTUNITY_POSITIONS_MAX, PASSPORT_CHIP, positionsText } from "./opportunities";
 import { countryName } from "./payment-plan";
 import type { OpportunityKind, PassportRequirement } from "./opportunities";
@@ -39,7 +39,7 @@ export function partnerOpportunitySchema(allowed: readonly string[]) {
       .min(1, "Choose at least one position.").max(OPPORTUNITY_POSITIONS_MAX, `Choose at most ${OPPORTUNITY_POSITIONS_MAX} positions.`).transform(values => [...new Set(values)]),
     passport: z.enum(["any", "eu", "non_eu"], { message: "Choose the passport requirement." }),
     kind: z.enum(["trial", "signing"], { message: "Choose trial or direct signing." }),
-    levelTier: z.enum(LEVEL_TIERS, { message: "Choose the minimum level." }),
+    levelTier: levelField("Choose the minimum level."),
     offer: optional(PARTNER_OFFER_MAX, "offer"),
     notes: optional(PARTNER_NOTES_MAX, "notes"),
   });
@@ -62,7 +62,7 @@ export const PARTNER_SUBMISSION_FIELDS = ["id", "createdAt", "country", "team", 
 /** One submission on the admin "From partners" list: the partner's own name, plus who decided and the published row. */
 export type StaffPartnerSubmission = PartnerSubmission & { partnerName: string; decidedAt: string | null; opportunityId: string | null };
 
-/** "Portugal · Winger or striker · Trial · Semi pro · EU only": one submission's facts in one line. */
+/** "Portugal · Winger or striker · Trial · Semi Pro · EU only": one submission's facts in one line. */
 export const submissionFacts = (row: Pick<PartnerSubmission, "country" | "positions" | "kind" | "levelTier" | "passport">) =>
   [countryName(row.country), positionsText(row.positions), KIND_LABEL[row.kind], row.levelTier, PASSPORT_CHIP[row.passport]].filter(Boolean).join(" · ");
 

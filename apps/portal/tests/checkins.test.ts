@@ -67,7 +67,7 @@ async function seeded(environment: FlowDeps["environment"] = "production") {
   const mailsTo = (key: Key) => sent.filter(mail => mail.to === `pay-${PLAYERS[key].replaceAll("_", "-")}@example.test`);
   const opportunity = async () => {
     await database.prepare(`INSERT OR IGNORE INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
-      VALUES ('opp-1','SE','Semi pro','ST','trial','2026-12-01','any','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','Division 2','["ST"]','open')`).run();
+      VALUES ('opp-1','SE','Semi Pro','ST','trial','2026-12-01','any','2026-11-01T00:00:00Z','2026-11-01T00:00:00Z','Division 2','["ST"]','open')`).run();
   };
   const request = async (key: Key, createdAt: string) => {
     await opportunity();

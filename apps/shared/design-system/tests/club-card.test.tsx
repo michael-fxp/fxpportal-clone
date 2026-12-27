@@ -12,7 +12,7 @@ test("renders the trading card: the position tag, the name, the meta line of the
   const html = renderToStaticMarkup(h(ClubCard, {
     heading: "How clubs see you", name: "Ana Striker", position: { code: "ST", name: "Striker" }, avatar: "/photo.jpg", nameAs: "h1",
     facts: [{ label: "Height", value: "183 cm" }, { label: "Preferred foot", value: "" }],
-    tiles: [{ label: "Now", icon: "t-shirt", title: "Santos B", detail: "Semi pro" }, { label: "Target", title: "", highlight: true }],
+    tiles: [{ label: "Now", icon: "t-shirt", title: "Santos B", detail: "Semi Pro" }, { label: "Target", title: "", highlight: true }],
     highlight: h(ClubHighlight, { emptyText: "Not ready" }), actions: h("a", { href: "/x" }, "Contact via FXP"),
   }));
   assert.match(html, /^<link rel="preload" as="image" href="\/photo.jpg"\/><section class="ds-club-card ds-club-card--trading" aria-label="How clubs see you"><p class="ds-club-card__eyebrow">How clubs see you<\/p><div class="ds-trading-card">/);
@@ -22,7 +22,7 @@ test("renders the trading card: the position tag, the name, the meta line of the
   assert.match(html, /<dl class="ds-trading-card__meta"><div><dt class="sr-only">Height<\/dt><dd>183 cm<\/dd><\/div><\/dl>/, "only the facts with a value, each with its label for screen readers");
   assert.doesNotMatch(html, /Preferred foot/);
   assert.match(html, /<ul class="ds-club-card__tiles"><li class="ds-club-tile">/);
-  assert.match(html, /<span class="ds-club-tile__title">Santos B<\/span><span class="ds-club-tile__detail">Semi pro<\/span>/);
+  assert.match(html, /<span class="ds-club-tile__title">Santos B<\/span><span class="ds-club-tile__detail">Semi Pro<\/span>/);
   assert.match(html, /<li class="ds-club-tile" data-highlight="">.*Target<\/span><span class="ds-club-tile__title"><span class="ds-club-card__empty">Not recorded<\/span><\/span><\/li>/);
   assert.equal(html.match(/data-highlight/g)?.length, 1, "Target is the only highlighted tile");
   assert.match(html, /<p class="ds-club-highlight__empty">Not ready<\/p>/);

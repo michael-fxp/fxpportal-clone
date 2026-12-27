@@ -7,10 +7,9 @@ import { EDIT_AFTER_FUNDS, SHORTLIST_LABEL, dayText, draftMissingLine, draftStat
 import type { ShortlistField } from "@/lib/shortlist-form";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING, sheetRowText } from "@/lib/player-id";
 import { failureMessage } from "@/lib/http";
-import { tierOk } from "@/lib/levels";
+import { levelOptions, tierOk } from "@/lib/levels";
 import type { PlayerLevels } from "@/lib/player-detail";
 import { LEVEL_EDIT_KEY } from "@/lib/player-edit";
-import { LEVEL_OPTIONS } from "@/lib/registration";
 import type { AdminShortlist } from "@/server/shortlist";
 import type { AdminShortlistForm } from "@/server/shortlist-form";
 import { ShortlistAnswersSummary, ShortlistForm } from "./shortlist-form";
@@ -67,7 +66,7 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
         <Divider />
         <div className="fxp-stack">
           <FormField label="Level" help={stored || justSaved ? undefined : level.plan ? `Not set. Matching uses the plan's level: ${level.plan}. Pick a level to confirm or change it.` : "Not set. Set a level so opportunities can match this player."}>
-            <Dropdown options={LEVEL_OPTIONS} value={shown} onChange={value => { setNotice(null); setPicked({ over: stored, value }); }} placeholder="Not set" disabled={!!busy} />
+            <Dropdown options={levelOptions(shown)} value={shown} onChange={value => { setNotice(null); setPicked({ over: stored, value }); }} placeholder="Not set" disabled={!!busy} />
           </FormField>
           <div className="fxp-row"><Button type="button" variant="secondary" loading={busy === "level"} disabled={!!busy || justSaved || !tierOk(shown) || shown === stored}
             onClick={() => void send("level", "", "PATCH", { changes: { [LEVEL_EDIT_KEY]: shown } }, "Level saved.")}>Save level</Button></div>

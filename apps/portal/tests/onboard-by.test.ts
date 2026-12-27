@@ -40,7 +40,7 @@ async function seeded(state: SeedState, options: { live?: boolean; seedNow?: num
   await run(seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(options.seedNow ?? at("2026-11-18")).toISOString(), offerExpiresOn: ONBOARD_BY }));
   const submission = seedSubmissionId(state), accountId = `seed-pay-${state}`;
-  await database.prepare("UPDATE payment_plans SET offer_zone = ?, playing_level = 'Semi pro', profile_json = ? WHERE submission_id = ?")
+  await database.prepare("UPDATE payment_plans SET offer_zone = ?, playing_level = 'Semi Pro', profile_json = ? WHERE submission_id = ?")
     .bind(ZONE, JSON.stringify({ dateOfBirth: "2005-03-01", passports: "Brazil", positions: ["ST"] }), submission).run();
   const goLive = () => database.prepare("INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at")
     .bind(submission, "2026-11-30T09:00:00Z").run();

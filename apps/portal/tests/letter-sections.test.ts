@@ -12,8 +12,8 @@ import type { PathwaySnapshot } from "../src/lib/pathway";
 /* Issue #224: the letter's sections 2 to 6 as the portal words them for the welcome-pdf Worker. */
 const PATH: PathwaySnapshot = {
   version: "full", commitment: "undecided", provenSpender: false, nowLevel: "College or academy",
-  window1: { month: "2027-01", label: "January 2027", level: "Semi pro", why: "Clubs higher up sign players with men's minutes and stats. This window gets you them." },
-  window2: { level: "Low pro", why: "A full season of minutes, stats and footage makes you a proven player, not a prospect." },
+  window1: { month: "2027-01", label: "January 2027", level: "Semi Pro", why: "Clubs higher up sign players with men's minutes and stats. This window gets you them." },
+  window2: { level: "Entry Pro", why: "A full season of minutes, stats and footage makes you a proven player, not a prospect." },
   oneWindowMinor: 160000, twoWindowMinor: 250000, onboardBy: "2026-11-30",
 };
 const NOT_MOVE = /\bmoves?\b/i;
@@ -21,7 +21,7 @@ const NOT_MOVE = /\bmoves?\b/i;
 test("issue #224: the Full version, the pack's example prices: both cards, anchor, YOU KEEP and the upgrade line from priceMaths", () => {
   const section = pathwaySection(PATH, "Jordan", "No men's minutes on your CV yet")!;
   assert.equal(section.headline, "JORDAN, THIS IS YOUR PATHWAY.");
-  assert.deepEqual(section.steps.map(step => [step.label, step.level]), [["Now", "COLLEGE OR ACADEMY"], ["Window 1 · January 2027", "SEMI PRO"], ["Window 2", "LOW PRO"]]);
+  assert.deepEqual(section.steps.map(step => [step.label, step.level]), [["Now", "COLLEGE OR ACADEMY"], ["Window 1 · January 2027", "SEMI PRO"], ["Window 2", "ENTRY PRO"]]);
   assert.equal(section.steps[0].why, "No men's minutes on your CV yet", "the Now step: the top struggle's What we found line");
   assert.deepEqual(section.coverage.map(line => line.label), ["One Window", "Two Window"]);
   assert.deepEqual(section.cards, [
@@ -71,7 +71,7 @@ const ROW: LetterPlanRow = {
   reference: "FXP-867JRS", package: "two_window", windows: "January 2027", payment_option: "full", bt_price_minor: 250000, split_first_minor: null, split_second_minor: null, split_due_date: null,
   first_funds_on: null, offer_expires_on: "2026-11-30", offer_deadline_at: "2026-11-30T23:59:00.000Z", offer_zone: "UTC", strategy_call_on: "2026-11-20", letter_goal: "Goal.", playing_level: "College or academy",
   playing_level_detail: null, target_level: "Portugal", first_move: null, pathway_text: "Why.", case_study_choice: "none", case_study_name: null, case_study_text: null, case_study_url: null, case_study_match: null,
-  pw_commitment: "undecided", pw_proven_spender: 0, pw_window1: "2027-01", pw_window1_level: "Semi pro", pw_window1_why: "mens_minutes", pw_window2_level: "Low pro",
+  pw_commitment: "undecided", pw_proven_spender: 0, pw_window1: "2027-01", pw_window1_level: "Semi Pro", pw_window1_why: "mens_minutes", pw_window2_level: "Entry Pro",
   pw_window2_why: "full_season", pw_letter_version: "full", pw_one_window_minor: 160000, pw_two_window_minor: 250000,
 };
 const build = (row: LetterPlanRow, keys: string[]) => buildSnapshot(row, {

@@ -183,7 +183,7 @@ export function seedLetterSql(now: string): string {
   const story = (id: string, route: string, pkg: string, name: string, text: string, isDefault: number) =>
     `INSERT OR REPLACE INTO case_studies (id, route_key, package, name, text, url, is_default, created_at, updated_at) VALUES (${quoted(id)}, ${quoted(route)}, ${quoted(pkg)}, ${quoted(name)}, ${quoted(text)}, ${quoted(`https://example.test/stories/${id}`)}, ${isDefault}, ${quoted(now)}, ${quoted(now)})`;
   const letter = (state: SeedState) => `UPDATE payment_plans SET strategy_call_on = ${quoted(now.slice(0, 10))}, letter_goal = 'Play first team men''s football abroad on a paid contract, then step up within two seasons.',
-    playing_level = 'Semi pro lower', playing_level_detail = 'US college, NCAA Division II', target_level = 'Semi professional first team football in Northern Europe',
+    playing_level = 'Entry Semi Pro', playing_level_detail = 'US college, NCAA Division II', target_level = 'Semi professional first team football in Northern Europe',
     first_move = 'Regular senior minutes and match footage at a level clubs higher up respect', pathway_text = ${quoted(DEFAULT_PATHWAY.two_window)},
     package = 'two_window', windows = ${quoted(windowsText("two_window", "2027-07"))}, route_key = 'north_america_to_oceania', case_study_choice = 'seed-story-robert', case_study_name = 'Robert', case_study_text = 'Canada to the top division in New Zealand.',
     case_study_url = 'https://example.test/stories/seed-story-robert', case_study_match = 1, offer_expires_time = '18:00', offer_zone = 'Europe/London',

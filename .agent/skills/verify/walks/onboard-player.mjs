@@ -39,8 +39,8 @@ try {
   await pick(/^Currency/, "EUR");
   await radio(/^Verbal commitment/, "Undecided");
   await radio(/^Window 1 \(/, "Early 2027 (Jan to Mar)");
-  await radio(/^Window 1 level/, "Semi pro");
-  await radio(/^Current level/, "Semi pro");
+  await radio(/^Window 1 level/, "Semi Pro");
+  await radio(/^Current level/, "Semi Pro");
   await radio(/^The move/, "Move abroad for the first time");
   await page.getByRole("checkbox", { name: "Get regular men's minutes", exact: true }).check();
   await page.getByRole("checkbox", { name: "Nordics", exact: true }).check();

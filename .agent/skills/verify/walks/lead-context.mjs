@@ -18,7 +18,7 @@ const sql = text => JSON.parse(execFileSync(join(PORTAL, "node_modules/.bin/wran
 // ---------- the GHL stub: every field of the location is filled in, so a field that must not reach the closer would show as `<its key>` ----------
 const FIELDS = JSON.parse(readFileSync(join(PORTAL, "tests/fixtures/ghl-fields.json"), "utf8")).map(({ key, name, type }) => ({ id: `id-${key.replace("contact.", "")}`, name, fieldKey: key, dataType: type }));
 const ANSWERS = {
-  whatsapp_number: "+447700900101", current_country_of_residence: "United Kingdom", instagram_handle: "@ana.example", current_club: "Test Rovers", contract_expiry_date: Date.UTC(2027, 5, 30), application_playing_level: "Semi pro",
+  whatsapp_number: "+447700900101", current_country_of_residence: "United Kingdom", instagram_handle: "@ana.example", current_club: "Test Rovers", contract_expiry_date: Date.UTC(2027, 5, 30), application_playing_level: "Semi Pro",
   primary_position: ["CM (8)"], secondary_position: ["CDM (6)"], positions: "", preferred_foot: ["Left"], height_cm: 181, weight_kg: 74, previous_club_name: "Example United", previous_country_club: "Ireland", inclusive_years: "2023 to 2025",
   application_video_link: "https://video.example.test/ana", highlight_video_or_match_footage_link_optional: "I will send it later", highlights_video_status: "Yes, I have an edited highlights video", transfermarkt_link: "",
   playing_level_information: "Four seasons as a box-to-box midfielder, the last two as captain, with 9 goals and 14 assists in 61 league games.", achievements: "League winner 2024; Player of the season 2025", how_would_you_describe_your_playing_style: "Quick, <b>two-footed</b> and calm on the ball",
@@ -131,7 +131,7 @@ try {
   await dialog.getByRole("button", { name: "Save changes" }).click();
   await section.getByRole("button", { name: /^CM/ }).waitFor();
   await radio(/^Program/, "Two Window"); await pick(/^Price/, /in full/); await radio(/permanent home address/, "Yes"); await pick(/^Currency/, "EUR");
-  await radio(/^Verbal commitment/, "Undecided"); await radio(/^Window 1 \(/, "Early 2027 (Jan to Mar)"); await radio(/^Window 1 level/, "Semi pro");
+  await radio(/^Verbal commitment/, "Undecided"); await radio(/^Window 1 \(/, "Early 2027 (Jan to Mar)"); await radio(/^Window 1 level/, "Semi Pro");
   await page.getByRole("button", { name: "Edit copy & route" }).click();
   if (/Choose/.test(await page.getByRole("combobox", { name: /^Route/ }).innerText())) await pick(/^Route/, /\S/);
   await page.waitForTimeout(1500);

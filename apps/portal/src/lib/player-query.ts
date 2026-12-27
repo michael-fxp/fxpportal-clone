@@ -1,7 +1,7 @@
 import { searchText } from "./search-term";
 import { POSITIONS, REGISTRATION_STATUSES } from "./players";
 import type { AdvancedFilters, Player, PlayerTab } from "./players";
-import { LEVEL_TIERS, NO_LEVEL, levelRank } from "./levels";
+import { NO_LEVEL, levelRank, levelTier } from "./levels";
 import type { LevelFilter } from "./levels";
 import { columnsValue, parseColumns } from "./player-columns";
 import type { IssuesFilter } from "./player-issues";
@@ -150,7 +150,7 @@ export function parsePlayerQuery(input: Source): PlayerQuery {
     tab, q: searchText(get("q")), region, age,
     pos: usePos ? pos : legacyPositions, secondary: usePos ? get("secondary") === "1" : legacyPositions.length > 0,
     heightMin: height.min, heightMax: height.max, weightMin: weight.min, weightMax: weight.max,
-    level: ([...LEVEL_TIERS, NO_LEVEL] as const).find(tier => tier.toLowerCase() === (get("level") ?? "").trim().toLowerCase()) ?? "",
+    level: (get("level") ?? "").trim().toLowerCase() === NO_LEVEL ? NO_LEVEL : levelTier(get("level")) ?? "",
     countries: textList(all("countries")), partners: textList(all("partners")), preferred: textList(all("preferred")),
     tm: get("tm") === "1" || get("tm") === "0" ? get("tm") as "1" | "0" : "",
     club: get("club") === "signed" || get("club") === "free_agent" ? get("club") as "signed" | "free_agent" : "",
@@ -242,7 +242,7 @@ export const SORT_OPTIONS: { value: `${SortKey}:${SortDir}`; label: string }[] =
 ];
 
 /** A row with what sorting needs beyond the `Player`: when it was added (a contact's `created_at`, a registration's `submitted_at`). */
-export type SortableRow = { player: Player; added: string; firstName: string; lastName: string; /** The level's rank (`levelRank`): 1 to 5 on the pro scale, 0 College or academy, null none. */ level?: number | null };
+export type SortableRow = { player: Player; added: string; firstName: string; lastName: string; /** The level's rank (`levelRank`): 1 to 6 on the pro scale, 0 College or academy, null none. */ level?: number | null };
 
 /** Status order: the tabs (Active, Paused, Onboarding, Completed); a registration sorts with Onboarding, after the onboarding contacts, in `REGISTRATION_STATUSES` order. */
 function statusRank(player: Player) {

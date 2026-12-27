@@ -194,7 +194,7 @@ test("row 7 lookup: one exact match answers its Application Playing Level only; 
       const response = await quietly(() => handlePlayingLevelLookup(get(`/api/onboarding/playing-level?email=${encodeURIComponent(email)}`), deps(config, actor === undefined ? CLOSER : actor)));
       return { status: response.status, body: await response.json() as Record<string, unknown> };
     };
-    assert.deepEqual(await level(ghl([{ id: "c1", email: "ana@example.test", level: "Semi pro lower" }])), { status: 200, body: { level: "Semi pro lower" } });
+    assert.deepEqual(await level(ghl([{ id: "c1", email: "ana@example.test", level: "Semi Pro lower" }])), { status: 200, body: { level: "Semi Pro lower" } });
     assert.deepEqual((await level(ghl([{ id: "c1", email: "ana@example.test", level: "A" }, { id: "c2", email: "ana@example.test", level: "B" }]))).body, { level: "" });
     assert.deepEqual((await level(ghl([]))).body, { level: "" });
     assert.deepEqual((await level(ghl([], true))).body, { level: "" });

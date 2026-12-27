@@ -13,7 +13,7 @@ import { openPortalDb } from "./portal-db";
 const plan = (patch: Partial<LetterPlanRow> = {}): LetterPlanRow => ({
   reference: "FXP-0427", package: "two_window", windows: "January 2027", payment_option: "full", bt_price_minor: 250000, split_first_minor: null, split_second_minor: null, split_due_date: null,
   first_funds_on: null, offer_expires_on: "2026-11-27", offer_deadline_at: "2026-11-27T23:59:00.000Z", offer_zone: "Europe/London", strategy_call_on: "2026-11-13", letter_goal: "Goal.",
-  playing_level: "Semi pro lower", playing_level_detail: "", target_level: "Target.", first_move: null, pathway_text: "Why.", case_study_choice: "none", case_study_name: null,
+  playing_level: "Semi Pro lower", playing_level_detail: "", target_level: "Target.", first_move: null, pathway_text: "Why.", case_study_choice: "none", case_study_name: null,
   case_study_text: null, case_study_url: null, case_study_match: null, ...patch,
 });
 const ANSWERS = JSON.stringify({ firstName: "Daniel", lastName: "Example", phoneCountry: "gb", whatsappNational: "7700 900000", parentName: "" });
