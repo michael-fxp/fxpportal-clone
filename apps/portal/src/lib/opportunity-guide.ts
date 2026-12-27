@@ -16,8 +16,18 @@ export const OPPORTUNITY_VIDEO_SETTING = "opportunity_video_url";
 export const OPPORTUNITY_VIDEO_URL_MAX = FILMING_GUIDE_URL_MAX;
 export const OPPORTUNITY_VIDEO_URL_ERROR = "This link cannot play on the page. Enter the link of a video file that ends in .mp4 or .webm. It must start with https://, or be a path on the portal that starts with /. A YouTube, Vimeo or Google Drive page cannot be used.";
 
+export const OPPORTUNITY_VIDEO_MISSING_ERROR = "There is no MP4 or WebM file at this address on the portal.";
+export const OPPORTUNITY_VIDEO_FAILED = "The video could not be played. You can still request an opportunity.";
+
 /** The link when the page can play it, else null: the filming guide's rule (https or a path on the portal, no video page), and the path must name an MP4 or WebM file. */
 export function opportunityVideoUrl(value: string | null | undefined): string | null {
   const url = filmingGuideUrl(value);
   return url && /\.(mp4|webm)$/i.test(new URL(url, "https://portal.invalid").pathname) ? url : null;
+}
+
+/** The path of a link on the portal itself, else null. `addresses`: every address the portal answers at (behind the production proxy the request's host is not the public one). */
+export function portalPath(url: string, addresses: readonly (string | null | undefined)[]): string | null {
+  const hosts = addresses.flatMap(address => { try { return address ? [new URL(address).host] : []; } catch { return []; } });
+  const target = new URL(url, "https://portal.invalid");
+  return target.host === "portal.invalid" || hosts.includes(target.host) ? target.pathname + target.search + target.hash : null;
 }

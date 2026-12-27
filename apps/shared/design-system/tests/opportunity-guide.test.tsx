@@ -9,14 +9,40 @@ import { renderToStaticMarkup } from "react-dom/server";
 const window = new Window({ url: "https://portal.test/" });
 Object.assign(globalThis, { window, document: window.document, HTMLElement: window.HTMLElement, Node: window.Node, IS_REACT_ACT_ENVIRONMENT: true });
 const { createRoot } = await import("react-dom/client");
-const { InlineVideo, OpportunityGuide } = await import("../src/components/opportunity-guide");
+const { InlineVideo, OpportunityGuide, PressToPlayVideo } = await import("../src/components/opportunity-guide");
 
 const checks = [{ label: "Level", text: "You play at the minimum level or higher." }];
 
-test("the video shows only with a source, and nothing plays by itself", () => {
-  assert.doesNotMatch(renderToStaticMarkup(h(OpportunityGuide, { title: "Check", checks })), /<video/);
+test("the guide offers the video only with a source, and holds no video element or address before the press", () => {
+  assert.doesNotMatch(renderToStaticMarkup(h(OpportunityGuide, { title: "Check", checks })), /Play video/);
   const html = renderToStaticMarkup(h(OpportunityGuide, { title: "Check", checks, videoSrc: "/a.mp4", videoLabel: "How to" }));
-  assert.match(html, /<video[^>]*src="\/a\.mp4"[^>]*aria-label="How to"[^>]*controls=""/); assert.doesNotMatch(html, /autoplay/i);
+  assert.match(html, /<button[^>]*aria-label="Play video: How to"[^>]*>.*Play video<\/button>/); assert.doesNotMatch(html, /<video|a\.mp4/);
+});
+
+test("the press shows the video, plays it in the same click, and a file that cannot be played leaves a line in its place", async () => {
+  const host = window.document.createElement("div"), root = createRoot(host as never), played: string[] = [];
+  window.document.body.append(host);
+  Object.assign(window.HTMLVideoElement.prototype, { play(this: { src: string }) { played.push(this.src); return Promise.resolve(); } });
+  await act(async () => root.render(h(PressToPlayVideo, { src: "https://media.example.test/a.mp4", label: "How to", failed: "It could not be played." })));
+  assert.equal(host.querySelector("video"), null);
+  host.querySelector("button")!.click();
+  assert.deepEqual(played, ["https://media.example.test/a.mp4"], "before the click has returned");
+  const video = host.querySelector("video")!;
+  Object.defineProperties(video, { error: { value: { code: 4 } }, readyState: { value: 0 } });
+  await act(async () => { video.dispatchEvent(new window.Event("error")); });
+  assert.equal(host.querySelector("video"), null); assert.equal(host.textContent, "It could not be played.");
+  await act(async () => root.unmount()); host.remove();
+});
+
+test("onLoaded tells of a video with a picture; one without a picture gives way to the fallback", async () => {
+  for (const [width, text, loaded] of [[640, "", 1], [0, "No video", 0]] as const) {
+    const host = window.document.createElement("div"), root = createRoot(host as never); let count = 0;
+    await act(async () => root.render(h(InlineVideo, { src: "/a.mp4", label: "How to", fallback: "No video", onLoaded: () => { count++; } })));
+    const video = host.querySelector("video")!; Object.defineProperty(video, "videoWidth", { value: width });
+    await act(async () => { video.dispatchEvent(new window.Event("loadedmetadata")); });
+    assert.equal(count, loaded); assert.equal(host.textContent, text);
+    await act(async () => root.unmount());
+  }
 });
 
 test("a file that cannot be loaded gives way to the fallback, another source gets its own try, and a break after loading keeps the player", async () => {

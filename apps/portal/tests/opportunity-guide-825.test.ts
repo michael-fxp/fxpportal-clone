@@ -9,22 +9,32 @@ import { PUT as savePayment } from "../src/app/api/settings/payment/route";
 import { PUT as saveVideo } from "../src/app/api/settings/opportunity-video/route";
 import { PlayerOpportunitiesView } from "../src/components/player-opportunities";
 import { SettingsView } from "../src/components/settings-view";
-import { OPPORTUNITY_CHECKS, OPPORTUNITY_VIDEO_SETTING, OPPORTUNITY_VIDEO_URL_ERROR, opportunityVideoUrl } from "../src/lib/opportunity-guide";
+import { OPPORTUNITY_CHECKS, OPPORTUNITY_VIDEO_MISSING_ERROR, OPPORTUNITY_VIDEO_SETTING, OPPORTUNITY_VIDEO_URL_ERROR, opportunityVideoUrl } from "../src/lib/opportunity-guide";
 import { MISMATCH_NOTICE } from "../src/lib/opportunities";
 import { createAccountAuth } from "../src/server/account-auth";
-import { managesOpportunityVideo, readOpportunityVideo } from "../src/server/opportunity-video";
+import { managesOpportunityVideo, opportunityVideoRoute, readOpportunityVideo } from "../src/server/opportunity-video";
+import { staticVideoFile } from "../src/server/opportunity-video-runtime";
 import { hashPassword } from "../src/server/password";
 import { TEST_SECRET, carryOverPasswords, openPortalDb } from "./portal-db";
 
 /* Issue #825: the guidance above the opportunities, its optional video, and the admin-only link (real route handlers, real sessions, a local D1). */
 // tsx compiles the design-system sources with the classic JSX runtime, which looks up a global React.
 Object.assign(globalThis, { React });
-const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", PASSWORD = "opportunity-video-1", CONTEXT = Symbol.for("__cloudflare-context__");
+const ORIGIN = "https://portal.test", PUBLIC = "https://public.portal.test", LOCAL = "http://localhost:3000", PASSWORD = "opportunity-video-1", CONTEXT = Symbol.for("__cloudflare-context__");
 const VIDEO = "https://media.example.test/request-an-opportunity.mp4";
+
+/** The deployed static files as the ASSETS binding answers them: a route of the portal is a 404 here. */
+const FILES: Record<string, string> = { "/media/opportunity.mp4": "video/mp4", "/media/not-a-video.mp4": "text/html" };
+let asked: string[] = [];
+const ASSETS = { fetch: async (url: string, init: RequestInit) => {
+  asked.push(`${init.method} ${url}`);
+  const type = FILES[new URL(url).pathname];
+  return type ? new Response(null, { headers: { "content-type": type } }) : new Response(null, { status: 404 });
+} };
 
 async function withPortal(run: (database: D1Database) => Promise<void>) {
   const { proxy, database, files } = await openPortalDb(), global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
-  global[CONTEXT] = { env: { DB: database, PORTAL_FILES: files, APP_URL: LOCAL, APP_ENV: "production", BETTER_AUTH_SECRET: TEST_SECRET }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
+  global[CONTEXT] = { env: { DB: database, PORTAL_FILES: files, ASSETS, APP_URL: LOCAL, APP_ENV: "production", BETTER_AUTH_SECRET: TEST_SECRET }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
   try { await run(database); } finally { global[CONTEXT] = previous; await proxy.dispose(); }
 }
 async function signedIn(database: D1Database, id: string, role: string, reviewer = false) {
@@ -84,6 +94,36 @@ test("AC4: only an admin changes the link; every other role, a signed-out visito
   assert.equal(managesOpportunityVideo({ ...admin, status: "disabled" }), false);
 });
 
+test("risk review 1: a portal path or address that is not a static video file, also one that redirects, is refused and leaves the working link", async () => {
+  await withPortal(async database => {
+    const admin = await signedIn(database, "ana", "admin"), saved = async () => (await readOpportunityVideo(database)).url;
+    assert.equal((await change(admin, { url: "/media/opportunity.mp4" })).status, 200);
+    asked = [];
+    for (const url of ["/verify825-missing.webm", "/r/guide.mp4", "/media/../r/guide.mp4", "/media/not-a-video.mp4", `${ORIGIN}/r/guide.mp4`, `${ORIGIN.toUpperCase().replace("HTTPS", "https")}/missing.mp4`]) {
+      const refused = await change(admin, { url });
+      assert.equal(refused.status, 400, url); assert.equal((await refused.json() as { error: string }).error, `${OPPORTUNITY_VIDEO_MISSING_ERROR} The saved link is unchanged.`);
+      assert.equal(await saved(), "/media/opportunity.mp4", url);
+    }
+    assert.deepEqual(asked.slice(1, 3), [`HEAD ${ORIGIN}/r/guide.mp4`, `HEAD ${ORIGIN}/r/guide.mp4`], "the address the browser would open is the one checked");
+    assert.equal((await change(admin, { url: `${ORIGIN}/media/opportunity.mp4?v=2` })).status, 200);
+    assert.equal(await saved(), "/media/opportunity.mp4?v=2", "a link with the portal's own address is stored as a path");
+    // An outside link is not fetched by the server.
+    asked = []; assert.equal((await change(admin, { url: VIDEO })).status, 200); assert.deepEqual(asked, []);
+  });
+});
+
+test("risk review 2: behind the production proxy the portal's public address counts as the portal, and without the binding no path is taken", async () => {
+  const user = { id: "ana", role: "admin" as const, status: "active" }, seen: string[] = [];
+  const answer = await opportunityVideoRoute(put("/api/settings/opportunity-video", "", { url: `${PUBLIC}/r/guide.mp4` }), {
+    database: async () => { throw new Error("nothing is stored"); }, staticVideo: async path => { seen.push(path); return false; }, portalAddress: () => PUBLIC }, user);
+  assert.equal(answer.status, 400); assert.deepEqual(seen, ["/r/guide.mp4"]);
+  await withPortal(async () => {
+    assert.equal(await staticVideoFile("/media/opportunity.mp4", ORIGIN), true);
+    const context = (globalThis as unknown as Record<symbol, { env: Record<string, unknown> }>)[CONTEXT];
+    delete context.env.ASSETS; assert.equal(await staticVideoFile("/media/opportunity.mp4", ORIGIN), false);
+  });
+});
+
 test("AC2: a stored link the page cannot play is no video", async () => {
   await withPortal(async database => {
     await database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES (?,'https://media.example.test/page','2026-12-27T00:00:00Z','x')").bind(OPPORTUNITY_VIDEO_SETTING).run();
@@ -103,14 +143,19 @@ test("AC1, AC2, AC3, AC5: the guidance is above the opportunities with every che
     for (const { label, text } of OPPORTUNITY_CHECKS) assert.ok(html.includes(`<dt>${label}</dt><dd>${text}</dd>`), label);
     assert.equal(html.split(MISMATCH_NOTICE).length, 2, "the mismatch line shows once");
     assert.match(MISMATCH_NOTICE, /Repeated mismatches pause your requests/);
-    assert.equal(html.includes("<video"), videoUrl !== null);
-    if (videoUrl) assert.match(html, new RegExp(`<video[^>]* src="${VIDEO}"[^>]* controls=""`));
+    assert.equal(html.includes(`aria-label="Play video: How to request an opportunity"`), videoUrl !== null);
+    assert.ok(!html.includes("<video") && !html.includes("media.example.test"), "risk review 2: nothing for the browser to load before Play");
     assert.match(html, /<button type="button" class="ds-opportunity-action">(?:(?!<\/button>).)*Request this opportunity/, "not disabled, watched or not");
   }
   assert.ok(page({ initialTab: "all" }).includes("ds-opportunity-guide"));
   const requested = page({ initialTab: "requested", videoUrl: VIDEO });
   assert.ok(!requested.includes("ds-opportunity-guide") && !requested.includes("<video"), "nothing to request on this tab");
   assert.ok(requested.includes(MISMATCH_NOTICE));
+});
+
+test("risk review 2: the locked preview has no video, even if it were given one", () => {
+  const html = page({ videoUrl: VIDEO, preview: { requestedLocked: "Locked" } });
+  assert.ok(html.includes("ds-opportunity-guide")); assert.ok(!html.includes("<video") && !html.includes("Play video") && !html.includes("media.example.test"));
 });
 
 test("Settings shows the card to an admin only, with whether a link is set", () => {

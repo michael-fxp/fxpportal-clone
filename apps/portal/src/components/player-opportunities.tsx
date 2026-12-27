@@ -11,7 +11,7 @@ import { replyHoursOf, respondLine, timeLeft } from "@/lib/opportunity-responses
 import type { ResponseAnswer } from "@/lib/opportunity-responses";
 import { DECLINE_NOTE_MAX, DECLINE_REASONS, DECLINE_STEP } from "@/lib/opportunity-decline";
 import type { DeclineAction, DeclineReason } from "@/lib/opportunity-decline";
-import { OPPORTUNITY_CHECKS, OPPORTUNITY_GUIDE_TITLE, OPPORTUNITY_VIDEO_LABEL } from "@/lib/opportunity-guide";
+import { OPPORTUNITY_CHECKS, OPPORTUNITY_GUIDE_TITLE, OPPORTUNITY_VIDEO_FAILED, OPPORTUNITY_VIDEO_LABEL } from "@/lib/opportunity-guide";
 import { MATCHED_TAG } from "@/lib/opportunity-presentations";
 import { LEVEL_BLOCK_MESSAGE } from "@/lib/levels";
 
@@ -147,7 +147,7 @@ function RespondAction({ request, onDeclined }: { request: RequestedCard; onDecl
  * Fits me and All offer the request on a fitting role; All shows the others as view only. Requested lists the player's requests with their status (no withdraw).
  * Issue #272: in the portal preview (`preview`) the cards are sample content (the "Sample" tag), the request buttons are locked (no fetch), and the Requested list sits blurred
  * under the open tab, since the tabs do not switch inside the preview.
- * Issue #825: above the roles on Fits me and All, what to check before a request, with the team's video when one is set (`videoUrl`). Watching is optional and gates nothing.
+ * Issue #825: above the roles on Fits me and All, what to check before a request, with the team's video when one is set (`videoUrl`). Watching is optional and gates nothing. Nothing is asked of the video's host before the player presses Play, and the preview has no video.
  */
 export function PlayerOpportunitiesView({ data, initialTab = "fits", videoUrl = null, preview }: { data: PlayerOpportunities; initialTab?: Tab; videoUrl?: string | null; preview?: { requestedLocked: string } }) {
   const [tab, setTab] = useState<Tab>(initialTab), [openId, setOpenId] = useState<string | null>(null), [declined, setDeclined] = useState<DeclineAction | null>(null);
@@ -196,7 +196,7 @@ export function PlayerOpportunitiesView({ data, initialTab = "fits", videoUrl = 
           {respondLine(waiting[0].response ? replyHoursOf(waiting[0].response) : 48)} <button type="button" className="link" onClick={() => { setTab("requested"); setOpenId(null); }}>Answer now</button>
         </Alert>
       )}
-      {tab !== "requested" && <OpportunityGuide title={OPPORTUNITY_GUIDE_TITLE} checks={OPPORTUNITY_CHECKS} note={MISMATCH_NOTICE} videoSrc={videoUrl} videoLabel={OPPORTUNITY_VIDEO_LABEL} />}
+      {tab !== "requested" && <OpportunityGuide title={OPPORTUNITY_GUIDE_TITLE} checks={OPPORTUNITY_CHECKS} note={MISMATCH_NOTICE} videoSrc={preview ? null : videoUrl} videoLabel={OPPORTUNITY_VIDEO_LABEL} videoFailed={OPPORTUNITY_VIDEO_FAILED} />}
       <div id="opportunities-panel" role="tabpanel" aria-labelledby={`opportunities-tab-${tab}`}>
         {tab === "requested" ? requestedList : preview ? <SampleBlock>{offered}</SampleBlock> : offered}
       </div>
