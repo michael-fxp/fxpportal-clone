@@ -83,6 +83,8 @@ export const PERMISSIONS = {
   "manual.view": { roles: ADMIN, label: "User Manual" },
   "search.admin": { roles: ADMIN, label: "Search index seed and status" },
   "staging.credentials": { roles: ADMIN, label: "Staging player credentials" },
+  "cvAi.manage": { roles: ADMIN, label: "AI reading of CVs switch in Settings (issue #817)" },
+  "opportunityVideo.manage": { roles: ADMIN, label: "Opportunity video link in Settings (issue #825)" },
   "ghlSync.manage": { roles: ADMIN, label: "GHL sync switch in Settings (staging only): let staging write to GHL for 60 minutes" },
   // Players', parents' and partners' own pages
   "player.self": { roles: ["player"], label: "A player's own portal pages and APIs" },

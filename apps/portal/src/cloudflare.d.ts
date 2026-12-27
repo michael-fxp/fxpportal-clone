@@ -2,6 +2,8 @@ interface CloudflareEnv {
   DB: D1Database;
   /** Private R2 bucket for the onboarding payment receipts (submissions/<id>/<random>.<ext>). Never served publicly. */
   PORTAL_FILES: R2Bucket;
+  /** Issue #817: Workers AI, for the CV facts the rules miss. Bound in staging and production only (no local version exists), and used only while the `cv_ai` setting is on. */
+  AI?: Ai;
   APP_URL?: string;
   BUSINESS_TIME_ZONE?: string;
   /** Resend API key and the sender address for the approvers' notification email (plan 0039). Without both, no email is sent. Read through envValue, which decrypts them. */

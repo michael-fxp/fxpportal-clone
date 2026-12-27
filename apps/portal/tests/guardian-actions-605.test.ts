@@ -274,7 +274,7 @@ test("issue #619: the CV prefill upload stores who uploaded it (the player, or t
     const asGuardian = { id: CHILD, email: guardian.email, name: guardian.name, actorId: guardian.actorId }, asPlayer = { id: CHILD, email: guardian.email, name: guardian.name };
     assert.equal((await quietly(() => chooseCvForm(config, s.database, asGuardian))).status, "form_sent");
     const upload = (account: typeof asGuardian | typeof asPlayer, name: string) => quietly(() => importOwnCv(config, s.database, s.files, account, new File([new TextEncoder().encode("%PDF-1.7 sample")], name, { type: "application/pdf" }),
-      async () => ({ ok: true as const, rows: SAMPLE_CV_ROWS })));
+      { read: async () => ({ ok: true as const, rows: SAMPLE_CV_ROWS }) }));
     const stored = async () => (await s.files.list({ prefix: cvUploadPrefix(CONTACT), include: ["customMetadata"] } as R2ListOptions)).objects.map(object => ({ name: object.customMetadata?.fileName, actor: object.customMetadata?.actorId, account: object.customMetadata?.accountId })).sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
     assert.ok((await upload(asGuardian, "guardian.pdf")).found.includes("dob"));

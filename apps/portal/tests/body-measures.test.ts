@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  BODY_MEASURES, cmFromFeetInches, entryOf, entryProblem, feetInchesFromCm, firstMeasure, formatMeasure, kgFromPounds, measureNumber, measureProblem, poundsFromKg, readHeight, readWeight, settledEntry, valueOfEntry,
+  BODY_MEASURES, cmFromFeetInches, entryOf, entryProblem, feetInchesFromCm, firstMeasure, formatMeasure, kgFromPounds, measureNumber, measureProblem, measureRange, poundsFromKg, readHeight, readWeight, settledEntry, valueOfEntry,
 } from "../src/lib/body-measures";
 import type { MeasureUnit } from "../src/lib/body-measures";
 
@@ -106,4 +106,20 @@ test("issue #818: leaving the inputs shows a typed unit in the chosen unit; plai
   assert.deepEqual(settledEntry(typed("cm", `5'11"`)), typed("cm", "180")); assert.deepEqual(settledEntry(typed("ftin", "180 cm")), typed("ftin", "5", "11")); assert.deepEqual(settledEntry(typed("ftin", `5'11"`, "0")), typed("ftin", "5", "11"));
   assert.deepEqual(settledEntry(typed("kg", "11 st 4")), typed("kg", "72")); assert.deepEqual(settledEntry(typed("lbs", "11 st 4")), typed("lbs", "158"), "from the exact weight, not from 72 kg (159 lbs)"); assert.deepEqual(settledEntry(typed("lbs", "171 lbs")), typed("lbs", "171"));
   for (const entry of [typed("lbs", "171"), typed("cm", "180.4"), typed("ftin", "5", ""), typed("kg", "300 lbs"), typed("cm", "5'110"), typed("cm", "")]) assert.deepEqual(settledEntry(entry), entry);
+});
+
+test("issue #833: the shown range in each unit; both ends are accepted when typed, and the next whole number outside each end is refused", () => {
+  assert.deepEqual([measureRange("height"), measureRange("height", "cm"), measureRange("weight"), measureRange("weight", "kg")], ["140 to 220 cm", "140 to 220 cm", "40 to 130 kg", "40 to 130 kg"]);
+  assert.equal(measureRange("height", "ftin"), "4 ft 7 in to 7 ft 2 in"); assert.equal(measureRange("weight", "lbs"), "88 to 287 lbs");
+  const ends = [
+    { shown: [typed("cm", "140"), typed("cm", "220")], outside: [typed("cm", "139"), typed("cm", "221")] },
+    { shown: [typed("ftin", "4", "7"), typed("ftin", "7", "2")], outside: [typed("ftin", "4", "6"), typed("ftin", "7", "3")] },
+    { shown: [typed("kg", "40"), typed("kg", "130")], outside: [typed("kg", "39"), typed("kg", "131")] },
+    { shown: [typed("lbs", "88"), typed("lbs", "287")], outside: [typed("lbs", "87"), typed("lbs", "288")] },
+  ];
+  for (const { shown, outside } of ends) {
+    for (const entry of shown) assert.equal(entryProblem(entry), "", JSON.stringify(entry));
+    for (const entry of outside) assert.match(entryProblem(entry), /must be from/, JSON.stringify(entry));
+  }
+  assert.deepEqual(ends.flatMap(({ shown }) => shown.map(valueOfEntry)), ["140 cm", "220 cm", "140 cm", "218 cm", "40 kg", "130 kg", "40 kg", "130 kg"]);
 });

@@ -19,7 +19,7 @@ const ALSO: Partial<Record<MeasureUnit, string>> = { cm: ` You can also type 5'1
  * draft saves whatever is typed and Send to team checks the range. A stored answer that cannot be read ("tall") leaves the boxes blank and shows as a note until a number is typed.
  * A value typed with its own unit (5'11", 170 lbs, 11 st 4) is converted as it is typed, and the box shows the chosen unit once the player leaves it. One that cannot be read or is
  * out of range stays as typed, with the reason under it (issue #818).
- * The unit is a display choice: switching it converts the number shown, and the stored answer changes only when the player edits it.
+ * The unit is a display choice: switching it converts the number shown and the range in the help line (issue #833), and the stored answer changes only when the player edits it.
  */
 export function BodyMeasureField({ measure, name, value, onChange, error, disabled, source }: {
   measure: BodyMeasure; name: string; value: string; onChange: (value: string) => void; error?: string; disabled?: boolean; source?: string;
@@ -35,7 +35,7 @@ export function BodyMeasureField({ measure, name, value, onChange, error, disabl
   const word = label.toLowerCase();
   return (
     <FormField label={label} required error={problem || error} source={source}
-      help={unreadable ? `Previously saved as "${value.trim()}". Enter your ${word} as a number, ${measureRange(measure)}.` : `${measureRange(measure)}.${ALSO[entry.unit] ?? ""}`}>
+      help={unreadable ? `Previously saved as "${value.trim()}". Enter your ${word} as a number, ${measureRange(measure, entry.unit)}.` : `${measureRange(measure, entry.unit)}.${ALSO[entry.unit] ?? ""}`}>
       <UnitInput label={label} disabled={disabled} units={units} unit={entry.unit}
         onUnitChange={unit => { setEntry(entryOf(measure, value, unit as MeasureUnit)); setLeft(false); }}
         onLeave={() => { setEntry(settledEntry(entry)); setLeft(true); }}

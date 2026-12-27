@@ -8,6 +8,10 @@ import type { R3Settings } from "@/lib/r3-settings";
 import type { PaymentSettings } from "@/server/payment-flow";
 import { GhlSyncCard } from "./ghl-sync-card";
 import { ContactSyncCronCard } from "./contact-sync-cron-card";
+import { CvAiCard } from "./cv-ai-card";
+import type { CvAiState } from "@/server/cv-ai-setting";
+import { OpportunityVideoCard } from "./opportunity-video-card";
+import type { OpportunityVideoState } from "@/server/opportunity-video";
 import type { ContactSyncCronState } from "@/server/contact-sync-cron";
 import { NotificationSettingsCard } from "./notification-settings-card";
 import { PaymentSettingsCard } from "./payment-settings-card";
@@ -16,7 +20,7 @@ import { SettingsPasswordForm } from "./settings-password-form";
 import { SignInSessions } from "./sign-in-sessions";
 import { WelcomePackCard } from "./welcome-pack-card";
 
-export type SettingsSectionFlags = { payment: boolean; packs: boolean; ghlSync: boolean; contactSyncCron?: boolean; programRules?: boolean };
+export type SettingsSectionFlags = { payment: boolean; packs: boolean; ghlSync: boolean; contactSyncCron?: boolean; cvAi?: boolean; opportunityVideo?: boolean; programRules?: boolean };
 
 /** Ordered collapsible section keys visible on Settings for the current viewer's role and environment. */
 export function settingsSectionIds(flags: SettingsSectionFlags): string[] {
@@ -27,6 +31,8 @@ export function settingsSectionIds(flags: SettingsSectionFlags): string[] {
     ...(flags.packs ? ["welcome-pack"] : []),
     ...(flags.ghlSync ? ["ghl-sync"] : []),
     ...(flags.contactSyncCron ? ["contact-sync-cron"] : []),
+    ...(flags.cvAi ? ["cv-ai"] : []),
+    ...(flags.opportunityVideo ? ["opportunity-video"] : []),
     "sessions",
   ];
 }
@@ -49,6 +55,8 @@ const DOM_IDS: Record<string, string> = {
   "welcome-pack": "settings-welcome-pack",
   "ghl-sync": "settings-ghl-sync",
   "contact-sync-cron": "settings-contact-sync-cron",
+  "cv-ai": "settings-cv-ai",
+  "opportunity-video": "settings-opportunity-video",
   sessions: "settings-sessions",
 };
 
@@ -64,6 +72,8 @@ export function SettingsView({
   packs,
   ghlSync,
   contactSyncCron = null,
+  cvAi = null,
+  opportunityVideo = null,
   guardian,
   privacy,
   note,
@@ -77,6 +87,10 @@ export function SettingsView({
   packs: WelcomePackVersion[] | null;
   ghlSync: GhlSyncState | null;
   contactSyncCron?: ContactSyncCronState | null;
+  /** Issue #817: the AI reading switch, for admins. */
+  cvAi?: CvAiState | null;
+  /** Issue #825: the video on the Opportunities page, for admins. */
+  opportunityVideo?: OpportunityVideoState | null;
   guardian?: ReactNode;
   privacy?: ReactNode;
   /** Issue #605: a line above the sections for a guardian (these settings are their own login's, not the player's). */
@@ -84,11 +98,11 @@ export function SettingsView({
   /** Optional override for initial open sections (used in tests). */
   initialOpen?: string[];
 }) {
-  const flags: SettingsSectionFlags = { payment: payment !== null, packs: packs !== null, ghlSync: ghlSync !== null, contactSyncCron: contactSyncCron !== null, programRules: rules !== null };
+  const flags: SettingsSectionFlags = { payment: payment !== null, packs: packs !== null, ghlSync: ghlSync !== null, contactSyncCron: contactSyncCron !== null, cvAi: cvAi !== null, opportunityVideo: opportunityVideo !== null, programRules: rules !== null };
   const sectionIds = settingsSectionIds(flags);
   const [open, setOpen] = useState<string[]>(() => initialOpen ?? defaultOpenSections(flags));
   const allExpanded = sectionIds.length > 0 && sectionIds.every(id => open.includes(id));
-  const subtitle = payment || packs || ghlSync || contactSyncCron
+  const subtitle = payment || packs || ghlSync || contactSyncCron || cvAi || opportunityVideo
     ? "Appearance, security, payments, assets, and sync."
     : "Appearance, security, and account preferences.";
 
@@ -139,6 +153,8 @@ export function SettingsView({
         {packs && <WelcomePackCard initial={packs} sectionValue="welcome-pack" />}
         {ghlSync && <GhlSyncCard initial={ghlSync} sectionValue="ghl-sync" />}
         {contactSyncCron && <ContactSyncCronCard initial={contactSyncCron} sectionValue="contact-sync-cron" />}
+        {cvAi && <CvAiCard initial={cvAi} sectionValue="cv-ai" />}
+        {opportunityVideo && <OpportunityVideoCard initial={opportunityVideo} sectionValue="opportunity-video" />}
         {/* Issue #539 (AC 7): the sign-in history is read when the section first opens. */}
         <SignInSessions sectionValue="sessions" open={open.includes("sessions")} />
       </SectionCards>

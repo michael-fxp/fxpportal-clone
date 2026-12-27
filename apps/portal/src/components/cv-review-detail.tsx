@@ -22,7 +22,7 @@ import { CvPartnerCopy } from "./cv-partner-copy";
 import type { GeneratorLink } from "@/lib/cv-generator-link";
 import { useCrumbTitle } from "./crumb-title";
 import { HEIGHT_CHECK_LABEL, HEIGHT_CHECK_REQUIRED_UPLOAD } from "@/lib/height-flag";
-import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE } from "@/lib/cv-ghl-import";
+import { CV_ATTACHED_NOTE, CV_ATTACHED_WITH_COPY_NOTE, CV_IMPORTED_NOTE } from "@/lib/cv-ghl-import";
 import { cvLinkHistoryTitle } from "@/lib/cv-link-switch";
 import { CV_UPDATE_NOTE_MAX, CV_UPDATE_REQUESTED } from "@/lib/live-self-service";
 
@@ -51,7 +51,7 @@ export const cvHistoryItems = (history: CvReview["history"], now: number, prefil
 export const cvSourceLabel = (review: Pick<CvReview, "source" | "history">) => {
   if (review.source !== "own") return "CV form";
   const first = [...review.history].reverse().find(event => event.from === "not_started");
-  return first?.note === CV_IMPORTED_NOTE ? "Approved CV imported from GHL" : first?.note === CV_ATTACHED_NOTE ? "Approved CV attached by staff" : "Own CV, uploaded by the player";
+  return first?.note === CV_IMPORTED_NOTE ? "Approved CV imported from GHL" : first?.note === CV_ATTACHED_NOTE || first?.note === CV_ATTACHED_WITH_COPY_NOTE ? "Approved CV attached by staff" : "Own CV, uploaded by the player";
 };
 
 /** Issue #490: the update request panel's words. */

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PDFDocument } from "pdf-lib";
 import { POST as decision } from "../src/app/api/player/cv/decision/route";
 import { GET as ownFile } from "../src/app/api/player/cv/file/route";
 import { GET as reviewFile } from "../src/app/api/cv-review/[id]/file/route";
@@ -10,12 +11,13 @@ import { POST as prepareRoute } from "../src/app/api/cv-review/[id]/redaction/pr
 import { POST as reviewedRoute } from "../src/app/api/cv-review/[id]/redaction/reviewed/route";
 import { POST as confirmRoute } from "../src/app/api/cv-review/[id]/redaction/confirm/route";
 import { POST as rejectRoute } from "../src/app/api/cv-review/[id]/redaction/reject/route";
+import { POST as uploadRoute } from "../src/app/api/cv-review/[id]/redaction/upload/route";
 import { GET as publicFile } from "../src/app/cv/[slug]/[id]/file/route";
 import { GET as hostedFile } from "../src/app/cv/[slug]/file/route";
-import { CV_ATTACHED_NOTE, CV_IMPORTED_NOTE } from "../src/lib/cv-ghl-import";
+import { CV_ATTACHED_NOTE, CV_ATTACHED_WITH_COPY_NOTE, CV_IMPORTED_NOTE } from "../src/lib/cv-ghl-import";
 import { CV_PARTNER_HINT } from "../src/components/cv-card";
 import { publicCvFile, publicCvPage } from "../src/lib/cv";
-import { REDACTOR_VERSION, candidateNotice, cleanValues, hashedValues, isPartnerKeyOf, isStemOf, partnerScale, redactionStem } from "../src/lib/cv-redact";
+import { REDACTOR_VERSION, SHOWN_AS_IS_NOTICE, candidateNotice, cleanValues, hashedValues, isPartnerKeyOf, isStemOf, partnerScale, redactionStem } from "../src/lib/cv-redact";
 import type { ContactValue, PartnerSection } from "../src/lib/cv-redact";
 import { attachmentDisposition } from "../src/lib/player-approvals";
 import { createAccountAuth } from "../src/server/account-auth";
@@ -135,6 +137,7 @@ test("plan 0113: key shapes, hashing, links, the hint, Download disposition and 
   const published = { confirmationId: "x", stem, key: "k", sha256: "s", by: "Bo", at: AT };
   const words = (section: PartnerSection) => candidateNotice(section)?.text;
   assert.equal(words({ candidate: { stem, state: "failed", reason: "no_text_layer" } }), "Partners cannot see this CV: the PDF has no selectable text.");
+  assert.equal(words({ candidate: { stem, state: "failed", reason: "no_text_layer", shownAsIs: true } }), SHOWN_AS_IS_NOTICE, "issue #742: never says hidden when the hosted link shows the CV");
   assert.equal(words({ published, candidate: { stem, state: "failed", reason: "rejected" } }), "The new partner copy could not be made: an admin marked the partner copy as not clean.");
   assert.equal(words({ candidate: { stem, state: "ready" } }), "Check the partner copy before partners can see it.");
   assert.equal(words({ published, candidate: { stem, state: "ready" } }), "Check the new partner copy. Partners see the published copy until you confirm it.");
@@ -491,6 +494,79 @@ test("owner decision 18 Dec 2026: the hosted link shows a staff-attached CV with
     await attached("cyd", CV_ATTACHED_NOTE);
     await getRedactedCv(env, "c-cyd", 1);
     assert.equal((await open("c-cyd")).status, 503, "contact details found but not all removed: not available");
+  });
+});
+
+/** A real PDF of `pages` blank pages, as an admin's blacked-out copy (`mark` makes the bytes differ). */
+async function blankPdf(pages = 1, mark = "copy") {
+  const doc = await PDFDocument.create();
+  doc.setTitle(mark);
+  for (let n = 0; n < pages; n++) doc.addPage([595, 842]);
+  return new File([new Uint8Array(await doc.save())], "partner.pdf", { type: "application/pdf" });
+}
+async function uploadRequest(id: string, cookie: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  const probe = new Response(form), body = await probe.arrayBuffer();
+  return new Request(`${ORIGIN}/api/cv-review/${id}/redaction/upload`, { method: "POST", headers: headers(cookie, { "content-type": probe.headers.get("content-type")!, "content-length": String(body.byteLength) }), body });
+}
+
+test("issue #742: an uploaded partner copy takes the place of the redacted one: hidden until confirmed, a new phone number keeps it, Not clean asks for a corrected one", async () => {
+  await withPortal(async ({ database, files, env, setWorker }) => {
+    const worker = fakeWorker(() => refuse(422, "no_text_layer"));
+    setWorker(worker.worker);
+    const open = () => hostedFile(get("/cv/c-ann/file?viewer=1", "", { "x-fxp-viewer": "1" }), { params: Promise.resolve({ slug: "c-ann" }) });
+    const row = await approvedCv(database, files, "ann"), admin = await signedIn(database, "boss", "admin");
+    const upload = async (file: File, cookie = admin) => uploadRoute(await uploadRequest("c-ann", cookie, file), params("c-ann"));
+    const candidate = async () => (await readPartnerSection(env, row, "boss"))!.section.candidate!;
+    // A picture CV attached alone is public as it is (18 Dec 2026). An uploaded copy hides it at once.
+    await database.prepare("UPDATE player_cv_events SET note = ? WHERE contact_id = 'c-ann'").bind(CV_ATTACHED_NOTE).run();
+    await getRedactedCv(env, "c-ann", 1);
+    assert.equal((await open()).status, 200);
+    assert.equal((await candidate()).reason, "no_text_layer");
+    assert.equal((await candidate()).shownAsIs, true, "CV Review says that clubs see it");
+    assert.equal((await upload(await blankPdf(2), "")).status, 401);
+    assert.equal((await upload(await blankPdf(2), await signedIn(database, "cloe", "closer"))).status, 403);
+    assert.equal((await upload(new File([ORIGINAL], "cv.pdf", { type: "application/pdf" }))).status, 422, "the CV itself is refused");
+    assert.equal((await upload(new File(["%PDF-1.7 broken"], "x.pdf", { type: "application/pdf" }))).status, 422, "a PDF that cannot be read is refused");
+    assert.equal((await upload(await blankPdf(21))).status, 422, "more than 20 pages is refused");
+    assert.equal((await open()).status, 200, "a refused upload changes nothing");
+    const first = await blankPdf(2);
+    assert.equal((await upload(first)).status, 200);
+    assert.equal((await open()).status, 503, "the CV itself is no longer shown");
+    const ready = await candidate();
+    assert.equal(ready.state, "ready");
+    // The player's new phone number does not replace the admin's copy, and the Worker is not asked again.
+    await database.prepare("UPDATE onboarding_submissions SET answers_json = ? WHERE id = 's-ann'").bind(JSON.stringify({ phoneCountry: "ph", whatsappNational: "917 000 0000" })).run();
+    await getRedactedCv(env, "c-ann", 1);
+    assert.equal((await candidate()).stem, ready.stem);
+    assert.equal(worker.calls.filter(call => call.path === "/redact").length, 1);
+    // Not clean: the same file stays refused, a corrected one is a new candidate.
+    await rejectPartnerCopy(env, row, 1, "boss", { target: "candidate", stem: ready.stem });
+    assert.equal((await candidate()).reason, "rejected");
+    assert.equal((await candidate()).shownAsIs, undefined, "a refused copy does not bring the CV itself back");
+    assert.equal((await open()).status, 503);
+    assert.equal((await upload(first)).status, 409);
+    assert.equal((await upload(await blankPdf(2, "corrected"))).status, 200);
+    assert.notEqual((await candidate()).stem, ready.stem);
+    const copy = await readyToConfirm(env, row, "boss");
+    assert.equal((await open()).status, 503, "reviewed is not confirmed");
+    await confirmPartnerCopy(env, row, 1, "boss", { ...copy, expectedConfirmationId: null });
+    const served = await open();
+    assert.equal(served.status, 200);
+    assert.match(await served.text(), /^%PDF-1\.7 assembled /, "the flattened copy, not the uploaded file and not the CV");
+    assert.equal((await database.prepare("SELECT count(*) AS n FROM audit_events WHERE action = 'cv.partner_uploaded'").first<{ n: number }>())?.n, 2);
+  });
+});
+
+test("issue #742: a CV attached with a partner copy is never shown as it is, also when the copy was not stored", async () => {
+  await withPortal(async ({ database, files, env, setWorker }) => {
+    setWorker(fakeWorker(() => refuse(422, "no_text_layer")).worker);
+    const row = await approvedCv(database, files, "ann");
+    await database.prepare("UPDATE player_cv_events SET note = ? WHERE contact_id = 'c-ann'").bind(CV_ATTACHED_WITH_COPY_NOTE).run();
+    await getRedactedCv(env, "c-ann", 1);
+    assert.equal((await hostedFile(get("/cv/c-ann/file?viewer=1", "", { "x-fxp-viewer": "1" }), { params: Promise.resolve({ slug: "c-ann" }) })).status, 503);
+    assert.equal((await readPartnerSection(env, row, "boss"))!.section.candidate!.shownAsIs, undefined);
   });
 });
 

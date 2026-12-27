@@ -12,6 +12,8 @@ import { db } from "@/server/db";
 import { appEnvironment } from "@/server/environment";
 import { readGhlSync, showsGhlSync } from "@/server/ghl-sync";
 import { managesContactSyncCron, readContactSyncCron } from "@/server/contact-sync-cron";
+import { managesCvAi, readCvAi } from "@/server/cv-ai-setting";
+import { managesOpportunityVideo, readOpportunityVideo } from "@/server/opportunity-video";
 import { canUseNotifications, readNotificationSound } from "@/server/notifications";
 import { refusePasswordInUrl } from "@/server/password-url";
 import { readR3Settings } from "@/lib/r3-settings";
@@ -49,6 +51,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const ghlSync = showsGhlSync(user, environment) ? (await readGhlSync(await db(), Date.now())).state : null;
   // The scheduled contact sync switch, for admins on every environment (the API checks again).
   const contactSyncCron = managesContactSyncCron(user) ? await readContactSyncCron(await db()) : null;
+  // Issue #817: the AI reading switch, for admins on every environment (the API checks again).
+  const cvAi = managesCvAi(user) ? await readCvAi(await db()) : null;
+  // Issue #825: the video on the Opportunities page, for admins on every environment (the API checks again).
+  const opportunityVideo = managesOpportunityVideo(user) ? await readOpportunityVideo(await db()) : null;
   const privacy = user && !acting && can(user, "player.self") ? { requestedAt: (await openDeletionRequest(await db(), user.id))?.requested_at ?? null } : null;
   return (
     <div className="settings-page">
@@ -60,6 +66,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         packs={packs}
         ghlSync={ghlSync}
         contactSyncCron={contactSyncCron}
+        cvAi={cvAi}
+        opportunityVideo={opportunityVideo}
         guardian={guardian ? <Suspense fallback={GUARDIAN_PLACEHOLDER}><GuardianSection /></Suspense> : null}
         privacy={privacy ? <PrivacySettingsCard requestedAt={privacy.requestedAt} /> : null}
         note={acting && portal.kind === "context" ? `These settings are for your own guardian login. ${portal.context.player.name}'s password and sign-in history stay with them, and ${PLAYER_ONLY_SURFACES.privacy.label.toLowerCase()} are theirs to manage.` : undefined}
