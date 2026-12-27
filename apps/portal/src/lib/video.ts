@@ -2,6 +2,7 @@ import { can } from "./permissions";
 import { z } from "zod";
 import type { KanbanColumnData } from "@fxp/design-system";
 import { CV_OWN_FILE } from "./cv";
+import { CV_RECORD_APPROVAL } from "./cv-player-approval";
 import { ONE_MINUTE, editKindsOfId, footageIdOf, kindOfId } from "./video-files";
 import { DELIVERABLE_ITEMS, DELIVERABLE_SPECS, deliverableLabel } from "./video-deliverables";
 import type { Deliverable, DeliverableItem, PlayerDeliverableItem } from "./video-deliverables";
@@ -101,8 +102,8 @@ export type AdminVideo = {
   deliverables: Deliverable[];
   /** Issue #490: new footage from a live player (`player_videos.is_update`): the card's "Update" badge. */
   update?: true;
-  /** Issue #819: the player's CV is not approved yet (and none is on file from before the portal): Next waits and the server refuses it. */
-  cvNotApproved?: true;
+  /** Issue #819: the player has not approved their CV (and none is on file from before the portal): Next waits and the server refuses it. `team`: only the team approved it. */
+  cvNotApproved?: "player" | "team";
   /** Issue #696: "Owner not set in GHL: no GHL user for <editor email>", while no GHL user has the assigned editor's email. Admin only: it names the editor's email. */
   ownerWarning?: string;
   /** Issue #228: when the player watched the filming guide, or that they did not, or that the gate is off. Admin only. */
@@ -144,7 +145,8 @@ export const EMPTY_COLUMN = "No videos here.";
 export const playerCvLink = (player: Pick<Player, "cvUrl">, cv?: Pick<PlayerCv, "status"> | null) => (cv?.status === "approved" ? CV_OWN_FILE : player.cvUrl);
 export const NO_CV = "No CV";
 /** Issue #819: why a video cannot go to an editor yet, on the card and as the server's refusal. */
-export const CV_NOT_APPROVED = "The player has not approved their CV yet. An editor can be assigned once they do.";
+export const CV_NOT_APPROVED = "The player has not approved their CV yet. Open CV Review to see its next step. An editor can be assigned once the player approves it.";
+export const CV_TEAM_APPROVED = `The team approved this CV, but the player has not. When the player agrees with it, open CV Review and click "${CV_RECORD_APPROVAL}". Then an editor can be assigned.`;
 
 /** What a player reads. The admin's check and the hand-over to an editor are not the player's steps, so they all read Editing (step 3 of the plan's table). */
 export const PLAYER_VIDEO_LABEL: Record<VideoStatus, string> = {

@@ -11,11 +11,16 @@ import type { Mail } from "../src/lib/approval-notice";
 import { nextOpenStep, openingStep, wizardSteps } from "../src/lib/player-wizard";
 import { LINK_LATER_HELP, NEW_VIDEO_LINK } from "../src/lib/shortlist-form";
 import type { ShortlistView } from "../src/lib/shortlist-form";
-import { CV_NOT_APPROVED } from "../src/lib/video";
+import { CV_NOT_APPROVED, CV_TEAM_APPROVED } from "../src/lib/video";
 import type { VideoSubmission } from "../src/lib/video";
 import { FOOTAGE_FILE_PATH } from "../src/lib/video-files";
 import { playerActivity } from "../src/server/activity-log";
-import { listCvQueue } from "../src/server/cv";
+import { CvReviewDetail } from "../src/components/cv-review-detail";
+import { CV_RECORD_APPROVAL, CV_RECORD_NOT_NEEDED, CV_RECORD_STALE } from "../src/lib/cv-player-approval";
+import { approvedCv, cvPdfRef, listCvQueue, moveCvAsAdmin, readCvReview, replaceApprovedCv } from "../src/server/cv";
+import { attachApprovedCv } from "../src/server/cv-ghl-import";
+import { readPlayerApproval, recordPlayerApprovalRoute } from "../src/server/cv-player-approval";
+import { readPartnerSection } from "../src/server/cv-redact";
 import { dashboardSummary } from "../src/server/dashboard";
 import { copiedProfile } from "../src/server/ghl-copy";
 import type { GhlConfig } from "../src/server/ghl";
@@ -37,6 +42,7 @@ import { mediaCheck } from "../src/server/video-media-zip";
 import { assignEditor, decideVideoLabel, finalCheck, listAdminVideos, listEditingVideos, listVideoActivity, markFilesMissing, readPlayerVideo, startEditing, submitPlayerVideo } from "../src/server/videos";
 import { withdrawPlayerVideo } from "../src/server/withdrawals";
 import { openPortalDb } from "./portal-db";
+import { PDFDocument } from "pdf-lib";
 
 /*
  * Issue #819: a player does the CV, the footage and the Shortlist form in one sitting. The team sees no footage until the first funds are confirmed, hears of it once then, and
@@ -88,7 +94,11 @@ async function world() {
   const videoId = async () => (await database.prepare("SELECT id FROM player_videos WHERE ghl_contact_id = ?").bind(CONTACT).first<{ id: string }>())!.id;
   const alerts = async (kind = "video_submitted") => (await database.prepare("SELECT account_id, href FROM notifications WHERE kind = ? ORDER BY account_id").bind(kind).all<{ account_id: string; href: string }>()).results.map(row => ({ ...row }));
   const setVideo = (status: string) => database.prepare("UPDATE player_videos SET status = ? WHERE ghl_contact_id = ?").bind(status, CONTACT).run();
-  const approveCv = () => database.prepare("UPDATE player_cvs SET status = 'approved' WHERE contact_id = ?").bind(CONTACT).run();
+  /** The CV becomes approved: by the player from Sent to Player, or by staff from `from`. */
+  const approveCv = (from = "ready_for_player") => database.batch([
+    database.prepare("INSERT INTO player_cv_events(contact_id, actor_account_id, from_status, to_status, created_at) VALUES (?, ?, ?, 'approved', ?)").bind(CONTACT, from === "ready_for_player" ? ACCOUNT : "lore", from, AT),
+    database.prepare("UPDATE player_cvs SET status = 'approved' WHERE contact_id = ?").bind(CONTACT),
+  ]);
   /** A copy of the player's registration, its plan and its invoice details, with other values. */
   const copyRegistration = async (id: string, registration: Record<string, unknown>, plan: Record<string, unknown> = {}) => {
     const copy = async (table: string, key: string, values: Record<string, unknown>) => {
@@ -206,7 +216,7 @@ test("AC4, AC9, AC11: an editor needs an approved CV, or a migrated player's CV 
     await s.send();
     assert.equal((await s.land()).status, 200);
     const id = await s.videoId(), flag = async () => (await listAdminVideos(s.database))[0].cvNotApproved;
-    assert.equal(await flag(), true);
+    assert.equal(await flag(), "player");
     await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_NOT_APPROVED));
     assert.equal((await listAdminVideos(s.database))[0].status, "admin_review", "nothing moved");
     await s.approveCv();
@@ -346,6 +356,10 @@ test("review 3: an assignment writes nothing when the player was anonymised, the
       await anonymisePlayer({ database: s.database, files: s.files, now: () => NOW + 90_000 }, "del-1", { id: "lore" });
     }, 409],
     ["CV back in review", s => s.database.prepare("UPDATE player_cvs SET status = 'for_review' WHERE contact_id = ?").bind(CONTACT).run(), 409],
+    ["CV replaced by staff", s => s.database.batch([
+      s.database.prepare("INSERT INTO player_cv_events(contact_id, actor_account_id, from_status, to_status, created_at) VALUES (?, 'lore', 'approved', 'approved', ?)").bind(CONTACT, LATER),
+      s.database.prepare("UPDATE player_cvs SET file_key = 'cvs/x/new.pdf' WHERE contact_id = ?").bind(CONTACT),
+    ]), 409],
     ["newer unpaid registration", s => s.registerAgain(), 404],
   ];
   for (const [name, change, status] of cases) {
@@ -421,5 +435,121 @@ test("AC2: the footage email logged on another player's plan, whose payer has th
     assert.equal(await logged(), 0);
     assert.equal((await s.land()).status, 200);
     assert.equal(await logged(), 1);
+  } finally { await s.proxy.dispose(); }
+});
+
+/** The admin's record through its route, as `user`; `pdfRef` is the PDF the page showed. */
+const record = (database: D1Database, pdfRef: unknown, user: unknown = LORE, contact = CONTACT, origin = ORIGIN) => quietly(async () => {
+  const request = new Request(`${ORIGIN}/api/cv-review/${contact}/player-approval`, { method: "POST", headers: { origin, host: "localhost:3000", "content-type": "application/json" }, body: JSON.stringify({ pdfRef }) });
+  const response = await recordPlayerApprovalRoute(request, { database: async () => database, now: () => AT }, user as never, contact);
+  return [response.status, await response.json()] as [number, { changed?: boolean; error?: string }];
+});
+const refOf = async (database: D1Database, contact = CONTACT) => (await readPlayerApproval(database, contact)).pdfRef;
+const cvPdf = async (text: string) => { const doc = await PDFDocument.create(); doc.addPage([595, 842]); doc.setTitle(text); return new File([await doc.save() as BlobPart], `${text}.pdf`, { type: "application/pdf" }); };
+
+test("review 2: a CV the team approved is not the player's approval: Next is refused with what to do, an admin records it once with who and when, and nobody is told", async () => {
+  const s = await world();
+  try {
+    await s.send();
+    assert.equal((await s.land()).status, 200);
+    const id = await s.videoId(), key = "cvs/x/cv.pdf", told = async () => (await s.database.prepare("SELECT COUNT(*) n FROM notifications").first<{ n: number }>())!.n;
+    assert.equal(await refOf(s.database), null, "a CV that is not approved has nothing to record");
+    assert.deepEqual(await record(s.database, await cvPdfRef(key)), [409, { error: CV_RECORD_STALE }]);
+    // The real admin approval of an own CV (the quick check), which no player decided.
+    await s.database.prepare("UPDATE player_cvs SET status = 'own_check', source = 'own' WHERE contact_id = ?").bind(CONTACT).run();
+    await quietly(() => moveCvAsAdmin(s.database, () => Promise.reject(new Error("no mail")), CONTACT, "lore", { to: "approved" }));
+    assert.equal((await listAdminVideos(s.database))[0].cvNotApproved, "team");
+    await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_TEAM_APPROVED));
+    assert.ok(CV_TEAM_APPROVED.includes("CV Review") && CV_TEAM_APPROVED.includes(CV_RECORD_APPROVAL));
+
+    // Admins only, on the server: Creatives staff open CV Review and are refused; so are a player, a signed-out request and another origin.
+    const ref = await refOf(s.database);
+    assert.equal(ref, await cvPdfRef(key));
+    for (const [user, status] of [[{ id: "ed", role: "staff", status: "active", hubs: ["creatives"] }, 403], [{ id: ACCOUNT, role: "player", status: "active" }, 403], [{ ...LORE, mustChangePassword: true }, 403], [null, 401]] as const) {
+      assert.equal((await record(s.database, ref, user))[0], status);
+    }
+    assert.equal((await record(s.database, ref, LORE, CONTACT, "https://elsewhere.example"))[0], 403);
+    assert.equal((await record(s.database, ref, LORE, "nobody"))[0], 404);
+    assert.equal((await record(s.database, "0".repeat(16)))[0], 409, "another PDF than the page showed");
+    assert.equal((await record(s.database, undefined))[0], 400);
+    await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_TEAM_APPROVED));
+
+    // The page offers it to an admin only, and shows the record afterwards.
+    const page = async (approvalRef: string | null) => html(createElement(CvReviewDetail, { review: (await readCvReview(s.database, CONTACT))!, now: NOW, approvalRef, approvals: (await readPlayerApproval(s.database, CONTACT)).records }));
+    assert.match(await page(ref), new RegExp(`<button[^>]*>(?:(?!</button>).)*${CV_RECORD_APPROVAL}`));
+    assert.ok(!(await page(null)).includes(CV_RECORD_APPROVAL));
+    const [before, link, mails] = [await told(), await approvedCv(s.database, CONTACT), s.sent.length];
+    assert.deepEqual(await record(s.database, ref), [200, { changed: true }]);
+    assert.deepEqual(await record(s.database, ref), [200, { changed: false }], "a second click records nothing");
+    assert.deepEqual((await s.database.prepare("SELECT * FROM cv_player_approvals").all()).results.map(row => ({ ...row })), [{ contact_id: CONTACT, file_key: key, recorded_by: "lore", recorded_at: AT }]);
+    assert.deepEqual([await told(), await approvedCv(s.database, CONTACT), s.sent.length], [before, link, mails], "no notice, no email, the same link and version");
+    assert.equal(await refOf(s.database), null, "nothing left to record");
+    assert.ok((await page(await refOf(s.database))).includes("The player&#x27;s approval recorded by Lore"));
+    assert.equal((await listAdminVideos(s.database))[0].cvNotApproved, undefined);
+    await quietly(() => assignEditor(s.database, id, ADMIN));
+    assert.equal((await listAdminVideos(s.database))[0].status, "ready_for_editing");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("review 2: with #742, an attached CV with its own partner copy is recorded without touching the copy; a new PDF loses the record, and a record never lands on a PDF swapped in between", async () => {
+  const s = await world(), noMail = () => Promise.reject(new Error("no mail"));
+  try {
+    await s.send();
+    assert.equal((await s.land()).status, 200);
+    await s.database.prepare("DELETE FROM player_cvs WHERE contact_id = ?").bind(CONTACT).run();
+    assert.deepEqual(await quietly(async () => attachApprovedCv(s.database, s.files, { id: "lore" }, CONTACT, await cvPdf("attached"), undefined, await cvPdf("partner"))), { status: "approved", partnerCopy: "stored" });
+    const id = await s.videoId(), first = await refOf(s.database);
+    const cv = async () => (await s.database.prepare("SELECT * FROM player_cvs WHERE contact_id = ?").bind(CONTACT).first())!;
+    const copy = async () => (await readPartnerSection({ DB: s.database, PORTAL_FILES: s.files } as never, await cv() as never, "lore"))!.section;
+    const before = await copy();
+    assert.equal(before.candidate?.state, "ready");
+    await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_TEAM_APPROVED));
+
+    const replace = async (name: string) => {
+      await s.database.prepare("INSERT INTO player_cv_update_requests(id, contact_id, account_id, note, status, created_at) VALUES (?, ?, ?, 'New club.', 'open', ?)").bind(`req-${name}`, CONTACT, ACCOUNT, AT).run();
+      await quietly(async () => replaceApprovedCv(s.database, s.files, noMail, CONTACT, "lore", await cvPdf(name)));
+    };
+    assert.deepEqual(await record(s.database, first), [200, { changed: true }]);
+    assert.deepEqual(await copy(), before, "the partner copy is as it was");
+    assert.equal((await listAdminVideos(s.database))[0].cvNotApproved, undefined);
+
+    await replace("second");
+    const second = await refOf(s.database);
+    assert.ok(second && second !== first, "the new PDF needs its own record");
+    await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_TEAM_APPROVED));
+    assert.equal((await record(s.database, first))[0], 409, "a page that still shows the old PDF");
+
+    // The PDF is replaced after the route's check and before its write.
+    let swapped = false;
+    const racing = new Proxy(s.database, { get: (target, key) => key === "prepare"
+      ? (sql: string) => {
+        const statement = target.prepare(sql);
+        if (!sql.startsWith("INSERT INTO cv_player_approvals")) return statement;
+        return { bind: (...values: unknown[]) => ({ run: async () => { swapped = true; await replace("third"); return statement.bind(...values).run(); } }) };
+      } : typeof target[key as keyof D1Database] === "function" ? (target[key as keyof D1Database] as () => unknown).bind(target) : target[key as keyof D1Database] });
+    assert.deepEqual(await record(racing, second), [409, { error: CV_RECORD_NOT_NEEDED }]);
+    assert.equal(swapped, true);
+    assert.equal((await s.database.prepare("SELECT COUNT(*) n FROM cv_player_approvals").first<{ n: number }>())!.n, 1, "only the first PDF's record");
+    await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_TEAM_APPROVED));
+    assert.deepEqual(await record(s.database, await refOf(s.database)), [200, { changed: true }]);
+    await quietly(() => assignEditor(s.database, id, ADMIN));
+  } finally { await s.proxy.dispose(); }
+});
+
+test("review 2: the player's own approval needs no record, and a staff replacement ends it; a migrated player's attached CV counts and offers nothing to record", async () => {
+  const s = await world();
+  try {
+    await s.approveCv();
+    assert.equal(await refOf(s.database), null);
+    assert.deepEqual(await record(s.database, await cvPdfRef("cvs/x/cv.pdf")), [409, { error: CV_RECORD_NOT_NEEDED }]);
+    await s.database.prepare("INSERT INTO player_cv_events(contact_id, actor_account_id, from_status, to_status, created_at) VALUES (?, 'lore', 'approved', 'approved', ?)").bind(CONTACT, LATER).run();
+    assert.ok(await refOf(s.database), "replaced by staff after the player's approval");
+    // A migrated member with no GHL link and a CV staff attached: on file, so assigned.
+    await s.database.prepare("INSERT INTO player_contacts(contact_id, email, status, added_by, migrated_live_at, list_json, created_at, updated_at) VALUES ('m-att', 'm-att@example.test', 'active', 'seed', ?, '{}', ?, ?)").bind(AT, AT, AT).run();
+    await s.database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,created_at,updated_at) VALUES ('m-att','m','Old Member','own','approved','cvs/m/cv.pdf',?,?)").bind(AT, AT).run();
+    await s.database.prepare("INSERT INTO player_cv_events(contact_id, actor_account_id, from_status, to_status, created_at) VALUES ('m-att', 'lore', 'not_started', 'approved', ?)").bind(AT).run();
+    await s.database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v-m-att', 'm-att', 'Old Member', 'admin_review', ?, ?)").bind(AT, AT).run();
+    assert.equal(await refOf(s.database, "m-att"), null);
+    await quietly(() => assignEditor(s.database, "v-m-att", ADMIN));
   } finally { await s.proxy.dispose(); }
 });

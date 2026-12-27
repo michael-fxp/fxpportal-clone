@@ -7,6 +7,7 @@ import { CvAttachPanel } from "@/components/cv-attach-panel";
 import { ATTACH_NO_ACCOUNT, ATTACH_WAITING, attachTarget } from "@/server/cv-ghl-import";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { readCvReview, readStaffCv } from "@/server/cv";
+import { readPlayerApproval } from "@/server/cv-player-approval";
 import { staffUploadedCvs } from "@/server/cv-import";
 import { readGeneratorLink } from "@/server/cv-generator-link";
 import { cvFiles } from "@/server/cv-routes";
@@ -58,9 +59,11 @@ export default async function CvReviewPlayer({ params }: { params: Promise<{ id:
   }
   // Issue #235: the CV the player uploaded to prefill the form, staff only; a failed list only hides the link.
   // Issues #675 and #695: the ?cv= CV Generator link, for admins only and only where the lifecycle table offers it; null sends nothing to the browser.
-  const [uploaded, generatorLink] = await Promise.all([
+  // Issue #819: whether an admin can record the player's approval of this PDF, and the records for the history.
+  const [uploaded, generatorLink, approval] = await Promise.all([
     staffUploadedCvs(await db(), await cvFiles(), id).catch(() => { console.error(JSON.stringify({ event: "cv_upload_list_failed" })); return []; }),
     readGeneratorLink(await db(), user, review),
+    readPlayerApproval(await db(), id),
   ]);
-  return <CvReviewDetail review={review} now={Date.now()} partner={partner} uploadedCv={uploaded[0] ? { fileName: uploaded[0].fileName, uploadedAt: uploaded[0].uploadedAt, ...(uploaded[0].source ? { source: uploaded[0].source } : {}) } : null} generatorLink={generatorLink} />;
+  return <CvReviewDetail review={review} now={Date.now()} partner={partner} uploadedCv={uploaded[0] ? { fileName: uploaded[0].fileName, uploadedAt: uploaded[0].uploadedAt, ...(uploaded[0].source ? { source: uploaded[0].source } : {}) } : null} generatorLink={generatorLink} approvalRef={can(user, "cv.playerApproval") ? approval.pdfRef : null} approvals={approval.records} />;
 }

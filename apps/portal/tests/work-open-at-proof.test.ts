@@ -114,9 +114,13 @@ test("issue #819, the footage card: Next waits, disabled, with the reason until 
     missingFilesNote: null, revisionCount: 0, latestNote: null, photos: [], clips: [], finalUrl: "", capcutUrl: "",
   };
   const render = (item: AdminVideo) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: item, editors: [{ id: "e", name: "Carla" }] }, onDone: () => undefined }));
-  const waiting = render({ ...video, cvNotApproved: true });
+  const waiting = render({ ...video, cvNotApproved: "player" });
   assert.match(waiting, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Waiting for the CV<\/button>/);
   assert.ok(waiting.includes(CV_NOT_APPROVED));
+  assert.ok(waiting.includes(`href="/cv-review/${encodeURIComponent(CONTACT)}"`), "the way to its CV");
+  const team = render({ ...video, cvNotApproved: "team" });
+  assert.match(team, /The team approved this CV, but the player has not\..*The player has approved this CV/);
+  assert.match(team, /disabled=""[^>]*>(?:(?!<\/button>).)*Waiting for the CV<\/button>/);
   assert.doesNotMatch(waiting, />Next<\/button>/);
   assert.match(waiting, /Mark files missing/);
   const ready = render(video);

@@ -1,4 +1,5 @@
 import { CV_PLAYER_LABEL, CV_STATUS_LABEL, CV_STORED_STATUSES } from "@/lib/cv";
+import { CV_RECORD_APPROVAL } from "@/lib/cv-player-approval";
 import { CV_FAILED_SUBJECT, CV_MAIL_BUTTON, CV_READY_SUBJECT } from "@/lib/cv-mail";
 import { EMAIL_PREVIEW_CAPTION, shot } from "./types";
 import type { Manual } from "./types";
@@ -165,7 +166,7 @@ export const cvReviewManual: Manual = {
     {
       title: "Admin and player: the approved CV",
       lines: [
-        `The status is ${both("approved")}. The admin has no more steps.`,
+        `The status is ${both("approved")}. If the player approved it in the portal, the admin has no more steps.`,
         "The player clicks Open CV to see the approved CV.",
         "An approved CV also has a public link with a version number. Each new approval makes a new version.",
         "The CV & Versions section shows the CV details and each version. Click Open or Download to see a version.",
@@ -187,6 +188,18 @@ export const cvReviewManual: Manual = {
         "In the Partner copy section, click Prepare partner copy. Look at each page. Then click Confirm it is clean. Clubs cannot see the CV before that.",
         "If a contact detail still shows, click Not clean. Then put a corrected copy in the Your own partner copy box and click Upload partner copy.",
         "The same box shows when the portal cannot make a partner copy of a CV.",
+      ],
+    },
+    {
+      title: "Admin: record that the player approved the CV",
+      lines: [
+        "An editor can be assigned to a video only when the player has approved the CV.",
+        "A CV that the team attached, imported, approved or replaced does not have the approval of the player. A CV on file of a migrated player does not need it.",
+        "Send the CV to the player and ask if they approve it. Do this outside the portal.",
+        `When the player approves it, open the player in CV Review. Click ${CV_RECORD_APPROVAL}. Then click Record approval.`,
+        "The CV history shows who recorded it and when. The player gets no notice and no email. The hosted link does not change.",
+        "If the PDF is replaced, ask the player again and record the approval again.",
+        "Only admins see this button. It shows only when the approval is necessary.",
       ],
     },
     {

@@ -46,6 +46,8 @@ export const PERMISSIONS = {
   "cv.review": { roles: ADMIN, staffHubs: ["creatives"], label: "CV Review: queue, review page, files, redaction, partner copy" },
   // Issue #675: the ?cv= link holds the player's email, phone, date of birth and references in the URL, so Creatives staff (who open CV Review) never get it.
   "cv.generatorLink": { roles: ADMIN, label: "CV Review: the ?cv= CV Generator link with the submitted answers in the URL (Copy link and Open)" },
+  // Issue #819: it opens the assignment of an editor, so Creatives staff (who open CV Review) do not get it.
+  "cv.playerApproval": { roles: ADMIN, label: "CV Review: record that the player approved a CV the team attached or approved" },
   // Onboarding, closers and approvals
   "onboarding.submit": { roles: ["admin", "closer"], label: "Onboard Player (submit a registration)" },
   "closers.dashboard": { roles: ["admin", "closer"], label: "Closer Dashboard, My Players, Approvals queue (closers see their own)" },

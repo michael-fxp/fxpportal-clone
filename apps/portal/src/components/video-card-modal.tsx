@@ -11,9 +11,10 @@ import type { DownloadResult } from "@/lib/media-download";
 import { SECOND_PAY_HREF } from "@/lib/payment-target";
 import { SHORTLIST_FORM_HREF } from "@/lib/shortlist-form";
 import { manilaTime } from "@/lib/player-sync";
-import { CV_NOT_APPROVED, LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
+import { CV_NOT_APPROVED, CV_TEAM_APPROVED, LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
 import type { AdminVideo, EditorVideo, VideoActivity, VideoClip, VideoEditor } from "@/lib/video";
 import { footageIdOf } from "@/lib/video-files";
+import { NavLink } from "./nav-link";
 import { DeliverablesSection, useDeliverables } from "./editor-deliverables";
 import type { DeliverablesMode } from "./editor-deliverables";
 
@@ -89,10 +90,13 @@ function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: re
   const action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
   return (
     <div className="video-card__form">
-      <p className="muted">{video.cvNotApproved ? CV_NOT_APPROVED : "Next assigns an eligible editor. 24-48 hours from assignment."}</p>
-      {/* Issue #819: until the CV is approved the button waits (the server refuses the assignment too); Mark files missing stays open. */}
+      <p className="muted">{video.cvNotApproved ? video.cvNotApproved === "team" ? CV_TEAM_APPROVED : CV_NOT_APPROVED : "Next assigns an eligible editor. 24-48 hours from assignment."}</p>
+      {/* Issue #819: until the player approved the CV the button waits (the server refuses the assignment too), and CV Review is one click away; Mark files missing stays open. */}
       {video.cvNotApproved
-        ? <Button type="button" size="small" icon="clock" disabled>Waiting for the CV</Button>
+        ? <>
+          <NavLink className="player-link" href={`/cv-review/${encodeURIComponent(video.contactId)}`}>Open CV Review <Icon name="arrow-right" size={16} /></NavLink>
+          <Button type="button" size="small" icon="clock" disabled>Waiting for the CV</Button>
+        </>
         : <Button type="button" size="small" disabled={action.busy || !editors.length} onClick={() => void action.run({})}>Next</Button>}
       <Notice text={action.problem} />
       {!editors.length && <Alert tone="info">{NO_EDITORS}</Alert>}
