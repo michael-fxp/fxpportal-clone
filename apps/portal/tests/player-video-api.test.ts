@@ -354,6 +354,8 @@ test("an approved CV from plan 0075 is the CV of the player's card and of the ad
     assert.equal((await read(pia) as { cvUrl: string }).cvUrl, "/api/player/cv/file");
     assert.equal((await rowOf(database, "c-pia"))!.cv_url, null, "the stored copy is still GHL's");
     const id = (await rowOf(database, "c-pia"))!.id;
+    assert.equal((await staff("assign", id, admin, {})).status, 409, "issue #819: approved, but not by the player");
+    await approvedCv(database, "c-pia");
     assert.equal((await staff("assign", id, admin, {})).status, 200);
     const editing = await (await editingBoard(request("/api/videos/editing", { cookie: carla }))).text();
     assert.ok(editing.includes("Player pia") && !editing.includes("cvUrl") && !editing.includes("cv-review"), "an editor gets no CV");
