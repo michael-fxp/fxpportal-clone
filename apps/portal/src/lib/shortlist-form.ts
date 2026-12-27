@@ -246,6 +246,8 @@ export type ShortlistCardData = { form: ShortlistFormState; linkOnly?: true; new
 export const SHORTLIST_OWING = "Submitted. You'll be shortlisted once your balance is paid";
 export const NEW_VIDEO_LINK = "Add the link of your new video";
 /** Issue #819: the help of the video highlight while there is no approved video. */
+/** Issue #819: why the admin's Edit answers is closed. */
+export const EDIT_AFTER_FUNDS = "You can edit the answers when the player's first payment is confirmed.";
 export const LINK_LATER_HELP = "Leave this empty for now. We ask for the link once you approve your highlights video.";
 export const SHORTLIST_CARD = {
   continueTitle: "Continue: add your YouTube link", continueLine: "Your other answers are saved.", continueAction: "Continue",

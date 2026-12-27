@@ -2,7 +2,7 @@ import { PLAYER_ONLY_NOTICE_KINDS } from "@/lib/portal-context";
 import { LINK_BASELINE, guardianNoticeReadStatements } from "./guardian-reads";
 import { clipCount, type VideoActor, type VideoStatus } from "@/lib/video";
 import { can } from "@/lib/permissions";
-import { formLinksHeldSql, videoOpenSql } from "./held-players";
+import { footageOpenSql, unfundedAtSql, videoOpenSql } from "./held-players";
 
 /**
  * In-app notifications (issue #89). One row per recipient; an account only ever reads and marks its own rows, by the session's account ID.
@@ -98,8 +98,8 @@ export function fundsReceivedVideoNotice(database: D1Database, submissionId: str
 export const SHORTLIST_NOTICE_KIND = "shortlist_submitted";
 export const shortlistNotice = (player: string) => ({ title: `${player || "A player"} submitted the Shortlist form`, body: "Open their answers on Player Detail." });
 /**
- * Issue #819: the Shortlist form's alert held back with the footage (`formLinksHeldSql`), in the same Funds received batch. Only for a form sent under this registration that no admin
- * was told of, so it goes out once.
+ * Issue #819: the Shortlist form's alert held back with the footage, in the same Funds received batch. Only for a form sent under this registration, or an earlier one whose funds never came,
+ * that no admin was told of, so it goes out once.
  */
 export function fundsReceivedShortlistNotice(database: D1Database, submissionId: string, at: string): D1PreparedStatement {
   const href = "'/players/' || f.contact_id || '?open=shortlist#shortlist'", { title, body } = shortlistNotice("{player}");
@@ -107,7 +107,7 @@ export function fundsReceivedShortlistNotice(database: D1Database, submissionId:
     SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', COALESCE(NULLIF(trim(p.first_name || ' ' || p.last_name), ''), NULLIF(trim(own.name), ''), 'A player')), ?3, ${href}, ?4
     FROM onboarding_submissions s JOIN shortlist_forms f ON ${ofRegistration("f.contact_id")} LEFT JOIN player_contacts p ON p.contact_id = f.contact_id LEFT JOIN account own ON own.id = f.account_id
       JOIN account a ON a.status = 'active' AND ${RECIPIENTS.admins}
-    WHERE s.id = ?5 AND f.submitted_at >= s.submitted_at AND NOT ${formLinksHeldSql("f.contact_id")}
+    WHERE s.id = ?5 AND (f.submitted_at >= s.submitted_at OR ${unfundedAtSql("f.contact_id", "f.submitted_at")}) AND ${footageOpenSql("f.contact_id")}
       AND NOT EXISTS (SELECT 1 FROM notifications told WHERE told.kind = ?1 AND told.href = ${href})`)
     .bind(SHORTLIST_NOTICE_KIND, title, body, at, submissionId);
 }

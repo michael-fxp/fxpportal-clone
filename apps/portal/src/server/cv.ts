@@ -286,7 +286,7 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
   const request = results.find(event => event.to_status === "revision_requested"), latestNote = request?.note ?? null, revisionBy = request ? cvRevisionBy(request.from_status) : undefined;
   const submitted = answers?.submitted_answers ? readCvAnswers(answers.submitted_answers) : null;
   return {
-    contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
+    contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, ...(row.file_key ? { pdfRef: await cvPdfRef(row.file_key) } : {}), approvedAt: row.approved_at,
     history, ...(prefillUploads.length ? { prefillUploads } : {}), ...(cvLinks.length ? { cvLinks } : {}), answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, ...(revisionBy ? { revisionBy } : {}), versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
     ...(await waitingForFunds(database, contactId) ? { waitingForFunds: true } : {}),
     ...await openCvUpdateRequest(database, contactId).then(request => (request ? { updateRequest: request, updateRequested: true } : {}), () => ({})),

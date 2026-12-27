@@ -51,7 +51,7 @@ import { canUseCloserDashboard } from "@/lib/hubs";
 import type { GhlConfig } from "./ghl";
 import { failedGhlWrites, resolveGhlPaymentWrite, retryGhlPaymentWrite } from "./ghl-payment-writes";
 import type { FailedGhlWrite } from "./ghl-payment-writes";
-import { footageMailOpenSql, videoOpenSql } from "./held-players";
+import { footageEventOpenSql, videoOpenSql } from "./held-players";
 import type { LockedRates } from "@/lib/fx";
 import { takeRates } from "./fx-rates";
 import { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
@@ -1784,7 +1784,7 @@ export async function planReview(database: D1Database, id: string, viewer: { id:
       rejected_at: string | null; reject_reason: string | null; method: string | null; amount_minor: number | null; received_on: string | null; shopify_order: string | null; recorded_at: string | null;
       voided_at: string | null; void_reason: string | null; currency: string | null; received_minor: number | null; paid_rate: string | null; declared_currency: string | null; declared_amount_minor: number | null; received_in?: string | null; written_off_minor: number | null }>(),
     database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name AS actor_name, a.role AS actor_role FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id
-      WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageMailOpenSql("e")} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; detail_json: string; actor_name: string | null; actor_role: string | null }>(),
+      WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageEventOpenSql("e")} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; detail_json: string; actor_name: string | null; actor_role: string | null }>(),
     database.prepare("SELECT * FROM card_requests WHERE submission_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1").bind(id).first<CardRow>(),
     database.prepare("SELECT overdue_flag_at, overdue_cleared_at FROM payment_plans WHERE submission_id = ?").bind(id).first<{ overdue_flag_at: string | null; overdue_cleared_at: string | null }>(),
     secondPayment(database, plan),
@@ -3071,7 +3071,7 @@ export async function evidenceRows(database: D1Database, id: string): Promise<Ev
   const account = plan.player_account_id ?? "";
   const contacts = `SELECT contact_id FROM player_cvs WHERE player_account_id = ?1 UNION SELECT contact_id FROM player_account_contacts WHERE account_id = ?1 UNION SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = ?1 AND ghl_contact_id IS NOT NULL`;
   const [events, decisions, cv, video] = await Promise.all([
-    database.prepare(`SELECT e.at, e.kind, ${ACTOR_SQL} AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageMailOpenSql("e")} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
+    database.prepare(`SELECT e.at, e.kind, ${ACTOR_SQL} AS actor, e.detail_json AS detail FROM plan_events e LEFT JOIN account a ON a.id = e.actor_user_id WHERE e.submission_id = ? AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageEventOpenSql("e")} ORDER BY e.at, e.rowid`).bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     database.prepare("SELECT d.decided_at AS at, d.decision AS kind, COALESCE(a.name, '') AS actor, COALESCE(d.reason, '') AS detail FROM onboarding_decisions d LEFT JOIN account a ON a.id = d.actor_user_id WHERE d.submission_id = ?").bind(id).all<{ at: string; kind: string; actor: string; detail: string }>(),
     // Review round 2, item 6: besides the approvals, the player-visible portal messages with their text, actor and time: a CV rejection note (own_failed), changes or a revision
     // requested on a CV, the video's missing-files message and the player's video revision request.

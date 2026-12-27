@@ -14,7 +14,7 @@ import type { ShortlistView } from "../src/lib/shortlist-form";
 import { CV_NOT_APPROVED, CV_TEAM_APPROVED } from "../src/lib/video";
 import type { VideoSubmission } from "../src/lib/video";
 import { FOOTAGE_FILE_PATH } from "../src/lib/video-files";
-import { playerActivity } from "../src/server/activity-log";
+import { activityPage, playerActivity } from "../src/server/activity-log";
 import { CvReviewDetail } from "../src/components/cv-review-detail";
 import { CV_RECORD_APPROVAL, CV_RECORD_NOT_NEEDED, CV_RECORD_STALE } from "../src/lib/cv-player-approval";
 import { approvedCv, cvPdfRef, listCvQueue, moveCvAsAdmin, readCvReview, replaceApprovedCv } from "../src/server/cv";
@@ -25,7 +25,7 @@ import { dashboardSummary } from "../src/server/dashboard";
 import { copiedProfile } from "../src/server/ghl-copy";
 import type { GhlConfig } from "../src/server/ghl";
 import { journeyAssets } from "../src/server/journey-assets";
-import { notifyVideoMove } from "../src/server/notifications";
+import { fundsReceivedShortlistNotice, notifyVideoMove } from "../src/server/notifications";
 import type { OwnContact } from "../src/server/own-contact";
 import { evidenceRows, planAction, planReview } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
@@ -34,7 +34,10 @@ import { getPlayerDetail } from "../src/server/player-detail";
 import { anonymisePlayer } from "../src/server/privacy";
 import { videoStatuses } from "../src/server/player-list-extras";
 import { logPlayerMailProblem } from "../src/server/player-mail-evidence";
-import { VIDEO_FIRST, adminShortlistForm, adminShortlistFormRoute, playerShortlistDraftRoute, playerShortlistRoute, shortlistCard } from "../src/server/shortlist-form";
+import { PLAYER_CHANGED, VIDEO_FIRST, adminShortlistForm, adminShortlistFormRoute, playerShortlistDraftRoute, playerShortlistRoute, shortlistCard } from "../src/server/shortlist-form";
+import { adminShortlist, youtubeLinksFor } from "../src/server/shortlist";
+import { ShortlistAdminCard } from "../src/components/shortlist-admin-card";
+import { EDIT_AFTER_FUNDS } from "../src/lib/shortlist-form";
 import { accountReadiness } from "../src/server/staff-readiness";
 import { editTarget, footageKeyFor } from "../src/server/video-files";
 import { footageReceivedMails } from "../src/server/video-mails";
@@ -279,6 +282,8 @@ test("AC6, AC7: the Shortlist form opens with the footage and is sent with no li
     assert.deepEqual([submitted.newVideo, submitted.balance, submitted.owing], [undefined, undefined, undefined]);
     assert.equal((await view()).newVideo, undefined);
 
+    // The video can be approved only after the funds.
+    await s.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(SUBMISSION).run();
     await s.setVideo("done");
     const asked = await card(), needs = await view();
     assert.equal(asked?.newVideo, true);
@@ -287,7 +292,7 @@ test("AC6, AC7: the Shortlist form opens with the footage and is sent with no li
     assert.ok(form(needs).includes(NEW_VIDEO_LINK) && !form(needs).includes("old link"));
     assert.equal((await route("PUT", { ...FORM, formKey: needs.formKey })).status, 400, "now the link is required");
     // An admin can still correct the other answers, and the player is still asked for the link.
-    const { edit } = await adminShortlistForm(s.database, CONTACT, ACCOUNT);
+    const edit = (await adminShortlistForm(s.database, CONTACT, ACCOUNT)).edit!;
     assert.equal((await adminShortlistFormRoute(json(`/api/players/${CONTACT}/shortlist`, "PUT", { ...FORM, currentClub: "FC Fixed", formKey: edit.formKey, version: edit.version }), deps, { id: "lore", role: "admin", status: "active" }, CONTACT)).status, 200);
     assert.equal((await card())?.newVideo, true);
     assert.equal((await route("PUT", { ...FORM, videoHighlight: LINK, formKey: needs.formKey })).status, 200);
@@ -297,8 +302,8 @@ test("AC6, AC7: the Shortlist form opens with the footage and is sent with no li
 });
 
 /** The player's own Shortlist form requests in `world()`. */
-async function formOf(s: Awaited<ReturnType<typeof world>>) {
-  const deps = { database: s.database, zone: "UTC", now: () => NOW + 1000 }, user = { id: ACCOUNT, role: "player", status: "active" };
+async function formOf(s: Awaited<ReturnType<typeof world>>, now = NOW + 1000) {
+  const deps = { database: s.database, zone: "UTC", now: () => now }, user = { id: ACCOUNT, role: "player", status: "active" };
   const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: AT, ...(await copiedProfile(s.database, CONTACT))! };
   const route = (method: string, body?: unknown) => playerShortlistRoute(json("/api/player/shortlist", method, body), { ...deps, own: async () => own }, user);
   const formKey = async () => ((await (await route("GET")).json()) as { view: ShortlistView }).view.formKey;
@@ -306,42 +311,129 @@ async function formOf(s: Awaited<ReturnType<typeof world>>) {
     submit: async (answers: object) => (await route("PUT", { ...FORM, ...answers, formKey: await formKey() })).status,
     draft: async (answers: object) => (await playerShortlistDraftRoute(json("/api/player/shortlist/draft", "PUT", { formKey: await formKey(), writer: "tab", seq: 1, answers: { ...FORM, ...answers } }), { ...deps, own: async () => CONTACT }, user)).status,
     staff: () => adminShortlistForm(s.database, CONTACT, ACCOUNT),
-    adminSave: async (edit: ShortlistView, answers: object) => (await adminShortlistFormRoute(json(`/api/players/${CONTACT}/shortlist`, "PUT", { ...edit.answers, ...answers, formKey: edit.formKey, version: edit.version }), deps, { id: "lore", role: "admin", status: "active" }, CONTACT)).status,
+    adminSave: async (edit: ShortlistView | null, answers: object) => {
+      const response = await adminShortlistFormRoute(json(`/api/players/${CONTACT}/shortlist`, "PUT", { ...edit?.answers, ...answers, formKey: edit?.formKey, version: edit?.version }), deps, { id: "lore", role: "admin", status: "active" }, CONTACT);
+      return [response.status, ((await response.json()) as { error?: string }).error];
+    },
   };
 }
 
-test("review 1: the Shortlist form gives staff no link to held footage and no alert before funds land; an admin's edit keeps the links, and the alert goes out once with the funds", async () => {
-  const s = await world(), clip = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", match = "https://youtu.be/dQw4w9WgXcQ";
+/**
+ * Every staff read of the Shortlist form and what it shows. The table of the second review: Player Detail's Shortlist card (status, answers, draft, links, log, Edit) as data and as
+ * drawn, the YouTube link of the Players list, the player's activity, the /activity page, the registration's log and email alerts, the evidence export and the bell.
+ */
+async function formReads(s: Awaited<ReturnType<typeof world>>, submission = SUBMISSION) {
+  const form = await adminShortlistForm(s.database, CONTACT, ACCOUNT), summary = (await adminShortlist({ database: s.database, zone: "UTC", now: () => NOW }, CONTACT))!;
+  const review = (await planReview(s.database, submission, { id: "lore", reviewer: true, approver: false }, { zone: "UTC", nowMs: NOW }))!;
+  const evidence = (await Promise.all([SUBMISSION, submission].map(id => evidenceRows(s.database, id)))).flatMap(rows => rows!.map(row => `${row.kind} ${row.detail}`));
+  return {
+    cardStatus: { form: summary.form, shortlisted: summary.shortlisted, youtube: summary.youtubeUrl },
+    // Not shown anywhere, and changed by every save: when, and the opaque keys the Edit window sends back.
+    cardForm: { ...form, updatedAt: undefined, edit: form.edit && { ...form.edit, updatedAt: undefined, formKey: undefined, version: undefined } },
+    cardDrawn: html(createElement(ShortlistAdminCard, { contactId: CONTACT, data: summary, manage: true, form })).replaceAll("&#x27;", "'"),
+    playersList: await youtubeLinksFor(s.database, [CONTACT]),
+    playerActivity: (await playerActivity(s.database, CONTACT, [SUBMISSION, submission])).map(entry => entry.title),
+    activityPage: (await activityPage(s.database, { page: 1, size: 200 } as never, "UTC")).entries.map(entry => entry.title),
+    registration: { events: review.events.map(event => event.kind), alerts: review.emailAlerts },
+    evidence,
+    bell: await s.alerts("shortlist_submitted"),
+  };
+}
+
+test("review 2.3, 2.4: before the first funds land no staff read of the Shortlist form changes with a draft, a submit, an edit or a withdrawal; the player reads theirs as sent; with the funds each one shows it", async () => {
+  const s = await world(), clip = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", match = "https://youtu.be/dQw4w9WgXcQ", links = { videoHighlight: clip, fullMatch: match };
   try {
+    const nothing = await formReads(s);
+    assert.deepEqual([nothing.cardStatus.form, nothing.cardForm.state, nothing.cardForm.answers, nothing.cardForm.edit, nothing.cardForm.events], [null, null, null, null, []]);
+    assert.ok(nothing.cardDrawn.includes("Not submitted") && nothing.cardDrawn.includes(EDIT_AFTER_FUNDS) && !nothing.cardDrawn.includes("Edit answers"));
     await s.send();
-    const form = await formOf(s), leaks = async () => /dQw4w9WgXcQ|videoHighlight"\]|"fullMatch"\]/.test(JSON.stringify(await form.staff()));
-    assert.equal(await form.draft({ videoHighlight: clip, fullMatch: match }), 200);
-    assert.equal(await leaks(), false, "a draft");
-    assert.equal(await form.submit({ videoHighlight: clip, fullMatch: match }), 200);
-    const before = await form.staff();
-    assert.deepEqual([before.answers?.currentClub, before.answers?.videoHighlight, before.answers?.fullMatch], ["FC Madeup", "", ""]);
-    assert.equal(await leaks(), false, "the answers, the Edit window and the log");
-    assert.deepEqual(await s.alerts("shortlist_submitted"), []);
-    // An admin corrects another answer in a window that did not show the links.
-    assert.equal(await form.adminSave(before.edit, { currentClub: "FC Fixed" }), 200);
+    const form = await formOf(s), same = async (step: string) => assert.deepEqual(await formReads(s), nothing, step);
+    await same("footage sent");
+    // An admin's edit is refused with a hidden form or none, in the same words.
+    assert.deepEqual(await form.adminSave(null, FORM), [409, EDIT_AFTER_FUNDS]);
+    assert.equal(await form.draft(links), 200);
+    await same("draft");
+    assert.equal(await form.submit(links), 200);
+    await same("submitted");
+    assert.deepEqual(await form.adminSave(null, FORM), [409, EDIT_AFTER_FUNDS]);
+    assert.equal(await form.submit({ ...links, currentClub: "FC Edited" }), 200);
+    await same("edited");
+    const card = await shortlistCard({ database: s.database, zone: "UTC", now: () => NOW }, ACCOUNT, CONTACT);
+    assert.ok(card?.form?.submittedAt, "the player's own card says submitted");
+    await withdrawPlayerVideo(s.database, undefined as never, CONTACT, PLAYER, { id: await s.videoId() });
+    await same("withdrawn");
+
+    const again = `${"b".repeat(32)}.jpg`;
+    await submitPlayerVideo(s.database, { contactId: CONTACT, name: "Made Up", cvUrl: "", videoUrl: "" }, PLAYER, { ...FOOTAGE, photos: [{ url: FOOTAGE_FILE_PATH + again, fileKey: `videos/${CONTACT}/${again}`, fileName: "me.jpg" }] } as never, LATER);
     assert.equal((await s.land()).status, 200);
-    const after = await form.staff(), href = `/players/${CONTACT}?open=shortlist#shortlist`, both = [{ account_id: "ada", href }, { account_id: "lore", href }];
-    assert.deepEqual([after.answers?.currentClub, after.answers?.videoHighlight, after.answers?.fullMatch], ["FC Fixed", clip, match]);
-    assert.deepEqual(await s.alerts("shortlist_submitted"), both);
+    const after = await formReads(s), href = `/players/${CONTACT}?open=shortlist#shortlist`, both = [{ account_id: "ada", href }, { account_id: "lore", href }];
+    assert.ok(after.cardStatus.form?.submittedAt && after.cardForm.edit);
+    assert.deepEqual([after.cardForm.answers?.currentClub, after.cardForm.answers?.videoHighlight, after.cardForm.answers?.fullMatch], ["FC Edited", clip, match]);
+    assert.deepEqual(after.cardForm.events.map(event => event.kind), ["edited", "submitted"]);
+    assert.deepEqual(after.bell, both, "each admin is told once");
     assert.match((await s.database.prepare("SELECT title FROM notifications WHERE kind = 'shortlist_submitted' LIMIT 1").first<{ title: string }>())!.title, /^\S.* submitted the Shortlist form$/);
-    assert.equal(await form.submit({ videoHighlight: clip, currentClub: "FC Later" }), 200);
+    assert.equal((await form.adminSave((await form.staff()).edit, { currentClub: "FC Fixed" }))[0], 200, "Edit opens with the funds");
+    assert.equal(await form.submit({ ...links, currentClub: "FC Later" }), 200);
     assert.deepEqual(await s.alerts("shortlist_submitted"), both, "a later edit alerts nobody");
   } finally { await s.proxy.dispose(); }
 });
 
-test("review 1: footage withdrawn before funds land leaves its link in the form hidden; a form sent after the funds alerts at once", async () => {
+test("review 2.4: with a finished video and a newer registration that waits for funds, the form from before stays, and no link or change given since shows, also after a withdrawal and on the finished video", async () => {
+  const s = await world(), clip = "https://www.youtube.com/watch?v=aaaaaaaaaaa", leak = /aaaaaaaaaaa/;
+  try {
+    await s.send();
+    assert.equal((await s.land()).status, 200);
+    const first = await s.videoId();
+    await s.setVideo("done");
+    assert.equal(await (await formOf(s)).submit({ videoHighlight: LINK }), 200);
+    await s.registerAgain();
+    const earlier = await formReads(s, "sub-again"), form = await formOf(s, NOW + 120_000), same = async (step: string) => assert.deepEqual(await formReads(s, "sub-again"), earlier, step);
+    assert.ok(earlier.cardStatus.form?.submittedAt, "the form sent under the paid registration");
+    assert.deepEqual([earlier.cardForm.answers?.currentClub, earlier.cardForm.answers?.videoHighlight, earlier.cardStatus.youtube, earlier.playersList[CONTACT]], ["FC Madeup", LINK, LINK, LINK]);
+    assert.ok(earlier.playerActivity.some(title => /YouTube/i.test(title)) && earlier.evidence.some(row => row.startsWith("youtube_link_set")));
+
+    await submitPlayerVideo(s.database, { contactId: CONTACT, name: "Made Up", cvUrl: "", videoUrl: "", update: true }, PLAYER, { ...FOOTAGE, photos: [] } as never, LATER);
+    await same("new footage");
+    assert.equal(await form.submit({ videoHighlight: clip, fullMatch: "https://youtu.be/aaaaaaaaaaa" }), 200);
+    await same("the clip's link in the form");
+    // An admin's edit still works on the form they see, keeps the links it does not show and says nothing of the new video.
+    const { edit } = await form.staff();
+    assert.deepEqual([edit?.answers.videoHighlight, edit?.answers.fullMatch, edit?.linkLater], ["", "", true]);
+    assert.deepEqual(await form.adminSave({ ...edit!, formKey: "read-before-the-footage" }, {}), [409, PLAYER_CHANGED]);
+    assert.equal((await form.adminSave(edit, { currentClub: "FC Fixed" }))[0], 200);
+    const kept = JSON.parse((await s.database.prepare("SELECT answers_json a FROM shortlist_forms").first<{ a: string }>())!.a) as Record<string, string>;
+    assert.deepEqual([kept.currentClub, kept.videoHighlight, kept.fullMatch], ["FC Fixed", clip, "https://youtu.be/aaaaaaaaaaa"]);
+    assert.doesNotMatch(JSON.stringify(await formReads(s, "sub-again")), leak);
+
+    const second = (await s.database.prepare("SELECT id FROM player_videos WHERE id <> ?").bind(first).first<{ id: string }>())!.id;
+    await withdrawPlayerVideo(s.database, undefined as never, CONTACT, PLAYER, { id: second });
+    const withdrawn = await formReads(s, "sub-again");
+    assert.doesNotMatch(JSON.stringify(withdrawn), leak, "withdrawn");
+    assert.deepEqual([withdrawn.cardStatus.youtube, withdrawn.cardForm.answers?.videoHighlight, withdrawn.cardForm.answers?.fullMatch], [LINK, LINK, ""]);
+    // The player puts the clip's link on the finished video.
+    assert.equal(await form.submit({ videoHighlight: clip }), 200);
+    const moved = await formReads(s, "sub-again");
+    assert.doesNotMatch(JSON.stringify(moved), leak, "on the finished video");
+    assert.deepEqual([moved.playerActivity, moved.evidence, moved.registration], [withdrawn.playerActivity, withdrawn.evidence, withdrawn.registration], "no log line either");
+    await s.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = 'sub-again'").run();
+    const open = await formReads(s, "sub-again");
+    assert.deepEqual([open.cardStatus.youtube, open.playersList[CONTACT], open.evidence.filter(row => row.startsWith("youtube_link_set")).length > withdrawn.evidence.filter(row => row.startsWith("youtube_link_set")).length], [clip, clip, true]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("review 2.3: a form sent under a registration whose funds never came stays hidden under the next one, and alerts once with its funds; a form sent after the funds alerts at once", async () => {
   const s = await world(), later = await world();
   try {
     await s.send();
-    const form = await formOf(s);
-    assert.equal(await form.submit({ videoHighlight: LINK }), 200);
-    await withdrawPlayerVideo(s.database, undefined as never, CONTACT, PLAYER, { id: await s.videoId() });
-    assert.equal((await form.staff()).answers?.videoHighlight, "");
+    assert.equal(await (await formOf(s)).submit({ videoHighlight: LINK }), 200);
+    await s.database.prepare("UPDATE onboarding_submissions SET status = 'rejected', submitted_at = ? WHERE id = ?").bind(new Date(NOW - 60_000).toISOString(), SUBMISSION).run();
+    await s.copyRegistration("sub-again", { status: "proof_uploaded", submitted_at: LATER }, { funds_received_at: null });
+    const hidden = await formReads(s, "sub-again");
+    assert.deepEqual([hidden.cardStatus.form, hidden.cardForm.answers, hidden.cardForm.events, hidden.bell], [null, null, [], []]);
+    await s.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = 'sub-again'").run();
+    await fundsReceivedShortlistNotice(s.database, "sub-again", LATER).run();
+    await fundsReceivedShortlistNotice(s.database, "sub-again", LATER).run();
+    assert.equal((await s.alerts("shortlist_submitted")).length, 2);
     await later.send();
     assert.equal((await later.land()).status, 200);
     assert.equal(await (await formOf(later)).submit({}), 200);
@@ -444,7 +536,7 @@ const record = (database: D1Database, pdfRef: unknown, user: unknown = LORE, con
   const response = await recordPlayerApprovalRoute(request, { database: async () => database, now: () => AT }, user as never, contact);
   return [response.status, await response.json()] as [number, { changed?: boolean; error?: string }];
 });
-const refOf = async (database: D1Database, contact = CONTACT) => (await readPlayerApproval(database, contact)).pdfRef;
+const refOf = async (database: D1Database, contact = CONTACT) => { const review = await readCvReview(database, contact); return review ? (await readPlayerApproval(database, review)).pdfRef : null; };
 const cvPdf = async (text: string) => { const doc = await PDFDocument.create(); doc.addPage([595, 842]); doc.setTitle(text); return new File([await doc.save() as BlobPart], `${text}.pdf`, { type: "application/pdf" }); };
 
 test("review 2: a CV the team approved is not the player's approval: Next is refused with what to do, an admin records it once with who and when, and nobody is told", async () => {
@@ -475,7 +567,7 @@ test("review 2: a CV the team approved is not the player's approval: Next is ref
     await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_TEAM_APPROVED));
 
     // The page offers it to an admin only, and shows the record afterwards.
-    const page = async (approvalRef: string | null) => html(createElement(CvReviewDetail, { review: (await readCvReview(s.database, CONTACT))!, now: NOW, approvalRef, approvals: (await readPlayerApproval(s.database, CONTACT)).records }));
+    const page = async (approvalRef: string | null) => html(createElement(CvReviewDetail, { review: (await readCvReview(s.database, CONTACT))!, now: NOW, approvalRef, approvals: (await readPlayerApproval(s.database, (await readCvReview(s.database, CONTACT))!)).records }));
     assert.match(await page(ref), new RegExp(`<button[^>]*>(?:(?!</button>).)*${CV_RECORD_APPROVAL}`));
     assert.ok(!(await page(null)).includes(CV_RECORD_APPROVAL));
     const [before, link, mails] = [await told(), await approvedCv(s.database, CONTACT), s.sent.length];
@@ -551,5 +643,55 @@ test("review 2: the player's own approval needs no record, and a staff replaceme
     await s.database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v-m-att', 'm-att', 'Old Member', 'admin_review', ?, ?)").bind(AT, AT).run();
     assert.equal(await refOf(s.database, "m-att"), null);
     await quietly(() => assignEditor(s.database, "v-m-att", ADMIN));
+  } finally { await s.proxy.dispose(); }
+});
+
+test("review 2.1: the approval is offered and recorded only for the PDF the page was read with: replaced while the page loads, nothing is offered and the server refuses", async () => {
+  const s = await world();
+  try {
+    await s.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(SUBMISSION).run();
+    await s.approveCv("for_review");
+    const shown = (await readCvReview(s.database, CONTACT))!;
+    assert.equal((await readPlayerApproval(s.database, shown)).pdfRef, await cvPdfRef("cvs/x/cv.pdf"));
+    await s.database.prepare("UPDATE player_cvs SET file_key = 'cvs/x/second.pdf', file_name = 'second.pdf' WHERE contact_id = ?").bind(CONTACT).run();
+    const approval = await readPlayerApproval(s.database, shown);
+    assert.equal(approval.pdfRef, null, "the page names the first PDF, so it does not offer the second");
+    assert.ok(!html(createElement(CvReviewDetail, { review: shown, now: NOW, approvalRef: approval.pdfRef, approvals: approval.records })).includes(CV_RECORD_APPROVAL));
+    assert.deepEqual(await record(s.database, shown.pdfRef), [409, { error: CV_RECORD_STALE }]);
+    assert.equal((await s.database.prepare("SELECT COUNT(*) n FROM cv_player_approvals").first<{ n: number }>())!.n, 0);
+    assert.equal(await refOf(s.database), await cvPdfRef("cvs/x/second.pdf"), "a page read again offers the second");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("review 2.2: an approval goes with its PDF: after an anonymisation and a later paid registration the old approval assigns nobody, and neither does a migrated player's approved CV with no PDF; a new PDF counts once approved", async () => {
+  const s = await world();
+  try {
+    await s.approveCv();
+    await s.database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('del-1', ?, 'open', ?)").bind(ACCOUNT, AT).run();
+    await quietly(() => anonymisePlayer({ database: s.database, files: s.files, now: () => NOW + 1000 }, "del-1", { id: "lore" }));
+    await s.copyRegistration("sub-new", { status: "funds_received", submitted_at: LATER });
+    await s.send(LATER);
+    const id = await s.videoId(), cv = await s.database.prepare("SELECT status, file_key FROM player_cvs WHERE contact_id = ?").bind(CONTACT).first();
+    assert.deepEqual({ ...cv }, { status: "approved", file_key: null }, "what the anonymisation leaves");
+    assert.equal((await listAdminVideos(s.database))[0].cvNotApproved, "player");
+    await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_NOT_APPROVED));
+    assert.equal(await refOf(s.database), null, "nothing to record without a PDF");
+    assert.equal((await record(s.database, await cvPdfRef("")))[0], 409);
+    // A new PDF from staff, with its own event: the player's old approval does not carry over, the record does it.
+    await s.database.batch([
+      s.database.prepare("INSERT INTO player_cv_events(contact_id, actor_account_id, from_status, to_status, created_at) VALUES (?, 'lore', 'approved', 'approved', ?)").bind(CONTACT, LATER),
+      s.database.prepare("UPDATE player_cvs SET file_key = 'cvs/x/new.pdf' WHERE contact_id = ?").bind(CONTACT),
+    ]);
+    await assert.rejects(assignEditor(s.database, id, ADMIN), refused(409, CV_TEAM_APPROVED));
+    assert.equal((await record(s.database, await refOf(s.database)))[0], 200);
+    await quietly(() => assignEditor(s.database, id, ADMIN));
+
+    // The migrated player's rule needs a CV on file too.
+    await s.database.prepare("INSERT INTO player_contacts(contact_id, email, status, added_by, migrated_live_at, list_json, created_at, updated_at) VALUES ('m-gone', 'm-gone@example.test', 'active', 'seed', ?, '{}', ?, ?)").bind(AT, AT, AT).run();
+    await s.database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,created_at,updated_at) VALUES ('m-gone','m','Old Member','own','approved',?,?)").bind(AT, AT).run();
+    await s.database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v-m-gone', 'm-gone', 'Old Member', 'admin_review', ?, ?)").bind(AT, AT).run();
+    await assert.rejects(assignEditor(s.database, "v-m-gone", ADMIN), refused(409, CV_NOT_APPROVED));
+    await s.database.prepare("UPDATE player_cvs SET file_key = 'cvs/m/cv.pdf' WHERE contact_id = 'm-gone'").run();
+    await quietly(() => assignEditor(s.database, "v-m-gone", ADMIN));
   } finally { await s.proxy.dispose(); }
 });

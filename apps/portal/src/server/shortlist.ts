@@ -22,6 +22,7 @@ import { withinRateLimit } from "./onboarding";
 import { cvSummary } from "./cv";
 import { migratedBalance } from "./migrated-access";
 import { balanceDueMessage, ghlBalanceState } from "@/lib/ghl-balance";
+import { footageOpenSql, formHeldSql } from "./held-players";
 import { videoSummary } from "./videos";
 import { playerTasks } from "./player-tasks";
 
@@ -196,13 +197,19 @@ export const GRANDFATHER_DONE_KEY = "shortlist_grandfather_done";
  * Issue #702: the staff view's form state and whether the Shortlist needs the form yet, read in one statement so a read never sees the done marker without the row the
  * last grandfathering batch wrote with it. The form is not required until the grandfathering's done marker is written: until then a live and paid player counts as
  * shortlisted with no form row (the rule before the form), so nobody loses the status while the job is still working through the contacts. Only the row of `accountId`, the
- * account that owns the contact, counts.
+ * account that owns the contact, counts. Issue #819: `waiting`: the contact's first funds are not confirmed; `sentHeld`: the form was sent then (`formHeldSql`), so for staff it is not
+ * sent yet and `form` has no submit.
  */
-export async function readStaffFormState(database: D1Database, contactId: string, accountId: string): Promise<{ form: ShortlistFormState; required: boolean }> {
-  const row = await database.prepare(`SELECT EXISTS (SELECT 1 FROM portal_settings WHERE key = ?) AS required, f.contact_id, f.submitted_at, f.grandfathered_at
-    FROM (SELECT 1) LEFT JOIN shortlist_forms f ON f.contact_id = ? AND f.account_id = ?`).bind(GRANDFATHER_DONE_KEY, contactId, accountId)
-    .first<{ required: number; contact_id: string | null; submitted_at: string | null; grandfathered_at: string | null }>();
-  return { form: row?.contact_id ? { submittedAt: row.submitted_at, grandfatheredAt: row.grandfathered_at } : null, required: row?.required === 1 };
+export async function readStaffFormState(database: D1Database, contactId: string, accountId: string): Promise<{ form: ShortlistFormState; required: boolean; waiting: boolean; sentHeld: boolean }> {
+  const row = await database.prepare(`SELECT EXISTS (SELECT 1 FROM portal_settings WHERE key = ?1) AS required, f.contact_id, f.submitted_at, f.grandfathered_at,
+      NOT ${footageOpenSql("?2")} AS waiting, ${formHeldSql("?2", "f.submitted_at")} AS held
+    FROM (SELECT 1) LEFT JOIN shortlist_forms f ON f.contact_id = ?2 AND f.account_id = ?3`).bind(GRANDFATHER_DONE_KEY, contactId, accountId)
+    .first<{ waiting: number; held: number; required: number; contact_id: string | null; submitted_at: string | null; grandfathered_at: string | null }>();
+  const sentHeld = row?.held === 1;
+  return {
+    form: row?.contact_id && (!sentHeld || row.grandfathered_at) ? { submittedAt: sentHeld ? null : row.submitted_at, grandfatheredAt: row.grandfathered_at } : null,
+    required: row?.required === 1, waiting: row?.waiting === 1, sentHeld,
+  };
 }
 
 /** Issue #702: the Shortlist form's dates (migration 0127) of the player's account (its newest row); null when none is stored. */
@@ -316,11 +323,12 @@ export async function contactYoutube(database: D1Database, contactId: string): P
   const video = await shownVideo(database, contactId);
   return video?.status === "done" ? video.url : "";
 }
-/** YouTube links for a page of contacts (issue #153's Players table, and Player Detail): the newest link of a finished video, by contact ID. A replacement with no link keeps the old one. */
+/** YouTube links for a page of contacts (issue #153's Players table, and Player Detail): the newest link of a finished video, by contact ID. A replacement with no link keeps the old one.
+ * Issue #819: not a link the player gave while the funds of their registration are not confirmed. */
 export async function youtubeLinksFor(database: D1Database, contactIds: readonly string[]): Promise<Record<string, string>> {
   if (!contactIds.length) return {};
   const { results } = await database.prepare(`SELECT v.ghl_contact_id AS contact_id, y.url FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id
-    WHERE v.status = 'done' AND v.ghl_contact_id IN (SELECT value FROM json_each(?)) ORDER BY v.created_at, v.rowid`).bind(JSON.stringify(contactIds)).all<{ contact_id: string; url: string }>();
+    WHERE v.status = 'done' AND v.ghl_contact_id IN (SELECT value FROM json_each(?)) AND NOT ${formHeldSql("v.ghl_contact_id", "y.set_at")} ORDER BY v.created_at, v.rowid`).bind(JSON.stringify(contactIds)).all<{ contact_id: string; url: string }>();
   return Object.fromEntries(results.map(row => [row.contact_id, row.url]));
 }
 

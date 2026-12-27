@@ -164,8 +164,10 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
   }
   /** Issue #819: the player approved this PDF outside the portal. `approvalRef` names the PDF this page showed, so a replaced one is a 409. The action goes away at once, before the reloaded data arrives. */
   const [recordedRef, setRecordedRef] = useState<string | null>(null), approvalOpen = approvalRef !== null && approvalRef !== recordedRef;
-  const recordApproval = () => send(`/api/cv-review/${id}/player-approval`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ pdfRef: approvalRef }) }, "The approval could not be recorded.", setDialogError)
-    .then(done => { if (done) { closeDialog(); setRecordedRef(approvalRef); setNotice({ text: CV_RECORDED_NOTICE, tone: "success" }); } });
+  /** The PDF the dialog was opened for: when a refresh brings another one, the dialog closes and nothing is recorded for the new one. */
+  const [recordFor, setRecordFor] = useState<string | null>(null);
+  const recordApproval = () => send(`/api/cv-review/${id}/player-approval`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ pdfRef: recordFor }) }, "The approval could not be recorded.", setDialogError)
+    .then(done => { if (done) { closeDialog(); setRecordedRef(recordFor); setNotice({ text: CV_RECORDED_NOTICE, tone: "success" }); } });
   const decline = (note: string) => send(`/api/cv-review/${id}/update-request/decline`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ note }) }, "The request could not be closed.", setDialogError)
     .then(done => { if (done) { closeDialog(); setNotice({ text: CV_DECLINED_NOTICE, tone: "success" }); } });
   /** The action's message sits under the buttons; bring it on screen when it appears (plan 0085, the Next step card is low on a short screen). */
@@ -271,7 +273,7 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
           {status === "approved" && approvalOpen && (
             <>
               <Alert tone="warning" title={CV_RECORD_TITLE}>{CV_RECORD_HELP}</Alert>
-              <div className="cv-card__actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => setDialog("record")} icon="check-circle">{CV_RECORD_APPROVAL}</Button></div>
+              <div className="cv-card__actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => { setRecordFor(approvalRef); setDialog("record"); }} icon="check-circle">{CV_RECORD_APPROVAL}</Button></div>
             </>
           )}
           {(error || notice) && (
@@ -336,7 +338,7 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
           <Checkbox name="heightChecked" label={HEIGHT_CHECK_LABEL} description="Logged in the CV history with your name and the time." checked={heightChecked} disabled={busy} onChange={event => setHeightChecked(event.target.checked)} />
         </> : null}
       </ConfirmModal>}
-      {dialog === "record" && approvalOpen && <ConfirmModal open title="Record the player's approval?" description={CV_RECORD_CONFIRM} confirmLabel="Record approval" busy={busy} error={dialogError} onClose={closeDialog} onConfirm={() => void recordApproval()} />}
+      {dialog === "record" && approvalOpen && recordFor === approvalRef && <ConfirmModal open title="Record the player's approval?" description={CV_RECORD_CONFIRM} confirmLabel="Record approval" busy={busy} error={dialogError} onClose={closeDialog} onConfirm={() => void recordApproval()} />}
       {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "decline" && <ReasonModal open title="Decline the CV update" label="Note for the player" help="Say why the CV stays as it is. The player reads this note in the portal." placeholder="For example: your CV already shows this club." maxLength={CV_UPDATE_NOTE_MAX} confirmLabel="Decline" busy={busy} error={dialogError}

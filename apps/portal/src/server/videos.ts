@@ -3,7 +3,7 @@ import { cvReviewFile } from "@/lib/cv";
 import { filmingGuideByContact } from "./filming-guide";
 import { contactAnonymisedSql } from "./anonymised-contact";
 import { cvVersionSql } from "./cv";
-import { approvedByPlayerSql } from "./cv-player-approval";
+import { approvedByPlayerSql, approvedPdfSql } from "./cv-player-approval";
 import { editKey, editTooLarge, footageIdOf, maxEditBytes } from "@/lib/video-files";
 import type { EditKind } from "@/lib/video-files";
 import { DELIVERABLE_ITEMS, PLAYER_DELIVERABLE_ITEMS, deliverableFileName, deliverableLabel, deliverablesOf, isPlayerItem, missingMessage } from "@/lib/video-deliverables";
@@ -45,7 +45,7 @@ const stale = () => new VideoError(...REFUSALS.wrong_status);
 
 type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
-  missing_files_note: string | null; revision_count: number; is_update?: number | null; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_ready: number; anonymised: number; cv_version: number; /** Issue #699: when the video last went to Final Check, null before the first time. */ sent_at: string | null;
+  missing_files_note: string | null; revision_count: number; is_update?: number | null; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_ready: number; cv_team: number; anonymised: number; cv_version: number; /** Issue #699: when the video last went to Final Check, null before the first time. */ sent_at: string | null;
   /** Issue #696: the editor's portal email while no GHL user matches it (the Owner could not be set). Admin only. */
   owner_unmatched_email: string | null;
 } & LabelRow & { label_decided_name?: string | null };
@@ -82,7 +82,9 @@ const CV_APPROVED = `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.g
 const CV_APPROVED_BY_PLAYER = `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND ${approvedByPlayerSql("c")})`;
 /** Issue #819: a migrated player's CV on file: the GHL link the card shows (copied at the send) or the contact's copy holds, or their approved CV in the portal. It needs no approval for the assignment. */
 const CV_ON_FILE = `EXISTS (SELECT 1 FROM player_contacts mc WHERE mc.contact_id = v.ghl_contact_id AND ${migratedContactSql("mc")}
-    AND (trim(coalesce(v.cv_url, '')) <> '' OR (json_valid(mc.list_json) AND trim(coalesce(json_extract(mc.list_json, '$.cvUrl'), '')) <> '') OR EXISTS (SELECT 1 FROM player_cvs mp WHERE mp.contact_id = mc.contact_id AND mp.status = 'approved')))`;
+    AND (trim(coalesce(v.cv_url, '')) <> '' OR (json_valid(mc.list_json) AND trim(coalesce(json_extract(mc.list_json, '$.cvUrl'), '')) <> '') OR EXISTS (SELECT 1 FROM player_cvs mp WHERE mp.contact_id = mc.contact_id AND ${approvedPdfSql("mp")})))`;
+/** Issue #819: an approved CV with its PDF: when the assignment refuses it, only the player's approval is missing. */
+const CV_TEAM_ONLY = `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND ${approvedPdfSql("c")})`;
 /** Issue #819: the CV an assignment needs, of a player who was not anonymised. */
 const CV_READY = `(NOT ${CONTACT_ANONYMISED} AND (${CV_APPROVED_BY_PLAYER} OR ${CV_ON_FILE}))`;
 /**
@@ -99,7 +101,7 @@ const ASSIGNABLE = (id: string) => `EXISTS (SELECT 1 FROM (SELECT v.id FROM play
  */
 const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assigned_editor_id, v.assigned_at, v.clip_note, v.missing_files_note, v.revision_count, v.is_update, v.cv_url, e.name AS editor_name,
   ${LABEL_COLUMNS("v")}, d.name AS label_decided_name,
-  ${CV_APPROVED} AS cv_approved, ${CV_READY} AS cv_ready, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
+  ${CV_APPROVED} AS cv_approved, ${CV_READY} AS cv_ready, ${CV_TEAM_ONLY} AS cv_team, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
   ${CONTACT_ANONYMISED} AS anonymised,
   (SELECT MAX(s.created_at) FROM player_video_events s WHERE s.video_id = v.id AND s.to_status = 'final_review' AND s.from_status IS NOT s.to_status) AS sent_at,
   (SELECT e.email FROM video_ghl_writes w WHERE w.video_id = v.id AND w.editor_id = v.assigned_editor_id AND w.owner_done_at IS NULL AND instr(w.last_error, '${OWNER_UNMATCHED}') > 0) AS owner_unmatched_email,
@@ -119,7 +121,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
       deliverables: deliverablesOf(own.map(file => ({ kind: file.kind, url: file.url, created_at: file.created_at ?? "", file_name: file.file_name })), ITEM_STATUSES.includes(row.status) ? row.sent_at : null),
       id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.anonymised ? "" : row.cv_url ?? "",
       onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, true), clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
-      photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "", ...(row.cv_ready ? {} : { cvNotApproved: row.cv_approved ? "team" as const : "player" as const }),
+      photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "", ...(row.cv_ready ? {} : { cvNotApproved: row.cv_team ? "team" as const : "player" as const }),
       // Issue #696: no GHL user has the editor's email, so the Owner is not set in GHL.
       ...(row.owner_unmatched_email ? { ownerWarning: ownerWarning(row.owner_unmatched_email) } : {}),
       // Issue #490: new footage from a live player, badged "Update" on both boards.
@@ -283,8 +285,8 @@ async function assignOnce(database: D1Database, id: string, actor: VideoActor, i
   const { state, move } = checked(await readState(database, id), reassign ? "reassign" : "assign", actor);
   // Issue #819: footage goes to an editor only with a CV the player approved (the disabled button is not the only guard). A handover is of a video an editor already has, so it is left alone.
   if (!reassign) {
-    const cv = await database.prepare(`SELECT ${ASSIGNABLE("asked.id")} AS ready, (SELECT ${CV_APPROVED} FROM player_videos v WHERE v.id = asked.id) AS approved FROM player_videos asked WHERE asked.id = ?`).bind(id).first<{ ready: number; approved: number }>();
-    if (!cv?.ready) throw new VideoError(cv?.approved ? CV_TEAM_APPROVED : CV_NOT_APPROVED, 409);
+    const cv = await database.prepare(`SELECT ${ASSIGNABLE("asked.id")} AS ready, (SELECT ${CV_TEAM_ONLY} FROM player_videos v WHERE v.id = asked.id) AS team FROM player_videos asked WHERE asked.id = ?`).bind(id).first<{ ready: number; team: number }>();
+    if (!cv?.ready) throw new VideoError(cv?.team ? CV_TEAM_APPROVED : CV_NOT_APPROVED, 409);
   }
   if (reassign && (state.assigned_editor_id !== input.expectedEditorId || state.status !== input.expectedStatus)) throw stale();
   if (reassign && state.assigned_editor_id === input.editorId) throw new VideoError("Choose a different editor.", 409);

@@ -63,7 +63,7 @@ export default async function CvReviewPlayer({ params }: { params: Promise<{ id:
   const [uploaded, generatorLink, approval] = await Promise.all([
     staffUploadedCvs(await db(), await cvFiles(), id).catch(() => { console.error(JSON.stringify({ event: "cv_upload_list_failed" })); return []; }),
     readGeneratorLink(await db(), user, review),
-    readPlayerApproval(await db(), id),
+    readPlayerApproval(await db(), review),
   ]);
   return <CvReviewDetail review={review} now={Date.now()} partner={partner} uploadedCv={uploaded[0] ? { fileName: uploaded[0].fileName, uploadedAt: uploaded[0].uploadedAt, ...(uploaded[0].source ? { source: uploaded[0].source } : {}) } : null} generatorLink={generatorLink} approvalRef={can(user, "cv.playerApproval") ? approval.pdfRef : null} approvals={approval.records} />;
 }

@@ -3,7 +3,7 @@ import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
 import { byNewest, describeRow, isActivityType, planKindTypeSql, readFilters } from "@/lib/activity-log";
 import type { ActivityFilters, ActivityPage, ActivityRow, ActivitySourceKey, ActivityType, ActorOption, LogEntry } from "@/lib/activity-log";
 import { zonedInstant } from "@/lib/letter-fields";
-import { footageMailOpenSql, footageOpenSql, videoOpenSql } from "./held-players";
+import { footageEventOpenSql, footageOpenSql, videoOpenSql } from "./held-players";
 import { workflowDenied } from "./player-workflow";
 import { containsSql } from "./sql-text";
 
@@ -33,7 +33,7 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
   // The new payment flow's evidence log (plan_events): payments, tasks, market changes, club feedback, emails and the rest.
   { key: "plan", playerTab: true, sql: `SELECT 'plan-' || e.id AS id, ${iso("e.at")} AS at, 'plan' AS source, e.kind AS kind, ${planKindTypeSql("e.kind")} AS type, ${contactOfSubmission("s")} AS contact_id,
       e.submission_id AS submission_id, e.submission_id AS ref_id, e.actor_user_id AS actor_id, CASE WHEN json_valid(e.detail_json) THEN e.detail_json ELSE '{}' END AS detail_json
-    FROM plan_events e JOIN onboarding_submissions s ON s.id = e.submission_id WHERE e.kind NOT IN (${PLAN_DUPLICATES.map(kind => `'${kind}'`).join(", ")}) AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageMailOpenSql("e")}` },
+    FROM plan_events e JOIN onboarding_submissions s ON s.id = e.submission_id WHERE e.kind NOT IN (${PLAN_DUPLICATES.map(kind => `'${kind}'`).join(", ")}) AND e.kind NOT IN ${INTERNAL_EVENTS_SQL} AND ${footageEventOpenSql("e")}` },
   { key: "cv", playerTab: true, sql: `SELECT 'cv-' || rowid, ${iso("created_at")}, 'cv', to_status, 'cv', contact_id, NULL, contact_id, actor_account_id, json_object('from', from_status) FROM player_cv_events` },
   // Issue #619: a PDF the player or their guardian uploaded to prefill the CV form (an audit row: no CV status moves).
   { key: "cv_upload", playerTab: true, sql: `SELECT 'cv-upload-' || id, ${iso("created_at")}, 'cv_upload', 'prefill_uploaded', 'cv', json_extract(metadata_json, '$.contactId'), NULL, json_extract(metadata_json, '$.contactId'), actor_user_id, '{}'
