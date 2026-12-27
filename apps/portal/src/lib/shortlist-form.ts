@@ -256,6 +256,10 @@ export const SHORTLIST_CARD = {
   reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.", submitted: "Submitted", edit: "View / Edit",
 } as const;
 export const SHORTLIST_SAVED = "Saved. The team can see your answers.";
+/** Issue #819: before the first funds are confirmed staff see nothing of the form (or, for one sent under an earlier registration, not its links). */
+export const SHORTLIST_SAVED_HELD = "Saved. The team can see all your answers once your payment is confirmed.";
+/** What a save says. `teamSees`: the player's save answers it; unknown: no claim about the team. */
+export const savedLine = (teamSees?: boolean) => (teamSees === undefined ? "Saved." : teamSees ? SHORTLIST_SAVED : SHORTLIST_SAVED_HELD);
 export const SHORTLIST_NOT_OPEN = "The Shortlist form opens once your payment is complete.";
 
 /** Issue #769: the staff lines for a draft (never submitted): what it is, then what a submit of it would refuse. */

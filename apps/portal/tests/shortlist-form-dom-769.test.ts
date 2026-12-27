@@ -14,6 +14,7 @@ import type { ShortlistView } from "../src/lib/shortlist-form";
 const window = new Window({ url: "https://portal.test/player/shortlist" });
 type Call = { method: string; url: string; signal?: AbortSignal | null; body?: { formKey?: string; answers?: { currentClub: string } } };
 const calls: Call[] = [];
+let saveAnswer: object = { saved: true };
 let read: () => Promise<Response> = async () => new Response("unset", { status: 500 });
 Object.assign(globalThis, {
   React, window, document: window.document, HTMLElement: window.HTMLElement, Element: window.Element, Node: window.Node, MutationObserver: window.MutationObserver, DOMRect: window.DOMRect, CustomEvent: window.CustomEvent, NodeFilter: window.NodeFilter, KeyboardEvent: window.KeyboardEvent, MouseEvent: window.MouseEvent, FocusEvent: window.FocusEvent, HTMLInputElement: window.HTMLInputElement,
@@ -23,7 +24,7 @@ Object.assign(globalThis, {
   fetch: async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     calls.push({ method, url: String(url), signal: init.signal, ...(init.body ? { body: JSON.parse(String(init.body)) as Call["body"] } : {}) });
-    return method === "GET" ? read() : Response.json({ saved: true });
+    return method === "GET" ? read() : Response.json(saveAnswer);
   },
 });
 // After the globals: React DOM decides when it loads whether it can hear typing.
@@ -118,4 +119,19 @@ test("answers read for another account or video, or a form sent meanwhile, are n
     await page.leave();
     assert.deepEqual(puts(), [], name);
   }
+});
+
+test("#824: after a save the page says that the team can see the answers only when the server says so", async () => {
+  const answers = { ...EMPTY_ANSWERS, freeAgent: true, passports: ["IT"], noVisa: true, positions: ["ST" as const], availableDate: "2027-01-15", countryPreferences: ["ES"] };
+  const view = viewOf("", { answers, saved: true, submittedAt: "2026-12-01T00:00:00Z", linkLater: true });
+  for (const [answer, line] of [[{ teamSees: false }, "Saved. The team can see all your answers once your payment is confirmed."], [{ teamSees: true }, "Saved. The team can see your answers."], [{}, "Saved."]] as const) {
+    saveAnswer = { submittedAt: view.submittedAt, ...answer };
+    const page = await mount(React.createElement(AppRouterContext.Provider, { value: { refresh: () => undefined } as never }, React.createElement(ShortlistFormPage, { view })));
+    await page.press("Edit answers");
+    await page.press("Save changes");
+    const said = [...page.container.querySelectorAll(".fxp-alert__description")].map(alert => alert.textContent?.trim());
+    assert.deepEqual([puts().length, said], [1, [line]]);
+    await page.leave();
+  }
+  saveAnswer = { saved: true };
 });

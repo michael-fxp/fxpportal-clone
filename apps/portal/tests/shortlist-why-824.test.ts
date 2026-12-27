@@ -78,6 +78,14 @@ test("AC6: the step's content comes from the same check as the form: off, not op
   } finally { await opened.proxy.dispose(); }
 });
 
+test("the manual says the form opens once the footage is sent, as the code does, and not at the video's approval", () => {
+  const lines = shortlistManual.sections.flatMap(section => section.lines);
+  assert.match(shortlistManual.summary, /after they send the footage/);
+  assert.ok(lines.some(line => line.startsWith("The form opens when the player sends the footage")));
+  assert.ok(lines.some(line => line.startsWith("After you send your footage, your Home and the video step show the form's card.")));
+  for (const line of [shortlistManual.summary, ...lines]) assert.doesNotMatch(line, /form opens when the player approves|after they approve the highlight video/);
+});
+
 test("AC7: the manual calls it Shortlist form and gives the reason", () => {
   assert.equal(shortlistManual.title, NAME);
   assert.ok(shortlistManual.sections.some(section => section.lines.some(line => line.includes(WHY))));

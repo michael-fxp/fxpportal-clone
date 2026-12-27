@@ -318,6 +318,27 @@ async function formOf(s: Awaited<ReturnType<typeof world>>, now = NOW + 1000) {
   };
 }
 
+test("#824: a save tells the player that the team can see the answers only once the first funds are confirmed; an admin's save never carries it", async () => {
+  const s = await world();
+  try {
+    await s.send();
+    const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: AT, ...(await copiedProfile(s.database, CONTACT))! }, deps = { database: s.database, zone: "UTC", now: () => NOW + 1000 };
+    const route = (method: string, body?: unknown) => playerShortlistRoute(json("/api/player/shortlist", method, body), { ...deps, own: async () => own }, { id: ACCOUNT, role: "player", status: "active" });
+    const save = async () => {
+      const { view } = (await (await route("GET")).json()) as { view: ShortlistView }, response = await route("PUT", { ...FORM, formKey: view.formKey });
+      return [response.status, ((await response.json()) as { teamSees?: boolean }).teamSees];
+    };
+    const staffAnswers = async () => (await adminShortlistForm(s.database, CONTACT, ACCOUNT)).answers?.currentClub;
+    assert.deepEqual([await save(), await staffAnswers()], [[200, false], undefined], "the first submit");
+    assert.deepEqual([await save(), await staffAnswers()], [[200, false], undefined], "an edit");
+    assert.equal((await s.land()).status, 200);
+    assert.deepEqual([await save(), await staffAnswers()], [[200, true], "FC Madeup"]);
+    const edit = (await adminShortlistForm(s.database, CONTACT, ACCOUNT)).edit!;
+    const admin = await adminShortlistFormRoute(json(`/api/players/${CONTACT}/shortlist`, "PUT", { ...FORM, formKey: edit.formKey, version: edit.version }), deps, { id: "lore", role: "admin", status: "active" }, CONTACT);
+    assert.deepEqual([admin.status, "teamSees" in ((await admin.json()) as object)], [200, false]);
+  } finally { await s.proxy.dispose(); }
+});
+
 /**
  * Every staff read of the Shortlist form and what it shows. The table of the second review: Player Detail's Shortlist card (status, answers, draft, links, log, Edit) as data and as
  * drawn, the YouTube link of the Players list, the player's activity, the /activity page, the registration's log and email alerts, the evidence export and the bell.
