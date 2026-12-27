@@ -78,7 +78,10 @@ export function videoPhase(status: VideoStatus | null, ghlVideo = false, doneBef
   return status && VIDEO_WAITING.includes(status) ? "waiting" : "action";
 }
 
-/** The steps with their list state and content phase. `current` is the first open step that is not done. */
+/** Issue #819: the first step the player can act on, else the first that waits on the team: a CV with the team does not hold back the footage. */
+const currentIndex = (phases: readonly WizardPhase[]) => phases.includes("action") ? phases.indexOf("action") : phases.indexOf("waiting");
+
+/** The steps with their list state and content phase. `current` is the step to work on (`currentIndex`). */
 export function wizardSteps(input: WizardInput): WizardStep[] {
   if (input.tasks) {
     const tasks = input.tasks, task = (done: string | null): WizardPhase => done ? "done" : "action";
@@ -87,12 +90,12 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
     // Issue #366 (replacing #176): CV information and Footage open at Proof uploaded once the invoice details are in, while the payment is checked.
     const work = tasks.workOpen !== false;
     const phases: WizardPhase[] = ["done", "done", task(tasks.details), work ? cvPhase(input.cv, input.cvRevisionBy) : "locked", work ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore) : "locked"];
-    const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
+    const current = currentIndex(phases);
     return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : phases[index] === "locked" ? "locked" : index === current ? "current" : "pending" }));
   }
   const first = onboardingPhase(input.onboarding), open = first === "done";
   const phases: WizardPhase[] = [first, open ? cvPhase(input.cv, input.cvRevisionBy) : "locked", open ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore) : "locked", "soon", "soon"];
-  const current = phases.findIndex(phase => phase === "action" || phase === "waiting");
+  const current = currentIndex(phases);
   return WIZARD_STEPS.map((step, index) => {
     const phase = phases[index];
     const state: StepListState = phase === "done" ? "done" : phase === "locked" || phase === "soon" ? "locked" : index === current ? "current" : "pending";
@@ -112,8 +115,8 @@ export function playerWizardSteps(detail?: OwnRecord): WizardStep[] {
   return wizardSteps(playerWizardInput(detail));
 }
 
-/** The step the wizard opens on: the first that is not done (Q: "On open"). */
-export const openingStep = (steps: readonly WizardStep[]): WizardStepId => (steps.find(step => step.phase !== "done") ?? steps[steps.length - 1]).id;
+/** The step the wizard opens on: the first the player can act on (issue #819), else the first that is not done (Q: "On open"). */
+export const openingStep = (steps: readonly WizardStep[]): WizardStepId => (steps.find(step => step.phase === "action") ?? steps.find(step => step.phase !== "done") ?? steps[steps.length - 1]).id;
 
 const OLD_TABS: Record<string, WizardStepId> = { cv: "cv", assets: "cv", video: "video" };
 const ALL_STEP_IDS: readonly string[] = [...WIZARD_STEPS, ...NEW_FLOW_STEPS].map(step => step.id);
@@ -123,10 +126,14 @@ export function stepFromQuery(query: { step?: string | null; tab?: string | null
   return steps.find(step => step.id === asked)?.id ?? openingStep(steps);
 }
 
-/** The step after `id` that the player can work on, for Continue; undefined when there is none. */
+/**
+ * Where Continue goes from step `id`; undefined: no Continue. A done step leads to the next open one. Issue #819: a step that waits on the team leads to a later step the player can
+ * work on now (a sent CV to the footage).
+ */
 export function nextOpenStep(steps: readonly WizardStep[], id: WizardStepId): WizardStepId | undefined {
-  const at = steps.findIndex(step => step.id === id);
-  return steps.slice(at + 1).find(step => step.phase === "action" || step.phase === "waiting" || step.phase === "done")?.id;
+  const at = steps.findIndex(step => step.id === id), later = steps.slice(at + 1), phase = steps[at]?.phase;
+  if (phase === "waiting") return later.find(step => step.phase === "action")?.id;
+  return phase === "done" ? later.find(step => step.phase === "action" || step.phase === "waiting" || step.phase === "done")?.id : undefined;
 }
 
 /** Old `?tab=` values of the player's Home that now live on My profile. */

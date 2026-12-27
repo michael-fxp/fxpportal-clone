@@ -83,7 +83,7 @@ export const shortlistManual: Manual = {
     {
       title: "Admin: edit the answers for a player",
       lines: [
-        "On the Shortlist card, click Edit answers.",
+        "On the Shortlist card, click Edit answers. Before a player's first payment is confirmed, the card shows no form of theirs. You cannot edit the answers until then.",
         "The same form opens in a window. For a player with a draft, it starts from the draft. Change the answers. Click Save answers.",
         "If the player saves or changes a draft while the window is open, your save stops. Reload the page and make the edit again.",
         "The log shows your edit as Edited by staff. The player gets no notice.",

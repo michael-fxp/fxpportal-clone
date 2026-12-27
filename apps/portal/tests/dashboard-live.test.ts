@@ -79,7 +79,7 @@ async function seed(database: Db) {
   // Assets. CVs to review: 3 (own_check, for_review, revision_requested); not approved, ready_for_player or a held player's.
   const cv = (contact: string, status: string) => run(database, "INSERT INTO player_cvs (contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)", contact, "p1", "N", "own", status, OLD, OLD);
   await cv("c-1", "own_check"); await cv("c-2", "for_review"); await cv("c-3", "revision_requested"); await cv("c-4", "approved"); await cv("c-5", "ready_for_player"); await cv(HELD, "for_review");
-  // Videos to review: 2. Broken: 1. My editing queue (editor-1): 3. One video per contact, so the held player's other contacts are held through their CV rows.
+  // Videos to review: 2. Broken: 1. My editing queue (editor-1): 4. One video per contact, so the held player's other contacts are held through their CV rows.
   const held = (index: number) => `${HELD}-v${index}`;
   for (const index of [1, 2, 3]) await run(database, "INSERT INTO player_cvs (contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)", held(index), account(HELD_STATE), "N", "own", "approved", OLD, OLD);
   const video = (id: string, status: string, editor: string | null = null, contact = `c-${id}`) =>
@@ -203,12 +203,14 @@ test("admin: every card with the exact count of each figure; held players, other
   } finally { await proxy.dispose(); }
 });
 
-test("issue #366: once the held player sends the invoice details after the proof, their work counts (waiting for funds), as the boards show it", async () => {
+test("issue #366: once the held player sends the invoice details after the proof, their CV counts, as CV Review shows it; issue #819: their footage only once the funds are confirmed", async () => {
   const { proxy, database } = await world();
   try {
     await run(database, "INSERT INTO invoice_details(submission_id, account_id, legal_name, street, city, postcode, country, email, confirm_text, submitted_at) VALUES (?, ?, 'Pay', '1 St', 'Town', '1', 'US', 'pay@example.test', 'x', ?)",
       seedSubmissionId(HELD_STATE), account(HELD_STATE), OLD);
     for (const contact of [HELD, `${HELD}-v1`, `${HELD}-v3`]) assert.equal(await isHeld(database, contact), false, `${contact} is shown`);
+    assert.deepEqual(values((await load(database, ADMIN)).assets), { cvs: 4, videos: 2, editing: 0, broken: 1, clips: 2 });
+    await run(database, "UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?", seedSubmissionId(HELD_STATE));
     assert.deepEqual(values((await load(database, ADMIN)).assets), { cvs: 4, videos: 3, editing: 0, broken: 2, clips: 3 });
   } finally { await proxy.dispose(); }
 });
@@ -288,7 +290,7 @@ test("roles: Creatives, Recruitment, a highlight editor, funds review and the re
     assert.deepEqual(values(recruiter.messages), { unread: 2, notifications: 1 });
 
     const editor = await load(database, EDITOR);
-    assert.deepEqual(values(editor.assets), { editing: 3 }, "only the editing figure, without the held player's video");
+    assert.deepEqual(values(editor.assets), { editing: 4 }, "only the editing figure; issue #819: with the held player's video that already has an editor");
     assert.equal(data(editor.assets).href, "/video/editing");
     for (const key of ["requests", "partners", "opportunities", "pathway", "activity", "attention", "players"] as const) assert.equal(editor[key].state, "hidden", key);
     assert.deepEqual(editor.paymentTasks, { state: "locked" }, "issue #390: every active staff member without funds review sees the card locked");

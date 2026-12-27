@@ -135,10 +135,11 @@ test("videoProgress: footage not sent, team check, files missing as the one erro
   assert.equal(videoProgress(null, true).current, 5, "a GHL video link completes every step");
 });
 
-test("the CV waiting for the team check shows a status panel with what happens next and no Continue", () => {
+test("the CV waiting for the team check shows a status panel with what happens next, and Continue only while the footage is the player's to send (issue #819)", () => {
   const html = view({ onboarding: "approved", cv: "own_check", video: null }, "cv");
   assert.match(html, /<div role="status" class="player-wizard__status">.*We are doing a quick check of the CV you uploaded/);
-  assert.doesNotMatch(html, CONTINUE);
+  assert.match(html, CONTINUE);
+  assert.doesNotMatch(view({ onboarding: "approved", cv: "own_check", video: "admin_review" }, "cv"), CONTINUE);
 });
 
 test("a done step opens again in read-only mode: the approved CV has no upload or decision buttons, and Continue", () => {

@@ -237,9 +237,10 @@ export const CV_PLAYER_WAITING_FOR_FUNDS = "Your CV can be approved once we conf
 export async function listCvQueue(database: D1Database): Promise<CvQueueRow[]> {
   // Issue #490: `update_requested`, a live player's open CV update request.
   const { results } = await database.prepare(`SELECT contact_id, player_name, source, status, file_key, review_url, updated_at, coalesce((SELECT portal_flow FROM player_cv_answers x WHERE x.contact_id = player_cvs.contact_id), 0) AS portal_flow,
-      EXISTS (SELECT 1 FROM player_cv_update_requests r WHERE r.contact_id = player_cvs.contact_id AND r.status = 'open') AS update_requested
-      FROM player_cvs WHERE ${notHeldSql("player_cvs.contact_id")} ORDER BY updated_at DESC, contact_id`).all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at"> & { portal_flow: number; update_requested?: number }>();
-  return results.map(row => ({ contactId: row.contact_id, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, ...(row.portal_flow === 1 ? { portalFlow: true } : {}), ...(row.update_requested === 1 ? { updateRequested: true } : {}) }));
+      EXISTS (SELECT 1 FROM player_cv_update_requests r WHERE r.contact_id = player_cvs.contact_id AND r.status = 'open') AS update_requested,
+      ${waitingForFundsSql("player_cvs.contact_id")} AS waiting_funds
+      FROM player_cvs WHERE ${notHeldSql("player_cvs.contact_id")} ORDER BY updated_at DESC, contact_id`).all<Pick<CvRow, "contact_id" | "player_name" | "source" | "status" | "file_key" | "review_url" | "updated_at"> & { portal_flow: number; update_requested?: number; waiting_funds: number }>();
+  return results.map(row => ({ contactId: row.contact_id, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, ...(row.portal_flow === 1 ? { portalFlow: true } : {}), ...(row.update_requested === 1 ? { updateRequested: true } : {}), ...(row.waiting_funds === 1 ? { waitingForFunds: true } : {}) }));
 }
 
 /** True when an own CV with a file has no events at all (older records): the history then shows one derived "First upload" entry at `created_at`. Read only, nothing is written (plan 0087, decision 5). */
@@ -285,7 +286,7 @@ export async function readCvReview(database: D1Database, contactId: string): Pro
   const request = results.find(event => event.to_status === "revision_requested"), latestNote = request?.note ?? null, revisionBy = request ? cvRevisionBy(request.from_status) : undefined;
   const submitted = answers?.submitted_answers ? readCvAnswers(answers.submitted_answers) : null;
   return {
-    contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, approvedAt: row.approved_at,
+    contactId, playerName: row.player_name, source: row.source, status: row.status, hasFile: Boolean(row.file_key), reviewUrl: row.review_url, updatedAt: row.updated_at, fileName: row.file_name, ...(row.file_key ? { pdfRef: await cvPdfRef(row.file_key) } : {}), approvedAt: row.approved_at,
     history, ...(prefillUploads.length ? { prefillUploads } : {}), ...(cvLinks.length ? { cvLinks } : {}), answers: submitted, heightFlag: cvHeightFlag(submitted), submissionId: answers?.submission_id ?? null, latestNote, ...(revisionBy ? { revisionBy } : {}), versions, ...(answers?.portal_flow === 1 ? { portalFlow: true } : {}),
     ...(await waitingForFunds(database, contactId) ? { waitingForFunds: true } : {}),
     ...await openCvUpdateRequest(database, contactId).then(request => (request ? { updateRequest: request, updateRequested: true } : {}), () => ({})),

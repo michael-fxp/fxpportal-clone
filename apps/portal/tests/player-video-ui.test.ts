@@ -115,7 +115,7 @@ test("modal, every status past the form: the player's words, the label, clip not
     for (const text of ["Header goal", "Jersey 9", "https://example.com/p1.jpg", "https://example.com/c1.mp4", "Solo run", "0:05 - 0:10 Good one-on-one dribbling"]) assert.ok(body.includes(text), `${status}: ${text}`);
     assert.ok(!body.includes("Open final video"), `${status}: no final link before Ready for your review`);
   }
-  assert.ok(on("admin_review").includes("An admin is checking your footage."));
+  assert.ok(on("admin_review").includes("We have your footage."));
   assert.ok(on("revision").includes("The editor is working on your changes."));
 });
 

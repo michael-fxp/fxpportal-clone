@@ -24,6 +24,8 @@ import { useCrumbTitle } from "./crumb-title";
 import { HEIGHT_CHECK_LABEL, HEIGHT_CHECK_REQUIRED_UPLOAD } from "@/lib/height-flag";
 import { CV_ATTACHED_NOTE, CV_ATTACHED_WITH_COPY_NOTE, CV_IMPORTED_NOTE } from "@/lib/cv-ghl-import";
 import { cvLinkHistoryTitle } from "@/lib/cv-link-switch";
+import { CV_RECORDED_NOTICE, CV_RECORD_APPROVAL, CV_RECORD_CONFIRM, CV_RECORD_HELP, CV_RECORD_TITLE, cvRecordedLine } from "@/lib/cv-player-approval";
+import type { CvApprovalRecord } from "@/lib/cv-player-approval";
 import { CV_UPDATE_NOTE_MAX, CV_UPDATE_REQUESTED } from "@/lib/live-self-service";
 
 /** What the admin is told about the email after a move. A failed email does not undo the move. */
@@ -35,7 +37,7 @@ export const CV_MAIL_NOTICE: Record<CvMailResult, string> = {
 };
 
 /** The history as `Timeline` rows, newest first: admins only, so names and notes are shown. Each row names only the status the CV moved to. */
-export const cvHistoryItems = (history: CvReview["history"], now: number, prefillUploads: CvReview["prefillUploads"] = [], cvLinks: CvReview["cvLinks"] = []): TimelineItem[] => [...history.map(event => ({
+export const cvHistoryItems = (history: CvReview["history"], now: number, prefillUploads: CvReview["prefillUploads"] = [], cvLinks: CvReview["cvLinks"] = [], approvals: readonly CvApprovalRecord[] = []): TimelineItem[] => [...history.map(event => ({
   id: event.id, date: eventDate(event.at), dateTime: event.at, time: relativeTime(event.at, now), tone: event.firstUpload ? "neutral" : CV_STATUS_TONE[event.to],
   title: event.firstUpload ? "First upload" : `${CV_STATUS_LABEL[event.to]}${event.actorName ? ` by ${event.actorName}` : ""}${event.note ? `: ${event.note}` : ""}${event.heightCheck ? ` · Height flag checked (${event.heightCheck})` : ""}`,
 })), ...prefillUploads.map(upload => ({
@@ -45,6 +47,9 @@ export const cvHistoryItems = (history: CvReview["history"], now: number, prefil
 })), ...cvLinks.map(entry => ({
   // Issue #667: what became of the GHL CV Link after an approval, a partner copy confirmation or the batch switch; it moves no status.
   id: `cv-link-${entry.id}`, date: eventDate(entry.at), dateTime: entry.at, time: relativeTime(entry.at, now), tone: entry.kind === "switched" ? "success" as const : "neutral" as const, title: cvLinkHistoryTitle(entry),
+})), ...approvals.map(record => ({
+  // Issue #819: an admin recorded that the player approved the CV; it moves no status.
+  id: `approval-${record.id}`, date: eventDate(record.at), dateTime: record.at, time: relativeTime(record.at, now), tone: "success" as const, title: cvRecordedLine(record.actorName),
 }))].sort((a, b) => (b.dateTime ?? "").localeCompare(a.dateTime ?? ""));
 
 /** The Source row: issue #488 names an approved CV imported from GHL or attached by staff, which are stored as own CVs. */
@@ -93,12 +98,12 @@ const GENERATE_BADGE: Partial<Record<CvStatus, { text: string; tone: "warning" }
   revision_requested: { text: "Needs revised PDF", tone: "warning" },
 };
 
-export function CvReviewDetail({ review, now, generatorLink = null, partner = null, uploadedCv = null }: { review: CvReview; now: number; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string; /** Issue #334: "intake" for the copy of the pre-call form's CV. */ source?: "intake" } | null; /** Issues #675 and #695: the ?cv= CV Generator link, only for an admin on a CV the generator link is offered for; null shows nothing. */ generatorLink?: GeneratorLink | null; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
+export function CvReviewDetail({ review, now, generatorLink = null, partner = null, uploadedCv = null, approvalRef = null, approvals = [] }: { review: CvReview; now: number; /** Issue #819: the PDF an admin can record the player's approval of; null hides the action. */ approvalRef?: string | null; /** Issue #819: the approvals recorded so far, for the history. */ approvals?: readonly CvApprovalRecord[]; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string; /** Issue #334: "intake" for the copy of the pre-call form's CV. */ source?: "intake" } | null; /** Issues #675 and #695: the ?cv= CV Generator link, only for an admin on a CV the generator link is offered for; null shows nothing. */ generatorLink?: GeneratorLink | null; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
   const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review, portal = Boolean(review.portalFlow);
   useCrumbTitle(review.playerName);
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
-  const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | "decline" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | "decline" | "record" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
   // Issue #360: a flagged height needs the tick on the approval; it never blocks it.
   const flag = review.heightFlag ?? null, [heightChecked, setHeightChecked] = useState(false), [uploadTick, setUploadTick] = useState(false);
   const openedKey = cvOpenedKey(review.contactId, review.updatedAt);
@@ -157,6 +162,12 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
     body.append("file", file);
     if (await send(`/api/cv-review/${id}/update-request/replace`, { body }, "The CV could not be replaced.")) { setFiles([]); setNotice({ text: CV_REPLACED_NOTICE, tone: "success" }); }
   }
+  /** Issue #819: the player approved this PDF outside the portal. `approvalRef` names the PDF this page showed, so a replaced one is a 409. The action goes away at once, before the reloaded data arrives. */
+  const [recordedRef, setRecordedRef] = useState<string | null>(null), approvalOpen = approvalRef !== null && approvalRef !== recordedRef;
+  /** The PDF the dialog was opened for: when a refresh brings another one, the dialog closes and nothing is recorded for the new one. */
+  const [recordFor, setRecordFor] = useState<string | null>(null);
+  const recordApproval = () => send(`/api/cv-review/${id}/player-approval`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ pdfRef: recordFor }) }, "The approval could not be recorded.", setDialogError)
+    .then(done => { if (done) { closeDialog(); setRecordedRef(recordFor); setNotice({ text: CV_RECORDED_NOTICE, tone: "success" }); } });
   const decline = (note: string) => send(`/api/cv-review/${id}/update-request/decline`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ note }) }, "The request could not be closed.", setDialogError)
     .then(done => { if (done) { closeDialog(); setNotice({ text: CV_DECLINED_NOTICE, tone: "success" }); } });
   /** The action's message sits under the buttons; bring it on screen when it appears (plan 0085, the Next step card is low on a short screen). */
@@ -259,6 +270,12 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
               </div>
             </>
           )}
+          {status === "approved" && approvalOpen && (
+            <>
+              <Alert tone="warning" title={CV_RECORD_TITLE}>{CV_RECORD_HELP}</Alert>
+              <div className="cv-card__actions"><Button type="button" variant="secondary" disabled={busy} onClick={() => { setRecordFor(approvalRef); setDialog("record"); }} icon="check-circle">{CV_RECORD_APPROVAL}</Button></div>
+            </>
+          )}
           {(error || notice) && (
             <div ref={message} className="fxp-stack">
               {error && <Alert tone="error">{error}</Alert>}
@@ -309,7 +326,7 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
       )}
       <Card>
         <h2 className="section-title">History</h2>
-        <Timeline items={cvHistoryItems(review.history, now, review.prefillUploads, review.cvLinks)} label="CV history" />
+        <Timeline items={cvHistoryItems(review.history, now, review.prefillUploads, review.cvLinks, approvals)} label="CV history" />
       </Card>
       {pdfOpen && <CvPdfModal title={review.fileName || "CV PDF"} src={fileHref} copyLink={cvCopyLink(review)} downloadHref={`${fileHref}?download=1`} onClose={() => setPdfOpen(false)} onLoad={setOpened} />}
       {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}
@@ -321,6 +338,7 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
           <Checkbox name="heightChecked" label={HEIGHT_CHECK_LABEL} description="Logged in the CV history with your name and the time." checked={heightChecked} disabled={busy} onChange={event => setHeightChecked(event.target.checked)} />
         </> : null}
       </ConfirmModal>}
+      {dialog === "record" && approvalOpen && recordFor === approvalRef && <ConfirmModal open title="Record the player's approval?" description={CV_RECORD_CONFIRM} confirmLabel="Record approval" busy={busy} error={dialogError} onClose={closeDialog} onConfirm={() => void recordApproval()} />}
       {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
       {dialog === "decline" && <ReasonModal open title="Decline the CV update" label="Note for the player" help="Say why the CV stays as it is. The player reads this note in the portal." placeholder="For example: your CV already shows this club." maxLength={CV_UPDATE_NOTE_MAX} confirmLabel="Decline" busy={busy} error={dialogError}

@@ -3,15 +3,17 @@ import { cvReviewFile } from "@/lib/cv";
 import { filmingGuideByContact } from "./filming-guide";
 import { contactAnonymisedSql } from "./anonymised-contact";
 import { cvVersionSql } from "./cv";
+import { approvedByPlayerSql, approvedPdfSql } from "./cv-player-approval";
 import { editKey, editTooLarge, footageIdOf, maxEditBytes } from "@/lib/video-files";
 import type { EditKind } from "@/lib/video-files";
 import { DELIVERABLE_ITEMS, PLAYER_DELIVERABLE_ITEMS, deliverableFileName, deliverableLabel, deliverablesOf, isPlayerItem, missingMessage } from "@/lib/video-deliverables";
 import type { DeliverableItem } from "@/lib/video-deliverables";
-import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, ITEM_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
+import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, CV_NOT_APPROVED, CV_TEAM_APPROVED, ITEM_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
-import { WAITING_FOR_FUNDS, notHeldSql, waitingForFunds, waitingForFundsSql } from "./held-players";
+import { footageOpenSql, videoOpenSql } from "./held-players";
+import { migratedContactSql } from "@/lib/player-stage";
 import { notifyVideoMove } from "./notifications";
 import { videoWithdrawable } from "@/lib/withdrawals";
 import { deletedKeys, notDeletedSql } from "./deleted-keys";
@@ -40,12 +42,10 @@ const REFUSALS: Record<VideoRefusal, [string, number]> = {
   revision_limit: ["All 3 revision requests have been used.", 409],
 };
 const stale = () => new VideoError(...REFUSALS.wrong_status);
-/** Issue #366: the refusal of Send to editor before the player's funds are confirmed. */
-export const VIDEO_WAITING_FOR_FUNDS = `${WAITING_FOR_FUNDS}: the footage goes to an editor once the player's payment is confirmed.`;
 
 type VideoRow = {
   id: string; ghl_contact_id: string; player_name: string; status: VideoStatus; assigned_editor_id: string | null; assigned_at: string | null; on_screen_label: string; clip_note: string;
-  missing_files_note: string | null; revision_count: number; is_update?: number | null; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; anonymised: number; cv_version: number; waiting_funds: number; /** Issue #699: when the video last went to Final Check, null before the first time. */ sent_at: string | null;
+  missing_files_note: string | null; revision_count: number; is_update?: number | null; editor_name: string | null; latest_note: string | null; cv_url: string | null; cv_approved: number; cv_ready: number; cv_team: number; anonymised: number; cv_version: number; /** Issue #699: when the video last went to Final Check, null before the first time. */ sent_at: string | null;
   /** Issue #696: the editor's portal email while no GHL user matches it (the Owner could not be set). Admin only. */
   owner_unmatched_email: string | null;
 } & LabelRow & { label_decided_name?: string | null };
@@ -76,6 +76,23 @@ const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url,
 
 /** Issue #749: Player Detail's rule (#727). The contact's email comes from the D1 copy: the board reads nothing from GHL. */
 const CONTACT_ANONYMISED = contactAnonymisedSql("v.ghl_contact_id", "(SELECT lower(pc.email) FROM player_contacts pc WHERE pc.contact_id = v.ghl_contact_id)");
+/** An approved CV in the portal, with its file. */
+const CV_APPROVED = `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved' AND (c.file_key <> '' OR NOT ${CONTACT_ANONYMISED}))`;
+/** Issue #819: approved by the player, in the portal or as an admin recorded. A CV that staff attached, imported or approved is not, until it is recorded. */
+const CV_APPROVED_BY_PLAYER = `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND ${approvedByPlayerSql("c")})`;
+/** Issue #819: a migrated player's CV on file: the GHL link the card shows (copied at the send) or the contact's copy holds, or their approved CV in the portal. It needs no approval for the assignment. */
+const CV_ON_FILE = `EXISTS (SELECT 1 FROM player_contacts mc WHERE mc.contact_id = v.ghl_contact_id AND ${migratedContactSql("mc")}
+    AND (trim(coalesce(v.cv_url, '')) <> '' OR (json_valid(mc.list_json) AND trim(coalesce(json_extract(mc.list_json, '$.cvUrl'), '')) <> '') OR EXISTS (SELECT 1 FROM player_cvs mp WHERE mp.contact_id = mc.contact_id AND ${approvedPdfSql("mp")})))`;
+/** Issue #819: an approved CV with its PDF: when the assignment refuses it, only the player's approval is missing. */
+const CV_TEAM_ONLY = `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND ${approvedPdfSql("c")})`;
+/** Issue #819: the CV an assignment needs, of a player who was not anonymised. */
+const CV_READY = `(NOT ${CONTACT_ANONYMISED} AND (${CV_APPROVED_BY_PLAYER} OR ${CV_ON_FILE}))`;
+/**
+ * Issue #819: what the first assignment needs, read before the write for its message and again inside it: that CV and confirmed funds. Each is a subquery of its own in a FROM, because D1
+ * refuses an expression nested deeper than 100, and a FROM starts the count again. `id` is the
+ * outer video's id and must not use the alias `v`.
+ */
+const ASSIGNABLE = (id: string) => `EXISTS (SELECT 1 FROM (SELECT v.id FROM player_videos v WHERE v.id = ${id} AND ${CV_READY}) cv_ok JOIN (SELECT v.id FROM player_videos v WHERE v.id = ${id} AND ${footageOpenSql("v.ghl_contact_id")}) funds_ok ON funds_ok.id = cv_ok.id)`;
 /**
  * The note of the last real move into the current status: why it was returned or missing. A CapCut save has the same from and to status, so it does not count.
  * An approved CV in `player_cvs` (plan 0075) wins over `cv_url`, the copy of GHL's link: that workflow writes nothing to GHL, so its CV would otherwise read "No CV". Editors never get either.
@@ -84,8 +101,7 @@ const CONTACT_ANONYMISED = contactAnonymisedSql("v.ghl_contact_id", "(SELECT low
  */
 const BOARD_COLUMNS = `v.id, v.ghl_contact_id, v.player_name, v.status, v.assigned_editor_id, v.assigned_at, v.clip_note, v.missing_files_note, v.revision_count, v.is_update, v.cv_url, e.name AS editor_name,
   ${LABEL_COLUMNS("v")}, d.name AS label_decided_name,
-  EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.ghl_contact_id AND c.status = 'approved' AND (c.file_key <> '' OR NOT ${CONTACT_ANONYMISED})) AS cv_approved, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
-  ${waitingForFundsSql("v.ghl_contact_id")} AS waiting_funds,
+  ${CV_APPROVED} AS cv_approved, ${CV_READY} AS cv_ready, ${CV_TEAM_ONLY} AS cv_team, ${cvVersionSql("v.ghl_contact_id")} AS cv_version,
   ${CONTACT_ANONYMISED} AS anonymised,
   (SELECT MAX(s.created_at) FROM player_video_events s WHERE s.video_id = v.id AND s.to_status = 'final_review' AND s.from_status IS NOT s.to_status) AS sent_at,
   (SELECT e.email FROM video_ghl_writes w WHERE w.video_id = v.id AND w.editor_id = v.assigned_editor_id AND w.owner_done_at IS NULL AND instr(w.last_error, '${OWNER_UNMATCHED}') > 0) AS owner_unmatched_email,
@@ -105,7 +121,7 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
       deliverables: deliverablesOf(own.map(file => ({ kind: file.kind, url: file.url, created_at: file.created_at ?? "", file_name: file.file_name })), ITEM_STATUSES.includes(row.status) ? row.sent_at : null),
       id: row.id, assignedEditorId: row.assigned_editor_id, contactId: row.ghl_contact_id, playerName: row.player_name, status: row.status, editorName: row.editor_name, assignedAt: row.assigned_at, cvUrl: row.cv_approved ? cvReviewFile(row.ghl_contact_id) : row.anonymised ? "" : row.cv_url ?? "",
       onScreenLabel: videoLabel(row), labelSuggestion: suggestionOf(row, true), clipNote: row.clip_note, missingFilesNote: row.missing_files_note, revisionCount: row.revision_count, latestNote: row.latest_note,
-      photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "", ...(row.waiting_funds ? { waitingForFunds: true } : {}),
+      photos: urls("photo"), clips, finalUrl: urls("final").at(-1) ?? "", capcutUrl: urls("capcut").at(-1) ?? "", ...(row.cv_ready ? {} : { cvNotApproved: row.cv_team ? "team" as const : "player" as const }),
       // Issue #696: no GHL user has the editor's email, so the Owner is not set in GHL.
       ...(row.owner_unmatched_email ? { ownerWarning: ownerWarning(row.owner_unmatched_email) } : {}),
       // Issue #490: new footage from a live player, badged "Update" on both boards.
@@ -114,10 +130,10 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
   });
 }
 
-/** Every video, for the admin board, except held new-flow players (plan 0108, item 18): issue #366 shows them from Proof uploaded with the invoice details, waiting for funds. */
+/** Every video, for the admin board, except footage that waits for funds (issue #819, `videoOpenSql`). */
 export async function listAdminVideos(database: D1Database): Promise<AdminVideo[]> {
   const [rows, files] = await Promise.all([
-    database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${notHeldSql("v.ghl_contact_id")} ${NEWEST_FIRST}`).all<VideoRow>(),
+    database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${videoOpenSql("v")} ${NEWEST_FIRST}`).all<VideoRow>(),
     database.prepare(`SELECT video_id, ${BOARD_FILE_COLUMNS} FROM player_video_files ORDER BY created_at, rowid`).all<FileRow>(),
   ]);
   // Issue #228: the filming guide line on the admin card, for every player on the board in one read.
@@ -127,8 +143,8 @@ export async function listAdminVideos(database: D1Database): Promise<AdminVideo[
 
 /** The editor board: an editor's own assigned videos; for an admin every assigned video. The contact ID and the admin's note to the player are left out here, on the server. */
 export async function listEditingVideos(database: D1Database, actor: VideoActor): Promise<EditorVideo[]> {
-  // Held new-flow players stay off both boards (plan 0108, item 18). Issue #366: an editor is assigned only once the funds are confirmed (`assignEditor`).
-  const own = `${actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1"} AND ${notHeldSql("v.ghl_contact_id")}`;
+  // Issue #819: footage waiting for funds stays off both boards.
+  const own = `${actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1"} AND ${videoOpenSql("v")}`;
   const bind = <T extends D1PreparedStatement>(statement: T) => (actor.kind === "admin" ? statement : statement.bind(actor.id));
   const [rows, files] = await Promise.all([
     bind(database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${own} ${NEWEST_FIRST}`)).all<VideoRow>(),
@@ -147,11 +163,11 @@ export async function listEditors(database: D1Database): Promise<VideoEditor[]> 
   return (await database.prepare("SELECT a.id, a.name FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.role = 'staff' AND a.status = 'active' ORDER BY a.name COLLATE NOCASE, a.id").all<VideoEditor>()).results;
 }
 
-/** The newest video of a contact, for the Assets tab of Player Detail. Read only. */
-export async function videoSummary(database: D1Database, contactId: string): Promise<VideoSummary | null> {
+/** The newest video of a contact, for the Assets tab of Player Detail; for `staff` the newest one the team may see (issue #819). Read only. */
+export async function videoSummary(database: D1Database, contactId: string, { staff = false }: { staff?: boolean } = {}): Promise<VideoSummary | null> {
   // Issue #490: `done_before`, an older video in `done` or a newest video that is new footage (`is_update`), keeps the video step done while new footage is worked on.
   const row = await database.prepare(`SELECT v.id, v.status, (v.is_update = 1 OR EXISTS (SELECT 1 FROM player_videos o WHERE o.ghl_contact_id = v.ghl_contact_id AND o.id <> v.id AND o.status = 'done')) AS done_before
-    FROM player_videos v WHERE v.ghl_contact_id = ? ORDER BY v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<{ id: string; status: VideoStatus; done_before: number }>();
+    FROM player_videos v WHERE v.ghl_contact_id = ?${staff ? ` AND ${videoOpenSql("v")}` : ""} ORDER BY v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<{ id: string; status: VideoStatus; done_before: number }>();
   if (!row) return null;
   const final = await database.prepare("SELECT url FROM player_video_files WHERE video_id = ? AND kind = 'final' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(row.id).first<{ url: string }>();
   return { status: row.status, finalUrl: final?.url ?? "", ...(row.done_before === 1 ? { doneBefore: true as const } : {}) };
@@ -179,7 +195,7 @@ type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | nu
  * The answer has no account ID and no contact data for anyone: `actor_id` is used only to tell the editor's own rows.
  */
 export async function listVideoActivity(database: D1Database, id: string, actor: VideoActor): Promise<VideoActivity[]> {
-  const video = await database.prepare(`SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
+  const video = await database.prepare(`SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ? AND ${videoOpenSql("player_videos")}`).bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
   const admin = actor.kind === "admin";
   if (!video || (!admin && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError(...REFUSALS.not_assigned);
   const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, e.event_kind, a.name AS actor_name, a.role AS actor_role, old.name AS previous_editor_name, target.name AS new_editor_name,
@@ -212,8 +228,8 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
 }
 
 type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null; ghl_contact_id?: string; player_name?: string | null };
-/** Staff actions on one video. A held player's video (new flow, before the proof and the invoice details; issue #366) reads as missing, as the boards leave it out (review round 5, item 2). */
-const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id, player_name FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<StoredState>();
+/** Staff actions on one video. A video waiting for funds reads as missing, as the boards leave it out (issue #819). */
+const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id, player_name FROM player_videos WHERE id = ? AND ${videoOpenSql("player_videos")}`).bind(id).first<StoredState>();
 
 function checked(state: StoredState | null, action: VideoAction, actor: VideoActor) {
   if (!state) throw new VideoError("Video not found.", 404);
@@ -267,8 +283,11 @@ export async function assignEditor(database: D1Database, id: string, actor: Vide
 async function assignOnce(database: D1Database, id: string, actor: VideoActor, input: VideoAssignment, now: string): Promise<boolean> {
   const reassign = "action" in input;
   const { state, move } = checked(await readState(database, id), reassign ? "reassign" : "assign", actor);
-  // Issue #366: footage is seen from Proof uploaded, but goes to an editor only once the funds are confirmed. The disabled button is not the only guard.
-  if (state.ghl_contact_id && await waitingForFunds(database, state.ghl_contact_id)) throw new VideoError(VIDEO_WAITING_FOR_FUNDS, 409);
+  // Issue #819: footage goes to an editor only with a CV the player approved (the disabled button is not the only guard). A handover is of a video an editor already has, so it is left alone.
+  if (!reassign) {
+    const cv = await database.prepare(`SELECT ${ASSIGNABLE("asked.id")} AS ready, (SELECT ${CV_TEAM_ONLY} FROM player_videos v WHERE v.id = asked.id) AS team FROM player_videos asked WHERE asked.id = ?`).bind(id).first<{ ready: number; team: number }>();
+    if (!cv?.ready) throw new VideoError(cv?.team ? CV_TEAM_APPROVED : CV_NOT_APPROVED, 409);
+  }
   if (reassign && (state.assigned_editor_id !== input.expectedEditorId || state.status !== input.expectedStatus)) throw stale();
   if (reassign && state.assigned_editor_id === input.editorId) throw new VideoError("Choose a different editor.", 409);
   const editors = await listEditors(database);
@@ -281,14 +300,15 @@ async function assignOnce(database: D1Database, id: string, actor: VideoActor, i
     pointer = (await database.prepare("SELECT last_editor_id FROM video_editor_rotation WHERE id = 1").first<{ last_editor_id: string | null }>())?.last_editor_id ?? null;
     editorId = nextInRotation(editors.map(editor => editor.id), pointer)!;
   }
-  // Identical predicates on event and update: a changed owner/stage or lost eligibility writes neither. The round robin adds the pointer it read.
+  // Identical predicates on event and update: a changed owner/stage or lost eligibility writes neither. The round robin adds the pointer it read and `ASSIGNABLE`, so an approval, the
+  // funds or the player that went away since the check above assigns nothing; the next round's check then says why.
   const guard = `id = ? AND status = ? AND assigned_editor_id IS ?
     AND EXISTS (SELECT 1 FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.id = ? AND a.role = 'staff' AND a.status = 'active')`;
   const expected = [id, state.status, state.assigned_editor_id, editorId], eventId = crypto.randomUUID(), moved = "EXISTS (SELECT 1 FROM player_video_events WHERE id = ?)";
   const results = await database.batch([
     // The event is the one place the guard and the pointer are checked; the statements after it run only when it was written.
     database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, created_at, event_kind, previous_editor_id, new_editor_id)
-      SELECT ?, id, ?, status, ?, ?, ?, assigned_editor_id, ? FROM player_videos WHERE ${guard}${reassign ? "" : " AND (SELECT last_editor_id FROM video_editor_rotation WHERE id = 1) IS ?"}`)
+      SELECT ?, id, ?, status, ?, ?, ?, assigned_editor_id, ? FROM player_videos WHERE ${guard}${reassign ? "" : ` AND ${ASSIGNABLE("player_videos.id")} AND (SELECT last_editor_id FROM video_editor_rotation WHERE id = 1) IS ?`}`)
       .bind(eventId, actor.id, move.status, now, reassign ? "reassigned" : "assigned", editorId, ...expected, ...(reassign ? [] : [pointer])),
     ...(reassign ? [] : [database.prepare(`INSERT INTO video_editor_rotation (id, last_editor_id, updated_at) SELECT 1, ?, ? WHERE ${moved} ON CONFLICT(id) DO UPDATE SET last_editor_id = excluded.last_editor_id, updated_at = excluded.updated_at`).bind(editorId, now, eventId)]),
     queueVideoGhlWrite(database, { videoId: id, editorId, withTags: !reassign, at: now, eventId }),
@@ -587,11 +607,11 @@ export const LABEL_DECIDED = "This label suggestion has already been decided. Re
 /**
  * Issue #367 (decision Q3, assumed): the staff member doing the footage check (an admin with the video board) approves a suggested label (the label becomes the suggestion) or
  * declines it (the label goes back to the CV's). Only a suggestion still waiting can be decided, and not on a finished video; the guarded UPDATE makes a double click a 409.
- * Who decided and when are stored on the video, and the activity log reads them. A held player's video reads as missing, as on the boards.
+ * Who decided and when are stored on the video, and the activity log reads them. A video waiting for funds reads as missing, as on the boards.
  */
 export async function decideVideoLabel(database: D1Database, id: string, actor: VideoActor, decision: LabelDecision, now = new Date().toISOString()) {
   if (actor.kind !== "admin") throw new VideoError(...REFUSALS.not_allowed);
-  const row = await database.prepare(`SELECT status, label_state FROM player_videos WHERE id = ? AND ${notHeldSql("player_videos.ghl_contact_id")}`).bind(id).first<{ status: VideoStatus; label_state: LabelState | null }>();
+  const row = await database.prepare(`SELECT status, label_state FROM player_videos WHERE id = ? AND ${videoOpenSql("player_videos")}`).bind(id).first<{ status: VideoStatus; label_state: LabelState | null }>();
   if (!row) throw new VideoError("Video not found.", 404);
   if (row.label_state !== "suggested" || row.status === "done") throw new VideoError(LABEL_DECIDED, 409);
   const result = await database.prepare("UPDATE player_videos SET label_state = ?, label_decided_by = ?, label_decided_at = ?, updated_at = ? WHERE id = ? AND label_state = 'suggested' AND status <> 'done'")

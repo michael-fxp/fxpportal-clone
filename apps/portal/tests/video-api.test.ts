@@ -18,7 +18,7 @@ import { POST as final } from "../src/app/api/videos/[id]/final/route";
 import { GET as activityRoute } from "../src/app/api/videos/[id]/activity/route";
 import type { VideoActivity } from "../src/lib/video";
 import { POST as inviteUser } from "../src/app/api/users/route";
-import { applyMigrationFile, carryOverPasswords, openPortalDb } from "./portal-db";
+import { approvedCv, applyMigrationFile, carryOverPasswords, openPortalDb } from "./portal-db";
 import { attachItems } from "./video-items";
 
 /*
@@ -59,6 +59,7 @@ const post = (action: keyof typeof HANDLERS, id: string, cookie: string, body: u
 async function seedVideo(database: D1Database, id: string, status: string, editorId: string | null = null) {
   await database.prepare("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,assigned_editor_id,on_screen_label,clip_note,created_at,updated_at) VALUES (?,?,?,?,?,'Header goal','Jersey 9','2026-11-01T00:00:00.000Z','2026-11-01T00:00:00.000Z')")
     .bind(id, `contact-${id}`, `Player ${id}`, status, editorId).run();
+  await approvedCv(database, `contact-${id}`);
   await database.prepare("INSERT INTO player_video_files(id,video_id,kind,url,created_at) VALUES (?,?,'photo','https://example.com/p.jpg','2026-11-01T00:00:00.000Z')").bind(`file-${id}`, id).run();
 }
 const statusOf = async (database: D1Database, id: string) => (await database.prepare("SELECT status FROM player_videos WHERE id=?").bind(id).first<{ status: string }>())?.status;

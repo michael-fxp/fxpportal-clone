@@ -2,6 +2,7 @@ import { can } from "./permissions";
 import { z } from "zod";
 import type { KanbanColumnData } from "@fxp/design-system";
 import { CV_OWN_FILE } from "./cv";
+import { CV_RECORD_APPROVAL } from "./cv-player-approval";
 import { ONE_MINUTE, editKindsOfId, footageIdOf, kindOfId } from "./video-files";
 import { DELIVERABLE_ITEMS, DELIVERABLE_SPECS, deliverableLabel } from "./video-deliverables";
 import type { Deliverable, DeliverableItem, PlayerDeliverableItem } from "./video-deliverables";
@@ -101,15 +102,15 @@ export type AdminVideo = {
   deliverables: Deliverable[];
   /** Issue #490: new footage from a live player (`player_videos.is_update`): the card's "Update" badge. */
   update?: true;
-  /** Issue #366: the player's first funds are not confirmed yet: Send to editor reads "Waiting for funds" and the server refuses it. */
-  waitingForFunds?: boolean;
+  /** Issue #819: the player has not approved their CV (and none is on file from before the portal): Next waits and the server refuses it. `team`: only the team approved it. */
+  cvNotApproved?: "player" | "team";
   /** Issue #696: "Owner not set in GHL: no GHL user for <editor email>", while no GHL user has the assigned editor's email. Admin only: it names the editor's email. */
   ownerWarning?: string;
   /** Issue #228: when the player watched the filming guide, or that they did not, or that the gate is off. Admin only. */
   filmingGuide?: FilmingGuideStatus;
 };
 /** A card as the editor board sees it: the player's name and assets, and no contact, email, phone or payment data. A CV carries contact details, so its link stays out too. */
-export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "waitingForFunds" | "labelSuggestion" | "filmingGuide" | "ownerWarning">;
+export type EditorVideo = Omit<AdminVideo, "contactId" | "assignedEditorId" | "missingFilesNote" | "cvUrl" | "cvNotApproved" | "labelSuggestion" | "filmingGuide" | "ownerWarning">;
 export type VideoEditor = { id: string; name: string };
 /** The Assets tab's read-only line for staff. */
 /** Issue #490: `doneBefore` when an older video is done or the newest is new footage from a live player (the video step stays done; `videoPhase`). */
@@ -143,6 +144,9 @@ export const EMPTY_COLUMN = "No videos here.";
 /** The CV link a player sees on their video card (decision 6: shown when there is one, never required). An approved CV in `player_cvs` (plan 0075) wins; until then GHL's link stays, as on the CV card. */
 export const playerCvLink = (player: Pick<Player, "cvUrl">, cv?: Pick<PlayerCv, "status"> | null) => (cv?.status === "approved" ? CV_OWN_FILE : player.cvUrl);
 export const NO_CV = "No CV";
+/** Issue #819: why a video cannot go to an editor yet, on the card and as the server's refusal. */
+export const CV_NOT_APPROVED = "The player has not approved their CV yet. Open CV Review to see its next step. An editor can be assigned once the player approves it.";
+export const CV_TEAM_APPROVED = `The team approved this CV, but the player has not. When the player agrees with it, open CV Review and click "${CV_RECORD_APPROVAL}". Then an editor can be assigned.`;
 
 /** What a player reads. The admin's check and the hand-over to an editor are not the player's steps, so they all read Editing (step 3 of the plan's table). */
 export const PLAYER_VIDEO_LABEL: Record<VideoStatus, string> = {

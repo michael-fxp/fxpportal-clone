@@ -57,6 +57,7 @@ test("Continue goes to the next step the player can open", () => {
   const steps = wizardSteps({ onboarding: "approved", cv: "approved", video: null });
   assert.equal(nextOpenStep(steps, "onboarding"), "cv");
   assert.equal(nextOpenStep(steps, "cv"), "video");
+  assert.equal(nextOpenStep(steps, "video"), undefined, "the step to do now has its own button");
   assert.equal(nextOpenStep(wizardSteps({ onboarding: "approved", cv: "approved", video: "done" }), "video"), undefined, "Shortlist and Opportunities are not built");
 });
 

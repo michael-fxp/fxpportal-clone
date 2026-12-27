@@ -4,20 +4,20 @@ import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CV_WAITING_FOR_FUNDS, listCvQueue, moveCvAsAdmin, readCvReview, readStaffCv } from "../src/server/cv";
-import { VIDEO_WAITING_FOR_FUNDS, assignEditor, listAdminVideos, markFilesMissing } from "../src/server/videos";
 import { isHeld, waitingForFunds } from "../src/server/held-players";
 import { workOpenFor } from "../src/server/invoice-details";
 import { WAITING_FOR_FUNDS, WORK_LOCKED_MESSAGE, workOpen } from "../src/lib/invoice";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { VideoDetail } from "../src/components/video-card-modal";
+import { CV_NOT_APPROVED } from "../src/lib/video";
 import type { AdminVideo } from "../src/lib/video";
 import { openPortalDb } from "./portal-db";
 import { seedTestPriceList } from "./onboarding-fixtures";
 
 /*
- * Issue #366 (R2 §6.4): the CV and footage open at Proof uploaded once the invoice details are in; staff see the work at once, but CV approval and Send to editor wait for the funds,
- * on the server as well as on the button. A rejected proof keeps the saved work and locks new sends.
+ * Issue #366 (R2 §6.4): the CV and footage open at Proof uploaded once the invoice details are in; staff see the CV at once, but its approval waits for the funds, on the server as
+ * well as on the button. The footage waits too (issue #819, tests/one-sitting-819.test.ts). A rejected proof keeps the saved work and locks new sends.
  */
 Object.assign(globalThis, { React });
 
@@ -45,7 +45,6 @@ async function world() {
 }
 const funds = (database: Db) => run(database, "UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?", SUBMISSION);
 const cvStatus = async (database: Db) => (await database.prepare("SELECT status FROM player_cvs WHERE contact_id = ?").bind(CONTACT).first<{ status: string }>())?.status;
-const videoRow = async (database: Db) => database.prepare("SELECT status, assigned_editor_id FROM player_videos WHERE id = 'v-1'").first<{ status: string; assigned_editor_id: string | null }>();
 
 test("one unlock rule: Proof uploaded or Funds received with the invoice details; closed before the payment is sent; old-flow records never locked", () => {
   const rule = (status: string, invoiceDetails: boolean, flowVersion = 2) => workOpen({ flowVersion, status, invoiceDetails });
@@ -58,21 +57,19 @@ test("one unlock rule: Proof uploaded or Funds received with the invoice details
   assert.match(WORK_LOCKED_MESSAGE, /payment proof and your invoice details/);
 });
 
-test("staff see the work at Proof uploaded: the CV queue, the review page and the Videos board, each marked waiting for funds; a player without details stays held", async () => {
+test("staff see the CV at Proof uploaded: the queue and the review page, each marked waiting for funds; a player without details stays held", async () => {
   const { proxy, database } = await world();
   try {
     assert.equal(await isHeld(database, CONTACT), false);
     assert.equal(await waitingForFunds(database, CONTACT), true);
-    assert.deepEqual((await listCvQueue(database)).map(row => row.contactId), [CONTACT]);
+    assert.deepEqual((await listCvQueue(database)).map(row => [row.contactId, row.waitingForFunds]), [[CONTACT, true]]);
     assert.ok(await readStaffCv(database, CONTACT));
     assert.equal((await readCvReview(database, CONTACT))?.waitingForFunds, true);
-    assert.deepEqual((await listAdminVideos(database)).map(row => [row.id, row.waitingForFunds]), [["v-1", true]]);
     // Without the invoice details the player is still held: off the boards and missing on direct access.
     await run(database, "DELETE FROM invoice_details WHERE submission_id = ?", SUBMISSION);
     assert.equal(await isHeld(database, CONTACT), true);
     assert.deepEqual(await listCvQueue(database), []);
     assert.equal(await readCvReview(database, CONTACT), undefined);
-    assert.deepEqual(await listAdminVideos(database), []);
   } finally { await proxy.dispose(); }
 });
 
@@ -94,23 +91,7 @@ test("server guard: CV approval is refused before the funds are confirmed (Reque
   } finally { await proxy.dispose(); }
 });
 
-test("server guard: Send to editor is refused before the funds are confirmed (Mark files missing stays open); after Funds received it goes through with no other action", async () => {
-  const { proxy, database } = await world();
-  try {
-    await assert.rejects(assignEditor(database, "v-1", ADMIN), (error: Error & { status?: number }) => error.status === 409 && error.message === VIDEO_WAITING_FOR_FUNDS);
-    assert.ok(VIDEO_WAITING_FOR_FUNDS.startsWith(WAITING_FOR_FUNDS));
-    assert.deepEqual({ ...await videoRow(database) }, { status: "admin_review", assigned_editor_id: null }, "nothing moved");
-    await markFilesMissing(database, "v-1", ADMIN, "Add a second photo.");
-    assert.equal((await videoRow(database))?.status, "files_missing", "the footage check stays open");
-    await run(database, "UPDATE player_videos SET status = 'admin_review' WHERE id = 'v-1'");
-    await funds(database);
-    assert.deepEqual((await listAdminVideos(database)).map(row => row.waitingForFunds), [undefined]);
-    await assignEditor(database, "v-1", ADMIN);
-    assert.deepEqual({ ...await videoRow(database) }, { status: "ready_for_editing", assigned_editor_id: "editor-1" });
-  } finally { await proxy.dispose(); }
-});
-
-test("a rejected proof (Q2): the saved CV and footage stay, new sends are locked with a clear message, staff still see them waiting for funds", async () => {
+test("a rejected proof (Q2): the saved CV and footage stay, new sends are locked with a clear message, staff still see the CV waiting for funds", async () => {
   const { proxy, database } = await world();
   try {
     assert.equal(await workOpenFor(database, ACCOUNT), true);
@@ -121,24 +102,28 @@ test("a rejected proof (Q2): the saved CV and footage stay, new sends are locked
     assert.equal(await isHeld(database, CONTACT), false, "still shown to staff");
     assert.equal(await waitingForFunds(database, CONTACT), true, "Waiting for funds stays");
     await assert.rejects(moveCvAsAdmin(database, noMail, CONTACT, ADMIN.id, { to: "approved" }), (error: Error & { status?: number }) => error.status === 409);
-    await assert.rejects(assignEditor(database, "v-1", ADMIN), (error: Error & { status?: number }) => error.status === 409);
     // A new proof opens the steps again.
     await run(database, "UPDATE onboarding_submissions SET status = 'proof_uploaded' WHERE id = ?", SUBMISSION);
     assert.equal(await workOpenFor(database, ACCOUNT), true);
   } finally { await proxy.dispose(); }
 });
 
-test("the footage card: Send to editor (Next) reads Waiting for funds and is disabled until the funds are confirmed; Mark files missing stays", () => {
+test("issue #819, the footage card: Next waits, disabled, with the reason until the CV is approved; Mark files missing stays", () => {
   const video: AdminVideo = {
     id: "v-1", assignedEditorId: null, contactId: CONTACT, playerName: "Seed Player", status: "admin_review", editorName: null, assignedAt: null, cvUrl: "", onScreenLabel: "Goal", clipNote: "9",
     missingFilesNote: null, revisionCount: 0, latestNote: null, photos: [], clips: [], finalUrl: "", capcutUrl: "",
   };
   const render = (item: AdminVideo) => renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: item, editors: [{ id: "e", name: "Carla" }] }, onDone: () => undefined }));
-  const waiting = render({ ...video, waitingForFunds: true });
-  assert.match(waiting, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Waiting for funds<\/button>/);
+  const waiting = render({ ...video, cvNotApproved: "player" });
+  assert.match(waiting, /<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Waiting for the CV<\/button>/);
+  assert.ok(waiting.includes(CV_NOT_APPROVED));
+  assert.ok(waiting.includes(`href="/cv-review/${encodeURIComponent(CONTACT)}"`), "the way to its CV");
+  const team = render({ ...video, cvNotApproved: "team" });
+  assert.match(team, /The team approved this CV, but the player has not\..*The player has approved this CV/);
+  assert.match(team, /disabled=""[^>]*>(?:(?!<\/button>).)*Waiting for the CV<\/button>/);
   assert.doesNotMatch(waiting, />Next<\/button>/);
   assert.match(waiting, /Mark files missing/);
-  const paid = render(video);
-  assert.match(paid, />Next<\/button>/);
-  assert.doesNotMatch(paid, /Waiting for funds/);
+  const ready = render(video);
+  assert.match(ready, />Next<\/button>/);
+  assert.doesNotMatch(ready, /Waiting for the CV/);
 });

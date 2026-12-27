@@ -49,7 +49,7 @@ export const withApplicationVideo = (rows: readonly Row[], url: string | undefin
 export const draftHasContent = (draft: FootageDraft | null) => Boolean(draft && (
   [...draftRows(draft.photos), ...draftRows(draft.clips)].some(row => row.source !== "empty" || row.url || row.title || row.timestamps) || (draft.labelSuggestion ?? "").trim() || (draft.clipNote ?? "").trim()));
 const STATUS_TEXT: Partial<Record<VideoStatus, string>> = {
-  admin_review: "An admin is checking your footage.",
+  admin_review: "We have your footage.",
   ready_for_editing: "Your footage has been accepted and an editor is on it.",
   editing: "Your footage has been accepted and an editor is on it.",
   final_review: "Your footage has been accepted and an editor is on it.",
@@ -765,7 +765,7 @@ export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: P
   return (
     <div className="video-player-card">
       {text && <p>{text}</p>}
-      {/* Issue #769: once the video is approved and `shortlist_v1` is on, the Shortlist form is the next step; the YouTube upload and its link are part of the form. */}
+      {/* Issue #819: once the footage is sent and `shortlist_v1` is on, the Shortlist form is the next step; the approved video's YouTube upload and link are part of it. */}
       {card.shortlist && <ShortlistFormCard {...card.shortlist} />}
       {(video.finalUrl || (video.status !== "done" && used > 0) || (!editable && (video.onScreenLabel || video.labelSuggestion || video.clipNote))) && (
         <dl className="player-info">
