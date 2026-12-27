@@ -151,6 +151,12 @@ test("PrepPanel: a titled panel, its items with an icon each, and a Hide button 
   assert.match(html, /<strong>2 photos<\/strong><span>JPG<\/span>/);
 });
 
+test("PrepPanel pinned: the list is shown with no Hide button", () => {
+  const html = renderToStaticMarkup(createElement(PrepPanel, { storageKey: "k", pinned: true, items: [{ id: "a", icon: "camera", title: "2 photos", text: "JPG" }] }));
+  assert.doesNotMatch(html, /<button/);
+  assert.match(html, /class="ds-prep__body"><ul/);
+});
+
 test("ReviewCard with media: the picture beside the rows; Edit carries its own name", () => {
   const html = renderToStaticMarkup(createElement(ReviewCard, { title: "Clip 1", rows: [["Title", "Goal"], ["Timestamps", ""]], emptyText: "Not added", media: createElement("i", null, "m"), onEdit: noop, editLabel: "Edit clip 1" }));
   assert.match(html, /<article class="review-card review-card--media">/);

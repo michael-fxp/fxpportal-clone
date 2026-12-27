@@ -243,7 +243,7 @@ test("the footage wizard: 4 parts with no stepper of its own (issue #368: the jo
   assert.deepEqual(parts, [false, true, true, true], "only Photos is shown; the rest stay mounted but hidden");
   assert.ok(body.indexOf("Before you start") < body.indexOf("Photo 1"), "Before you start sits above the photos");
   assert.ok(body.indexOf("Before you start") < body.indexOf('class="footage-wizard__part" hidden'), "on the first part only");
-  assert.match(body, /aria-expanded="true"[^>]*>Hide<span class="sr-only"> before you start<\/span>/);
+  assert.ok(!body.includes("ds-prep__toggle"), "issue #821: no Hide button before the first read");
   assert.match(body, />Next: Clips<\/button>/);
   assert.match(body, /<button[^>]*hidden=""[^>]*>Back<\/button>/, "no Back on the first part");
   assert.ok(!body.includes("Upload or link 2 or 3 photos"), "the old line above the form is now Before you start");
@@ -254,23 +254,24 @@ test("Before you start uses the fields' own rules and hints, not new words", () 
   const panel = text.slice(text.indexOf('class="ds-prep"'), text.indexOf("</section>", text.indexOf('class="ds-prep"')));
   assert.ok(panel.includes(fileHint("photo")) && panel.includes(fileHint("clip")));
   assert.ok(panel.includes(`Title: ${CLIP_TITLE_HINT}`) && panel.includes(`Timestamps: ${CLIP_TIMESTAMPS_HINT}`));
-  assert.ok(panel.includes("2 or 3 photos") && panel.includes("1 to 80 clips"));
-  assert.equal(FOOTAGE_PREP.length, 3);
-  assert.ok(!panel.includes("Easy to spot"), "marking yourself moved to the filming guide on Clips");
+  assert.ok(panel.includes("2 or 3 photos") && panel.includes("1 to 80 clips") && panel.includes("at least 2:00 in total"));
 });
 
-test("How to film your clips: its own hideable guide at the top of Clips, above Clip 1", () => {
+test("issue #821: a new form's instructions, all above Photo 1, cover what to include, photo quality, how to film and how to add clips; the Clips part does not repeat them", () => {
   const text = renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "" }, onChanged: () => undefined }));
-  const start = text.indexOf("How to film your clips");
-  assert.ok(start > text.indexOf("Photo 1"), "not on Photos");
-  assert.ok(start < text.indexOf("Clip 1"), "above the first clip box");
-  assert.equal(text.match(/<section class="ds-prep" aria-labelledby="[^"]+">/g)?.length, 2, "a region of its own, next to Before you start");
+  assert.deepEqual(FOOTAGE_PREP.map(item => item.title), ["What to include", "Photo quality", "What clips work", "How to film", "How to add clips", "Mark yourself", "Titles and timestamps"]);
+  for (const { title } of FOOTAGE_PREP) assert.ok(text.includes(`<strong>${title}</strong>`) && text.indexOf(`<strong>${title}</strong>`) < text.indexOf("Photo 1"), title);
+  assert.equal(text.match(/<section class="ds-prep"/g)?.length, 1);
+  assert.ok(text.includes("Your shirt colour and number."), "Clip note help uses the same words and spelling as Mark yourself");
+});
+
+test("How to film your clips: footage sent before keeps it on Clips, above Clip 1, and may hide both guides at once", () => {
+  const text = on("files_missing"), start = text.indexOf("How to film your clips");
+  assert.ok(start > text.indexOf("Photo 1") && start < text.indexOf("Clip 1"));
+  assert.match(text, /aria-expanded="true"[^>]*>Hide<span class="sr-only"> before you start<\/span>/);
   assert.match(text, /aria-expanded="true"[^>]*>Hide<span class="sr-only"> how to film your clips<\/span>/);
-  assert.deepEqual(FILMING_GUIDE.map(item => item.title), ["What clips work", "How to film", "Mark yourself", "Files"]);
-  const guide = text.slice(start, text.indexOf("</section>", start));
-  assert.ok(guide.includes(fileHint("clip")), "the file line comes from the clip field's own hint");
-  assert.ok(guide.includes("shirt colour and number") && guide.includes("Clip note"));
-  assert.ok(text.includes("Your shirt colour and number."), "Clip note help uses the same words and spelling");
+  assert.deepEqual(FILMING_GUIDE.map(item => item.title), ["What clips work", "How to film", "How to add clips", "Mark yourself"]);
+  assert.ok(text.slice(start, text.indexOf("</section>", start)).includes(fileHint("clip")), "the file line comes from the clip field's own hint");
 });
 
 test("footagePartsReady and reachablePart: a later part opens only when every part before it is ready", () => {
