@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ConfirmProvider } from "@fxp/design-system";
 import { clipNeeds, clipProblem, decisionSchema, footageClipSchema, submissionSchema } from "../src/lib/video";
 import type { AdminVideo, PlayerVideo, VideoClip } from "../src/lib/video";
-import { FootageTotal, LINK_KIND_QUESTION, PlayerVideoDetail, draftRows, footageDraft, footageReadiness, footageTotal } from "../src/components/player-video-board";
+import { FootageTotal, LINK_KIND_QUESTION, PlayerVideoDetail, REPEATED_CLIP, clipSummary, draftRows, footageDraft, footageReadiness, footageTotal, repeatedRows } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { EditorTaskView, VideoDetail } from "../src/components/video-card-modal";
 import { extraClipsSchema } from "../src/server/market";
@@ -45,14 +45,14 @@ test("the same rule for a send, a revision request and extra clips; twelve singl
     assert.match(problem({ url: LINK, title: "Match", linkKind: "full" }), /^Clip 1 is a full video: add timestamps/, name);
     assert.doesNotMatch(problem({ url: LINK, linkKind: "single" }), /^Clip 1/, name);
   }
-  const singles = (count: number) => Array.from({ length: count }, () => ({ url: LINK, linkKind: "single" }));
+  const singles = (count: number) => Array.from({ length: count }, (_, index) => ({ url: `${LINK}${index}`, linkKind: "single" }));
   assert.equal(schemas.send(singles(12)).success, true);
   const short = schemas.send(singles(11));
   assert.match(short.success ? "" : short.error.issues[0].message, /^Your clips add up to about 1:50\. Send at least 2:00/);
 });
 
 test("the total: single clips count 10 seconds each, and only a total with one in it is called an estimate", () => {
-  const twelve = Array.from({ length: 12 }, () => row({ linkKind: "single" }));
+  const twelve = Array.from({ length: 12 }, (_, index) => row({ url: `${LINK}${index}`, linkKind: "single" }));
   assert.equal(footageTotal(twelve), 120);
   assert.equal(footageTotal([row({ linkKind: "single", timestamps: "0:00 - 5:00" })]), 10, "times typed before Single clip was chosen do not count");
   assert.deepEqual(footageReadiness([], twelve, 0).map(item => [item.label, item.done]), [["12 clips added", true], ["About 2:00 of footage", true]]);
@@ -72,7 +72,7 @@ test("the form asks each link what it is, and shows only the fields that kind ha
   const old = form(clip({ title: "Goal", timestamps: "0:00 - 2:00" }));
   assert.ok(old.onClips && old.clips.includes(LINK_KIND_QUESTION) && !old.clips.includes(">Timestamps"), "a link sent before opens on Clips and is asked");
   const single = form(clip({ linkKind: "single" })).clips;
-  assert.ok(single.includes("Title (optional)") && !single.includes(">Timestamps"), "a single clip is never asked for timestamps");
+  assert.ok(!single.includes(">Title") && !single.includes(">Timestamps"), "a single clip is asked for nothing more");
   const full = form(clip({ linkKind: "full" })).clips;
   assert.ok(full.includes("Title *") && full.includes("Timestamps *"));
   const file = form(clip({ url: FILE, durationSeconds: 90 })).clips;
@@ -98,4 +98,43 @@ test("the admin and the editor read what each link is; a file and a link sent be
     assert.deepEqual([...html.matchAll(/class="video-clip__kind">([^<]+)</g)].map(match => match[1]), ["Single clip", "Full video"]);
     assert.ok(html.includes("Old goal") && html.includes("Upload"));
   }
+});
+
+/* The two blockers of the risk review of PR #854. */
+test("a single clip has no title and no timestamps: the server drops any that come with it, and the form does not ask for, show or send them", () => {
+  const typed = { url: LINK, title: "Cup match", timestamps: "0:00 - 5:00", linkKind: "single" }, bare = clip({ linkKind: "single" });
+  const full = { url: "https://youtu.be/match", title: "Match", timestamps: "0:00 - 2:00", linkKind: "full" };
+  assert.deepEqual(submissionSchema.parse({ photos: PHOTOS, clips: [typed, full] }).clips, [bare, clip(full as VideoClip)], "a full video keeps its own");
+  const revision = decisionSchema.parse({ decision: "revise", note: "More", clips: [typed] });
+  assert.deepEqual(revision.decision === "revise" && revision.clips, [bare]);
+  assert.deepEqual(extraClipsSchema.parse({ clips: [typed] }).clips, [bare]);
+
+  // The player typed them for a full video, then chose Single clip.
+  assert.equal(clipSummary(row({ title: "Cup match", linkKind: "single" }), 0)?.name, "youtu.be");
+  const video: PlayerVideo = { status: "files_missing", onScreenLabel: "", clipNote: "", missingFilesNote: "Add more", revisionsLeft: 3, photos: PHOTOS, clips: [typed as VideoClip], finalUrl: "", revisions: [] };
+  const html = renderToStaticMarkup(createElement(PlayerVideoDetail, { card: { state: "video", cvUrl: "", video }, onDone: () => undefined }));
+  assert.ok(html.includes(LINK_KIND_QUESTION) && !html.includes("Cup match") && !html.includes("0:00 - 5:00"), "neither the fields nor the review show them");
+  assert.ok(!html.split('<section class="footage-wizard__part"')[2].includes(">Title"), "no Title field");
+});
+
+test("one video counts once towards 2:00, by its YouTube id: twelve single-clip rows of it are 0:10 on the form and on the server", () => {
+  const ways = ["https://youtu.be/aBc_123", "https://www.youtube.com/watch?v=aBc_123", "https://m.youtube.com/watch?v=aBc_123&t=40s", "https://youtube.com/shorts/aBc_123", "https://youtu.be/aBc_123?si=share", "https://www.youtube.com/embed/aBc_123"];
+  const same = Array.from({ length: 12 }, (_, index) => ({ url: ways[index % ways.length], linkKind: "single" as const })), rows = (clips: Partial<Row>[]) => clips.map(item => row(item));
+  const refusal = (clips: unknown[]) => { const parsed = submissionSchema.safeParse({ photos: PHOTOS, clips }); return parsed.success ? "" : parsed.error.issues[0].message; };
+  assert.equal(footageTotal(rows(same)), 10);
+  const twelve = rows(same), form = (clips: VideoClip[]) => renderToStaticMarkup(createElement(PlayerVideoDetail, { card: { state: "video", cvUrl: "", video: { status: "files_missing", onScreenLabel: "", clipNote: "", missingFilesNote: "Add more", revisionsLeft: 3, photos: PHOTOS, clips, finalUrl: "", revisions: [] } }, onDone: () => undefined }));
+  assert.deepEqual([...repeatedRows(twelve)], twelve.slice(1).map(item => item.key));
+  assert.deepEqual([clipSummary(twelve[1], 1, true)?.note, clipSummary(twelve[0], 0)?.note], ["Single clip · Already in your clips, adds no time", "Single clip · Link added"]);
+  const two = form([clip(same[0]), clip(same[1])]), one = form([clip(same[0])]);
+  assert.equal(two.split(REPEATED_CLIP).length, 2, "the screen says why on the repeated link only");
+  assert.ok(two.includes("1 link adds no time: its video is already in your clips.") && !one.includes(REPEATED_CLIP) && !one.includes("no time:"));
+  assert.match(refusal(same), /^Your clips add up to about 0:10\. .*counts once/);
+  const others = Array.from({ length: 11 }, (_, index) => ({ url: `https://youtu.be/ABC_${index}`, linkKind: "single" as const }));
+  assert.deepEqual([footageTotal(rows([same[0], ...others])), refusal([same[0], ...others])], [120, ""], "twelve videos still make 2:00");
+  assert.equal(footageTotal(rows([{ url: "https://youtu.be/abc", linkKind: "single" }, { url: "https://youtu.be/ABC", linkKind: "single" }])), 20, "ids are case-sensitive");
+
+  // A full video counts its times as before, also twice; a single clip of the same video adds nothing, before or after it.
+  const full = { url: ways[1], title: "Match", timestamps: "0:00 - 1:00", linkKind: "full" as const };
+  assert.equal(footageTotal(rows([full, full])), 120); assert.equal(refusal([full, full]), "");
+  assert.deepEqual([footageTotal(rows([full, same[0]])), footageTotal(rows([same[0], full]))], [60, 60]);
 });

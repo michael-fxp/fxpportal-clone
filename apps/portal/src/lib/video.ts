@@ -11,7 +11,7 @@ import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
 import { normalizePositions } from "./field-lists";
 import type { Player } from "./players";
-import { YOUTUBE_CLIP_ERROR, isYoutubeClipLink } from "./filming-guide";
+import { YOUTUBE_CLIP_ERROR, isYoutubeClipLink, youtubeVideoId } from "./filming-guide";
 import type { FilmingGuideGate, FilmingGuideStatus } from "./filming-guide";
 import type { ShortlistCardData } from "./shortlist-form";
 
@@ -328,8 +328,8 @@ const clipObject = z.strictObject({
 export const footageClipSchema = z.preprocess(value => (typeof value === "string" ? { url: value } : value), clipObject)
   .transform((value): VideoClip => {
     const file = Boolean(footageIdOf(value.url)), linkKind = file ? null : value.linkKind ?? null;
-    // A single clip has no timestamps: any sent with it are dropped, as a link's length is.
-    return { url: value.url, title: value.title, timestamps: linkKind === "single" ? "" : value.timestamps, durationSeconds: file && value.durationSeconds != null ? Math.floor(value.durationSeconds) : null, linkKind };
+    // A single clip has no title and no timestamps: any sent with it are dropped, as a link's length is.
+    return { url: value.url, title: linkKind === "single" ? "" : value.title, timestamps: linkKind === "single" ? "" : value.timestamps, durationSeconds: file && value.durationSeconds != null ? Math.floor(value.durationSeconds) : null, linkKind };
   });
 
 export type ClipNeed = "kind" | "timestamps" | "title";
@@ -390,11 +390,20 @@ export const SINGLE_CLIP_SECONDS = 10;
 type CountedClip = Pick<VideoClip, "timestamps" | "durationSeconds" | "linkKind">;
 /** What one clip adds to the total: an uploaded file its full length (`durationSeconds`), a single-clip link 10 seconds, a full video (or a file whose length could not be read) the sum of its timestamp ranges. */
 export const clipSeconds = (clip: CountedClip) => (clip.durationSeconds != null ? Math.max(0, Math.floor(clip.durationSeconds)) : clip.linkKind === "single" ? SINGLE_CLIP_SECONDS : timestampSeconds(clip.timestamps));
+/**
+ * Which clips add no time because their video counts already, in the clips' order: a single-clip link to a video (by its YouTube id) that an earlier single clip, or a full video
+ * anywhere in the list, counts. A full video always counts its own timestamps.
+ */
+export function repeatedClips(clips: readonly (CountedClip & Pick<VideoClip, "url">)[]): boolean[] {
+  const video = (clip: Pick<VideoClip, "url">) => youtubeVideoId(clip.url) || clip.url;
+  const counted = new Set(clips.filter(clip => clip.linkKind === "full" && clipSeconds(clip) > 0).map(video));
+  return clips.map(clip => { if (clip.linkKind !== "single") return false; const id = video(clip), repeated = counted.has(id); counted.add(id); return repeated; });
+}
 /** The footage total of a submission's clips, in seconds. */
-export const footageSeconds = (clips: readonly CountedClip[]) => clips.reduce((total, clip) => total + clipSeconds(clip), 0);
+export const footageSeconds = (clips: readonly (CountedClip & Pick<VideoClip, "url">)[]) => { const repeated = repeatedClips(clips); return clips.reduce((total, clip, index) => total + (repeated[index] ? 0 : clipSeconds(clip)), 0); };
 export const footageEstimated = (clips: readonly Pick<VideoClip, "linkKind">[]) => clips.some(clip => clip.linkKind === "single");
-/** The server's refusal under 2:00, naming the total it counted. */
-export const footageShortMessage = (seconds: number, estimated = false) => `Your clips add up to ${estimated ? "about " : ""}${minutesSeconds(seconds)}. Send at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} of footage in total: add clips, or start and end times to your full videos.`;
+/** The server's refusal under 2:00, naming the total it counted. `repeated`: a single-clip link in it added no time. */
+export const footageShortMessage = (seconds: number, estimated = false, repeated = false) => `Your clips add up to ${estimated ? "about " : ""}${minutesSeconds(seconds)}. Send at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} of footage in total: add clips, or start and end times to your full videos.${repeated ? " A video linked more than once as a single clip counts once." : ""}`;
 
 /* ---------- Issue #367 (R2 §7): the on-screen label from the CV ---------- */
 
@@ -432,7 +441,7 @@ export const submissionSchema = z.strictObject({
   if (problem) { context.addIssue({ code: "custom", message: problem, path: ["clips"] }); return; }
   // Issue #367: at least 2:00 of footage in total, counted as the form counts it.
   const seconds = footageSeconds(value.clips);
-  if (value.clips.length && seconds < FOOTAGE_MIN_SECONDS) context.addIssue({ code: "custom", message: footageShortMessage(seconds, footageEstimated(value.clips)), path: ["clips"] });
+  if (value.clips.length && seconds < FOOTAGE_MIN_SECONDS) context.addIssue({ code: "custom", message: footageShortMessage(seconds, footageEstimated(value.clips), repeatedClips(value.clips).includes(true)), path: ["clips"] });
 });
 export type VideoSubmission = z.output<typeof submissionSchema>;
 export const decisionSchema = z.discriminatedUnion("decision", [

@@ -493,7 +493,7 @@ test("issue #820: a clip's line says what it is and how it stands; an empty box,
   assert.deepEqual(clipSummary(row({ durationSeconds: 9, upload: going(0) }), 0), { name: "a.mp4", note: "0:09 · Waiting to upload", state: "uploading" });
   assert.deepEqual(clipSummary(row({ durationSeconds: 9, upload: going(45), title: "Goal" }), 0), { name: "Goal", note: "0:09 · Uploading 45%", state: "uploading" });
   assert.deepEqual(clipSummary(row({ durationSeconds: 75, upload: going(45) }), 0), { name: "a.mp4", note: "1:15 · Add timestamps for this clip.", state: "needed" });
-  assert.deepEqual(clipSummary(row({ source: "link", url: "https://youtu.be/abc", title: "Goal", linkKind: "single" }), 0), { name: "Goal", note: "Single clip · Link added", state: "done" });
+  assert.deepEqual(clipSummary(row({ source: "link", url: "https://youtu.be/abc", title: "Goal", linkKind: "full", timestamps: "0:05 - 0:10" }), 0), { name: "Goal", note: "Full video · Link added", state: "done" });
   for (const open of [row({ source: "empty" }), row({ source: "link" }), row({ upload: going(0, "Too many uploads.") })]) assert.equal(clipSummary(open, 0), null);
 });
 

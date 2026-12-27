@@ -29,7 +29,7 @@ test("timestampSeconds: ranges in any text are added up; overlaps count once; te
 test("clipSeconds and footageSeconds: an upload counts its full length, a link (or an upload of unknown length) its ranges", () => {
   assert.equal(clipSeconds({ durationSeconds: 75.9, timestamps: "0:05 - 0:10", linkKind: null }), 75, "an upload's own length, whole seconds");
   assert.equal(clipSeconds({ durationSeconds: null, timestamps: "0:00 - 0:45", linkKind: "full" }), 45);
-  assert.equal(footageSeconds([{ durationSeconds: 90, timestamps: "", linkKind: null }, { durationSeconds: null, timestamps: "0:00 - 0:29", linkKind: "full" }]), 119);
+  assert.equal(footageSeconds([{ url: "", durationSeconds: 90, timestamps: "", linkKind: null }, { url: "https://youtu.be/abc", durationSeconds: null, timestamps: "0:00 - 0:29", linkKind: "full" }]), 119);
   assert.equal(FOOTAGE_MIN_SECONDS, 120);
   assert.deepEqual([minutesSeconds(84), minutesSeconds(120), minutesSeconds(5), footageTotalText(84)], ["1:24", "2:00", "0:05", "1:24 of 2:00 minimum"]);
 });

@@ -128,7 +128,7 @@ test("extra clips: stored as pending review items in the player's folder, the fe
     await assert.rejects(submitExtraClips(deps, own, { feedbackId: "someone-else", clips: [{ url: "https://youtu.be/abc", title: "Left foot", linkKind: "single" }] }), /not found/);
     await assert.rejects(submitExtraClips(deps, own, { feedbackId: feedback, clips: [{ url: "https://youtu.be/abc" }] }), /single clip or a full video/);
     assert.deepEqual(await submitExtraClips(deps, own, { feedbackId: feedback, clips: [{ url: `/api/player/video/files/${id}`, title: "Left foot finish", durationSeconds: 12 }, { url: "https://youtu.be/abc", title: "Volley", linkKind: "single" }] }), { count: 2 });
-    assert.deepEqual((await adminMarket(database, contactId))!.clips.map(clip => [clip.title, clip.linkKind]).sort(), [["Left foot finish", null], ["Volley", "single"]], "issue #823: the admin sees what a link is");
+    assert.deepEqual((await adminMarket(database, contactId))!.clips.map(clip => [clip.title, clip.linkKind]).sort(), [["", "single"], ["Left foot finish", null]], "issue #823: the admin sees what a link is; a single clip has no title");
     const rows = await database.prepare("SELECT status, file_key, feedback_id FROM player_extra_clips WHERE account_id = ? ORDER BY file_key IS NULL").bind(accountId).all();
     assert.deepEqual(rows.results, [{ status: "pending_review", file_key: `videos/${contactId}/${id}`, feedback_id: feedback }, { status: "pending_review", file_key: null, feedback_id: feedback }]);
     const card = (await playerMarket(database, accountId, "Europe/London")).feedback[0];

@@ -54,15 +54,24 @@ try {
     await paste(part, 1); await next.click();
     expect("AC7 the form refuses a link with no kind", await box(part, 1).getByText("Choose single clip or full video.").isVisible() && await part.getByRole("heading", { name: "Clips", exact: true }).isVisible() && await box(part, 1).getByRole("radio", { name: "Single clip" }).evaluate(node => node === document.activeElement));
     await capture(sender, join(out, "1-no-kind-refused"), { fullPage: true });
-    await choose(part, 1, "Full video"); await next.click();
+    // A title typed for a full video, before the player changes it to a single clip.
+    await choose(part, 1, "Full video"); await box(part, 1).getByLabel(/Title/).fill("Typed before the change"); await next.click();
     expect("AC2 the form refuses a full video with no timestamps", await box(part, 1).getByText("Add timestamps for this full video.").isVisible() && await part.getByRole("heading", { name: "Clips", exact: true }).isVisible());
     await capture(sender, join(out, "2-full-video-no-timestamps"), { fullPage: true });
     await choose(part, 1, "Single clip");
-    expect("AC1 a single clip has no Timestamps field and its title is optional", await box(part, 1).getByLabel(/Timestamps/).count() === 0 && await box(part, 1).getByLabel("Title (optional)").isVisible() && !(await isWide(page)));
+    expect("AC1 a single clip has no Title and no Timestamps field", await box(part, 1).getByLabel(/Timestamps|Title/).count() === 0 && !(await isWide(page)));
     await capture(sender, join(out, "3-single-clip"), { fullPage: true });
 
+    // The same video again, linked another way: it adds no time, and the screen says why. Then the row gets its own link.
+    await paste(part, 2, link(1).replace("youtu.be/", "www.youtube.com/watch?v=")); await choose(part, 2, "Single clip");
+    const again = await part.locator(".footage-total").innerText();
+    expect("AC3 a video linked twice counts once, and the screen says why", again.includes("0:10 of 2:00 minimum") && again.includes("1 link adds no time: its video is already in your clips.") && await box(part, 2).getByText("This video is already in your clips, so this link adds no time.").isVisible() && await box(part, 1).getByText("adds no time").count() === 0 && !(await isWide(page)), again.replace(/\n/g, " "));
+    await capture(sender, join(out, "3b-same-video-twice"), { fullPage: true });
+    await box(part, 2).getByLabel("Clip 2 link").fill(link(2));
+    expect("AC3 with its own link the row counts", (await part.locator(".footage-total").innerText()).includes("0:20 of 2:00 minimum") && await part.getByText("adds no time").count() === 0);
+
     for (let n = 2; n <= 12; n++) {
-      await paste(part, n);
+      if (n > 2) await paste(part, n);
       if (n === 12) expect("AC3 eleven single clips are 1:50, under the minimum", (await part.locator(".footage-total").innerText()).includes("1:50 of 2:00 minimum"));
       await choose(part, n, "Single clip");
     }
@@ -84,6 +93,9 @@ try {
     expect("AC7 the server refuses a link with no kind", none.status === 400 && none.error.includes("say if this link is a single clip or a full video"), `HTTP ${none.status}: ${none.error}`);
     expect("AC2 the server refuses a full video with no timestamps", noTimes.status === 400 && noTimes.error.includes("is a full video: add timestamps"), `HTTP ${noTimes.status}: ${noTimes.error}`);
 
+    const twelve = await post(sender, "/api/player/video", { ...body(one), clips: Array.from({ length: 12 }, (_, n) => ({ url: n % 2 ? link(1) : link(1).replace("youtu.be/", "www.youtube.com/watch?v="), linkKind: "single" })) });
+    expect("AC3 the server refuses one video in twelve single-clip rows", twelve.status === 400 && twelve.error.includes("about 0:10") && twelve.error.includes("counts once"), `HTTP ${twelve.status}: ${twelve.error}`);
+
     await next.click(); await next.click(); await page.getByRole("heading", { name: "Check and send" }).waitFor();
     await capture(sender, join(out, "7-review"), { fullPage: true });
     const answer = page.waitForResponse(response => response.url().endsWith("/api/player/video") && response.request().method() === "POST"); await next.click();
@@ -100,11 +112,12 @@ try {
     await form.scrollIntoViewIfNeeded(); await capture(extra, join(out, "8-extra-no-kind"));
     const none = await post(extra, "/api/player/market/extra-clips", { feedbackId: FEEDBACK, clips: [{ url: link(1), title: "Goal" }] });
     expect("AC8 extra clips: so does the server", none.status === 400 && none.error.includes("say if this link"), `HTTP ${none.status}: ${none.error}`);
-    await choose(form, 1, "Single clip"); await paste(form, 2); await choose(form, 2, "Full video"); await button.click();
+    await choose(form, 1, "Full video"); await box(form, 1).getByLabel(/Title/).fill("Typed before the change"); await choose(form, 1, "Single clip"); await paste(form, 2); await choose(form, 2, "Full video"); await button.click();
     expect("AC8 extra clips: a full video needs timestamps", await box(form, 2).getByText("Add timestamps for this full video.").isVisible());
     await box(form, 2).getByLabel(/Title/).fill("League match"); await box(form, 2).getByLabel(/Timestamps/).fill("0:10 - 0:20 Header");
     await capture(extra, join(out, "9-extra-filled")); await button.click(); await page.getByText("2 clips sent.").waitFor();
     const rows = sql(`SELECT title, timestamps, link_kind FROM player_extra_clips WHERE feedback_id = '${FEEDBACK}' ORDER BY rowid`);
+    expect("AC1 and AC8 the title sent with a single extra clip is dropped", !rows[0].title && rows[1].title === "League match");
     expect("AC8 extra clips are stored with their kind", JSON.stringify(rows.map(row => row.link_kind)) === '["single","full"]', JSON.stringify(rows));
   };
   await Promise.all([send(), extras()]);

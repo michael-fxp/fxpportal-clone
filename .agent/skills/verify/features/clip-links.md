@@ -1,12 +1,13 @@
 # Clip links
 
-A clip is an uploaded file or a YouTube link. The player says what each link is. A single clip needs nothing more and counts 10 seconds. A full video needs timestamps and a title, and counts its time ranges. Files keep their own rule: 1 minute or longer needs timestamps (#823).
+A clip is an uploaded file or a YouTube link. The player says what each link is. A single clip has no title and no timestamps, and counts 10 seconds. A full video needs timestamps and a title, and counts its time ranges. Files keep their own rule: 1 minute or longer needs timestamps (#823).
 
 ## Sub-features
 
 - `kind-choice` the group "What is this link?" with Single clip and Full video. The form and the server refuse a link with no kind.
-- `kind-fields` Single clip shows Title (optional) and no Timestamps. Full video shows both, required.
+- `kind-fields` Single clip shows no other field. Full video shows Title and Timestamps, both required. The server drops a title or timestamps sent with a single clip.
 - `kind-total` the total is called an estimate while a single-clip link is in it. Twelve make 2:00.
+- `kind-repeat` one YouTube video counts once, by its id, on the form and on the server. The repeated link says "This video is already in your clips, so this link adds no time." A full video always counts its timestamps. "Request a revision" and extra clips have no 2:00 minimum, so they do not say it.
 - `kind-staff` the kind is under each link on the admin's and the editor's card, in the ZIP's `links.txt`, and on the player's extra clips in Market.
 - `kind-old` a link sent before has no kind and still shows. When the player sends footage again, the form asks for its kind.
 
@@ -21,7 +22,7 @@ A clip is an uploaded file or a YouTube link. The player says what each link is.
 Preconditions: `ffmpeg`, and the seed players `funds_received` and `funds_received_split`.
 
 - **All sub-features except `links.txt`.** Run `walks/clip-kind.mjs`. It takes about 1 minute on a warm server and prints one PASS or FAIL line per expectation.
-- **By hand.** `getByRole("group", { name: /^Clip 1/ })`, then `getByRole("radio", { name: "Single clip" })`. The result is one field, Title (optional).
+- **By hand.** `getByRole("group", { name: /^Clip 1/ })`, then `getByRole("radio", { name: "Single clip" })`. The result is no other field.
 - **Second view.** `SELECT url, title, timestamps, link_kind FROM player_video_files WHERE kind = 'clip'`, and `player_extra_clips`.
 
 Status: proven locally on 2026-12-28 with its walk. `links.txt` is proven by `video-media-zip.test.ts` only.

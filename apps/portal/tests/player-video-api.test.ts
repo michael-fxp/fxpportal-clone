@@ -444,7 +444,7 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
     assert.equal((await staff("final", id, carla, { finalUrl: "https://example.com/final-x.mp4", capcutUrl: "https://example.com/capcut-secret" })).status, 200);
     assert.equal((await staff("check", id, admin, { decision: "return", note: "STAFF-SECRET-NOTE" })).status, 200);
     await toPlayerReview(database, id, admin, carla, 2);
-    const late = { url: "https://youtu.be/lategoal", title: "Late goal", timestamps: "", durationSeconds: null, linkKind: "single" }, untitled = { ...late, url: "https://youtu.be/volley", title: "Volley" }; // A clip without a title is an upload (unit test in player-revisions.test.ts).
+    const late = { url: "https://youtu.be/lategoal", title: "Late goal", timestamps: "0:05 - 0:10", durationSeconds: null, linkKind: "full" }, untitled = { url: "https://youtu.be/volley", title: "Volley", linkKind: "single" }; // Issue #823: a single clip has no title, so its title is dropped.
     const added = await decision(pia, { decision: "revise", note: "Add my late goal", clips: [late, untitled] });
     assert.equal(added.status, 200, await added.clone().text());
 
@@ -453,7 +453,7 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
     const revisions = seen.video.revisions;
     assert.deepEqual(revisions.map(({ number, note, clips, state }) => ({ number, note, clips, state })), [
       { number: 1, note: "Trim the intro.\n<b>Not bold</b>", clips: [], state: "returned" },
-      { number: 2, note: "Add my late goal", clips: [{ title: "Late goal", url: late.url }, { title: "Volley", url: untitled.url }], state: "with_editor" },
+      { number: 2, note: "Add my late goal", clips: [{ title: "Late goal", url: late.url }, { title: "", url: untitled.url }], state: "with_editor" },
     ]);
     assert.ok(revisions.every(revision => /^\d{4}-\d{2}-\d{2}T/.test(revision.requestedAt)));
     const inside = JSON.stringify(revisions), whole = JSON.stringify(seen);
