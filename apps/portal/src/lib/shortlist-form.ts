@@ -225,6 +225,8 @@ export type ShortlistView = {
 };
 /** Issue #819: `held`: the player's links were not shown, because the footage waits for funds. */
 export type ShortlistVersion = { form: string | null; draft: string | null; held?: true };
+/** Issue #824: the old flow's Shortlist step while the form is on: its card, or (`card` null) the line that says when the form opens, when that is known. */
+export type ShortlistStepData = { card: ShortlistCardData | null; opens?: string };
 /** The form's state on the cards: not stored yet (null) or its two dates. */
 export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: string | null } | null;
 /** The form counts for the Shortlist once it was submitted, or when the player was grandfathered. */
@@ -250,12 +252,21 @@ export const NEW_VIDEO_LINK = "Add the link of your new video";
 export const EDIT_AFTER_FUNDS = "You can edit the answers when the player's first payment is confirmed.";
 export const LINK_LATER_HELP = "Leave this empty for now. We ask for the link once you approve your highlights video.";
 export const SHORTLIST_CARD = {
-  continueTitle: "Continue: add your YouTube link", continueLine: "Your other answers are saved.", continueAction: "Continue",
-  title: "Fill in your Shortlist form", line: "Clubs see these answers. It takes about 5 minutes.", action: "Open the form",
-  reviewTitle: "Review your Shortlist form", reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.",
-  submittedTitle: "Shortlist form", submitted: "Submitted", edit: "View / Edit",
+  continueLine: "Add your YouTube link. Your other answers are saved.", continueAction: "Continue", action: "Open the form",
+  reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.", submitted: "Submitted", edit: "View / Edit",
 } as const;
-export const SHORTLIST_SAVED = "Saved. The team can see your answers.";
+/**
+ * Issue #819: what staff see of a player's saved form (`adminShortlistForm`). `none`: it was sent before the first funds were confirmed. `answers`: it was sent under an earlier, funded
+ * registration and a newer one waits for funds, so staff see each edit but not every video link. `all`: nothing waits for funds.
+ */
+export type TeamSees = "none" | "answers" | "all";
+const SAVED_LINES: Record<TeamSees, string> = {
+  none: "Saved. The team can see your answers once your payment is confirmed.",
+  answers: "Saved. The team can see your answers. Video links may stay hidden until your payment is confirmed.",
+  all: "Saved. The team can see your answers.",
+};
+/** What a save says. `teamSees`: the player's save answers it; unknown: no claim about the team. */
+export const savedLine = (teamSees?: TeamSees) => (teamSees && SAVED_LINES[teamSees]) ?? "Saved.";
 export const SHORTLIST_NOT_OPEN = "The Shortlist form opens once your payment is complete.";
 
 /** Issue #769: the staff lines for a draft (never submitted): what it is, then what a submit of it would refuse. */

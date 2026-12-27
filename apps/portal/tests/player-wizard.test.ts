@@ -7,7 +7,7 @@ const states = (input: Parameters<typeof wizardSteps>[0]) => wizardSteps(input).
 const phases = (input: Parameters<typeof wizardSteps>[0]) => wizardSteps(input).map(step => step.phase);
 
 test("five steps in order with their titles", () => {
-  assert.deepEqual(wizardSteps({ onboarding: "approved", cv: null, video: null }).map(step => step.title), ["Payment & approval", "CV upload", "Video highlights", "Shortlist", "Opportunities"]);
+  assert.deepEqual(wizardSteps({ onboarding: "approved", cv: null, video: null }).map(step => step.title), ["Payment & approval", "CV upload", "Video highlights", "Shortlist form", "Opportunities"]);
 });
 
 test("onboarding not approved: step 1 is current and steps 2 to 5 are locked", () => {

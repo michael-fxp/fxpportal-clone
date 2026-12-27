@@ -18,7 +18,7 @@ test.describe("player", () => {
     await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
   });
 
-  test("Home is the wizard inside the player's own frame (issue #171): FUTXPERFORM logo, one journey tracker of 6 steps (issue #368); Shortlist is Coming soon", async ({ page }) => {
+  test("Home is the wizard inside the player's own frame (issue #171): FUTXPERFORM logo, one journey tracker of 6 steps (issue #368); the Shortlist step is the Shortlist form (issue #824)", async ({ page }) => {
     await page.goto("/player/home");
     await expect(page.locator(".ds-wizard")).toBeVisible();
     await expect(page.locator(".ds-wizard__top, .ds-wizard__close, .ds-wizard__side, #app-sidebar")).toHaveCount(0);
@@ -30,7 +30,8 @@ test.describe("player", () => {
     // Greyed-out steps are never buttons. Shortlist is not a journey step; it still opens from its link.
     await expect(nav.locator('.ds-journey__step[data-state="upcoming"] button')).toHaveCount(0);
     await page.goto("/player/home?step=shortlist");
-    await expect(page.getByText("is coming soon.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Shortlist form" })).toBeVisible();
+    await expect(page.getByText("We use these answers when we put you forward to clubs")).toBeVisible();
     // No account menu (owner review, #171): the pages are the tabs; Sign out is on Settings.
     await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link")).toContainText(["Home", "Me", "Settings"]);
   });
