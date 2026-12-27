@@ -48,7 +48,7 @@ const on = ({ page }) => {
   };
 };
 const top = async locator => (await locator.boundingBox()).y;
-const body = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/verify821", title: "Goal", timestamps: "0:00 - 2:05" }], labelSuggestion: "", clipNote: "" };
+const body = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/verify821", title: "Goal", timestamps: "0:00 - 2:05", linkKind: "full" }], labelSuggestion: "", clipNote: "" };
 const post = async session => { const answer = await session.context.request.post(`${session.base}/api/player/video`, { data: body, headers: { origin: session.base } }); return { status: answer.status(), text: await answer.text() }; };
 /** Fills the form as a player does, with uploaded files, and sends it. */
 async function fillAndSend(session, label) {

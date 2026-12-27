@@ -113,7 +113,7 @@ export async function withdrawPlayerVideo(database: D1Database, files: Pick<R2Bu
               'event_kind', e.event_kind, 'previous_editor_id', e.previous_editor_id, 'new_editor_id', e.new_editor_id))
             FROM (SELECT * FROM player_video_events WHERE video_id = ? ORDER BY created_at, rowid) e),
           'files', (SELECT json_group_array(json_object('id', f.id, 'kind', f.kind, 'url', substr(f.url, 1, ${SNAPSHOT_LINK_MAX}), 'title', f.title, 'timestamps', f.timestamps, 'duration_seconds', f.duration_seconds,
-              'file_key', f.file_key, 'created_at', f.created_at))
+              'link_kind', f.link_kind, 'file_key', f.file_key, 'created_at', f.created_at))
             FROM (SELECT * FROM player_video_files WHERE video_id = ? ORDER BY created_at, rowid) f)),
         (SELECT json_group_array(file_key) FROM (SELECT file_key FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL ORDER BY created_at, rowid)), ?
       FROM player_videos v WHERE v.id = ? AND v.ghl_contact_id = ? AND v.status = ? AND v.assigned_editor_id IS NULL AND v.updated_at = ?`).bind(id, videoActorId(actor), videoId, videoId, videoId, at, ...guard.values),

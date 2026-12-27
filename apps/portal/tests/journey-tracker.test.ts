@@ -55,6 +55,7 @@ test("funds received: Payment ticks; CV and footage runs both sub-steps; the foo
   assert.deepEqual(subs(withLive(paid, { cvSections: { done: 4, total: 5 }, footage: { part: "Clips", seconds: 84 } })), ["CV: 4 of 5 sections (current)", "Footage: Clips · 1:24 of 2:00 (current)"]);
   assert.deepEqual(subs({ ...paid, cv: "for_review", video: "files_missing" }), ["CV: Sent (done)", "Footage: Some files are missing (error)"]);
   assert.deepEqual(subs({ ...paid, cv: "revision_requested" }), ["CV: Sent (done)", "Footage: Send your photos and clips (current)"], "issue #654: a change request is a note; the team makes the change, the player has nothing to send");
+  assert.equal(subs(withLive(paid, { footage: { part: "Clips", seconds: 90, estimated: true } }))[1], "Footage: Clips · about 1:30 of 2:00 (current)", "issue #823: a total with single-clip links is an estimate");
   assert.deepEqual(subs({ ...paid, cv: "revision_requested", video: "uploaded" }), subs({ ...paid, cv: "for_review", video: "uploaded" }), "and with the footage in, the CV is with the team like any other CV the team holds");
   // Issue #654: a change the team asked for is the player's to answer in Messages: still Sent, and the CV review sub-step says so.
   assert.deepEqual(subs({ ...paid, cv: "revision_requested", cvRevisionBy: "admin" }), subs({ ...paid, cv: "revision_requested" }), "while the footage is still to send, nothing changes");

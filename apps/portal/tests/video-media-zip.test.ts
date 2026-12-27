@@ -124,7 +124,7 @@ test("media.zip: every uploaded photo and clip under its own name (a repeat as (
       clips: [
         { url: clipOne.url, title: "", timestamps: "0:05 - 0:10 Good one-on-one dribbling", durationSeconds: 70 },
         { url: clipTwo.url, title: "", timestamps: "0:01 - 0:05 Strong finish", durationSeconds: 70 },
-        { url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45\n0:50 - 0:55 Second header", durationSeconds: 12 },
+        { url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45\n0:50 - 0:55 Second header", durationSeconds: 12, linkKind: "full" },
       ],
     } }));
     assert.equal(sent.status, 200);
@@ -149,9 +149,9 @@ test("media.zip: every uploaded photo and clip under its own name (a repeat as (
       const links = new TextDecoder().decode(entries[4].data);
       assert.equal(links, linksText([
         { kind: "photo", url: "https://example.com/p3.jpg", title: null, timestamps: null, file_key: null, file_name: null, label: "Photo 3" },
-        { kind: "clip", url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45\n0:50 - 0:55 Second header", file_key: null, file_name: null, label: "Clip 3" },
+        { kind: "clip", url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45\n0:50 - 0:55 Second header", link_kind: "full", file_key: null, file_name: null, label: "Clip 3" },
       ]));
-      assert.ok(links.includes("Photo 3\n  https://example.com/p3.jpg") && links.includes("Clip 3: Header goal\n  https://youtu.be/abc\n  Times: 0:00 - 0:45; 0:50 - 0:55 Second header"), "each link with its title and times");
+      assert.ok(links.includes("Photo 3\n  https://example.com/p3.jpg") && links.includes("Clip 3: Header goal\n  https://youtu.be/abc\n  Type: Full video\n  Times: 0:00 - 0:45; 0:50 - 0:55 Second header"), "each link with its title, kind and times");
     }
   });
 });

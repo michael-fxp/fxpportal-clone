@@ -32,7 +32,7 @@ const CONTEXT = Symbol.for("__cloudflare-context__");
 /** Issue #164: Video Highlights needs an approved CV or a legacy GHL CV link; fixture players have the legacy link unless a test passes `cv: ""`. */
 const LEGACY_CV = "https://example.com/legacy-cv.pdf";
 const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB };
-const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:00 Full spell", durationSeconds: null }];
+const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:00 Full spell", durationSeconds: null, linkKind: "full" }];
 const VALID = { photos: PHOTOS, clips: CLIPS, onScreenLabel: "Header goal", clipNote: "Jersey 9, blue" };
 
 const contacts: Record<string, Record<string, unknown>> = {};
@@ -444,7 +444,7 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
     assert.equal((await staff("final", id, carla, { finalUrl: "https://example.com/final-x.mp4", capcutUrl: "https://example.com/capcut-secret" })).status, 200);
     assert.equal((await staff("check", id, admin, { decision: "return", note: "STAFF-SECRET-NOTE" })).status, 200);
     await toPlayerReview(database, id, admin, carla, 2);
-    const late = { url: "https://youtu.be/lategoal", title: "Late goal", timestamps: "", durationSeconds: null }, untitled = { ...late, url: "https://youtu.be/volley", title: "Volley" }; // A clip without a title is an upload (unit test in player-revisions.test.ts).
+    const late = { url: "https://youtu.be/lategoal", title: "Late goal", timestamps: "", durationSeconds: null, linkKind: "single" }, untitled = { ...late, url: "https://youtu.be/volley", title: "Volley" }; // A clip without a title is an upload (unit test in player-revisions.test.ts).
     const added = await decision(pia, { decision: "revise", note: "Add my late goal", clips: [late, untitled] });
     assert.equal(added.status, 200, await added.clone().text());
 
@@ -466,7 +466,7 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
 
 /* ---------- Issue #367: the 2-minute minimum and the on-screen label from the CV, through the real routes ---------- */
 
-const linkClip = (timestamps: string) => ({ url: "https://youtu.be/clip1", title: "Match", timestamps });
+const linkClip = (timestamps: string) => ({ url: "https://youtu.be/clip1", title: "Match", timestamps, linkKind: "full" });
 const cvAnswers = (database: D1Database, contactId: string, answers: Record<string, unknown>) =>
   database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, portal_flow, updated_at) VALUES (?, ?, 1, 1, '2026-12-01T10:00:00.000Z') ON CONFLICT(contact_id) DO UPDATE SET answers = excluded.answers")
     .bind(contactId, JSON.stringify({ name: "", position: "", personal: { dob: "" }, ...answers })).run();
@@ -628,7 +628,7 @@ test("issue #228: never gated: a video in the workflow (any status), a GHL video
 
     await database.exec(seedVideoSql({ statuses: ["player_review"], contactId: "c-ola", suffix: "r" }).replaceAll("\n", " "));
     const ola = await player(database, "ola");
-    assert.equal((await decision(ola, { decision: "revise", note: "Use the second goal", clips: [{ url: "https://youtu.be/second-goal", title: "Second goal" }] })).status, 200, "a revision request is not gated");
+    assert.equal((await decision(ola, { decision: "revise", note: "Use the second goal", clips: [{ url: "https://youtu.be/second-goal", title: "Second goal", linkKind: "single" }] })).status, 200, "a revision request is not gated");
   });
 });
 
@@ -642,7 +642,7 @@ test("issue #228: clip links are YouTube only on the server; photo links keep an
     assert.equal((await send(pia, { ...VALID, photos: ["https://drive.google.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ ...CLIPS[0], url: "https://www.youtube.com/shorts/abc123" }] })).status, 200);
     await database.exec(seedVideoSql({ statuses: ["player_review"], contactId: "c-ola", suffix: "y" }).replaceAll("\n", " "));
     const ola = await player(database, "ola");
-    const revision = await decision(ola, { decision: "revise", note: "Add this", clips: [{ url: "https://vimeo.com/123", title: "Goal" }] });
+    const revision = await decision(ola, { decision: "revise", note: "Add this", clips: [{ url: "https://vimeo.com/123", title: "Goal", linkKind: "single" }] });
     assert.equal(revision.status, 400);
     assert.match(await errorOf(revision), /YouTube link/);
   });
