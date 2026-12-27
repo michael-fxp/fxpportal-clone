@@ -4,7 +4,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, LINK_TIMES_NEEDED, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PART_STEPS, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, reachablePart, withCvPhoto } from "../src/components/player-video-board";
+import { CLIP_TIMESTAMPS_HINT, CLIP_TITLE_HINT, LINK_TIMES_NEEDED, CV_PHOTO_NAME, FILMING_GUIDE, FOOTAGE_PARTS, FOOTAGE_PREP, PART_STEPS, PlayerVideoBoardView, PlayerVideoDetail, PlayerVideoStepView, RevisionHistory, clipSummary, draftRows, emptyToFlag, fileHint, footageDraft, footagePartsReady, footageReadiness, forUpload, leftOutMessage, reachablePart, withCvPhoto } from "../src/components/player-video-board";
 import type { Row } from "../src/components/player-video-board";
 import { VideoAdminBoardView, VideoEditorBoardView } from "../src/components/video-boards";
 import { ConfirmProvider } from "@fxp/design-system";
@@ -211,14 +211,14 @@ test("plan 0098: the player modal header is the status badge only, no column nam
   assert.ok(!source.includes("showsStatusBadge") && !source.includes("video-modal__list"));
 });
 
-test("plan 0096: the revision form adds clips one row at a time (a file or a link), capped at 10 on the whole video", () => {
+test("plan 0096: the revision form adds clips one row at a time (a file or a link), capped at 80 on the whole video", () => {
   const body = on("player_review", { finalUrl: "https://example.com/final.mp4" });
   for (const text of ["Add clips (optional)", "Forgot a clip? Add it here.", "Add a clip</button>", "Request a revision"]) assert.ok(body.includes(text), text);
   assert.ok(!body.slice(body.indexOf("Add clips (optional)")).includes("ds-footage-row"), "no clip row until the player adds one");
-  const clips = Array.from({ length: 10 }, (_, index) => ({ url: `https://example.com/c${index}.mp4`, title: `Clip ${index}`, timestamps: "", durationSeconds: null }));
+  const clips = Array.from({ length: 80 }, (_, index) => ({ url: `https://example.com/c${index}.mp4`, title: `Clip ${index}`, timestamps: "", durationSeconds: null }));
   const full = on("player_review", { clips }), fullForm = full.slice(full.indexOf("Add clips (optional)"));
   assert.ok(!fullForm.includes("Add a clip</button>"), "no room for another clip");
-  assert.ok(fullForm.includes("Your video already has 10 clips, the most it can have.") && !fullForm.includes("Forgot a clip?"), "the intro says why there is no add button");
+  assert.ok(fullForm.includes("Your video already has 80 clips, the most it can have.") && !fullForm.includes("Forgot a clip?"), "the intro says why there is no add button");
   assert.match(body, /Say what should change<span class="sr-only">, still needed<\/span>[^]*role="status">1 thing left</, "the note the server needs is on the checklist");
 });
 
@@ -254,7 +254,7 @@ test("Before you start uses the fields' own rules and hints, not new words", () 
   const panel = text.slice(text.indexOf('class="ds-prep"'), text.indexOf("</section>", text.indexOf('class="ds-prep"')));
   assert.ok(panel.includes(fileHint("photo")) && panel.includes(fileHint("clip")));
   assert.ok(panel.includes(`Title: ${CLIP_TITLE_HINT}`) && panel.includes(`Timestamps: ${CLIP_TIMESTAMPS_HINT}`));
-  assert.ok(panel.includes("2 or 3 photos") && panel.includes("1 to 10 clips"));
+  assert.ok(panel.includes("2 or 3 photos") && panel.includes("1 to 80 clips"));
   assert.equal(FOOTAGE_PREP.length, 3);
   assert.ok(!panel.includes("Easy to spot"), "marking yourself moved to the filming guide on Clips");
 });
@@ -279,7 +279,7 @@ test("footagePartsReady and reachablePart: a later part opens only when every pa
   const photos = [row(), row()], clip = row({ url: "/api/files/footage/c", durationSeconds: 120, timestamps: "0:05 - 0:10 Goal", title: "Goal" });
   assert.deepEqual(footagePartsReady([empty(), empty()], [empty()]), { photos: false, clips: false, details: true, review: false });
   assert.deepEqual(footagePartsReady(photos, [clip]), { photos: true, clips: true, details: true, review: true });
-  assert.equal(footagePartsReady(photos, [row({ url: "/api/files/footage/c", durationSeconds: 20 })]).clips, false, "a short clip with no title is not ready");
+  assert.equal(footagePartsReady(photos, [row({ url: "/api/files/footage/c", durationSeconds: 20 })]).clips, true, "a short clip needs no title (issue #820)");
   // Issue #367: Send waits for 2:00 of footage in total; the Clips part itself does not.
   const short = footagePartsReady(photos, [row({ url: "/api/files/footage/c", durationSeconds: 119, timestamps: "0:05 - 0:10 Goal" })]);
   assert.deepEqual([short.clips, short.review], [true, false], "1:59 of footage: Clips is done, Send is not");
@@ -334,7 +334,7 @@ test("clip hints with a file in: a link and an upload whose length could not be 
   assert.ok(linked.includes("Needed for a link. Say what happens in it.") && linked.includes(LINK_TIMES_NEEDED), "a link, asked for its start and end times (issue #367)");
   const uploaded = on("files_missing", { clips: [clip({ url: "/api/player/video/files/" + "b".repeat(32) + ".mp4" })] });
   assert.ok(uploaded.includes("We could not read this clip&#x27;s length, so add a title.") && uploaded.includes(LINK_TIMES_NEEDED), "an upload with no length counts its times, as a link does");
-  assert.ok(!uploaded.includes("Needed for a link"), "an upload is never called a link");
+  assert.ok(!uploaded.includes("Needed for a link. Say"), "an upload is never called a link");
 });
 
 test("footageReadiness: counts, each clip that needs a title or timestamps, links that are not full, uploads", () => {
@@ -342,16 +342,15 @@ test("footageReadiness: counts, each clip that needs a title or timestamps, link
   const photos = [row({ url: "/api/files/footage/p1" }), row({ source: "link", url: "example.com/p2.jpg" })];
   const clips = [row({ url: "/api/files/footage/c1", durationSeconds: 20 }), row({ url: "/api/files/footage/c2", durationSeconds: 90 }), row({ upload: { name: "c3.mp4", progress: 40, problem: "", measured: true } })];
   assert.deepEqual(footageReadiness(photos, clips).map(item => [item.label, item.done]), [
-    ["1 more photo needed", false], ["2 clips added", true], ["1:50 of 2:00 minimum: add 0:10 more", false], ["Photo 2 needs a full link", false], ["Clip 1 needs a title", false], ["Clip 2 needs timestamps", false], ["Clip 3 needs a title", false], ["1 upload still going", false],
+    ["1 more photo needed", false], ["2 clips added", true], ["1:50 of 2:00 minimum: add 0:10 more", false], ["Photo 2 needs a full link", false], ["Clip 2 needs timestamps", false], ["Clip 3 needs a title", false], ["1 upload still going", false],
   ]);
 });
 
-test("a clip still uploading is checked from the length read off the file: Next cannot leave Clips without its title or timestamps (council round 5)", () => {
+test("a clip still uploading is checked from the length read off the file: Next cannot leave Clips without its timestamps (council round 5)", () => {
   const photo = (): Row => ({ key: "p" + Math.random(), source: "upload", url: "/api/files/footage/p", title: "", timestamps: "", durationSeconds: null });
   const going = (extra: Partial<Row>): Row => ({ key: "c" + Math.random(), source: "upload", url: "", title: "", timestamps: "", durationSeconds: null, upload: { id: 1, name: "c.mp4", progress: 30, problem: "", measured: true } as never, ...extra });
   const photos = [photo(), photo()];
-  assert.equal(footagePartsReady(photos, [going({ durationSeconds: 20 })]).clips, false, "a short clip uploading still needs its title");
-  assert.equal(footagePartsReady(photos, [going({ durationSeconds: 20, title: "Goal" })]).clips, true, "with its title it may finish uploading on a later part");
+  assert.equal(footagePartsReady(photos, [going({ durationSeconds: 20 })]).clips, true, "a short clip may finish uploading on a later part");
   assert.equal(footagePartsReady(photos, [going({ durationSeconds: 90 })]).clips, false, "a long one needs timestamps");
   assert.equal(footagePartsReady(photos, [going({ durationSeconds: 90, timestamps: "0:05 - 0:10 Goal" })]).clips, true);
   assert.equal(footagePartsReady(photos, [going({ upload: { id: 2, name: "c.mp4", progress: 0, problem: "Too large." } as never, title: "Goal" })]).clips, false, "a failed upload still holds the part");
@@ -468,4 +467,45 @@ test("issue #365: a new footage form takes the CV photo as photo 1 only while ev
   assert.deepEqual(footageReadiness(seeded, []).find(item => item.id === "photos")?.label, "1 more photo needed", "it counts as one of the two");
   const picked = draftRows([{ source: "link", url: "https://example.com/p.jpg" }, { source: "empty", url: "" }]);
   assert.deepEqual(withCvPhoto(picked, { url }).map(row => row.url), ["https://example.com/p.jpg", ""], "a photo the player already picked is never replaced");
+});
+
+test("issue #820: over 10 clips each is one line with Edit, and the review is one card; up to 10 every row and card stays as it was", () => {
+  const clips = (count: number, extra: Partial<PlayerVideo["clips"][number]> = {}) => Array.from({ length: count }, (_, index) => ({ url: `/api/player/video/files/${index.toString(16).padStart(32, "0")}.mp4`, title: index ? "" : "Header goal", timestamps: "", durationSeconds: 10, ...extra }));
+  const form = (html: string) => { const [, , part = "", , review = ""] = html.split('<section class="footage-wizard__part"'); return { part, review }; };
+  const long = form(on("files_missing", { clips: clips(80) }));
+  assert.equal(long.part.match(/ds-footage-row--summary/g)?.length, 80);
+  assert.equal(long.part.match(/type="file"/g), null, "no open box and no preview to load");
+  assert.ok(long.part.includes("80 added · up to 80") && !long.part.includes("Add another clip"));
+  assert.match(long.part, />Clip 1<\/h4><p class="ds-footage-row__name" title="Header goal">Header goal<\/p><p class="ds-footage-row__note">0:10 · Uploaded</);
+  assert.ok(long.part.includes('aria-label="Edit clip 80"') && long.part.includes('aria-label="Remove clip 80"'));
+  assert.ok(long.review.includes("<h3>80 clips</h3>") && long.review.includes("<dt>Clip 80</dt>") && !long.review.includes('aria-label="Edit clip 1"'));
+  const short = form(on("files_missing", { clips: clips(10, { durationSeconds: 20 }) }));
+  assert.equal(short.part.match(/type="file"/g)?.length, 10);
+  assert.ok(!short.part.includes("ds-footage-row--summary") && short.review.includes('aria-label="Edit clip 10"'));
+});
+
+test("issue #820: a clip's line says what it is and how it stands; an empty box, an empty link and a failed upload have none, so they stay open", () => {
+  const row = (extra: Partial<Row>): Row => ({ key: "k", source: "upload", url: "", title: "", timestamps: "", durationSeconds: null, ...extra });
+  const going = (progress: number, problem = "") => ({ id: 1, name: "a.mp4", progress, problem, measured: true });
+  assert.deepEqual(clipSummary(row({ durationSeconds: 9, upload: going(0) }), 0), { name: "a.mp4", note: "0:09 · Waiting to upload", state: "uploading" });
+  assert.deepEqual(clipSummary(row({ durationSeconds: 9, upload: going(45), title: "Goal" }), 0), { name: "Goal", note: "0:09 · Uploading 45%", state: "uploading" });
+  assert.deepEqual(clipSummary(row({ durationSeconds: 75, upload: going(45) }), 0), { name: "a.mp4", note: "1:15 · Add timestamps for this clip.", state: "needed" });
+  assert.deepEqual(clipSummary(row({ source: "link", url: "https://youtu.be/abc", title: "Goal" }), 0), { name: "Goal", note: "Link added", state: "done" });
+  for (const open of [row({ source: "empty" }), row({ source: "link" }), row({ upload: going(0, "Too many uploads.") })]) assert.equal(clipSummary(open, 0), null);
+});
+
+test("issue #820: what a pick of several files left out is said in words, with the limit", () => {
+  assert.equal(leftOutMessage("clip", [], 0, 80), "");
+  assert.equal(leftOutMessage("clip", [], 1, 80), "You can have at most 80 clips. 1 file was not added.");
+  assert.equal(leftOutMessage("clip", ["a.txt", "b.avi", "c.txt", "d.txt", "e.txt"], 2, 80), "Not added: a.txt, b.avi, c.txt and 2 more. Each file must be MP4, MOV or WebM, up to 100 MB. You can have at most 80 clips. 2 files were not added.");
+});
+
+test("issue #820: staff and the editor see a clip with no title by its number", () => {
+  const clips = [{ url: `/api/player/video/files/${"a".repeat(32)}.mp4`, title: "Goal", timestamps: "", durationSeconds: 10 }, { url: `/api/player/video/files/${"b".repeat(32)}.mp4`, title: "", timestamps: "", durationSeconds: 10 }];
+  const admin = renderToStaticMarkup(createElement(VideoDetail, { view: { kind: "admin", video: { ...adminVideo, clips }, editors: [] }, onDone: () => undefined }));
+  assert.ok(admin.includes('aria-label="Clip 1: Goal"') && admin.includes('aria-label="Clip 2"') && admin.includes('<span class="ds-media__title" title="Clip 2">Clip 2</span>'));
+  const editor = (clipNames: string[]) => renderToStaticMarkup(createElement(ConfirmProvider, null, createElement(EditorTaskView, { video: { ...adminVideo, status: "editing", photoNames: [], clips, clipNames } as EditorVideo, onDone: () => undefined })));
+  const named = editor(["IMG_1.mp4", "IMG_2.mp4"]);
+  assert.ok(named.includes('title="IMG_2.mp4">IMG_2.mp4</span><p class="video-clip__timestamps">Clip 2</p>') && named.includes('title="IMG_1.mp4">IMG_1.mp4</span><p class="video-clip__timestamps">Goal</p>'));
+  assert.ok(editor(["", ""]).includes('title="Clip 2">Clip 2</span></div>'), "no file name either: the number, once");
 });

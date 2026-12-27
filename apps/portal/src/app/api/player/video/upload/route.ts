@@ -1,10 +1,12 @@
+import { CLIPS_MAX, PHOTOS_MAX } from "@/lib/video";
 import { withinRateLimit } from "@/server/onboarding";
 import { cvFiles } from "@/server/cv-routes";
 import { SETTING_UP, withOwnVideo } from "@/server/player-video-route";
 import { storeFootage } from "@/server/video-files";
 import { videoAnswer } from "@/server/videos-route";
 
-const UPLOAD_RATE_LIMIT = 60;
+/** Uploads an hour: a full send (issue #820: 80 clips and 3 photos), and every file once more for the ones that fail or are replaced. */
+const UPLOAD_RATE_LIMIT = 2 * (CLIPS_MAX + PHOTOS_MAX);
 
 /**
  * One photo or clip of the player's own (issue #88): the raw file is the body and its type the `content-type`. Same origin, a signed-in player and the rate limit come before the body is read;
