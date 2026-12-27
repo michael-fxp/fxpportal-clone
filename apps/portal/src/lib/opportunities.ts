@@ -147,7 +147,7 @@ export const opportunitySchemaFor = (storedLevel?: string | null) => z.strictObj
   perks: longText("perks", OPPORTUNITY_PERKS_MAX),
   requirements: longText("requirements", OPPORTUNITY_REQUIREMENTS_MAX),
 }).refine(value => value.ageMin === null || value.ageMax === null || value.ageMin <= value.ageMax, { message: "The minimum age must not be above the maximum age.", path: ["ageMax"] });
-/** The body of a new row: the six tiers only. */
+/** The body of a new row: the seven tiers only. */
 export const opportunitySchema = opportunitySchemaFor();
 export type OpportunityInput = z.infer<typeof opportunitySchema>;
 

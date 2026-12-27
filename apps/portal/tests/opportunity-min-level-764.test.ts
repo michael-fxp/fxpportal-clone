@@ -50,9 +50,10 @@ const row = (levelTier: string, patch: Partial<LiveOpportunity> = {}): LiveOppor
 const qualifying = (minimum: string) => STORED_TIERS.filter(tier => fitsOpportunity(row(minimum), { positions: ["ST"], passport: "Non-EU", tier, age: 21 }));
 
 test("AC 2, 3, 4: the level is a minimum; College or academy counts the same as Entry Semi Pro", () => {
-  assert.deepEqual(qualifying("Semi Pro"), ["Semi Pro", "Entry Pro", "Mid-Level Pro"]);
-  assert.deepEqual(qualifying("Entry Semi Pro"), ["Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy"]);
-  assert.deepEqual(qualifying("College or academy"), ["Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy"]);
+  assert.deepEqual(qualifying("Semi Pro"), ["Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro"]);
+  assert.deepEqual(qualifying("High Semi Pro"), ["High Semi Pro", "Entry Pro", "Mid-Level Pro"]);
+  assert.deepEqual(qualifying("Entry Semi Pro"), ["Entry Semi Pro", "Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy"]);
+  assert.deepEqual(qualifying("College or academy"), ["Entry Semi Pro", "Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy"]);
   assert.deepEqual(qualifying("High Amateur"), STORED_TIERS.filter(tier => tier !== "Amateur"));
   assert.deepEqual(qualifying("Amateur"), [...STORED_TIERS]);
   assert.deepEqual(qualifying("Mid-Level Pro"), ["Mid-Level Pro"]);

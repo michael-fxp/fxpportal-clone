@@ -61,8 +61,8 @@ export const partnerPlayerSearchText = (player: Pick<PartnerPlayer, "name" | "po
   [player.name, player.position, player.passport, player.level].filter(Boolean).join(" ");
 /** The tone of a passport chip: EU blue, Non-EU amber. */
 export const partnerPassportTone = (passport: PartnerPlayer["passport"]) => passport === "EU" ? "info" : passport === "Non-EU" ? "warning" : "neutral";
-/** The tone of a level chip: Entry Pro gold, Semi Pro green, any other level neutral. */
-export const partnerLevelTone = (level: string) => level === "Entry Pro" ? "gold" : level === "Semi Pro" ? "success" : "neutral";
+/** The tone of a level chip: Entry Pro gold, Semi Pro and High Semi Pro green, any other level neutral. */
+export const partnerLevelTone = (level: string) => level === "Entry Pro" ? "gold" : level === "Semi Pro" || level === "High Semi Pro" ? "success" : "neutral";
 
 /** Audit actions of slice B, written at most once per ref and kind every 10 minutes (a video plays through many range requests). */
 export const PARTNER_OPEN_WINDOW_MS = 10 * 60 * 1000;

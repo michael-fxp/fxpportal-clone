@@ -49,11 +49,11 @@ test("My players: a search and one table with Player, Age, Passport, Level, CV, 
   assert.ok(!html.includes("/cv/") && !html.includes("/card/"));
 });
 
-test("My players: chips and badges carry words; Passport EU blue, Non-EU amber; Level Entry Pro gold, Semi Pro green", () => {
+test("My players: chips and badges carry words; Passport EU blue, Non-EU amber; Level Entry Pro gold, Semi Pro and High Semi Pro green", () => {
   const html = renderToStaticMarkup(h(PartnerHome, { players: [ana, bo] }));
   assert.match(html, /CV ready/); assert.match(html, /Video ready/); assert.match(html, /CV not available/); assert.match(html, /Video not ready/);
   assert.deepEqual([partnerPassportTone("EU"), partnerPassportTone("Non-EU"), partnerPassportTone("")], ["info", "warning", "neutral"]);
-  assert.deepEqual([partnerLevelTone("Entry Pro"), partnerLevelTone("Semi Pro"), partnerLevelTone("Amateur")], ["gold", "success", "neutral"]);
+  assert.deepEqual([partnerLevelTone("Entry Pro"), partnerLevelTone("High Semi Pro"), partnerLevelTone("Semi Pro"), partnerLevelTone("Amateur")], ["gold", "success", "success", "neutral"]);
   assert.match(html, /<small>Goalkeeper<\/small>/, "the position under the name");
 });
 

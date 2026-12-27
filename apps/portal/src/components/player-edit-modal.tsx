@@ -118,7 +118,7 @@ export function EditFieldsPanel({ fields, values, errorOf, dirtyKeys, busy, guar
               <FormField key={field.key} label={field.label} required={field.required} help={field.help ?? (field.kind === "list" ? "Separate entries with commas." : undefined)} error={errorOf(field)}
                 wide={field.kind === "textarea" || field.kind === "list" || field.kind === "link"} className={dirtyKeys.has(field.key) ? "is-dirty" : undefined}>
                 {/* Issue #365: a date shows DD/MM/YYYY in every locale (the design-system date picker); the value stays YYYY-MM-DD. */}
-                {/* Issue #635: the 6 tiers and no empty option; a value that is not a tier shows nothing picked and stays as it is until a tier is picked. */}
+                {/* Issue #635: the 7 tiers and no empty option; a value that is not a tier shows nothing picked and stays as it is until a tier is picked. */}
                 {field.kind === "tier"
                   ? <Dropdown name={field.key} options={levelOptions(levelTier(values[field.key]))} value={levelTier(values[field.key]) ?? ""} disabled={busy} placeholder="Choose a level" onChange={value => { onChange(field.key, value); onBlur(field.key); }} />
                   : field.kind === "date"

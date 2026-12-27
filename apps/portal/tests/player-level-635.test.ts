@@ -64,12 +64,12 @@ test("a level is changed, never cleared (AC 9): empty or free text is refused; a
   assert.ok(!kept.ok && kept.error === "Nothing has changed.", "the untouched option text is no change and no error");
 });
 
-test("the Edit player dropdown has exactly the 6 tiers; a value that is not a tier shows nothing picked", () => {
+test("the Edit player dropdown has exactly the 7 tiers; a value that is not a tier shows nothing picked", () => {
   const field = { key: LEVEL_EDIT_KEY, label: "Application Playing Level", tab: "overview" as const, group: "Player Information", kind: "tier" as const, value: "Amateur or youth" };
   const render = (value: string) => renderToStaticMarkup(React.createElement(EditFieldsPanel, { fields: [field], values: { [LEVEL_EDIT_KEY]: value }, errorOf: () => "", dirtyKeys: new Set(), busy: false, onChange: () => undefined, onBlur: () => undefined }));
   const options = (html: string) => [...html.matchAll(/<option[^>]*value="([^"]*)"/g)].map(match => match[1]).filter(Boolean);
-  // The hidden native mirror's empty value is the design system's placeholder; the list itself has the 6 tiers only.
-  assert.deepEqual(options(render("Entry Pro")), [...LEVEL_TIERS], "the 6 tiers, no empty or No level option");
+  // The hidden native mirror's empty value is the design system's placeholder; the list itself has the 7 tiers only.
+  assert.deepEqual(options(render("Entry Pro")), [...LEVEL_TIERS], "the 7 tiers, no empty or No level option");
   const shown = (html: string) => /fxp-dropdown__summary[^>]*>([^<]*)</.exec(html)?.[1];
   assert.equal(shown(render("Amateur or youth")), "Choose a level", "not a tier: nothing picked");
   assert.equal(shown(render("low  pro")), "Entry Pro", "a tier: picked");

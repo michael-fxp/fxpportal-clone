@@ -1,5 +1,5 @@
--- Issue #815 (epic #813): the level tiers are Amateur, High Amateur, Entry Semi Pro, Semi Pro, Entry Pro, Mid-Level Pro. This renames every stored level:
---   Low semi pro -> Entry Semi Pro, Semi pro -> Semi Pro, Low pro -> Entry Pro, Mid pro -> Mid-Level Pro. College or academy stays (no longer offered). High Amateur is new.
+-- Issue #815 (epic #813): the level tiers are Amateur, High Amateur, Entry Semi Pro, Semi Pro, High Semi Pro, Entry Pro, Mid-Level Pro. This renames every stored level:
+--   Low semi pro -> Entry Semi Pro, Semi pro -> Semi Pro, Low pro -> Entry Pro, Mid pro -> Mid-Level Pro. College or academy stays (no longer offered). High Amateur and High Semi Pro are new: no stored row becomes one.
 -- Owner only: read the counts first (`pnpm --filter @fxp/portal levels:count --env staging`), then apply. Take a D1 Time Travel bookmark before production.
 -- 1. opportunities, partner_opportunities and results hold the names in a CHECK, which SQLite cannot alter, so they are rebuilt: every row and column is copied, in rowid order,
 --    and the indexes come back under their old names. The CHECK lists keep the old names too: the old Worker still runs for some minutes after this migration, and its writes must
@@ -27,7 +27,7 @@ DROP TABLE partner_opportunities;
 CREATE TABLE opportunities_new (
   id TEXT PRIMARY KEY,
   country TEXT NOT NULL CHECK (length(country) = 2),
-  level_tier TEXT NOT NULL CHECK (level_tier IN ('Amateur', 'High Amateur', 'Entry Semi Pro', 'Semi Pro', 'Entry Pro', 'Mid-Level Pro', 'College or academy',
+  level_tier TEXT NOT NULL CHECK (level_tier IN ('Amateur', 'High Amateur', 'Entry Semi Pro', 'Semi Pro', 'High Semi Pro', 'Entry Pro', 'Mid-Level Pro', 'College or academy',
     'Low semi pro', 'Semi pro', 'Low pro', 'Mid pro')),
   position TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('trial', 'signing')),
@@ -69,7 +69,7 @@ CREATE TABLE partner_opportunities (
   positions_json TEXT NOT NULL CHECK (json_valid(positions_json) AND json_array_length(positions_json) BETWEEN 1 AND 4),
   passport TEXT NOT NULL CHECK (passport IN ('eu', 'non_eu', 'any')),
   kind TEXT NOT NULL CHECK (kind IN ('trial', 'signing')),
-  level_tier TEXT NOT NULL CHECK (level_tier IN ('Amateur', 'High Amateur', 'Entry Semi Pro', 'Semi Pro', 'Entry Pro', 'Mid-Level Pro', 'College or academy',
+  level_tier TEXT NOT NULL CHECK (level_tier IN ('Amateur', 'High Amateur', 'Entry Semi Pro', 'Semi Pro', 'High Semi Pro', 'Entry Pro', 'Mid-Level Pro', 'College or academy',
     'Low semi pro', 'Semi pro', 'Low pro', 'Mid pro')),
   offer TEXT CHECK (offer IS NULL OR length(offer) <= 200),
   notes TEXT CHECK (notes IS NULL OR length(notes) <= 1000),
@@ -93,7 +93,7 @@ CREATE TABLE results_new (
   id TEXT PRIMARY KEY,
   label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 20),
   country TEXT NOT NULL CHECK (length(country) = 2),
-  level_tier TEXT NOT NULL CHECK (level_tier IN ('Amateur', 'High Amateur', 'Entry Semi Pro', 'Semi Pro', 'Entry Pro', 'Mid-Level Pro', 'College or academy',
+  level_tier TEXT NOT NULL CHECK (level_tier IN ('Amateur', 'High Amateur', 'Entry Semi Pro', 'Semi Pro', 'High Semi Pro', 'Entry Pro', 'Mid-Level Pro', 'College or academy',
     'Low semi pro', 'Semi pro', 'Low pro', 'Mid pro')),
   outcome TEXT NOT NULL CHECK (outcome IN ('signed_paid', 'signed', 'trial')),
   result_month TEXT NOT NULL CHECK (length(result_month) = 7),
@@ -108,7 +108,7 @@ CREATE TABLE results_new (
   video_url TEXT CHECK (video_url IS NULL OR (video_url LIKE 'https://%' AND length(video_url) <= 500)),
   route_from TEXT CHECK (route_from IS NULL OR route_from IN ('scandinavia', 'central_europe', 'eastern_europe', 'western_europe', 'uk_ireland', 'north_america', 'asia', 'oceania')),
   route_to TEXT CHECK (route_to IS NULL OR route_to IN ('scandinavia', 'central_europe', 'eastern_europe', 'western_europe', 'uk_ireland', 'north_america', 'asia', 'oceania')),
-  level_tag TEXT CHECK (level_tag IS NULL OR level_tag IN ('Amateur', 'High Amateur', 'Entry Semi Pro', 'Semi Pro', 'Entry Pro', 'Mid-Level Pro', 'College or academy',
+  level_tag TEXT CHECK (level_tag IS NULL OR level_tag IN ('Amateur', 'High Amateur', 'Entry Semi Pro', 'Semi Pro', 'High Semi Pro', 'Entry Pro', 'Mid-Level Pro', 'College or academy',
     'Low semi pro', 'Semi pro', 'Low pro', 'Mid pro')),
   target_from TEXT CHECK (target_from IS NULL OR target_from IN ('target_western_europe', 'target_southern_europe', 'target_central_eastern_europe', 'target_nordics',
     'target_baltics', 'target_north_america', 'target_central_america', 'target_middle_east', 'target_asia', 'target_australia_new_zealand')),

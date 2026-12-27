@@ -24,7 +24,7 @@ export const GUARDIAN_TAB: EditTab = "overview";
 
 /**
  * Issue #277: `positions` and `passports` are picked from the fixed lists (lib/field-lists.ts); the value stays comma separated text (codes; country names).
- * Issue #635: `tier` is one of the 6 `LEVEL_TIERS`, picked from a dropdown with no empty option (a level is changed, never cleared).
+ * Issue #635: `tier` is one of the 7 `LEVEL_TIERS`, picked from a dropdown with no empty option (a level is changed, never cleared).
  * Issue #659: `partners` is the player's partner ids (comma separated, D1 only, saved with PUT /api/players/<id>/partners, never GHL): it is the one kind that is not a GHL contact field.
  */
 export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone" | "positions" | "passports" | "tier" | "partners";

@@ -33,7 +33,7 @@ const base = (patch: Partial<Player> = {}): Player => ({
 test("mapPlayer keeps primary and secondary positions apart (a repeat stays main) and the GHL level as a tier; the merged list stays for older readers", () => {
   const player = mapPlayer({ id: "c1", customFields: [{ id: "f-primary", value: ["CM (8)"] }, { id: "f-secondary", value: "ST, CM" }, { id: PLAYING_LEVEL_FIELD_ID, value: "High Semi-Pro" }] }, matchFieldDefs(FIELDS));
   assert.deepEqual([player.primaryPositions, player.secondaryPositions, player.positions], [["CM"], ["ST"], ["CM", "ST"]]);
-  assert.equal(player.level, "Semi Pro");
+  assert.equal(player.level, "High Semi Pro");
   const empty = mapPlayer({ id: "c2", customFields: [{ id: "f-secondary", value: "GK" }] }, matchFieldDefs(FIELDS));
   assert.deepEqual([empty.primaryPositions, empty.secondaryPositions, empty.level], [[], ["GK"], ""], "an empty primary field: no main position, a known split");
 });
@@ -71,17 +71,17 @@ test("level tiers: free text maps to a tier; the rank puts the pro scale in LEVE
   // Issue #334: the live Application options read whole first; "Amateur or youth" is Amateur (it was College or academy), so the Level column moves for those contacts.
   assert.deepEqual(["Amateur or youth", "College or university", "International academy programme", "Semi Pro", "Professional"].map(tierOf), ["Amateur", "College or academy", "College or academy", "Semi Pro", "Mid-Level Pro"]);
   assert.equal(asTier("Entry Semi Pro"), "Entry Semi Pro"); assert.equal(asTier("semi professional"), "Semi Pro");
-  assert.deepEqual(["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy", "", null].map(levelRank), [1, 2, 3, 4, 5, 6, 0, null, null]);
+  assert.deepEqual(["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy", "", null].map(levelRank), [1, 2, 3, 4, 5, 6, 7, 0, null, null]);
 });
 
 test("level sort: highest first by default, lowest first reversed; College or academy after the scale and blanks last in both directions (decision 2)", () => {
-  const rows: SortableRow[] = (["Amateur", "College or academy", "Mid-Level Pro", "", "Entry Pro", "High Amateur", "Entry Semi Pro"] as const).map((level, index) => {
+  const rows: SortableRow[] = (["Amateur", "College or academy", "Mid-Level Pro", "", "Entry Pro", "High Amateur", "Entry Semi Pro", "High Semi Pro", "Semi Pro"] as const).map((level, index) => {
     const player = base({ id: `p${index}`, name: `P${index}`, level });
     return { player, added: "", firstName: `P${index}`, lastName: "", level: rankOf(player) };
   });
   const order = (dir: "asc" | "desc") => sortRows(rows, "level", dir).map(row => row.player.level || "-");
-  assert.deepEqual(order("desc"), ["Mid-Level Pro", "Entry Pro", "Entry Semi Pro", "High Amateur", "Amateur", "College or academy", "-"]);
-  assert.deepEqual(order("asc"), ["Amateur", "High Amateur", "Entry Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy", "-"]);
+  assert.deepEqual(order("desc"), ["Mid-Level Pro", "Entry Pro", "High Semi Pro", "Semi Pro", "Entry Semi Pro", "High Amateur", "Amateur", "College or academy", "-"]);
+  assert.deepEqual(order("asc"), ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro", "College or academy", "-"]);
   assert.ok(SORT_OPTIONS.some(option => option.value === "level:desc") && SORT_OPTIONS.some(option => option.value === "level:asc"), "Level is in the sort dropdown");
 });
 

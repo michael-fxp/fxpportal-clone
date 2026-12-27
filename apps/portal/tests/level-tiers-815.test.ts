@@ -19,14 +19,14 @@ import { partnerSubmissions, staffPartnerOpportunitiesRoute, submitPartnerOpport
 import { LETTER_SETUP } from "./onboarding-fixtures";
 import { openPortalDb } from "./portal-db";
 
-/* Issue #815 (epic #813): the six level tiers, the old names and free text that read as them, and College or academy, which stays stored but is offered nowhere. */
-const SIX = ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro"];
+/* Issue #815 (epic #813): the seven level tiers, the old names and free text that read as them, and College or academy, which stays stored but is offered nowhere. */
+const SEVEN = ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro"];
 const names = (options: readonly { value: string; label: string }[]) => options.map(option => { assert.equal(option.value, option.label); return option.value; });
 
-test("AC 1: every level choice offers the six tiers in order; College or academy shows only on a record that holds it, disabled", () => {
-  for (const options of [LEVEL_OPTIONS, WINDOW_LEVEL_OPTIONS, levelOptions(), levelOptions(""), levelOptions("Semi Pro"), levelOptions("none")]) assert.deepEqual(names(options), SIX);
+test("AC 1: every level choice offers the seven tiers in order; College or academy shows only on a record that holds it, disabled", () => {
+  for (const options of [LEVEL_OPTIONS, WINDOW_LEVEL_OPTIONS, levelOptions(), levelOptions(""), levelOptions("Semi Pro"), levelOptions("none")]) assert.deepEqual(names(options), SEVEN);
   assert.ok(levelOptions().every(option => !option.disabled));
-  assert.deepEqual(levelOptions(RETIRED_TIER).slice(6), [{ value: RETIRED_TIER, label: RETIRED_TIER, disabled: true }]);
+  assert.deepEqual(levelOptions(RETIRED_TIER).slice(7), [{ value: RETIRED_TIER, label: RETIRED_TIER, disabled: true }]);
 });
 
 test("AC 3: every pair of a player's level and a minimum gives the same answer before and after the rename", () => {
@@ -41,7 +41,7 @@ test("AC 3: every pair of a player's level and a minimum gives the same answer b
 test("AC 4: free text reads as the right tier", () => {
   const cases: Record<string, string> = {
     "entry semi pro": "Entry Semi Pro", "Entry-level semi-pro": "Entry Semi Pro", "high amateur": "High Amateur", "Higher level amateur": "High Amateur", "entry pro": "Entry Pro", "Entry level professional": "Entry Pro",
-    "mid-level pro": "Mid-Level Pro", "MID LEVEL PRO": "Mid-Level Pro", "middle pro": "Mid-Level Pro", "semi-pro": "Semi Pro", "High Semi-Pro": "Semi Pro", "Semi pro lower": "Semi Pro", amateur: "Amateur",
+    "mid-level pro": "Mid-Level Pro", "MID LEVEL PRO": "Mid-Level Pro", "middle pro": "Mid-Level Pro", "semi-pro": "Semi Pro", "high semi pro": "High Semi Pro", "High Semi-Pro": "High Semi Pro", "Higher level semi-professional": "High Semi Pro", "Semi pro lower": "Semi Pro", amateur: "Amateur",
     "Amateur or youth": "Amateur", Professional: "Mid-Level Pro", "College or university": RETIRED_TIER, "Sunday league": "", "college entry program": RETIRED_TIER, "entry program": "",
   };
   for (const [text, tier] of Object.entries(cases)) assert.equal(tierOf(text), tier, text);
@@ -63,14 +63,16 @@ test("a lead whose application says college or university picks no level; their 
   assert.deepEqual([lead.level, lead.levelDetail], ["", "College or university"]);
 });
 
-test("AC 5, 10: College or academy counts as Entry Semi Pro for a minimum; High Amateur is between Amateur and Entry Semi Pro for a minimum, in the Players sort and in the results order", () => {
+test("AC 5, 10: College or academy counts as Entry Semi Pro for a minimum; High Amateur is between Amateur and Entry Semi Pro, and High Semi Pro between Semi Pro and Entry Pro, for a minimum, in the Players sort and in the results order", () => {
   for (const minimum of STORED_TIERS) assert.equal(levelBlock(RETIRED_TIER, minimum), levelBlock("Entry Semi Pro", minimum), minimum);
   for (const tier of STORED_TIERS) assert.equal(levelBlock(tier, RETIRED_TIER), levelBlock(tier, "Entry Semi Pro"), tier);
   assert.deepEqual([levelBlock("High Amateur", "Amateur"), levelBlock("High Amateur", "High Amateur"), levelBlock("High Amateur", "Entry Semi Pro"), levelBlock("Amateur", "High Amateur"), levelBlock("Entry Semi Pro", "High Amateur")],
     [null, null, "below_level", "below_level", null]);
-  assert.deepEqual([...LEVEL_TIERS].sort((a, b) => levelRank(a)! - levelRank(b)!), SIX);
+  assert.deepEqual([levelBlock("High Semi Pro", "Semi Pro"), levelBlock("High Semi Pro", "High Semi Pro"), levelBlock("High Semi Pro", "Entry Pro"), levelBlock("Semi Pro", "High Semi Pro"), levelBlock("Entry Pro", "High Semi Pro")],
+    [null, null, "below_level", "below_level", null]);
+  assert.deepEqual([...LEVEL_TIERS].sort((a, b) => levelRank(a)! - levelRank(b)!), SEVEN);
   const result = (levelTier: LevelTier) => ({ id: levelTier, label: "A", country: "SE", levelTier, outcome: "trial" as const, month: "2026-10", permissionConfirmed: true, permissionConfirmedAt: null, permissionConfirmedBy: null, archived: false });
-  assert.deepEqual([...LEVEL_TIERS].map(result).sort(compareStrongest).map(row => row.levelTier), [...SIX].reverse());
+  assert.deepEqual([...LEVEL_TIERS].map(result).sort(compareStrongest).map(row => row.levelTier), [...SEVEN].reverse());
 });
 
 const ORIGIN = "https://portal.test", AT = "2026-11-27T10:00:00Z", admin = { id: "admin-1", role: "admin", status: "active", mustChangePassword: false };
@@ -206,6 +208,22 @@ test("review 4: a form opened before the deploy still sends an old name; every i
     assert.ok(checked.ok, JSON.stringify(checked));
     const { letter, planPathway: pathway } = checked.setup;
     assert.deepEqual([letter.playingLevel, letter.playingLevelDetail, pathway.window1Level, pathway.window2Level], ["Entry Semi Pro", "Low semi pro", "Entry Pro", "Mid-Level Pro"], "the closer's own words stay");
+  } finally { await proxy.dispose(); }
+});
+
+test("AC 1: the server saves each of the seven tiers on an opportunity, a result and its tag, a partner's submission and a market", async () => {
+  const { proxy, database, deps, partner } = await seeded();
+  try {
+    for (const tier of SEVEN) {
+      assert.equal((await opportunitiesRoute(send("/api/opportunities", "POST", { ...ROLE, levelTier: tier }), deps, admin)).status, 201, tier);
+      assert.equal((await resultsRoute(send("/api/results", "POST", { ...RESULT, levelTier: tier, levelTag: tier }), deps, admin)).status, 201, tier);
+      assert.equal((await submitPartnerOpportunity(deps, { partnerId: partner.id, accountId: "p-1" }, { country: "SE", team: tier, positions: ["ST"], passport: "any", kind: "trial", levelTier: tier })).status, 201, tier);
+      assert.equal((await changeMarket(deps, admin, "c-1", { op: "add_market", country: "SE", levelTier: tier })).ok, true, tier);
+    }
+    for (const [table, column] of [["opportunities", "level_tier"], ["results", "level_tier"], ["results", "level_tag"], ["partner_opportunities", "level_tier"], ["player_markets", "level_tier"]]) {
+      const { results } = await database.prepare(`SELECT ${column} AS level FROM ${table}`).all<{ level: string }>();
+      assert.deepEqual(results.map(row => row.level).sort(), [...SEVEN].sort(), `${table}.${column}`);
+    }
   } finally { await proxy.dispose(); }
 });
 

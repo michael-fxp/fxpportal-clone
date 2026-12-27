@@ -7,7 +7,7 @@ import { levelOptions, tierOk } from "@/lib/levels";
 import type { LevelTier } from "@/lib/levels";
 
 /**
- * Issue #635: Set level… from a Players row's Actions menu (table and cards). The 6 tiers and no empty option: a level is changed, never cleared. The row's level is
+ * Issue #635: Set level… from a Players row's Actions menu (table and cards). The 7 tiers and no empty option: a level is changed, never cleared. The row's level is
  * preselected; with none, nothing is and Save waits for a pick. The save is the Edit player save (`PATCH /api/players/[id]` with the Application Playing Level key): GHL
  * first, then the D1 copy and a `player.edited` audit row. The caller shows the new level in the row.
  */

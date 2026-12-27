@@ -31,7 +31,7 @@ export type Result = {
 
 const OUTCOME_RANK: Record<ResultOutcome, number> = { signed_paid: 0, signed: 1, trial: 2 };
 /** Level tiers, highest first. College or academy sits just below Entry Semi Pro. */
-const TIER_RANK: Record<LevelTier, number> = { "Mid-Level Pro": 0, "Entry Pro": 1, "Semi Pro": 2, "Entry Semi Pro": 3, "College or academy": 4, "High Amateur": 5, Amateur: 6 };
+const TIER_RANK: Record<LevelTier, number> = { "Mid-Level Pro": 0, "Entry Pro": 1, "High Semi Pro": 2, "Semi Pro": 3, "Entry Semi Pro": 4, "College or academy": 5, "High Amateur": 6, Amateur: 7 };
 
 /** The strongest order: outcome, then level tier (highest first), then newest month, then id. Deterministic. */
 export const compareStrongest = (a: Result, b: Result) =>
@@ -118,6 +118,6 @@ export const resultSchemaFor = (stored?: { level_tier: string; level_tag: string
   routeFrom: optionalRegion("from"), routeTo: optionalRegion("to"),
   levelTag: z.union([levelField("Choose the level tag.", stored?.level_tag), z.literal("")]).nullish().transform(value => value || null),
 }).refine(value => (value.routeFrom === null) === (value.routeTo === null), { message: "Choose both route regions, or neither.", path: ["routeTo"] });
-/** The body of a new result: the six tiers only. */
+/** The body of a new result: the seven tiers only. */
 export const resultSchema = resultSchemaFor();
 export type ResultInput = z.infer<typeof resultSchema>;

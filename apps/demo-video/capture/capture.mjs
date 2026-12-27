@@ -544,7 +544,7 @@ async function simulateAndSettle(seq, amountMinor) {
 }
 
 // ---------- The staff-created opportunity (decision 5): off camera, as the admin, made-up details, no club name (no division), no salary ----------
-const LEVEL_TIERS = ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro"];
+const LEVEL_TIERS = ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro"];
 async function ensureOpportunity() {
   // Criterion 5: no salary or club name on camera. Since #482 a published Opportunity Bank row can sit on the player's tab with a salary, perks or the partner's team; stop if any other is open.
   const others = sql(`SELECT count(*) AS n FROM opportunities WHERE status = 'open' AND archived_at IS NULL AND (salary IS NOT NULL OR bank_id IS NOT NULL OR division IS NOT NULL)${state.opportunityId ? ` AND id <> '${state.opportunityId}'` : ""}`)[0]?.n ?? 0;

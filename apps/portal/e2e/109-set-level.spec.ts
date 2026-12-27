@@ -9,7 +9,7 @@ import { needs, rowMenuTrigger } from "./support/page";
  * changes. Against a local portal (loopback address, GHL_READ_ONLY with no live GHL) the save goes through to the local D1 copy, and the tests also check it after a reload.
  * Desktop only: the cards view at 375px shares the same row menu.
  */
-const TIERS = ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "Entry Pro", "Mid-Level Pro"];
+const TIERS = ["Amateur", "High Amateur", "Entry Semi Pro", "Semi Pro", "High Semi Pro", "Entry Pro", "Mid-Level Pro"];
 /** Issue #815: no longer offered; a player who holds it sees it as a disabled last option. */
 const RETIRED = "College or academy";
 const LEVEL_KEY = "cf.QLlLDsofbMdl5ZRlrfq0";
@@ -54,7 +54,7 @@ async function firstActiveRow(page: Page): Promise<Locator> {
   return row;
 }
 
-test("Players: Set level… opens a modal with exactly the 6 tiers, the current one picked; Save updates the row's Level in place", async ({ page }) => {
+test("Players: Set level… opens a modal with exactly the 7 tiers, the current one picked; Save updates the row's Level in place", async ({ page }) => {
   const sent = await levelSaves(page);
   const row = await firstActiveRow(page);
   const level = await levelCell(page, row);
@@ -72,7 +72,7 @@ test("Players: Set level… opens a modal with exactly the 6 tiers, the current 
     await expect(dialog.getByRole("button", { name: "Save level" }), "no tier yet: Save waits for a pick").toBeDisabled();
   }
   await picker.click();
-  expect(await optionNames(page), "exactly the 6 tiers, no empty option").toEqual(current === RETIRED ? [...TIERS, RETIRED] : TIERS);
+  expect(await optionNames(page), "exactly the 7 tiers, no empty option").toEqual(current === RETIRED ? [...TIERS, RETIRED] : TIERS);
   const next = another(current);
   await page.getByRole("option", { name: next, exact: true }).click();
   await dialog.getByRole("button", { name: "Save level" }).click();
@@ -109,7 +109,7 @@ test("Player Detail: Edit player has Application Playing Level as a tier dropdow
   await expect(picker, "the level is on the Overview tab").toBeVisible();
   const current = (await picker.innerText()).trim();
   await picker.click();
-  expect(await optionNames(page), "exactly the 6 tiers, no empty option").toEqual(current === RETIRED ? [...TIERS, RETIRED] : TIERS);
+  expect(await optionNames(page), "exactly the 7 tiers, no empty option").toEqual(current === RETIRED ? [...TIERS, RETIRED] : TIERS);
   const next = another(current);
   await page.getByRole("option", { name: next, exact: true }).click();
   await modal.getByRole("button", { name: "Save changes" }).click();

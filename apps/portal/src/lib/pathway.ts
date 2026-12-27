@@ -21,7 +21,7 @@ export const LETTER_VERSION_LABEL: Record<LetterVersion, string> = { full: "Full
 /** The version rule: Committed Two Window, or a proven spender whatever the verbal answer, sends Two Window only; anything else sends the Full letter. */
 export const letterVersion = (commitment: string, provenSpender: boolean): LetterVersion => (commitment === "committed_two" || provenSpender ? "two_only" : "full");
 
-/** Pack ch.5 §5.1: the window levels, in climbing order: the six tiers (issue #815). */
+/** Pack ch.5 §5.1: the window levels, in climbing order: the seven tiers (issue #815). */
 export const WINDOW_LEVELS = LEVEL_TIERS;
 export const WINDOW_LEVEL_OPTIONS = WINDOW_LEVELS.map(tier => ({ value: tier, label: tier }));
 export const levelRank = (value: string) => (WINDOW_LEVELS as readonly string[]).indexOf(value);
