@@ -1260,17 +1260,13 @@ try {
     await wait("footage", () => go(p, "/player/home?step=video"));
     const { part, next, quiet } = footageKit(p);
     await hoverIf(p, p.getByText("Before you start").first(), "Before you start", 1100);
-    await hover(p, part().locator(".ds-file-slot--filled").first(), "CV photo reused", 2000);
-    const slot = part().locator(".ds-file-slot:not(.ds-file-slot--filled)").first();
-    if (await slot.count()) { await hover(p, slot, "Photo 2", 600); await slot.locator("input[type=file]").setInputFiles(SAMPLES.photos[1]); await quiet("photo 2"); await pause(500); }
-    await click(p, next(/Next: Clips/i), "Next: Clips"); await pause(900);
     const v = part().locator("video.ds-guide__video").first();
     const gate = await v.count() > 0;
     state.filmingGuide = gate ? "gate shown" : "gate off"; save();
-    expect("the filming guide gate is shown before the clips", gate);
+    expect("the filming guide gate is shown before the photos", gate);
     if (gate) {
       await hover(p, part().locator(".ds-guide").first(), "Filming guide", 1200);
-      await hoverIf(p, part().getByText("Unlocks after the guide").first(), "Clips locked", 1300);
+      await hoverIf(p, part().getByText("Unlocks after the guide").first(), "Form locked", 1300);
       await moveTo(p, v, "Play the guide"); marker("click", "Play the guide");
       await v.evaluate(x => { x.muted = true; return x.play(); });
       beat(true); await wait("guide plays", () => p.waitForFunction(() => document.querySelector("video.ds-guide__video")?.ended, null, { timeout: 60000 })); beat(false);
@@ -1278,6 +1274,10 @@ try {
       await tick(p, part().locator(".ds-guide input[type=checkbox]").first(), "I've watched this");
       await wait("guide saved", () => p.waitForFunction(() => !document.querySelector(".footage-wizard__part:not([hidden]) .ds-file-slot input[type=file]")?.disabled, null, { timeout: 30000 }));
     }
+    await hover(p, part().locator(".ds-file-slot--filled").first(), "CV photo reused", 2000);
+    const slot = part().locator(".ds-file-slot:not(.ds-file-slot--filled)").first();
+    if (await slot.count()) { await hover(p, slot, "Photo 2", 600); await slot.locator("input[type=file]").setInputFiles(SAMPLES.photos[1]); await quiet("photo 2"); await pause(500); }
+    await click(p, next(/Next: Clips/i), "Next: Clips"); await pause(900);
     for (const [i, f] of SAMPLES.clips.entries()) {
       if (i) await click(p, part().getByRole("button", { name: /Add another clip/i }), "Add another clip");
       const s = part().locator(".ds-file-slot:not(.ds-file-slot--filled)").first();

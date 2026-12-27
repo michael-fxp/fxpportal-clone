@@ -3,7 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FilmingGuidePanel, GUIDE_CHECKLIST, PlayerVideoDetail, PlayerVideoStepView } from "../src/components/player-video-board";
+import { FilmingGuidePanel, GUIDE_NEXT, GUIDE_UNLOCKED, PlayerVideoDetail, PlayerVideoStepView } from "../src/components/player-video-board";
 import { FILMING_GUIDE_URL_ERROR, GUIDE_LOCKED_NOTE, GUIDE_OFF, GUIDE_RULES, GUIDE_NOT_WATCHED, GUIDE_TICK, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState, filmingGuideStatus, filmingGuideText, filmingGuideUrl, isYoutubeClipLink } from "../src/lib/filming-guide";
 import { decisionSchema, footageLinkProblem, submissionSchema } from "../src/lib/video";
 import type { PlayerVideo, PlayerVideoCardData } from "../src/lib/video";
@@ -65,37 +65,39 @@ test("gate state: off when unset, locked before the tick, open after it", () => 
 
 const form = (guide?: PlayerVideoCardData extends infer C ? C extends { state: "form"; guide?: infer G } ? G : never : never) =>
   renderToStaticMarkup(createElement(PlayerVideoStepView, { card: { state: "form", cvUrl: "", label: "Pia", ...(guide ? { guide } : {}) }, onChanged: () => undefined }));
-/** The Clips part of the form: from its section to the next one. */
-const clipsPart = (html: string) => { const sections = html.split('<section class="footage-wizard__part"'); return sections.find(part => part.includes("Clip 1")) ?? ""; };
-const clipInputs = (html: string) => [...clipsPart(html).matchAll(/<(?:input|textarea|button)\b[^>]*>/g)].map(match => match[0]).filter(tag => !tag.includes('type="checkbox"') && !tag.includes("ds-prep__toggle"));
+/** The form's parts by name, each from its section to the next one. */
+const partsOf = (html: string) => { const [, photos = "", clips = "", details = "", review = ""] = html.split('<section class="footage-wizard__part"'); return { photos, clips, details, review }; };
+/** Every control the player fills in: all fields and buttons of Photos, Clips and Details, without the guide's own tick and the read-only CV label. */
+const fields = (html: string) => { const { photos, clips, details } = partsOf(html); return [photos, clips, details].map(part => [...part.matchAll(/<(?:input|textarea|button)\b[^>]*>/g)].map(match => match[0]).filter(tag => !tag.includes('type="checkbox"') && !tag.includes("ds-prep__toggle") && !/readonly/i.test(tag))); };
+const off = (tag: string) => /\sdisabled=""/.test(tag);
+const TICK = GUIDE_TICK.replace("'", "&#x27;"), WATCHED = "2026-12-05T06:30:00.000Z";
 
-test("markup: with no guide set the form is as before: the written guide alone, clip inputs open, no lock", () => {
+test("markup: with no guide set the form has the written instructions alone, every field open and no lock", () => {
   const html = form();
-  assert.ok(html.includes("How to film your clips") && !html.includes(GUIDE_TITLE) && !html.includes("<video"));
-  assert.ok(clipInputs(html).length > 0 && clipInputs(html).every(tag => !/\sdisabled=""/.test(tag)), "every clip input is open");
-  assert.ok(!html.includes(GUIDE_LOCKED_NOTE) && !html.includes(GUIDE_CHECKLIST));
+  assert.ok(html.includes("What to include") && !html.includes(GUIDE_TITLE) && !html.includes("<video"));
+  for (const part of fields(html)) assert.ok(part.length > 0 && !part.some(off), "every field is open");
+  assert.ok(!html.includes(GUIDE_LOCKED_NOTE) && !html.includes(GUIDE_NEXT) && html.includes(">Next: Clips<"));
 });
 
-test("markup: locked before the guide ends: screen 06's parts, the video, the tick off, every clip input off with the lock note, and Send held", () => {
-  const html = form({ videoUrl: GUIDE, watchedAt: null }), clips = clipsPart(html);
-  assert.match(clips, /<ol class="ds-guide__rules ds-guide__rules--numbered"><li[^>]*><span class="ds-guide__num"[^>]*>1<\/span>/, "screen 06: the rules are numbered (the wizard's step eyebrow replaces the guide's own)");
-  for (const text of [GUIDE_TITLE, "Watch to the end to unlock upload", ...GUIDE_RULES.map(rule => rule.text), GUIDE_TICK.replace("'", "&#x27;")]) assert.ok(clips.includes(text), text);
-  assert.ok(clips.includes(`<video class="ds-guide__video" src="${GUIDE}"`));
-  assert.ok(clips.indexOf("ds-guide__tick") < clips.indexOf("How to film your clips"), "the written steps stay, under the video and the tick");
-  assert.match(clips.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? "", /disabled=""/, "the tick waits for the video's end");
-  assert.ok(clips.includes(GUIDE_LOCKED_NOTE));
-  const inputs = clipInputs(html);
-  assert.ok(inputs.length > 0 && inputs.every(tag => /\sdisabled=""/.test(tag)), "every clip input is locked");
-  assert.ok(html.includes(GUIDE_CHECKLIST), "the checklist says what holds Send");
+test("issue #821: locked before the guide ends: instructions, then the video and its tick, then Photos; every field of every part off, no way on, and the instructions cannot be hidden", () => {
+  const html = form({ videoUrl: GUIDE, watchedAt: null }), { photos } = partsOf(html);
+  const order = ["What to include", `<video class="ds-guide__video" src="${GUIDE}"`, TICK, "Photo 1"].map(text => photos.indexOf(text));
+  assert.ok(order.every((at, index) => at > (order[index - 1] ?? 0)), `in this order: ${order}`);
+  for (const text of [GUIDE_TITLE, "Watch to the end to unlock the form", ...GUIDE_RULES.map(rule => rule.text), GUIDE_LOCKED_NOTE]) assert.ok(photos.includes(text), text);
+  assert.match(photos, /<ol class="ds-guide__rules ds-guide__rules--numbered">/, "screen 06: the rules are numbered");
+  assert.match(photos.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? "", /disabled=""/, "the tick waits for the video's end");
+  for (const part of fields(html)) assert.ok(part.length > 0 && part.every(off), "every field is locked");
+  assert.ok(!html.includes("ds-prep__toggle"), "no Hide button before the first read");
+  assert.ok(html.includes(`>${GUIDE_NEXT}<`) && !html.includes("Next: Clips"));
   assert.ok(!html.includes("I watched"), "no fake watched button");
 });
 
-test("markup: unlocked after the tick: the tick shows ticked, the clip inputs open, no lock note in the list", () => {
-  const html = form({ videoUrl: GUIDE, watchedAt: "2026-12-05T06:30:00.000Z" }), clips = clipsPart(html);
-  assert.match(clips.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? "", /checked=""/);
-  const inputs = clipInputs(html);
-  assert.ok(inputs.length > 0 && inputs.every(tag => !/\sdisabled=""/.test(tag)), "every clip input is open");
-  assert.ok(!html.includes(GUIDE_CHECKLIST) && clips.includes("Clips unlocked"));
+test("markup: watched before: the tick shows ticked, every field is open and the instructions can be hidden", () => {
+  const html = form({ videoUrl: GUIDE, watchedAt: WATCHED }), { photos } = partsOf(html);
+  assert.match(photos.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0] ?? "", /checked=""/);
+  for (const part of fields(html)) assert.ok(part.length > 0 && !part.some(off), "every field is open");
+  assert.ok(photos.includes(GUIDE_UNLOCKED) && !html.includes(GUIDE_LOCKED_NOTE) && html.includes(">Next: Clips<"));
+  assert.match(photos, /ds-prep__toggle/);
 });
 
 test("markup: the tick can be ticked only once the video has ended (FilmingGuidePanel)", () => {
@@ -108,7 +110,7 @@ test("markup: not gated: a files-missing resubmission (even if a guide was passe
   const video: PlayerVideo = { status: "files_missing", onScreenLabel: "", clipNote: "", missingFilesNote: "Clip 1 is private", revisionsLeft: 3, photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/a", title: "Goal", timestamps: "0:00 - 2:00", durationSeconds: null }], finalUrl: "", revisions: [] };
   for (const status of ["files_missing", "player_review"] as const) {
     const html = renderToStaticMarkup(createElement(PlayerVideoDetail, { card: { state: "video", cvUrl: "", video: { ...video, status } }, onDone: () => undefined }));
-    assert.ok(!html.includes("<video") && !html.includes(GUIDE_LOCKED_NOTE) && !html.includes(GUIDE_CHECKLIST), status);
+    assert.ok(!html.includes("<video") && !html.includes(GUIDE_LOCKED_NOTE) && !html.includes(GUIDE_NEXT), status);
   }
 });
 
