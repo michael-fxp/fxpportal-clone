@@ -86,9 +86,8 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const anonymised = !!(await database.prepare(`SELECT 1 WHERE ${contactAnonymisedSql("?1", "?2")}`).bind(contactId, email).first());
   const { player, copiedAt, contact, fields } = anonymised ? withoutCvLinks(found) : found;
   const [{ detail, activityInput, partners }, changes, extra] = await Promise.all([compose(database, player, contactId, submissions, anonymised), withActivity ? playerChanges(database, contactId) : [], withActivity ? playerActivity(database, contactId, submissions.map(row => row.id)) : []]);
-  // Issue #819: the team sees no footage before the first funds are confirmed, a withdrawn one included.
-  const waiting = await waitingForFunds(database, contactId);
-  if (waiting) activityInput.withdrawals = activityInput.withdrawals?.filter(item => item.kind !== "video");
+  // Issue #819: nor withdrawn footage before the first funds are confirmed.
+  if (await waitingForFunds(database, contactId)) activityInput.withdrawals = activityInput.withdrawals?.filter(item => item.kind !== "video");
   // The player progress stepper (staff): the newest registration's status and its latest payment link's state, as the player's own view reads them.
   const newest = submissions[0];
   const link = newest?.status === "awaiting_payment"
@@ -105,7 +104,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   if (!balance) delete detail.player.balance;
   return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"),
     // The guardian a player saved in Settings (plan 0073). Read only here.
-    guardian: linked ? await readGuardian(database, linked) : null, video: waiting ? null : await videoSummary(database, contactId),
+    guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId, { staff: true }),
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.
     filmingGuide: await filmingGuideForContact(database, contactId, linked) };
 }

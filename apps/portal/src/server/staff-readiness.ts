@@ -10,7 +10,6 @@ import { playerFlowRecord } from "./payment-flow";
 import { accountForContact, readLiveState } from "./player-stage";
 import { playerTasks } from "./player-tasks";
 import { readinessPlan } from "./readiness";
-import { waitingForFunds } from "./held-players";
 import { videoSummary } from "./videos";
 
 /**
@@ -43,14 +42,14 @@ export async function profileHasVideo(database: D1Database, contactId: string): 
 /**
  * The player account's score from the same input as the player's Home (`playerWizardInput` builds it from these same reads). `contactId` and `ghlVideo` are given when the
  * caller already has them (Player Detail); otherwise the account's contact and its stored profile are read. Null without open new-flow steps.
- * Issue #819: before the first funds are confirmed the team sees no footage, so the video row reads as not sent.
+ * Issue #819: footage that waits for funds reads as not sent.
  */
 export async function accountReadiness(database: D1Database, accountId: string, known: { contactId?: string | null; ghlVideo?: boolean } = {}): Promise<Readiness | null> {
   const tasks = await playerTasks(database, accountId);
   if (!tasks) return null;
   const contactId = known.contactId ?? await ownContactId(database, accountId);
   const [cv, video, ghlVideo] = contactId
-    ? await Promise.all([cvSummary(database, contactId), waitingForFunds(database, contactId).then(waiting => (waiting ? null : videoSummary(database, contactId))), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false)])
+    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false)])
     : [null, null, false];
   return readinessScore({ onboarding: null, cv: cv?.status ?? null, ...(cv?.revisionBy ? { cvRevisionBy: cv.revisionBy } : {}), video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ghlVideo, tasks });
 }

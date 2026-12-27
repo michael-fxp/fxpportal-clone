@@ -5,7 +5,7 @@ import type { VideoActor, VideoStatus } from "@/lib/video";
 import { CvError, ownContact, readCv } from "./cv";
 import { dropPublicPhoto } from "./cv-public-photo";
 import type { GhlConfig } from "./ghl";
-import { waitingForFunds } from "./held-players";
+import { footageOpenSql } from "./held-players";
 import type { OwnAccount } from "./own-contact";
 import { VideoError } from "./videos";
 
@@ -31,10 +31,10 @@ const now = () => new Date().toISOString();
 const SNAPSHOT_LINK_MAX = 8000;
 
 /** The admins' notice, written only if the batch wrote the audit row `deletionId`, so a lost race or a retry tells nobody. */
-function adminNotice(database: D1Database, input: { deletionId: string; kind: string; title: string; body: string; href: string; at: string }) {
+function adminNotice(database: D1Database, input: { deletionId: string; kind: string; title: string; body: string; href: string; at: string; /** Issue #819: none while this contact's footage waits for funds. */ footageOf?: string }) {
   return database.prepare(`INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at)
-    SELECT 'wd-' || lower(hex(randomblob(16))), a.id, ?, ?, ?, ?, ? FROM account a WHERE a.role = 'admin' AND a.status = 'active' AND EXISTS (SELECT 1 FROM player_asset_deletions WHERE id = ?)`)
-    .bind(input.kind, input.title, input.body, input.href, input.at, input.deletionId);
+    SELECT 'wd-' || lower(hex(randomblob(16))), a.id, ?, ?, ?, ?, ? FROM account a WHERE a.role = 'admin' AND a.status = 'active' AND EXISTS (SELECT 1 FROM player_asset_deletions WHERE id = ?)${input.footageOf ? ` AND ${footageOpenSql("?")}` : ""}`)
+    .bind(input.kind, input.title, input.body, input.href, input.at, input.deletionId, ...(input.footageOf ? [input.footageOf] : []));
 }
 const playerHref = (contactId: string) => `/players/${encodeURIComponent(contactId)}`;
 const nameOf = (name: string | null | undefined) => name?.trim() || "A player";
@@ -119,7 +119,7 @@ export async function withdrawPlayerVideo(database: D1Database, files: Pick<R2Bu
       FROM player_videos v WHERE v.id = ? AND v.ghl_contact_id = ? AND v.status = ? AND v.assigned_editor_id IS NULL AND v.updated_at = ?`).bind(id, videoActorId(actor), videoId, videoId, videoId, at, ...guard.values),
     database.prepare(`INSERT OR IGNORE INTO deleted_file_keys (file_key, created_at) SELECT file_key, ? FROM player_video_files WHERE video_id = ? AND file_key IS NOT NULL AND ${videoExists}`).bind(at, videoId, ...guard.values),
     // Issue #819: the admins never heard of footage that waits for funds.
-    ...(await waitingForFunds(database, contactId) ? [] : [adminNotice(database, { deletionId: id, kind: "video_withdrawn", title: `${nameOf(row.player_name)} withdrew their highlight submission`, body: "Their photos and clips were deleted. They can send a new submission.", href: playerHref(contactId), at })]),
+    adminNotice(database, { deletionId: id, kind: "video_withdrawn", title: `${nameOf(row.player_name)} withdrew their highlight submission`, body: "Their photos and clips were deleted. They can send a new submission.", href: playerHref(contactId), at, footageOf: contactId }),
     // The files and events cascade (`ON DELETE CASCADE`); their copy is in the snapshot.
     database.prepare(`DELETE FROM player_videos WHERE ${guard.sql}`).bind(...guard.values),
   ]);

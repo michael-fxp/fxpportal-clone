@@ -31,15 +31,27 @@ export const waitingForFundsSql = (column: string) => matches(WAITING, column);
 const WAITING_CONTACTS = `SELECT held_s.ghl_contact_id FROM onboarding_submissions held_s WHERE ${WAITING} AND held_s.ghl_contact_id IS NOT NULL
   UNION SELECT held_l.contact_id FROM onboarding_submissions held_s JOIN player_account_contacts held_l ON held_l.account_id = held_s.player_account_id WHERE ${WAITING}
   UNION SELECT held_c.contact_id FROM onboarding_submissions held_s JOIN player_cvs held_c ON held_c.player_account_id = held_s.player_account_id WHERE ${WAITING}`;
-/** Issue #819: true (SQL) when the team may see the contact's footage: its first funds are confirmed, or it never waits for any (an old-flow player). Every staff read of footage has it. */
+/** Issue #819: true (SQL) when the contact's first funds are confirmed, or it never waits for any (an old-flow player). For footage with no video row: extra clips and withdrawn footage. */
 export const footageOpenSql = (column: string) => `${column} NOT IN (${WAITING_CONTACTS})`;
 /**
- * Issue #819: true (SQL) for a `plan_events` row (alias `event`) the team may see. The player's "footage received" email, sent or not, is logged on every registration of theirs and would
- * tell the team about footage that is still hidden, so it is left out while any of them waits for funds.
+ * Issue #819: true (SQL) when the team may see a video. `video` is `player_videos` or its alias. Every staff read of a video has it. A video with an editor, or done, came in under an
+ * earlier registration whose funds were confirmed, so a newer registration that waits for funds leaves it open.
+ */
+export const videoOpenSql = (video: string) => `(${video}.assigned_editor_id IS NOT NULL OR ${video}.status = 'done' OR ${footageOpenSql(`${video}.ghl_contact_id`)})`;
+/**
+ * Issue #819: true (SQL) when the contact waits for funds and the form was sent for footage the team may not see yet (or withdrawn since): the Shortlist form's links and its notice
+ * wait too. `contact` must be qualified, or a bound parameter.
+ */
+export const formLinksHeldSql = (contact: string) => `(NOT ${footageOpenSql(contact)} AND (NOT EXISTS (SELECT 1 FROM player_videos held_v WHERE held_v.ghl_contact_id = ${contact})
+  OR EXISTS (SELECT 1 FROM player_videos held_v WHERE held_v.ghl_contact_id = ${contact} AND held_v.assigned_editor_id IS NULL AND held_v.status <> 'done')))`;
+/**
+ * Issue #819: true (SQL) for a `plan_events` row (alias `event`) the team may see. The player's "footage received" email, sent or not, is logged on every registration with their address
+ * as player or payer, and would tell the team about footage that is still hidden, so it is left out while the player waits for funds.
  */
 export const footageMailOpenSql = (event: string) => `(CASE WHEN json_valid(${event}.detail_json) THEN json_extract(${event}.detail_json, '$.template') END IS NOT 'footage_received'
   OR NOT EXISTS (SELECT 1 FROM onboarding_submissions held_e JOIN onboarding_submissions held_s ON held_s.id = held_e.id OR held_s.player_account_id = held_e.player_account_id
-    OR held_s.ghl_contact_id = held_e.ghl_contact_id WHERE held_e.id = ${event}.submission_id AND ${WAITING}))`;
+    OR held_s.ghl_contact_id = held_e.ghl_contact_id
+    OR lower(held_s.player_email) IN (lower(held_e.player_email), (SELECT lower(held_p.payer_email) FROM payment_plans held_p WHERE held_p.submission_id = held_e.id)) WHERE held_e.id = ${event}.submission_id AND ${WAITING}))`;
 
 /**
  * Review round 5, item 2: true while the contact is held. CV Review leaves held players out, and direct access (its detail page, its file, admin moves) answers as if the record

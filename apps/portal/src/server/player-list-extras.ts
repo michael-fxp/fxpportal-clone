@@ -5,7 +5,7 @@ import type { InstallmentRow, LedgerLine } from "@/lib/payments";
 import type { PaymentCell, PaymentPlanLabel, PaymentState, Player, VideoState } from "@/lib/players";
 import { dueOf, hasSecondPayment, recordedMinor, scheduleOf } from "./payment-flow";
 import type { PaymentPart, PlanRow } from "./payment-flow";
-import { footageOpenSql } from "./held-players";
+import { videoOpenSql } from "./held-players";
 import { onboardStateOf } from "./onboard-by";
 
 /**
@@ -146,7 +146,7 @@ export function videoStateOf(status: string | undefined, videoUrl: string): Vide
 /** The newest `player_videos` status per contact (by `created_at`, then rowid). Issue #819: none before the player's first funds are confirmed. */
 export async function videoStatuses(database: D1Database, contactIds: readonly string[]): Promise<Record<string, string>> {
   if (!contactIds.length) return {};
-  const { results } = await database.prepare(`SELECT ghl_contact_id, status FROM player_videos WHERE ghl_contact_id IN (SELECT value FROM json_each(?1)) AND ${footageOpenSql("player_videos.ghl_contact_id")} ORDER BY created_at DESC, rowid DESC`)
+  const { results } = await database.prepare(`SELECT ghl_contact_id, status FROM player_videos WHERE ghl_contact_id IN (SELECT value FROM json_each(?1)) AND ${videoOpenSql("player_videos")} ORDER BY created_at DESC, rowid DESC`)
     .bind(JSON.stringify(contactIds)).all<{ ghl_contact_id: string; status: string }>();
   const out: Record<string, string> = {};
   for (const row of results) out[row.ghl_contact_id] ??= row.status;

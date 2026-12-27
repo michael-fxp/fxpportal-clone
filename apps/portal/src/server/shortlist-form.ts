@@ -15,6 +15,8 @@ import { readCv } from "./cv";
 import { countedDatabase } from "./d1-query-count";
 import { copiedProfile } from "./ghl-copy";
 import { readOnlyRefusal } from "./migrated-access";
+import { formLinksHeldSql } from "./held-players";
+import { SHORTLIST_NOTICE_KIND, shortlistNotice } from "./notifications";
 import { digest, readCapped, withinRateLimit } from "./onboarding";
 import { ownContactId } from "./own-contact";
 import type { OwnContact } from "./own-contact";
@@ -44,7 +46,7 @@ export type ContactProfile = { player: GhlPlayerDetail; contact: GhlContact; fie
 export const FORM_RATE_LIMIT = 30;
 /** Issue #769: the automatic save's own bucket, so it never uses up the submit's allowance, and the most one request may carry. */
 export const DRAFT_RATE_LIMIT = 600, DRAFT_MAX_BYTES = 16 * 1024;
-export const SHORTLIST_NOTICE_KIND = "shortlist_submitted";
+export { SHORTLIST_NOTICE_KIND };
 
 /* ---------- Who can open the form ---------- */
 
@@ -232,20 +234,34 @@ const sameVersion = (contactId: string, accountId: string, version: ShortlistVer
   values: [contactId, accountId, version.form, contactId, accountId, version.draft],
 });
 const versionOf = (body: unknown): ShortlistVersion | null => {
-  const version = (body as { version?: { form?: unknown; draft?: unknown } } | null | undefined)?.version;
+  const version = (body as { version?: { form?: unknown; draft?: unknown; held?: unknown } } | null | undefined)?.version;
   const text = (value: unknown) => value === null || typeof value === "string";
-  return version && text(version.form) && text(version.draft) ? { form: version.form as string | null, draft: version.draft as string | null } : null;
+  return version && text(version.form) && text(version.draft) ? { form: version.form as string | null, draft: version.draft as string | null, ...(version.held === true ? { held: true as const } : {}) } : null;
 };
 const all = (...conditions: Condition[]): Condition => ({ sql: conditions.map(condition => condition.sql).join(" AND "), values: conditions.flatMap(condition => condition.values) });
 
 /** The condition, against the stored row, that the form was never submitted. Every statement that uses it runs before the row's upsert in the same batch. */
 const neverSubmitted = (contactId: string): Condition => ({ sql: "NOT EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = ? AND f.submitted_at IS NOT NULL)", values: [contactId] });
 const submittedBefore = (contactId: string): Condition => ({ sql: "EXISTS (SELECT 1 FROM shortlist_forms f WHERE f.contact_id = ? AND f.submitted_at IS NOT NULL)", values: [contactId] });
-/** The bell notice for every active admin, only while the form has never been submitted: the condition runs inside the save's batch, so two racing first saves notify once. */
+/** Issue #819: the form's links and its notice wait with the footage. */
+const linksHeld = (contactId: string): Condition => ({ sql: formLinksHeldSql("?"), values: [contactId, contactId, contactId] });
+const linksAreHeld = async (database: D1Database, contactId: string) => {
+  const held = linksHeld(contactId);
+  return Boolean(await database.prepare(`SELECT 1 WHERE ${held.sql}`).bind(...held.values).first());
+};
+/** The form's fields that can hold the footage. */
+const HELD_LINKS = ["videoHighlight", "fullMatch"] as const satisfies readonly ShortlistField[];
+const withoutLinks = (answers: ShortlistAnswers): ShortlistAnswers => ({ ...answers, videoHighlight: "", fullMatch: "" });
+
+/**
+ * The bell notice for every active admin, only while the form has never been submitted: the condition runs inside the save's batch, so two racing first saves notify once.
+ * Issue #819: none while the footage waits for funds; `fundsReceivedShortlistNotice` sends it then.
+ */
 function noticeStatement(database: D1Database, who: SaveWho, at: string, when: Condition): D1PreparedStatement {
+  const { title, body } = shortlistNotice(who.playerName), held = linksHeld(who.contactId);
   return database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
-    SELECT lower(hex(randomblob(16))), a.id, ?, ?, ?, ?, ? FROM account a WHERE a.role = 'admin' AND a.status = 'active' AND ${when.sql}`)
-    .bind(SHORTLIST_NOTICE_KIND, `${who.playerName || "A player"} submitted the Shortlist form`, "Open their answers on Player Detail.", shortlistNoticeHref(who.contactId), at, ...when.values);
+    SELECT lower(hex(randomblob(16))), a.id, ?, ?, ?, ?, ? FROM account a WHERE a.role = 'admin' AND a.status = 'active' AND ${when.sql} AND NOT ${held.sql}`)
+    .bind(SHORTLIST_NOTICE_KIND, title, body, shortlistNoticeHref(who.contactId), at, ...when.values, ...held.values);
 }
 /** One event row, only if `when` (on the stored rows) holds. `detail`: a SQL expression for its `detail_json`. */
 function eventStatement(database: D1Database, who: SaveWho, at: string, kind: string, detail: Condition, when: Condition): D1PreparedStatement {
@@ -278,8 +294,17 @@ function detailExpression(who: SaveWho, videoId: string | null, fields: readonly
  * Two racing first saves give one notice per admin and one `submitted` event.
  */
 export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVideo | null, body: unknown): Promise<SaveResult> {
-  const database = deps.database, before = await readShortlistForm(database, who.contactId, who.accountId);
-  const parsed = parseShortlistAnswers(body, { linkLater: linkLater(video, before, who.admin) });
+  const database = deps.database, before = await readShortlistForm(database, who.contactId, who.accountId), options = { linkLater: linkLater(video, before, who.admin) };
+  let parsed = parseShortlistAnswers(body, options);
+  // Issue #819: an Edit window opened while the links were held did not show them, so a link left empty there keeps the player's.
+  if (who.admin && versionOf(body)?.held) {
+    const typed = (await readShortlistDraft(database, who.contactId, who.accountId))?.answers ?? before?.answers, sent = { ...(body as Partial<ShortlistAnswers>) };
+    for (const field of HELD_LINKS) {
+      if (sent[field] || !typed?.[field]) continue;
+      const kept = parseShortlistAnswers({ ...sent, [field]: typed[field] }, options);
+      if (kept.ok || !kept.errors[field]) { sent[field] = typed[field]; parsed = kept; }
+    }
+  }
   if (!parsed.ok) return { ok: false, status: 400, errors: parsed.errors };
   const at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
   const sameVideo = shownVideoIs(who.contactId, video?.id ?? null), done = video?.status === "done" ? video : null;
@@ -456,14 +481,17 @@ export async function adminShortlistForm(database: D1Database, contactId: string
   const [stored, draft, links] = await Promise.all([readShortlistForm(database, contactId, accountId), readShortlistDraft(database, contactId, accountId), youtubeLinksFor(database, [contactId])]);
   const { results } = await database.prepare(`SELECT e.at, e.kind, e.detail_json, a.name FROM shortlist_form_events e LEFT JOIN account a ON a.id = e.actor_user_id
     WHERE e.contact_id = ? ORDER BY e.at DESC, e.rowid DESC LIMIT 10`).bind(contactId).all<{ at: string; kind: string; detail_json: string; name: string | null }>();
+  // Issue #819: while the footage waits for funds, what the player typed as a link is not shown; an older finished video's link is.
+  const held = await linksAreHeld(database, contactId), hidden = (fields: readonly string[]) => held ? fields.filter(field => !HELD_LINKS.some(link => link === field)) : [...fields];
+  const editShown: ShortlistView = held ? { ...edit, ...(stored || draft ? { answers: withoutLinks(edit.answers) } : {}), version: { ...edit.version!, held: true } } : edit;
   const fieldsOf = (json: string) => { try { const value = JSON.parse(json) as { fields?: unknown }; return Array.isArray(value.fields) ? value.fields.filter((item): item is string => typeof item === "string") : []; } catch { return []; } };
   return {
     state: stored ? { submittedAt: stored.submittedAt, grandfatheredAt: stored.grandfatheredAt } : null, updatedAt: stored?.updatedAt ?? null,
     // The video highlight is the link staff use: the newest there is, so a new video with no link yet keeps the old one.
-    answers: stored ? { ...stored.answers, videoHighlight: links[contactId] || stored.answers.videoHighlight } : null,
-    ...(draft ? { draft: { updatedAt: draft.updatedAt, missing: missingFields(edit.answers, edit) } } : {}),
-    ghl: profile ? intakeSections(profile.contact, profile.fields, "admin").find(collection => collection.key === "shortlist")?.sections ?? [] : [], edit,
-    events: results.map(row => ({ at: row.at, kind: row.kind, actorName: row.name ?? "System", fields: fieldsOf(row.detail_json) })),
+    answers: stored ? held ? { ...withoutLinks(stored.answers), videoHighlight: links[contactId] ?? "" } : { ...stored.answers, videoHighlight: links[contactId] || stored.answers.videoHighlight } : null,
+    ...(draft ? { draft: { updatedAt: draft.updatedAt, missing: missingFields(editShown.answers, editShown) } } : {}),
+    ghl: profile ? intakeSections(profile.contact, profile.fields, "admin").find(collection => collection.key === "shortlist")?.sections ?? [] : [], edit: editShown,
+    events: results.map(row => ({ at: row.at, kind: row.kind, actorName: row.name ?? "System", fields: hidden(fieldsOf(row.detail_json)) })),
   };
 }
 

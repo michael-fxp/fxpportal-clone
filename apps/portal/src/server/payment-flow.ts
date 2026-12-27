@@ -9,7 +9,7 @@ import { eurTolerance, toleranceAccepts } from "@/lib/payment-tolerance";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import { applicantName, inlineDisposition } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
-import { fundsReceivedVideoNotice } from "./notifications";
+import { fundsReceivedShortlistNotice, fundsReceivedVideoNotice } from "./notifications";
 import { mailAllowed } from "@/lib/mail-guard";
 import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } from "@/lib/receipt";
 import type { Mail } from "@/lib/approval-notice";
@@ -51,7 +51,7 @@ import { canUseCloserDashboard } from "@/lib/hubs";
 import type { GhlConfig } from "./ghl";
 import { failedGhlWrites, resolveGhlPaymentWrite, retryGhlPaymentWrite } from "./ghl-payment-writes";
 import type { FailedGhlWrite } from "./ghl-payment-writes";
-import { footageMailOpenSql, footageOpenSql } from "./held-players";
+import { footageMailOpenSql, videoOpenSql } from "./held-players";
 import type { LockedRates } from "@/lib/fx";
 import { takeRates } from "./fx-rates";
 import { FLOW_SETTING, newFlowEnabled } from "./payment-flow-switch";
@@ -2310,6 +2310,7 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       fundsReceivedCvNotice(database, id, at),
       // Issue #819: the same for footage sent while the player waited for funds: it reaches the video queue now.
       fundsReceivedVideoNotice(database, id, at),
+      fundsReceivedShortlistNotice(database, id, at),
     ]);
     if (results[0].meta.changes !== 1) return stale();
     // Issue #594: funds received (within the tolerance, or the approver's override) ends the first payment's "Short payment over tolerance" flags.
@@ -3077,7 +3078,7 @@ export async function evidenceRows(database: D1Database, id: string): Promise<Ev
     database.prepare(`SELECT e.created_at AS at, 'cv_' || e.to_status AS kind, ${ACTOR_SQL} AS actor, COALESCE(e.note, '') AS detail FROM player_cv_events e LEFT JOIN account a ON a.id = e.actor_account_id
       WHERE e.to_status IN ('approved', 'own_failed', 'revision_requested') AND e.from_status != e.to_status AND e.contact_id IN (${contacts})`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
     database.prepare(`SELECT e.created_at AS at, 'video_' || e.to_status AS kind, ${ACTOR_SQL} AS actor, COALESCE(e.note, '') AS detail FROM player_video_events e JOIN player_videos v ON v.id = e.video_id LEFT JOIN account a ON a.id = e.actor_id
-      WHERE e.to_status IN ('done', 'files_missing', 'revision') AND (e.from_status IS NULL OR e.from_status != e.to_status) AND v.ghl_contact_id IN (${contacts}) AND ${footageOpenSql("v.ghl_contact_id")}`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
+      WHERE e.to_status IN ('done', 'files_missing', 'revision') AND (e.from_status IS NULL OR e.from_status != e.to_status) AND v.ghl_contact_id IN (${contacts}) AND ${videoOpenSql("v")}`).bind(account).all<{ at: string; kind: string; actor: string; detail: string }>(),
   ]);
   return [
     ...events.results.map(row => ({ ...row, source: "payment" })), ...decisions.results.map(row => ({ ...row, source: "approval" })),

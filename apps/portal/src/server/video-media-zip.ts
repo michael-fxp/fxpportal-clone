@@ -4,7 +4,7 @@ import type { MediaCheck } from "@/lib/media-download";
 import { footageIdOf } from "@/lib/video-files";
 import type { VideoActor } from "@/lib/video";
 import { deletedKeys } from "./deleted-keys";
-import { footageOpenSql } from "./held-players";
+import { videoOpenSql } from "./held-players";
 import { hasSessionCookie } from "./session-cookie";
 import { VideoError } from "./videos";
 import { handOverPlan, zipResponse } from "./media-zip-gate";
@@ -37,7 +37,7 @@ export function linksText(rows: readonly (MediaRow & { label: string })[]): stri
 type MediaPlan = { player: string; entries: PlannedEntry[]; missing: string[] };
 
 async function mediaPlan(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor): Promise<MediaPlan> {
-  const video = await database.prepare(`SELECT player_name, assigned_editor_id FROM player_videos WHERE id = ? AND ${footageOpenSql("player_videos.ghl_contact_id")}`).bind(videoId).first<{ player_name: string; assigned_editor_id: string | null }>();
+  const video = await database.prepare(`SELECT player_name, assigned_editor_id FROM player_videos WHERE id = ? AND ${videoOpenSql("player_videos")}`).bind(videoId).first<{ player_name: string; assigned_editor_id: string | null }>();
   if (!video || (actor.kind !== "admin" && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError("Video not found.", 404);
   const { results } = await database.prepare("SELECT kind, url, title, timestamps, file_key, file_name FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip') ORDER BY created_at, rowid").bind(videoId).all<MediaRow>();
   const gone = await deletedKeys(database, results.flatMap(row => (row.file_key ? [row.file_key] : [])));

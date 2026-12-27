@@ -34,7 +34,7 @@ test("item 18, issues #366 and #819: CV Review holds a new-flow player's CV unti
       database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = 'c-card' WHERE id = ?").bind(seedSubmissionId("card_link_sent")),
       database.prepare("INSERT INTO onboarding_submissions(id, created_at, submitted_at, updated_at, player_email, answers_json, files_json, status, version, submitted_by_email, ghl_contact_id) VALUES ('old-1', ?, ?, ?, 'old@example.test', '{}', '[]', 'awaiting_payment', 1, 'x', 'c-old')").bind(AT, AT, AT),
       ...["c-new", "c-card", "c-old"].map(contact => database.prepare("INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?, ?, ?, 'own', 'own_check', ?, ?)").bind(contact, contact === "c-new" ? "seed-pay-proof_uploaded" : `acct-${contact}`, contact, AT, AT)),
-      ...["c-new", "c-card", "c-old"].map(contact => database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, assigned_editor_id, assigned_at, created_at, updated_at) VALUES (?, ?, ?, 'editing', 'editor-1', ?, ?, ?)").bind(`v-${contact}`, contact, contact, AT, AT, AT)),
+      ...["c-new", "c-card", "c-old"].map(contact => database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, assigned_editor_id, assigned_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(`v-${contact}`, contact, contact, ...(contact === "c-old" ? ["editing", "editor-1", AT] : ["admin_review", null, null]), AT, AT)),
     ]);
     const boards = async () => ({
       cv: (await listCvQueue(database)).map(row => row.contactId).sort(),
@@ -50,9 +50,9 @@ test("item 18, issues #366 and #819: CV Review holds a new-flow player's CV unti
     assert.deepEqual(await boards(), { cv: ["c-old"], admin: ["c-old"], editor: ["c-old"] }, "held before the invoice details");
     await database.prepare(`INSERT INTO invoice_details(${Object.keys(details!).join(",")}) VALUES (${Object.keys(details!).map(() => "?").join(",")})`).bind(...Object.values(details!)).run();
 
-    // Funds received: the same material, unchanged, with its editor assignment.
+    // Funds received: the same material, unchanged.
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("proof_uploaded")).run();
-    assert.deepEqual(await boards(), { cv: ["c-new", "c-old"], admin: ["c-new", "c-old"], editor: ["c-new", "c-old"] });
+    assert.deepEqual(await boards(), { cv: ["c-new", "c-old"], admin: ["c-new", "c-old"], editor: ["c-old"] });
     // The card player is held until their own Funds received.
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("card_link_sent")).run();
     assert.deepEqual((await boards()).cv, ["c-card", "c-new", "c-old"]);

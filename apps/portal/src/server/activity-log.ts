@@ -3,7 +3,7 @@ import { INTERNAL_EVENTS_SQL } from "@/lib/internal-events";
 import { byNewest, describeRow, isActivityType, planKindTypeSql, readFilters } from "@/lib/activity-log";
 import type { ActivityFilters, ActivityPage, ActivityRow, ActivitySourceKey, ActivityType, ActorOption, LogEntry } from "@/lib/activity-log";
 import { zonedInstant } from "@/lib/letter-fields";
-import { footageMailOpenSql, footageOpenSql } from "./held-players";
+import { footageMailOpenSql, footageOpenSql, videoOpenSql } from "./held-players";
 import { workflowDenied } from "./player-workflow";
 import { containsSql } from "./sql-text";
 
@@ -40,10 +40,10 @@ export const ACTIVITY_SOURCES: ActivitySource[] = [
     FROM audit_events WHERE action = '${CV_PREFILL_UPLOADED}' AND json_valid(metadata_json)` },
   // Issue #699: an editor's item save or removal is an event with no move (same status, no kind): it reads as a deliverable update, not a move.
   { key: "video", playerTab: true, sql: `SELECT 'video-' || e.id, ${iso("e.created_at")}, 'video', CASE WHEN e.event_kind IS NULL AND e.from_status IS e.to_status THEN 'deliverable' ELSE COALESCE(e.event_kind, e.to_status) END, 'video', v.ghl_contact_id, NULL, e.video_id, e.actor_id, json_object('from', e.from_status, 'to', e.to_status)
-    FROM player_video_events e JOIN player_videos v ON v.id = e.video_id WHERE ${footageOpenSql("v.ghl_contact_id")}` },
+    FROM player_video_events e JOIN player_videos v ON v.id = e.video_id WHERE ${videoOpenSql("v")}` },
   // Issue #367: the latest decision on a player's suggested on-screen label (who and when are stored on the video; a new suggestion replaces the old one).
   { key: "video", playerTab: true, sql: `SELECT 'video-label-' || v.id || '-' || v.label_decided_at, ${iso("v.label_decided_at")}, 'video', 'label_' || v.label_state, 'video', v.ghl_contact_id, NULL, v.id, v.label_decided_by, json_object('label', v.label_suggestion)
-    FROM player_videos v WHERE v.label_decided_at IS NOT NULL AND v.label_state IN ('approved', 'declined') AND ${footageOpenSql("v.ghl_contact_id")}` },
+    FROM player_videos v WHERE v.label_decided_at IS NOT NULL AND v.label_state IN ('approved', 'declined') AND ${videoOpenSql("v")}` },
   { key: "stage", playerTab: true, sql: `SELECT 'stage-' || h.id, ${iso("h.set_at")}, 'stage', 'stage_' || h.stage, 'status', ${contactOfAccount("h.account_id")}, NULL, h.account_id, h.set_by, json_object('stage', h.stage, 'cause', h.cause) FROM player_stage_history h` },
   // A request, then its current status (the table keeps the latest status only).
   { key: "opportunity", playerTab: true, sql: `SELECT 'opp-' || r.id, ${iso("r.created_at")}, 'opportunity', 'requested', 'opportunities', ${contactOfAccount("r.account_id")}, NULL, r.opportunity_id, COALESCE(r.requested_by, r.account_id),

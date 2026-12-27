@@ -85,7 +85,7 @@ test("round 5 item 2: CV Review and Videos direct access is closed for a held pl
     await database.batch([
       database.prepare("UPDATE onboarding_submissions SET ghl_contact_id = 'c-new' WHERE id = ?").bind(seedSubmissionId("proof_uploaded")),
       database.prepare("INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES ('c-new', 'seed-pay-proof_uploaded', 'New', 'own', 'own_check', ?, ?)").bind(AT, AT),
-      database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, assigned_editor_id, assigned_at, created_at, updated_at) VALUES ('v-new', 'c-new', 'New', 'editing', 'editor-1', ?, ?, ?)").bind(AT, AT, AT),
+      database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, assigned_editor_id, assigned_at, created_at, updated_at) VALUES ('v-new', 'c-new', 'New', 'admin_review', NULL, NULL, ?, ?)").bind(AT, AT),
       database.prepare("INSERT INTO player_video_files(id, video_id, kind, url, file_key, created_at) VALUES ('f-1', 'v-new', 'photo', ?, ?, ?)").bind("/api/player/video/files/0123456789abcdef0123456789abcdef.jpg", fileKey, AT),
     ]);
     // Issue #366: a Proof uploaded player is held until the invoice details are in.
@@ -123,6 +123,7 @@ test("round 5 item 2: CV Review and Videos direct access is closed for a held pl
     await database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(seedSubmissionId("proof_uploaded")).run();
     assert.equal((await readCvReview(database, "c-new"))?.contactId, "c-new");
     assert.ok(await readStaffCv(database, "c-new"));
+    await database.prepare("UPDATE player_videos SET status = 'editing', assigned_editor_id = 'editor-1', assigned_at = ? WHERE id = 'v-new'").bind(AT).run();
     assert.equal(await editTarget(database, "v-new", admin), "c-new");
     assert.ok(Array.isArray(await listVideoActivity(database, "v-new", editor)));
     assert.equal(await footageKeyFor(database, { kind: "admin" }, "0123456789abcdef0123456789abcdef.jpg"), fileKey);

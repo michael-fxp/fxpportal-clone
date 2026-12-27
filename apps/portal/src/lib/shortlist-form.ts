@@ -223,7 +223,8 @@ export type ShortlistView = {
   /** Issue #769, staff only: the stored form and draft the Edit window opened with, sent back with its save. */
   version?: ShortlistVersion;
 };
-export type ShortlistVersion = { form: string | null; draft: string | null };
+/** Issue #819: `held`: the player's links were not shown, because the footage waits for funds. */
+export type ShortlistVersion = { form: string | null; draft: string | null; held?: true };
 /** The form's state on the cards: not stored yet (null) or its two dates. */
 export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: string | null } | null;
 /** The form counts for the Shortlist once it was submitted, or when the player was grandfathered. */

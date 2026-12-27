@@ -11,7 +11,7 @@ import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, CV_NOT_APPROVED, ITEM_STATUSES, 
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
-import { footageOpenSql } from "./held-players";
+import { footageOpenSql, videoOpenSql } from "./held-players";
 import { migratedContactSql } from "@/lib/player-stage";
 import { notifyVideoMove } from "./notifications";
 import { videoWithdrawable } from "@/lib/withdrawals";
@@ -80,6 +80,8 @@ const CV_APPROVED = `EXISTS (SELECT 1 FROM player_cvs c WHERE c.contact_id = v.g
 /** Issue #819: a migrated player's CV from before the portal, the GHL link the card shows (copied at the send) or the contact's copy holds. It counts as approved for the assignment. */
 const CV_ON_FILE = `EXISTS (SELECT 1 FROM player_contacts mc WHERE mc.contact_id = v.ghl_contact_id AND ${migratedContactSql("mc")} AND NOT ${CONTACT_ANONYMISED}
     AND (trim(coalesce(v.cv_url, '')) <> '' OR (json_valid(mc.list_json) AND trim(coalesce(json_extract(mc.list_json, '$.cvUrl'), '')) <> '')))`;
+/** Issue #819: what the first assignment needs, read before the write for its message and again inside it: confirmed funds, a CV as above, and a player who was not anonymised. */
+const ASSIGNABLE = `((${CV_APPROVED} OR ${CV_ON_FILE}) AND NOT ${CONTACT_ANONYMISED} AND ${footageOpenSql("v.ghl_contact_id")})`;
 /**
  * The note of the last real move into the current status: why it was returned or missing. A CapCut save has the same from and to status, so it does not count.
  * An approved CV in `player_cvs` (plan 0075) wins over `cv_url`, the copy of GHL's link: that workflow writes nothing to GHL, so its CV would otherwise read "No CV". Editors never get either.
@@ -117,10 +119,10 @@ function toCards(rows: readonly VideoRow[], files: readonly FileRow[]): AdminVid
   });
 }
 
-/** Every video, for the admin board, except those of players whose first funds are not confirmed (issue #819). */
+/** Every video, for the admin board, except footage that waits for funds (issue #819, `videoOpenSql`). */
 export async function listAdminVideos(database: D1Database): Promise<AdminVideo[]> {
   const [rows, files] = await Promise.all([
-    database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${footageOpenSql("v.ghl_contact_id")} ${NEWEST_FIRST}`).all<VideoRow>(),
+    database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${videoOpenSql("v")} ${NEWEST_FIRST}`).all<VideoRow>(),
     database.prepare(`SELECT video_id, ${BOARD_FILE_COLUMNS} FROM player_video_files ORDER BY created_at, rowid`).all<FileRow>(),
   ]);
   // Issue #228: the filming guide line on the admin card, for every player on the board in one read.
@@ -131,7 +133,7 @@ export async function listAdminVideos(database: D1Database): Promise<AdminVideo[
 /** The editor board: an editor's own assigned videos; for an admin every assigned video. The contact ID and the admin's note to the player are left out here, on the server. */
 export async function listEditingVideos(database: D1Database, actor: VideoActor): Promise<EditorVideo[]> {
   // Issue #819: footage waiting for funds stays off both boards.
-  const own = `${actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1"} AND ${footageOpenSql("v.ghl_contact_id")}`;
+  const own = `${actor.kind === "admin" ? "v.assigned_editor_id IS NOT NULL" : "v.assigned_editor_id = ?1"} AND ${videoOpenSql("v")}`;
   const bind = <T extends D1PreparedStatement>(statement: T) => (actor.kind === "admin" ? statement : statement.bind(actor.id));
   const [rows, files] = await Promise.all([
     bind(database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${own} ${NEWEST_FIRST}`)).all<VideoRow>(),
@@ -150,11 +152,11 @@ export async function listEditors(database: D1Database): Promise<VideoEditor[]> 
   return (await database.prepare("SELECT a.id, a.name FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.role = 'staff' AND a.status = 'active' ORDER BY a.name COLLATE NOCASE, a.id").all<VideoEditor>()).results;
 }
 
-/** The newest video of a contact, for the Assets tab of Player Detail. Read only. */
-export async function videoSummary(database: D1Database, contactId: string): Promise<VideoSummary | null> {
+/** The newest video of a contact, for the Assets tab of Player Detail; for `staff` the newest one the team may see (issue #819). Read only. */
+export async function videoSummary(database: D1Database, contactId: string, { staff = false }: { staff?: boolean } = {}): Promise<VideoSummary | null> {
   // Issue #490: `done_before`, an older video in `done` or a newest video that is new footage (`is_update`), keeps the video step done while new footage is worked on.
   const row = await database.prepare(`SELECT v.id, v.status, (v.is_update = 1 OR EXISTS (SELECT 1 FROM player_videos o WHERE o.ghl_contact_id = v.ghl_contact_id AND o.id <> v.id AND o.status = 'done')) AS done_before
-    FROM player_videos v WHERE v.ghl_contact_id = ? ORDER BY v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<{ id: string; status: VideoStatus; done_before: number }>();
+    FROM player_videos v WHERE v.ghl_contact_id = ?${staff ? ` AND ${videoOpenSql("v")}` : ""} ORDER BY v.created_at DESC, v.rowid DESC LIMIT 1`).bind(contactId).first<{ id: string; status: VideoStatus; done_before: number }>();
   if (!row) return null;
   const final = await database.prepare("SELECT url FROM player_video_files WHERE video_id = ? AND kind = 'final' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(row.id).first<{ url: string }>();
   return { status: row.status, finalUrl: final?.url ?? "", ...(row.done_before === 1 ? { doneBefore: true as const } : {}) };
@@ -182,7 +184,7 @@ type ActivityRow = { id: string; actor_id: string; from_status: VideoStatus | nu
  * The answer has no account ID and no contact data for anyone: `actor_id` is used only to tell the editor's own rows.
  */
 export async function listVideoActivity(database: D1Database, id: string, actor: VideoActor): Promise<VideoActivity[]> {
-  const video = await database.prepare(`SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ? AND ${footageOpenSql("player_videos.ghl_contact_id")}`).bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
+  const video = await database.prepare(`SELECT assigned_editor_id, assigned_at FROM player_videos WHERE id = ? AND ${videoOpenSql("player_videos")}`).bind(id).first<{ assigned_editor_id: string | null; assigned_at: string | null }>();
   const admin = actor.kind === "admin";
   if (!video || (!admin && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError(...REFUSALS.not_assigned);
   const select = `SELECT e.id, e.actor_id, e.from_status, e.to_status, e.note, e.created_at, e.event_kind, a.name AS actor_name, a.role AS actor_role, old.name AS previous_editor_name, target.name AS new_editor_name,
@@ -216,7 +218,7 @@ export async function listVideoActivity(database: D1Database, id: string, actor:
 
 type StoredState = { status: VideoStatus; revision_count: number; assigned_editor_id: string | null; ghl_contact_id?: string; player_name?: string | null };
 /** Staff actions on one video. A video waiting for funds reads as missing, as the boards leave it out (issue #819). */
-const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id, player_name FROM player_videos WHERE id = ? AND ${footageOpenSql("player_videos.ghl_contact_id")}`).bind(id).first<StoredState>();
+const readState = (database: D1Database, id: string) => database.prepare(`SELECT status, revision_count, assigned_editor_id, ghl_contact_id, player_name FROM player_videos WHERE id = ? AND ${videoOpenSql("player_videos")}`).bind(id).first<StoredState>();
 
 function checked(state: StoredState | null, action: VideoAction, actor: VideoActor) {
   if (!state) throw new VideoError("Video not found.", 404);
@@ -271,7 +273,7 @@ async function assignOnce(database: D1Database, id: string, actor: VideoActor, i
   const reassign = "action" in input;
   const { state, move } = checked(await readState(database, id), reassign ? "reassign" : "assign", actor);
   // Issue #819: footage goes to an editor only with an approved CV (the disabled button is not the only guard). A handover is of a video an editor already has, so it is left alone.
-  if (!reassign && !await database.prepare(`SELECT 1 AS ready FROM player_videos v WHERE v.id = ? AND (${CV_APPROVED} OR ${CV_ON_FILE})`).bind(id).first()) throw new VideoError(CV_NOT_APPROVED, 409);
+  if (!reassign && !await database.prepare(`SELECT 1 AS ready FROM player_videos v WHERE v.id = ? AND ${ASSIGNABLE}`).bind(id).first()) throw new VideoError(CV_NOT_APPROVED, 409);
   if (reassign && (state.assigned_editor_id !== input.expectedEditorId || state.status !== input.expectedStatus)) throw stale();
   if (reassign && state.assigned_editor_id === input.editorId) throw new VideoError("Choose a different editor.", 409);
   const editors = await listEditors(database);
@@ -284,14 +286,15 @@ async function assignOnce(database: D1Database, id: string, actor: VideoActor, i
     pointer = (await database.prepare("SELECT last_editor_id FROM video_editor_rotation WHERE id = 1").first<{ last_editor_id: string | null }>())?.last_editor_id ?? null;
     editorId = nextInRotation(editors.map(editor => editor.id), pointer)!;
   }
-  // Identical predicates on event and update: a changed owner/stage or lost eligibility writes neither. The round robin adds the pointer it read.
+  // Identical predicates on event and update: a changed owner/stage or lost eligibility writes neither. The round robin adds the pointer it read and `ASSIGNABLE`, so an approval, the
+  // funds or the player that went away since the check above assigns nothing; the next round's check then says why.
   const guard = `id = ? AND status = ? AND assigned_editor_id IS ?
     AND EXISTS (SELECT 1 FROM account a JOIN user_hub_access h ON h.user_id = a.id AND h.hub = 'highlight_editors' WHERE a.id = ? AND a.role = 'staff' AND a.status = 'active')`;
   const expected = [id, state.status, state.assigned_editor_id, editorId], eventId = crypto.randomUUID(), moved = "EXISTS (SELECT 1 FROM player_video_events WHERE id = ?)";
   const results = await database.batch([
     // The event is the one place the guard and the pointer are checked; the statements after it run only when it was written.
     database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, created_at, event_kind, previous_editor_id, new_editor_id)
-      SELECT ?, id, ?, status, ?, ?, ?, assigned_editor_id, ? FROM player_videos WHERE ${guard}${reassign ? "" : " AND (SELECT last_editor_id FROM video_editor_rotation WHERE id = 1) IS ?"}`)
+      SELECT ?, id, ?, status, ?, ?, ?, assigned_editor_id, ? FROM player_videos WHERE ${guard}${reassign ? "" : ` AND EXISTS (SELECT 1 FROM player_videos v WHERE v.id = player_videos.id AND ${ASSIGNABLE}) AND (SELECT last_editor_id FROM video_editor_rotation WHERE id = 1) IS ?`}`)
       .bind(eventId, actor.id, move.status, now, reassign ? "reassigned" : "assigned", editorId, ...expected, ...(reassign ? [] : [pointer])),
     ...(reassign ? [] : [database.prepare(`INSERT INTO video_editor_rotation (id, last_editor_id, updated_at) SELECT 1, ?, ? WHERE ${moved} ON CONFLICT(id) DO UPDATE SET last_editor_id = excluded.last_editor_id, updated_at = excluded.updated_at`).bind(editorId, now, eventId)]),
     queueVideoGhlWrite(database, { videoId: id, editorId, withTags: !reassign, at: now, eventId }),
@@ -594,7 +597,7 @@ export const LABEL_DECIDED = "This label suggestion has already been decided. Re
  */
 export async function decideVideoLabel(database: D1Database, id: string, actor: VideoActor, decision: LabelDecision, now = new Date().toISOString()) {
   if (actor.kind !== "admin") throw new VideoError(...REFUSALS.not_allowed);
-  const row = await database.prepare(`SELECT status, label_state FROM player_videos WHERE id = ? AND ${footageOpenSql("player_videos.ghl_contact_id")}`).bind(id).first<{ status: VideoStatus; label_state: LabelState | null }>();
+  const row = await database.prepare(`SELECT status, label_state FROM player_videos WHERE id = ? AND ${videoOpenSql("player_videos")}`).bind(id).first<{ status: VideoStatus; label_state: LabelState | null }>();
   if (!row) throw new VideoError("Video not found.", 404);
   if (row.label_state !== "suggested" || row.status === "done") throw new VideoError(LABEL_DECIDED, 409);
   const result = await database.prepare("UPDATE player_videos SET label_state = ?, label_decided_by = ?, label_decided_at = ?, updated_at = ? WHERE id = ? AND label_state = 'suggested' AND status <> 'done'")

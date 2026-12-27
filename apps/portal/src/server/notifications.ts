@@ -2,7 +2,7 @@ import { PLAYER_ONLY_NOTICE_KINDS } from "@/lib/portal-context";
 import { LINK_BASELINE, guardianNoticeReadStatements } from "./guardian-reads";
 import { clipCount, type VideoActor, type VideoStatus } from "@/lib/video";
 import { can } from "@/lib/permissions";
-import { footageOpenSql } from "./held-players";
+import { formLinksHeldSql, videoOpenSql } from "./held-players";
 
 /**
  * In-app notifications (issue #89). One row per recipient; an account only ever reads and marks its own rows, by the session's account ID.
@@ -61,8 +61,10 @@ const PLAYER_RECIPIENTS = `a.role = 'player' AND coalesce(
 const RECIPIENTS: Record<Audience, string> = { player: PLAYER_RECIPIENTS, admins: "a.role = 'admin'", editor: "a.id = v.assigned_editor_id" };
 const HREFS: Record<Audience, (videoId: string) => string> = { player: () => PLAYER_VIDEO_HREF, admins: id => videoHref(ADMIN_VIDEO_HREF, id), editor: id => videoHref(EDITOR_VIDEO_HREF, id) };
 
-/** Issue #819: an alert this account already has for the footage as it stands now (`updated_at` changes with every move), so a send and the funds confirmation in any order alert once. */
-const alreadyTold = (kind: string, href: string) => `EXISTS (SELECT 1 FROM notifications told WHERE told.account_id = a.id AND told.kind = ${kind} AND told.href = ${href} AND told.created_at >= v.updated_at)`;
+/** Issue #819: when the footage of `v` was last sent. Only a send moves a video into the footage check, so a label decision or any other change of the row is not a new send. */
+const SENT_AT = "COALESCE((SELECT MAX(sent.created_at) FROM player_video_events sent WHERE sent.video_id = v.id AND sent.to_status = 'admin_review' AND sent.from_status IS NOT 'admin_review'), v.created_at)";
+/** Issue #819: this account was already told of the newest send, so the send and the funds confirmation, in any order, alert once. */
+const alreadyTold = (kind: string, href: string) => `EXISTS (SELECT 1 FROM notifications told WHERE told.account_id = a.id AND told.kind = ${kind} AND told.href = ${href} AND told.created_at >= ${SENT_AT})`;
 
 /**
  * The inserts for one move: one statement per audience, every recipient in one `INSERT ... SELECT`, never the actor. Issue #819: staff hear nothing of footage while the player's
@@ -71,9 +73,13 @@ const alreadyTold = (kind: string, href: string) => `EXISTS (SELECT 1 FROM notif
 export function videoNoticeStatements(database: D1Database, videoId: string, to: VideoStatus, actor: VideoActor, now: string, addedClips = 0): D1PreparedStatement[] {
   return videoNotices(to, actor, addedClips).map(notice => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
     SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', v.player_name), ?3, ?4, ?5 FROM player_videos v JOIN account a ON a.status = 'active' AND a.id <> ?6
-    WHERE v.id = ?7 AND ${RECIPIENTS[notice.audience]}${notice.audience === "player" ? "" : ` AND ${footageOpenSql("v.ghl_contact_id")}`}${to === "admin_review" ? ` AND NOT ${alreadyTold("?1", "?4")}` : ""}`)
+    WHERE v.id = ?7 AND ${RECIPIENTS[notice.audience]}${notice.audience === "player" ? "" : ` AND ${videoOpenSql("v")}`}${to === "admin_review" ? ` AND NOT ${alreadyTold("?1", "?4")}` : ""}`)
     .bind(notice.kind, notice.title, notice.body, HREFS[notice.audience](videoId), now, actor.id, videoId));
 }
+
+/** The contacts of registration `s`: its own and its account's. */
+const ofRegistration = (column: string) => `(${column} = s.ghl_contact_id OR ${column} IN (SELECT l.contact_id FROM player_account_contacts l WHERE l.account_id = s.player_account_id
+  UNION SELECT c.contact_id FROM player_cvs c WHERE c.player_account_id = s.player_account_id))`;
 
 /**
  * Issue #819: the "New footage" alert held back while the player waited for funds, for the Funds received batch of one registration (its contact's videos and its account's).
@@ -82,12 +88,28 @@ export function videoNoticeStatements(database: D1Database, videoId: string, to:
 export function fundsReceivedVideoNotice(database: D1Database, submissionId: string, at: string): D1PreparedStatement {
   const [notice] = videoNotices("admin_review", { kind: "player", id: "" }), href = `'${videoHref(ADMIN_VIDEO_HREF, "")}' || v.id`;
   return database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
-    SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', v.player_name), ?3, ${href}, max(?4, v.updated_at)
-    FROM onboarding_submissions s JOIN player_videos v ON v.ghl_contact_id = s.ghl_contact_id
-        OR v.ghl_contact_id IN (SELECT l.contact_id FROM player_account_contacts l WHERE l.account_id = s.player_account_id UNION SELECT c.contact_id FROM player_cvs c WHERE c.player_account_id = s.player_account_id)
+    SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', v.player_name), ?3, ${href}, max(?4, ${SENT_AT})
+    FROM onboarding_submissions s JOIN player_videos v ON ${ofRegistration("v.ghl_contact_id")}
       JOIN account a ON a.status = 'active' AND ${RECIPIENTS.admins}
-    WHERE s.id = ?5 AND v.status = 'admin_review' AND ${footageOpenSql("v.ghl_contact_id")} AND NOT ${alreadyTold("?1", href)}`)
+    WHERE s.id = ?5 AND v.status = 'admin_review' AND ${videoOpenSql("v")} AND NOT ${alreadyTold("?1", href)}`)
     .bind(notice.kind, notice.title, notice.body, at, submissionId);
+}
+
+export const SHORTLIST_NOTICE_KIND = "shortlist_submitted";
+export const shortlistNotice = (player: string) => ({ title: `${player || "A player"} submitted the Shortlist form`, body: "Open their answers on Player Detail." });
+/**
+ * Issue #819: the Shortlist form's alert held back with the footage (`formLinksHeldSql`), in the same Funds received batch. Only for a form sent under this registration that no admin
+ * was told of, so it goes out once.
+ */
+export function fundsReceivedShortlistNotice(database: D1Database, submissionId: string, at: string): D1PreparedStatement {
+  const href = "'/players/' || f.contact_id || '?open=shortlist#shortlist'", { title, body } = shortlistNotice("{player}");
+  return database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
+    SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', COALESCE(NULLIF(trim(p.first_name || ' ' || p.last_name), ''), NULLIF(trim(own.name), ''), 'A player')), ?3, ${href}, ?4
+    FROM onboarding_submissions s JOIN shortlist_forms f ON ${ofRegistration("f.contact_id")} LEFT JOIN player_contacts p ON p.contact_id = f.contact_id LEFT JOIN account own ON own.id = f.account_id
+      JOIN account a ON a.status = 'active' AND ${RECIPIENTS.admins}
+    WHERE s.id = ?5 AND f.submitted_at >= s.submitted_at AND NOT ${formLinksHeldSql("f.contact_id")}
+      AND NOT EXISTS (SELECT 1 FROM notifications told WHERE told.kind = ?1 AND told.href = ${href})`)
+    .bind(SHORTLIST_NOTICE_KIND, title, body, at, submissionId);
 }
 
 /** Best effort, after the move has been written: a failure here is logged by name and never reaches the caller. */

@@ -26,14 +26,15 @@ import { evidenceRows, planAction, planReview } from "../src/server/payment-flow
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { getPlayerDetail } from "../src/server/player-detail";
+import { anonymisePlayer } from "../src/server/privacy";
 import { videoStatuses } from "../src/server/player-list-extras";
 import { logPlayerMailProblem } from "../src/server/player-mail-evidence";
-import { VIDEO_FIRST, adminShortlistForm, adminShortlistFormRoute, playerShortlistRoute, shortlistCard } from "../src/server/shortlist-form";
+import { VIDEO_FIRST, adminShortlistForm, adminShortlistFormRoute, playerShortlistDraftRoute, playerShortlistRoute, shortlistCard } from "../src/server/shortlist-form";
 import { accountReadiness } from "../src/server/staff-readiness";
 import { editTarget, footageKeyFor } from "../src/server/video-files";
 import { footageReceivedMails } from "../src/server/video-mails";
 import { mediaCheck } from "../src/server/video-media-zip";
-import { assignEditor, listAdminVideos, listEditingVideos, listVideoActivity, markFilesMissing, readPlayerVideo, submitPlayerVideo } from "../src/server/videos";
+import { assignEditor, decideVideoLabel, finalCheck, listAdminVideos, listEditingVideos, listVideoActivity, markFilesMissing, readPlayerVideo, startEditing, submitPlayerVideo } from "../src/server/videos";
 import { withdrawPlayerVideo } from "../src/server/withdrawals";
 import { openPortalDb } from "./portal-db";
 
@@ -88,7 +89,20 @@ async function world() {
   const alerts = async (kind = "video_submitted") => (await database.prepare("SELECT account_id, href FROM notifications WHERE kind = ? ORDER BY account_id").bind(kind).all<{ account_id: string; href: string }>()).results.map(row => ({ ...row }));
   const setVideo = (status: string) => database.prepare("UPDATE player_videos SET status = ? WHERE ghl_contact_id = ?").bind(status, CONTACT).run();
   const approveCv = () => database.prepare("UPDATE player_cvs SET status = 'approved' WHERE contact_id = ?").bind(CONTACT).run();
-  return { ...opened, database, sent, act, land, send, videoId, alerts, setVideo, approveCv };
+  /** A copy of the player's registration, its plan and its invoice details, with other values. */
+  const copyRegistration = async (id: string, registration: Record<string, unknown>, plan: Record<string, unknown> = {}) => {
+    const copy = async (table: string, key: string, values: Record<string, unknown>) => {
+      const row = (await database.prepare(`SELECT * FROM ${table} WHERE ${key} = ?`).bind(SUBMISSION).first<Record<string, unknown>>())!;
+      const unique = { ...(row.idempotency_key ? { idempotency_key: id } : {}), ...(row.reference ? { reference: `FXP-${id}` } : {}), ...(row.public_code ? { public_code: "COPY22" } : {}) }, next = { ...row, ...unique, ...values, [key]: id };
+      await database.prepare(`INSERT INTO ${table}(${Object.keys(next).join(", ")}) VALUES (${Object.keys(next).map(() => "?").join(", ")})`).bind(...Object.values(next)).run();
+    };
+    await copy("onboarding_submissions", "id", registration);
+    await copy("payment_plans", "submission_id", plan);
+    await copy("invoice_details", "submission_id", {});
+  };
+  /** A newer registration of the same player whose proof is in and not confirmed. */
+  const registerAgain = () => copyRegistration("sub-again", { status: "proof_uploaded", submitted_at: LATER }, { funds_received_at: null });
+  return { ...opened, database, copyRegistration, registerAgain, sent, act, land, send, videoId, alerts, setVideo, approveCv };
 }
 
 /** Every way staff and an editor reach the footage, as what each one shows. */
@@ -115,16 +129,14 @@ test("AC2, AC5, AC10: before funds land the footage is in no staff list, page, c
     assert.deepEqual(await s.alerts(), []);
     assert.deepEqual((await listCvQueue(s.database)).map(row => [row.contactId, row.waitingForFunds]), [[CONTACT, true]]);
     assert.match(html(createElement(CvReviewPage, { rows: await listCvQueue(s.database), now: NOW })), /Waiting for funds/);
-    // Direct requests for the hidden footage: the actions of an admin, and an editor who has it from before.
+    // Direct requests for the hidden footage.
     await assert.rejects(assignEditor(s.database, id, ADMIN), refused(404));
     await assert.rejects(markFilesMissing(s.database, id, ADMIN, "Add a photo."), refused(404));
-    await s.database.prepare("UPDATE player_videos SET assigned_editor_id = 'ed', status = 'editing' WHERE id = ?").bind(id).run();
     assert.deepEqual(await listEditingVideos(s.database, EDITOR), []);
     assert.equal(await footageKeyFor(s.database, EDITOR, FILE), undefined);
     await assert.rejects(editTarget(s.database, id, EDITOR), refused(404));
     await assert.rejects(mediaCheck(s.database, undefined, id, EDITOR), refused(404));
     // The player's own page is unchanged.
-    await s.database.prepare("UPDATE player_videos SET assigned_editor_id = NULL, status = 'admin_review' WHERE id = ?").bind(id).run();
     assert.equal((await readPlayerVideo(s.database, CONTACT, ACCOUNT))?.status, "admin_review");
     assert.equal(await footageKeyFor(s.database, { kind: "player", contactId: CONTACT }, FILE), `videos/${CONTACT}/${FILE}`);
     // Admins still check the payment proof.
@@ -271,5 +283,143 @@ test("AC6, AC7: the Shortlist form opens with the footage and is sent with no li
     assert.equal((await route("PUT", { ...FORM, videoHighlight: LINK, formKey: needs.formKey })).status, 200);
     assert.equal((await card())?.newVideo, undefined);
     assert.equal((await s.database.prepare("SELECT url FROM player_video_youtube WHERE video_id = ?").bind(await s.videoId()).first<{ url: string }>())?.url, LINK);
+  } finally { await s.proxy.dispose(); }
+});
+
+/** The player's own Shortlist form requests in `world()`. */
+async function formOf(s: Awaited<ReturnType<typeof world>>) {
+  const deps = { database: s.database, zone: "UTC", now: () => NOW + 1000 }, user = { id: ACCOUNT, role: "player", status: "active" };
+  const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: AT, ...(await copiedProfile(s.database, CONTACT))! };
+  const route = (method: string, body?: unknown) => playerShortlistRoute(json("/api/player/shortlist", method, body), { ...deps, own: async () => own }, user);
+  const formKey = async () => ((await (await route("GET")).json()) as { view: ShortlistView }).view.formKey;
+  return {
+    submit: async (answers: object) => (await route("PUT", { ...FORM, ...answers, formKey: await formKey() })).status,
+    draft: async (answers: object) => (await playerShortlistDraftRoute(json("/api/player/shortlist/draft", "PUT", { formKey: await formKey(), writer: "tab", seq: 1, answers: { ...FORM, ...answers } }), { ...deps, own: async () => CONTACT }, user)).status,
+    staff: () => adminShortlistForm(s.database, CONTACT, ACCOUNT),
+    adminSave: async (edit: ShortlistView, answers: object) => (await adminShortlistFormRoute(json(`/api/players/${CONTACT}/shortlist`, "PUT", { ...edit.answers, ...answers, formKey: edit.formKey, version: edit.version }), deps, { id: "lore", role: "admin", status: "active" }, CONTACT)).status,
+  };
+}
+
+test("review 1: the Shortlist form gives staff no link to held footage and no alert before funds land; an admin's edit keeps the links, and the alert goes out once with the funds", async () => {
+  const s = await world(), clip = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", match = "https://youtu.be/dQw4w9WgXcQ";
+  try {
+    await s.send();
+    const form = await formOf(s), leaks = async () => /dQw4w9WgXcQ|videoHighlight"\]|"fullMatch"\]/.test(JSON.stringify(await form.staff()));
+    assert.equal(await form.draft({ videoHighlight: clip, fullMatch: match }), 200);
+    assert.equal(await leaks(), false, "a draft");
+    assert.equal(await form.submit({ videoHighlight: clip, fullMatch: match }), 200);
+    const before = await form.staff();
+    assert.deepEqual([before.answers?.currentClub, before.answers?.videoHighlight, before.answers?.fullMatch], ["FC Madeup", "", ""]);
+    assert.equal(await leaks(), false, "the answers, the Edit window and the log");
+    assert.deepEqual(await s.alerts("shortlist_submitted"), []);
+    // An admin corrects another answer in a window that did not show the links.
+    assert.equal(await form.adminSave(before.edit, { currentClub: "FC Fixed" }), 200);
+    assert.equal((await s.land()).status, 200);
+    const after = await form.staff(), href = `/players/${CONTACT}?open=shortlist#shortlist`, both = [{ account_id: "ada", href }, { account_id: "lore", href }];
+    assert.deepEqual([after.answers?.currentClub, after.answers?.videoHighlight, after.answers?.fullMatch], ["FC Fixed", clip, match]);
+    assert.deepEqual(await s.alerts("shortlist_submitted"), both);
+    assert.match((await s.database.prepare("SELECT title FROM notifications WHERE kind = 'shortlist_submitted' LIMIT 1").first<{ title: string }>())!.title, /^\S.* submitted the Shortlist form$/);
+    assert.equal(await form.submit({ videoHighlight: clip, currentClub: "FC Later" }), 200);
+    assert.deepEqual(await s.alerts("shortlist_submitted"), both, "a later edit alerts nobody");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("review 1: footage withdrawn before funds land leaves its link in the form hidden; a form sent after the funds alerts at once", async () => {
+  const s = await world(), later = await world();
+  try {
+    await s.send();
+    const form = await formOf(s);
+    assert.equal(await form.submit({ videoHighlight: LINK }), 200);
+    await withdrawPlayerVideo(s.database, undefined as never, CONTACT, PLAYER, { id: await s.videoId() });
+    assert.equal((await form.staff()).answers?.videoHighlight, "");
+    await later.send();
+    assert.equal((await later.land()).status, 200);
+    assert.equal(await (await formOf(later)).submit({}), 200);
+    assert.equal((await later.alerts("shortlist_submitted")).length, 2);
+  } finally { await s.proxy.dispose(); await later.proxy.dispose(); }
+});
+
+test("review 3: an assignment writes nothing when the player was anonymised, the CV left Approved or a newer registration came in after its checks", async () => {
+  const cases: [string, (s: Awaited<ReturnType<typeof world>>) => Promise<unknown>, number][] = [
+    ["anonymised", async s => {
+      await s.database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('del-1', ?, 'open', ?)").bind(ACCOUNT, AT).run();
+      await anonymisePlayer({ database: s.database, files: s.files, now: () => NOW + 90_000 }, "del-1", { id: "lore" });
+    }, 409],
+    ["CV back in review", s => s.database.prepare("UPDATE player_cvs SET status = 'for_review' WHERE contact_id = ?").bind(CONTACT).run(), 409],
+    ["newer unpaid registration", s => s.registerAgain(), 404],
+  ];
+  for (const [name, change, status] of cases) {
+    const s = await world();
+    try {
+      await s.send();
+      assert.equal((await s.land()).status, 200);
+      await s.approveCv();
+      const id = await s.videoId();
+      let changed = false;
+      // The change lands between the checks and the assignment's own batch.
+      const racing = new Proxy(s.database, { get: (target, key) => key === "batch"
+        ? async (statements: D1PreparedStatement[]) => { if (!changed) { changed = true; await change(s); } return target.batch(statements); }
+        : typeof target[key as keyof D1Database] === "function" ? (target[key as keyof D1Database] as () => unknown).bind(target) : target[key as keyof D1Database] });
+      await quietly(() => assert.rejects(assignEditor(racing, id, ADMIN), refused(status), name));
+      assert.equal(changed, true, name);
+      const count = async (sql: string) => (await s.database.prepare(sql).first<{ n: number }>())!.n;
+      assert.deepEqual([await count("SELECT COUNT(*) n FROM player_videos WHERE assigned_editor_id IS NOT NULL"), await count("SELECT COUNT(*) n FROM video_ghl_writes"), await count("SELECT COUNT(*) n FROM player_video_events WHERE event_kind = 'assigned'")], [0, 0, 0], name);
+    } finally { await s.proxy.dispose(); }
+  }
+});
+
+test("review 4: a newer registration that waits for funds leaves an assigned or finished video with its editor and the admins, and hides new footage", async () => {
+  const s = await world();
+  try {
+    await s.send();
+    assert.equal((await s.land()).status, 200);
+    await s.approveCv();
+    const id = await s.videoId();
+    await quietly(() => assignEditor(s.database, id, ADMIN));
+    await s.registerAgain();
+    const shown = await staffReads(s.database, id);
+    assert.deepEqual(shown, { board: 1, activity: true, file: true, archive: true, dashboard: 0, playersList: 1, stepper: "ready_for_editing", detail: "ready_for_editing", readiness: "team", log: true });
+    assert.deepEqual((await listEditingVideos(s.database, EDITOR)).map(card => card.id), [id]);
+    assert.ok(await footageKeyFor(s.database, EDITOR, FILE));
+    await startEditing(s.database, id, EDITOR);
+    assert.equal(await editTarget(s.database, id, EDITOR), CONTACT);
+    await s.setVideo("final_review");
+    await quietly(() => finalCheck(s.database, id, ADMIN, { decision: "pass" }));
+    await s.setVideo("done");
+    assert.equal((await listAdminVideos(s.database)).length, 1);
+    // New footage under the unpaid registration: hidden, and the finished video still shows.
+    await submitPlayerVideo(s.database, { contactId: CONTACT, name: "Made Up", cvUrl: "", videoUrl: "", update: true }, PLAYER, { ...FOOTAGE, photos: [] } as never, LATER);
+    assert.deepEqual((await listAdminVideos(s.database)).map(card => [card.id, card.status]), [[id, "done"]]);
+    assert.equal((await journeyAssets(s.database, CONTACT)).videoStatus, "done");
+    assert.equal((await quietly(() => getPlayerDetail(CONFIG, s.database, CONTACT)))!.video?.status, "done");
+    assert.equal((await s.alerts()).length, 2, "only the first send's alerts");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("review 5: a label decision between the funds alert and the send's own late notice adds no second alert", async () => {
+  const s = await world();
+  try {
+    await submitPlayerVideo(s.database, { contactId: CONTACT, name: "Made Up", cvUrl: "", videoUrl: "" }, PLAYER, { ...FOOTAGE, labelSuggestion: "Made Up 9" } as never, AT);
+    const id = await s.videoId();
+    assert.equal((await s.land()).status, 200);
+    assert.equal((await s.alerts()).length, 2);
+    await decideVideoLabel(s.database, id, ADMIN, "approve", LATER);
+    await notifyVideoMove(s.database, id, "admin_review", PLAYER, AT);
+    assert.equal((await s.alerts()).length, 2);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("AC2: the footage email logged on another player's plan, whose payer has the same address, is hidden there too", async () => {
+  const s = await world();
+  try {
+    await s.send();
+    const address = (await s.database.prepare("SELECT player_email e FROM onboarding_submissions WHERE id = ?").bind(SUBMISSION).first<{ e: string }>())!.e;
+    await s.copyRegistration("sub-sibling", { status: "funds_received", player_email: "sibling@example.test", player_account_id: null, ghl_contact_id: "c-sibling" }, { payer_email: address });
+    await logPlayerMailProblem(s.database, address, "footage_received", "email_skipped", "mail_guard", AT);
+    const logged = async () => (await evidenceRows(s.database, "sub-sibling"))!.filter(event => /footage_received/.test(event.detail)).length;
+    assert.equal((await s.database.prepare("SELECT COUNT(*) n FROM plan_events WHERE submission_id = 'sub-sibling' AND kind = 'email_skipped'").first<{ n: number }>())!.n, 1);
+    assert.equal(await logged(), 0);
+    assert.equal((await s.land()).status, 200);
+    assert.equal(await logged(), 1);
   } finally { await s.proxy.dispose(); }
 });

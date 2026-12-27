@@ -8,7 +8,7 @@ import { STAGES } from "@/lib/player-stage";
 import { ADMIN_FLAGS_HREF } from "@/lib/admin-flags";
 import { openAdminFlags } from "./admin-flags";
 import { listCheckins } from "./checkins";
-import { footageOpenSql, notHeldSql } from "./held-players";
+import { footageOpenSql, notHeldSql, videoOpenSql } from "./held-players";
 import { cvVersionSql } from "./cv";
 import { staffUnread } from "./messages";
 import { listRegistrations } from "./onboarding-registrations";
@@ -110,11 +110,11 @@ const ASSET_FIGURES: readonly FigureDef[] = [
   { key: "cvs", label: "CVs", noun: "CVs to review", one: "CV to review", tone: "green", action: "cv.review", href: "/cv-review",
     sql: `SELECT COUNT(*) FROM player_cvs WHERE player_cvs.status IN ('own_check','for_review','revision_requested') AND ${notHeldSql("player_cvs.contact_id")}` },
   { key: "videos", label: "Videos", noun: "videos to review", one: "video to review", tone: "amber", action: "videos.manage", href: "/video",
-    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status IN ('admin_review','final_review') AND ${footageOpenSql("v.ghl_contact_id")}` },
+    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status IN ('admin_review','final_review') AND ${videoOpenSql("v")}` },
   { key: "editing", label: "Editing queue", noun: "highlights in my editing queue", one: "highlight in my editing queue", tone: "blue", action: "videos.edit", href: "/video/editing",
-    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.assigned_editor_id = ?1 AND v.status IN ${VIDEO_EDIT_STATUSES} AND ${footageOpenSql("v.ghl_contact_id")}` },
+    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.assigned_editor_id = ?1 AND v.status IN ${VIDEO_EDIT_STATUSES} AND ${videoOpenSql("v")}` },
   { key: "broken", label: "Broken videos", noun: "broken videos", one: "broken video", tone: "red", action: "videos.manage", href: "/video",
-    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status = 'files_missing' AND ${footageOpenSql("v.ghl_contact_id")}` },
+    sql: `SELECT COUNT(*) FROM player_videos v WHERE v.status = 'files_missing' AND ${videoOpenSql("v")}` },
   { key: "clips", label: "Extra clips", noun: "extra clips to review", one: "extra clip to review", tone: "gray", action: "players.market", href: null,
     sql: `SELECT COUNT(*) FROM player_extra_clips x WHERE x.status = 'pending_review' AND ${footageOpenSql("x.contact_id")}` },
 ];
