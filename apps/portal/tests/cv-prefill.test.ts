@@ -125,7 +125,7 @@ test("criteria 23, 25 and 26 in the form: the import is a POST with no link, Cle
   assert.match(form, /onClick=\{clearImported\}>Clear the filled details/);
   assert.doesNotMatch(form, /onClick=\{\(\) => void load\(\)\}>Clear the filled details/);
   assert.match(form, /if \(revision\.current === 0\) dirty\.current = true;\n\s*if \(!\(await save\(\)\)\) return;/, "an unedited prefilled form saves before it is sent");
-  assert.match(form, /window\.sessionStorage\.setItem\(mark, "1"\)/, "the session mark is written once the answer is in");
+  assert.match(form, /window\.sessionStorage\.setItem\(mark, intakeMark\(offer\)\)/, "the session mark is written once the answer is in");
   assert.match(form, /Upload a CV PDF/); assert.match(form, /"Back to form" : "Start blank instead"/);
 });
 

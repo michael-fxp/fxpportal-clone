@@ -55,6 +55,13 @@ test("APP_ENV says which environment each block is (shown by /api/health and Set
   assert.deepEqual(vars("production"), { APP_ENV: "production" });
 });
 
+// Issue #817: Workers AI has no local version, so a binding in the default environment would make `next dev`, the tests and the build ask for a Cloudflare login.
+test("Workers AI is bound as AI in staging and production, and not in the default (local) environment", () => {
+  const ai = (env?: string) => unstable_readConfig({ config: "wrangler.jsonc", env }).ai;
+  assert.equal(ai(), undefined);
+  for (const env of ["staging", "production"]) assert.equal(ai(env)?.binding, "AI", env);
+});
+
 test("both deploy workflows deploy the CV redaction Worker before the portal (plan 0113)", async () => {
   const { readFile } = await import("node:fs/promises");
   for (const [file, env] of [["deploy-staging.yml", "staging"], ["deploy-production.yml", "production"]] as const) {
