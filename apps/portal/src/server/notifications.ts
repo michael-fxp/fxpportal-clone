@@ -3,6 +3,7 @@ import { LINK_BASELINE, guardianNoticeReadStatements } from "./guardian-reads";
 import { clipCount, type VideoActor, type VideoStatus } from "@/lib/video";
 import { can } from "@/lib/permissions";
 import { footageOpenSql, unfundedAtSql, videoOpenSql } from "./held-players";
+import { noticeAllowedSql } from "./opportunity-work";
 
 /**
  * In-app notifications (issue #89). One row per recipient; an account only ever reads and marks its own rows, by the session's account ID.
@@ -130,6 +131,7 @@ type NoticeRow = { id: string; kind: string; title: string; body: string | null;
  * The account's own notifications, newest first, at most `limit` (capped at 50), its unread count and its sound setting, from one D1 batch (one snapshot, so badge and list agree).
  * Issue #605: a guardian reads the child's bell without the notices that point into a player-only surface (group chats). Issue #604: `guardian` is the guardian's own account id: the
  * notices are the child's, but what is read is the guardian's (`guardian_notice_reads`, never the child's `read_at`), and a notice made before the guardian was linked is not unread.
+ * Issue #862: an alert about a player's request or answer is left out once the account may not manage opportunities (`noticeAllowedSql`).
  */
 export async function listNotifications(database: D1Database, accountId: string, limit = NOTICE_LIMIT, { guardian }: { guardian?: string } = {}): Promise<NoticeList> {
   const skip = guardian ? PLAYER_ONLY_NOTICE_KINDS : [], left = skip.length ? ` AND n.kind NOT IN (${skip.map(() => "?").join(", ")})` : "";
@@ -144,8 +146,8 @@ export async function listNotifications(database: D1Database, accountId: string,
       WHERE n.account_id = ? AND g.read_at IS NULL AND n.created_at > ${LINK_BASELINE}${left}`).bind(guardian, accountId, ...skip),
     database.prepare("SELECT notification_sound AS sound FROM account WHERE id = ?").bind(accountId),
   ] : [
-    database.prepare("SELECT id, kind, title, body, href, created_at, read_at FROM notifications WHERE account_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?").bind(accountId, take),
-    database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL").bind(accountId),
+    database.prepare(`SELECT id, kind, title, body, href, created_at, read_at FROM notifications WHERE account_id = ? AND ${noticeAllowedSql("account_id")} ORDER BY created_at DESC, rowid DESC LIMIT ?`).bind(accountId, take),
+    database.prepare(`SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL AND ${noticeAllowedSql("account_id")}`).bind(accountId),
     database.prepare("SELECT notification_sound AS sound FROM account WHERE id = ?").bind(accountId),
   ]);
   const items = (rows.results ?? []) as NoticeRow[];
@@ -167,7 +169,7 @@ export async function saveNotificationSound(database: D1Database, accountId: str
 
 /** Marks the account's own unread notifications read: the given IDs, or all of them. Another account's IDs change nothing. Answers how many changed. */
 export async function markNotificationsRead(database: D1Database, accountId: string, target: { ids: readonly string[] } | { all: true }, now = new Date().toISOString()) {
-  if ("all" in target) return (await database.prepare("UPDATE notifications SET read_at = ? WHERE account_id = ? AND read_at IS NULL").bind(now, accountId).run()).meta.changes ?? 0;
+  if ("all" in target) return (await database.prepare(`UPDATE notifications SET read_at = ? WHERE account_id = ? AND read_at IS NULL AND ${noticeAllowedSql("account_id")}`).bind(now, accountId).run()).meta.changes ?? 0;
   if (!target.ids.length) return 0;
   const marks = target.ids.map((_, index) => `?${index + 3}`).join(",");
   return (await database.prepare(`UPDATE notifications SET read_at = ?1 WHERE account_id = ?2 AND read_at IS NULL AND id IN (${marks})`).bind(now, accountId, ...target.ids).run()).meta.changes ?? 0;

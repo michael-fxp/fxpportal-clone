@@ -77,7 +77,7 @@ test("a player page reads nothing while a gate holds the pages: pageHeld() comes
 
 test("buildNav with pending counts: every link, and a badge placeholder where a count goes", () => {
   const admin = { id: "a", role: "admin", hubs: [] as string[], fundsReviewer: true } as Parameters<typeof buildNav>[0];
-  const pending = buildNav(admin, COUNTS_PENDING), counted = buildNav(admin, { pendingApprovals: 3, unreadMessages: 2, paymentTasks: 1 });
+  const pending = buildNav(admin, COUNTS_PENDING), counted = buildNav(admin, { pendingApprovals: 3, unreadMessages: 2, paymentTasks: 1, opportunityWork: 4 });
   const items = (groups: ReturnType<typeof buildNav>) => groups.flatMap(group => group.items);
   assert.deepEqual(items(pending).map(item => item.href), items(counted).map(item => item.href), "the same links before and after the counts");
   const loading = items(pending).filter(item => item.badgeLoading).map(item => item.href);

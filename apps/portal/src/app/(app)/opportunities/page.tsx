@@ -1,26 +1,35 @@
 import type { Metadata } from "next";
 import { OpportunitiesPage } from "@/components/opportunities-page";
+import { opportunityTab, readQueueFilters } from "@/lib/opportunity-request-queue";
 import { db } from "@/server/db";
 import { listOpportunities } from "@/server/journey-admin";
-import { requestQueue } from "@/server/opportunity-requests";
+import { requestQueuePage } from "@/server/opportunity-request-queue";
+import { requestCounts } from "@/server/opportunity-requests";
+import { opportunityWork } from "@/server/opportunity-work";
 import { staffPartnerSubmissions } from "@/server/partner-opportunities";
+import { envValue } from "@/server/runtime-env";
 import { staffPage } from "@/server/staff-page";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Opportunities log · FUTXPERFORM" };
+export const metadata: Metadata = { title: "Opportunities · FUTXPERFORM" };
+
+/** The value a failed read leaves, with its event in the log. */
+const orElse = <T,>(event: string, value: T) => () => { console.error(JSON.stringify({ event })); return value; };
 
 /**
- * The Opportunities log (issue #179), admins and Recruitment staff (see `layout.tsx`). Issue #231: with the live players' request queue; a failed queue read shows an empty queue.
- * Issue #268: with the partners' submissions ("From partners"); a failed read shows none.
- * Issue #507: `?request=<id>` (the admins' new-request notice) highlights that request in the queue and scrolls to it.
+ * Opportunities, admins and Recruitment staff (see `layout.tsx`): the Opportunities log (issue #179), Player requests (issues #231 and #862) and From partners (issue #268), one tab
+ * each. The requests are read here only when the address opens their tab; else the tab reads its first page when it opens. Each read fails on its own.
  */
-export default async function Opportunities({ searchParams }: { searchParams: Promise<{ request?: string | string[] }> }) {
+export default async function Opportunities({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await staffPage("opportunities.manage");
-  const { request } = await searchParams;
-  const database = await db();
-  const [queue, fromPartners] = await Promise.all([
-    requestQueue(database).catch(() => { console.error(JSON.stringify({ event: "opportunity_queue_failed" })); return { requests: [], counts: {} }; }),
-    staffPartnerSubmissions(database).catch(() => { console.error(JSON.stringify({ event: "partner_submissions_failed" })); return []; }),
+  const query = await searchParams, params = new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === "string" ? [[key, value]] : []));
+  const [database, zone] = await Promise.all([db(), envValue("BUSINESS_TIME_ZONE").catch(() => undefined)]);
+  const [rows, counts, work, queue, fromPartners] = await Promise.all([
+    listOpportunities(database),
+    requestCounts(database).catch(orElse("opportunity_request_counts_failed", {})),
+    opportunityWork(database).catch(orElse("opportunity_work_failed", null)),
+    opportunityTab(params) === "requests" ? requestQueuePage({ database, zone: zone || undefined }, readQueueFilters(params)).catch(orElse("opportunity_queue_failed", null)) : null,
+    staffPartnerSubmissions(database).catch(orElse("partner_submissions_failed", [])),
   ]);
-  return <OpportunitiesPage initial={await listOpportunities(database)} queue={queue} fromPartners={fromPartners} highlight={typeof request === "string" ? request : undefined} />;
+  return <OpportunitiesPage initial={rows} counts={counts} work={work} queue={queue} fromPartners={fromPartners} />;
 }

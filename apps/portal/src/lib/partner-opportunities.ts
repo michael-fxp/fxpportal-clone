@@ -111,5 +111,5 @@ export const PARTNER_OPPORTUNITY_COPY = {
   columns: { team: "Team", country: "Country", positions: "Positions", typeTier: "Type & Tier", passport: "Passport", submitted: "Submitted", status: "Status" },
 } as const;
 export const PARTNER_OPPORTUNITIES_PATH = "/partner/opportunities";
-/** Where the staff notice and the activity log entry link: the Opportunities log's "From partners" list. */
-export const FROM_PARTNERS_HREF = "/opportunities#from-partners";
+/** Where the staff notice and the activity log entry link: the "From partners" tab of Opportunities. */
+export const FROM_PARTNERS_HREF = "/opportunities?tab=partners";

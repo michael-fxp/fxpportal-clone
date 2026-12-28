@@ -15,7 +15,7 @@ A live player opens Opportunities to see the clubs' roles that fit them, request
 ## How to get to it (user POV)
 
 - Player bottom navigation, then Opportunities, or `/player/opportunities`. A Home card links there once the player is live.
-- Staff side, to set it up: sidebar `Opportunities log` (`/opportunities`, "Add opportunity", the status buttons "Sent to club" and "Club responded"). On the player's page `/players/[id]`, the card "Match to player".
+- Staff side, to set it up: sidebar `Opportunities` (`/opportunities`, "Add opportunity"; on the tab Player requests, the actions "Send to club" and "Club responded"). On the player's page `/players/[id]`, the card "Match to player".
 
 ## Driving it with Playwright
 
@@ -24,7 +24,7 @@ Preconditions:
 - A live player who can request (no lock or pause), at least two open opportunities that fit them, one of them matched by staff and marked Club responded.
 - Locally none of this is seeded. The payment-flow seed players are not live, and `/player/opportunities` redirects them to `/player/home` (seen 2026-12-17 with `player:funds_received`). On staging, use a prefixed test player made from the payment-flow seed shapes, as `fxp-guardian-messaging-verify` does. Its live state, level, position, passport and age must fit an open opportunity.
 
-- **Set up (staff, 1280).** On `/opportunities`, use "Add opportunity" (or pick an open one). On `/players/<id>`, use "Match to player". Then, on `/opportunities`, set the request with "Sent to club" and then "Club responded". After each, the notice "Marked … The player was notified." shows under the buttons.
+- **Set up (staff, 1280).** On `/opportunities`, use "Add opportunity" (or pick an open one). On `/players/<id>`, use "Match to player". Then, on `/opportunities?tab=requests`, open the request and use "Send to club" and then "Club responded". After each, the notice "Marked … The player was notified." shows under the buttons.
 - **Banner (opps-answer-now).** `open({ ..., width: 390 })`, `goto("/player/opportunities")`, `settle`. The alert with the title "Matched for you" is visible. Get the link with `getByRole("button", { name: "Answer now" })` and check it with `evaluate(el => getComputedStyle(el).backgroundColor)`: it is transparent, not grey. Capture it.
 - **Collapsed tag (opps-matched-tag).** Click `getByRole("tab", { name: "All" })`. The second matched card is collapsed (it has the button `View <title>`) and still shows "Matched for you". Capture it.
 - **Requested card (opps-requested-card).** Click `getByRole("tab", { name: "Requested" })`. In `getByRole("group", { name: "Requested" })`, the card `getByRole("article", { name: <title> })` shows "Waiting for your answer". Check with `evaluate` that the badge's `getBoundingClientRect().right` is at most the card's right edge, and that `document.documentElement.scrollWidth` is 390 (no horizontal scroll). Capture it.

@@ -32,8 +32,8 @@ test("navigation depends on role and hubs", () => {
   const admin = labels(buildNav({ role: "admin", hubs: [] }));
   assert.ok(admin.includes("Users") && admin.includes("Players") && admin.includes("Dashboard"));
   // Issue #179: the Opportunities log and Window Dates, admins only, above Users.
-  assert.deepEqual(admin.slice(0, 16), ["Dashboard", "Players", "Onboard Player", "Approvals", "CV Review", "Videos", "Editing", "Partners", "Messages", "Opportunities log", "Opportunity Bank", "Check-ins", "Results", "Window Dates", "Line library", "Users"], "admins have no Closers group: Players, Onboard Player and Approvals are one section under Dashboard (plan 0065)");
-  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(buildNav({ role, hubs: [] })).some(label => label === "Opportunities log" || label === "Opportunity Bank" || label === "Check-ins" || label === "Results" || label === "Window Dates" || label === "Line library"), `${role}: no journey tables`);
+  assert.deepEqual(admin.slice(0, 16), ["Dashboard", "Players", "Onboard Player", "Approvals", "CV Review", "Videos", "Editing", "Partners", "Messages", "Opportunities", "Opportunity Bank", "Check-ins", "Results", "Window Dates", "Line library", "Users"], "admins have no Closers group: Players, Onboard Player and Approvals are one section under Dashboard (plan 0065)");
+  for (const role of ["staff", "closer", "player"]) assert.ok(!labels(buildNav({ role, hubs: [] })).some(label => label === "Opportunities" || label === "Opportunity Bank" || label === "Check-ins" || label === "Results" || label === "Window Dates" || label === "Line library"), `${role}: no journey tables`);
   const adminGroups = buildNav({ role: "admin", hubs: [] });
   for (const role of ["admin", "staff", "closer", "player"]) assert.ok(buildNav({ role, hubs: [] }).every(group => !group.title && !group.collapsible), `${role}: the sidebar has no section headers`);
   assert.deepEqual(adminGroups[1], { pinned: undefined, items: [
@@ -161,13 +161,13 @@ test("CV Review's breadcrumbs (plan 0075)", () => {
 });
 
 test("issue #390: the sidebar per role is unchanged: the reference's order without the Assets and Requests placeholders, and Payment tasks with its count for funds reviewers only", () => {
-  const nav = (user: Parameters<typeof buildNav>[0]) => buildNav(user, { pendingApprovals: 3, unreadMessages: 2, paymentTasks: 4 }).flatMap(group => group.items.map(item => item.badge ? `${item.label} (${item.badge})` : item.label));
-  const admin = ["Dashboard", "Players", "Onboard Player", "Approvals (3)", "CV Review", "Videos", "Editing", "Partners", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Results",
+  const nav = (user: Parameters<typeof buildNav>[0]) => buildNav(user, { pendingApprovals: 3, unreadMessages: 2, paymentTasks: 4, opportunityWork: 5 }).flatMap(group => group.items.map(item => item.badge ? `${item.label} (${item.badge})` : item.label));
+  const admin = ["Dashboard", "Players", "Onboard Player", "Approvals (3)", "CV Review", "Videos", "Editing", "Partners", "Messages (2)", "Opportunities (5)", "Opportunity Bank", "Check-ins", "Results",
     "Window Dates", "Line library", "Users", "Price Book", "Activity", "Flags", "Referrals", "Privacy requests", "User Manual", "Workspaces", "Settings"];
   assert.deepEqual(nav({ role: "admin", hubs: [], fundsReviewer: true }), [...admin.slice(0, 4), "Payment tasks (4)", ...admin.slice(4)], "a funds reviewer: the reference's list");
   assert.deepEqual(nav({ role: "admin", hubs: [] }), admin, "an admin who is not a funds reviewer: no Payment tasks item (the Dashboard shows the card locked)");
   assert.deepEqual(nav({ role: "staff", hubs: ["creatives"] }), ["Dashboard", "CV Review", "Messages (2)", "Workspaces", "Settings"]);
-  assert.deepEqual(nav({ role: "staff", hubs: ["recruitment"] }), ["Dashboard", "Messages (2)", "Opportunities log", "Opportunity Bank", "Check-ins", "Workspaces", "Settings"]);
+  assert.deepEqual(nav({ role: "staff", hubs: ["recruitment"] }), ["Dashboard", "Messages (2)", "Opportunities (5)", "Opportunity Bank", "Check-ins", "Workspaces", "Settings"]);
   // Editor Portal (portal 0.147.1): editor-only staff get the two-item editor sidebar; an editor with another hub keeps the staff sidebar.
   assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors"] }), ["Editor's Task Board", "Messages (2)", "Workspaces", "Settings"]);
   assert.deepEqual(nav({ role: "staff", hubs: ["highlight_editors", "creatives"] }), ["Dashboard", "CV Review", "Editing", "Messages (2)", "Workspaces", "Settings"]);

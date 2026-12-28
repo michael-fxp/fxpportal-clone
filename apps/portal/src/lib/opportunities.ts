@@ -259,6 +259,17 @@ export const REQUEST_STATUS_LABEL: Record<RequestStatus, string> = { requested: 
 export const ADMIN_REQUEST_STATUSES = ["sent_to_club", "not_a_fit", "closed"] as const;
 export type AdminRequestStatus = typeof ADMIN_REQUEST_STATUSES[number];
 export const isAdminRequestStatus = (value: unknown): value is AdminRequestStatus => (ADMIN_REQUEST_STATUSES as readonly unknown[]).includes(value);
+/** Issue #862: the staff link to one request: the Player requests tab with its preview open. */
+export const requestAdminHref = (requestId: string) => `/opportunities?tab=requests&request=${encodeURIComponent(requestId)}`;
+/* Issue #862: what the server answers when staff cannot set a status, and the page shows as it is. */
+export const REQUEST_CLOSED_REFUSAL = "This request is closed, so its status cannot change.";
+export const REQUEST_COMPLETED_REFUSAL = "This player's membership is completed, so the request cannot be sent to a club. Renew the player first.";
+export const REQUEST_ARCHIVED_REFUSAL = "This opportunity is archived, so the request cannot be sent to the club.";
+export const REQUEST_CHANGED_REFUSAL = "Someone else changed this request. Nothing was saved. Check its status and try again.";
+export const REQUEST_NOTE_REPEATED = "This request is already Not a fit. Your note was not saved.";
+export const REQUEST_NOTE_ANONYMISED = "This player's data was removed, so a note cannot be saved. Clear the note to set Not a fit.";
+/** Issue #862: the longest staff-only note of a Not a fit. The column's CHECK holds the same limit (migration 0144). */
+export const REQUEST_NOTE_MAX = 500;
 /** The player's bell line for a status change. */
 export const REQUEST_NOTICE_TITLE: Record<AdminRequestStatus, string> = {
   sent_to_club: "Your opportunity request was sent to the club", not_a_fit: "Your opportunity request was not a fit", closed: "Your opportunity request was closed",
