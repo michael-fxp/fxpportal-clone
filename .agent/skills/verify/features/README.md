@@ -46,3 +46,4 @@ Each file has an H1 and one paragraph, then four H2s in this order: `Sub-feature
 - [Offer reopen](./offer-reopen.md): an ended offer, Request to reopen, and the new deadline in the player's time zone (#621).
 - [CV upload and history](./cv-upload.md): Upload my CV (prefill), Start blank, and the staff CV history (#619).
 - [Filming guide and the video step](./filming-guide.md): the instructions and the guide video above Photos, the lock until the tick, and who is never locked (#821). Proven.
+- [Clip links](./clip-links.md): single clip or full video for each link, in the footage form, a revision request and extra clips, and what staff see (#823). Proven.

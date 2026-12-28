@@ -77,15 +77,18 @@ export const GUIDE_RULES = [
 
 const YOUTUBE_HOSTS = ["youtube.com", "www.youtube.com", "m.youtube.com"];
 const YOUTUBE_ID = /^[A-Za-z0-9_-]+$/;
-/** A YouTube watch, shorts, live, embed or share (youtu.be) link to one video, https only. Unlisted cannot be checked from the link. */
-export function isYoutubeClipLink(value: string): boolean {
+/** The video's id in a YouTube watch, shorts, live, embed or share (youtu.be) link, https only; "" for any other link. The same video has one id however it is linked. */
+export function youtubeVideoId(value: string): string {
   let url: URL;
-  try { url = new URL(value.trim()); } catch { return false; }
-  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+  try { url = new URL(value.trim()); } catch { return ""; }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return "";
   const host = url.hostname.toLowerCase(), parts = url.pathname.split("/").filter(Boolean);
-  if (host === "youtu.be") return parts.length === 1 && YOUTUBE_ID.test(parts[0]);
-  if (!YOUTUBE_HOSTS.includes(host)) return false;
-  if (parts.length === 1 && parts[0] === "watch") return YOUTUBE_ID.test(url.searchParams.get("v") ?? "");
-  return parts.length === 2 && ["shorts", "live", "embed"].includes(parts[0]) && YOUTUBE_ID.test(parts[1]);
+  const id = host === "youtu.be" ? (parts.length === 1 ? parts[0] : "")
+    : !YOUTUBE_HOSTS.includes(host) ? ""
+    : parts.length === 1 && parts[0] === "watch" ? url.searchParams.get("v") ?? ""
+    : parts.length === 2 && ["shorts", "live", "embed"].includes(parts[0]) ? parts[1] : "";
+  return YOUTUBE_ID.test(id) ? id : "";
 }
+/** A link to one YouTube video. Unlisted cannot be checked from the link. */
+export const isYoutubeClipLink = (value: string) => Boolean(youtubeVideoId(value));
 export const YOUTUBE_CLIP_ERROR = "Paste a YouTube link (youtube.com or youtu.be), or upload the file. Links from other sites are not accepted.";

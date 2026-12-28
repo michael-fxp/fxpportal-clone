@@ -5,6 +5,7 @@ import type { FeedbackAction, FeedbackKind, FeedbackRow, MarketRow, TimelineItem
 import { STAGE_UNPAID_LINE, stageName } from "@/lib/player-stage";
 import type { ClubFeedback } from "@/lib/player-stage";
 import { clipProblem, footageClipSchema } from "@/lib/video";
+import type { LinkKind } from "@/lib/video";
 import { footageOpenSql } from "./held-players";
 import { accountCompleted } from "./migrated-access";
 import { accountForContact, readLiveState, readPlayerStage, stageSince } from "./player-stage";
@@ -68,16 +69,16 @@ export async function playerMarket(database: D1Database, accountId: string, zone
 }
 
 /** An extra clip as the admin's Market section lists it. */
-export type ExtraClipRow = { id: string; url: string; title: string; timestamps: string; status: "pending_review" | "reviewed"; createdAt: string; feedbackId: string | null };
+export type ExtraClipRow = { id: string; url: string; title: string; timestamps: string; /** Issue #823: null for a file and an older link. */ linkKind: LinkKind | null; status: "pending_review" | "reviewed"; createdAt: string; feedbackId: string | null };
 export type AdminMarket = { accountId: string; markets: MarketRow[]; feedback: FeedbackRow[]; clips: ExtraClipRow[] };
 export async function adminMarket(database: D1Database, contactId: string): Promise<AdminMarket | null> {
   const accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
   const [markets, feedback, clips] = await Promise.all([
     listMarkets(database, accountId), listFeedback(database, accountId, 50),
-    database.prepare(`SELECT id, url, title, timestamps, status, created_at, feedback_id FROM player_extra_clips WHERE account_id = ? AND ${footageOpenSql("player_extra_clips.contact_id")} ORDER BY created_at DESC, rowid DESC LIMIT 50`).bind(accountId)
-      .all<{ id: string; url: string; title: string; timestamps: string; status: ExtraClipRow["status"]; created_at: string; feedback_id: string | null }>()
-      .then(rows => rows.results.map(row => ({ id: row.id, url: row.url, title: row.title, timestamps: row.timestamps, status: row.status, createdAt: row.created_at, feedbackId: row.feedback_id }))),
+    database.prepare(`SELECT id, url, title, timestamps, link_kind, status, created_at, feedback_id FROM player_extra_clips WHERE account_id = ? AND ${footageOpenSql("player_extra_clips.contact_id")} ORDER BY created_at DESC, rowid DESC LIMIT 50`).bind(accountId)
+      .all<{ id: string; url: string; title: string; timestamps: string; link_kind: LinkKind | null; status: ExtraClipRow["status"]; created_at: string; feedback_id: string | null }>()
+      .then(rows => rows.results.map(row => ({ id: row.id, url: row.url, title: row.title, timestamps: row.timestamps, linkKind: row.link_kind, status: row.status, createdAt: row.created_at, feedbackId: row.feedback_id }))),
   ]);
   return { accountId, markets, feedback, clips };
 }
@@ -202,8 +203,8 @@ export async function submitExtraClips(deps: { database: D1Database; files: Pick
   const { clips } = await resolveFootage(deps.files, own.contactId, { photos: [], clips: input.clips }, database);
   const submission = await newestSubmission(database, own.accountId);
   await database.batch([
-    ...clips.map(clip => database.prepare(`INSERT INTO player_extra_clips(id, account_id, contact_id, feedback_id, url, file_key, title, timestamps, duration_seconds, status, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,'pending_review',?)`).bind(crypto.randomUUID(), own.accountId, own.contactId, input.feedbackId, clip.url, clip.fileKey, clip.title, clip.timestamps, clip.durationSeconds, at)),
+    ...clips.map(clip => database.prepare(`INSERT INTO player_extra_clips(id, account_id, contact_id, feedback_id, url, file_key, title, timestamps, duration_seconds, link_kind, status, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,'pending_review',?)`).bind(crypto.randomUUID(), own.accountId, own.contactId, input.feedbackId, clip.url, clip.fileKey, clip.title, clip.timestamps, clip.durationSeconds, clip.linkKind, at)),
     ...(input.feedbackId ? [database.prepare("UPDATE club_feedback SET action_done_at = ? WHERE id = ? AND action = 'upload_extra_clips' AND action_done_at IS NULL").bind(at, input.feedbackId)] : []),
     ...(submission ? [event(database, submission.id, at, "extra_clips_sent", own.actorId ?? own.accountId, { count: clips.length, feedbackId: input.feedbackId })] : []),
   ]);
