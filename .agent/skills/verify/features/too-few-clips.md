@@ -1,14 +1,15 @@
 # Too few clips
 
-A player with too few clips presses "I don't have enough clips yet" on the video step, confirms, and goes on with the other steps. Staff see "No clips yet" with the date and each admin gets one notice. The player and the parent get no message: the team contacts them by hand (#822).
+A player with too few clips presses "I don't have enough clips yet" on the video step, confirms, and goes on with the other steps. Once the player's first funds are confirmed, staff see "No clips yet" with the date and each admin gets one notice. The player and the parent get no message: the team contacts them by hand (#822).
 
 ## Sub-features
 
 - `clips-button` the button and its confirm step, above the footage form. The guide lock does not lock it.
 - `clips-marked` after the confirm: a note with the date in place of the button, the Shortlist form open, the footage form still there. The step is not done.
 - `clips-guardian` a guardian can press it for a linked child. Every other account is refused by `POST /api/player/video/too-few-clips`.
-- `clips-staff` the Video column of the Players list, the header of Player Detail, and one `too_few_clips` notice for each active admin.
-- `clips-clear` a first send of footage removes the mark. Anonymising the player removes the mark and its notices.
+- `clips-staff` the Video column of the Players list, the header of Player Detail, and one `too_few_clips` notice for each active admin. All of it only after the first funds (the rule of #819 for footage): before that the mark is stored and staff see nothing.
+- `clips-balance` a player who sends the Shortlist form with no video is not asked for the balance, on the form or on Home.
+- `clips-clear` a first send of footage clears the mark (`cleared_at`). Anonymising the player deletes the row and its notices.
 
 ## How to get to it (user POV)
 
@@ -21,7 +22,7 @@ Preconditions: `ffmpeg`, a fresh `launch.mjs`, and the seed players `proof_uploa
 
 - **All sub-features.** Run `walks/too-few-clips.mjs`. It sets its rows by SQL, uploads real files, and prints one PASS or FAIL line per acceptance criterion of #822.
 - **By hand.** `getByRole("button", { name: "I don't have enough clips yet" })`, then the confirm button in the dialog. The result is the note "On <date> you told us that you don't have enough clips yet."
-- **Second view.** `SELECT * FROM player_few_clips`, and `notifications` with the kind `too_few_clips`.
+- **Second view.** `SELECT * FROM player_few_clips WHERE cleared_at IS NULL`, and `notifications` with the kind `too_few_clips`.
 
 Status: proven locally on 2026-12-28 with its walk.
 

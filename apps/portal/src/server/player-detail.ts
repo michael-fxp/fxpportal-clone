@@ -101,7 +101,7 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   // Issue #635: the summary's Level is `playerTier`, as the Players list and matching read it: the GHL tier first, then the newest linked plan's.
   const planTier = await contactPlanTier(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_tier_failed" })); return null; });
   const levels = { set: levelTier(detail.player.level), plan: planTier };
-  const fewClipsAt = await tooFewClipsAt(database, contactId);
+  const fewClipsAt = await tooFewClipsAt(database, contactId, { staff: true });
   detail.player = { ...detail.player, balance: balance ?? undefined, level: playerTier(levels.set, levels.plan) ?? "" };
   if (!balance) delete detail.player.balance;
   return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"),

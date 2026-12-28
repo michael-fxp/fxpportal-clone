@@ -22,21 +22,28 @@ import { GET as videoCard, POST as sendFootage } from "../src/app/api/player/vid
 import { POST as markRoute } from "../src/app/api/player/video/too-few-clips/route";
 import { GET as readShortlist, PUT as saveShortlist } from "../src/app/api/player/shortlist/route";
 import type { GhlConfig } from "../src/server/ghl";
+import { fundsReceivedTooFewClipsNotice } from "../src/server/notifications";
+import { planAction } from "../src/server/payment-flow";
+import type { FlowDeps } from "../src/server/payment-flow";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { getOwnPlayerJourney, getPlayerDetail } from "../src/server/player-detail";
 import { queryPlayers } from "../src/server/players-store";
+import { ownBalance, ownShortlistCard, shortlistFormAccess } from "../src/server/shortlist-form";
 import { anonymisePlayer, exportPlayerData, requestDeletion } from "../src/server/privacy";
 import { accountReadiness } from "../src/server/staff-readiness";
 import { withdrawPlayerVideo } from "../src/server/withdrawals";
+import { ownContactIds } from "../src/server/contact-ownership";
 import { cookieFor, routeRequest, withBindings } from "./player-import-fixtures";
 import { openPortalDb } from "./portal-db";
 
 /*
- * Issue #822: "I don't have enough clips yet" on the video step. The player goes on without footage, staff see the mark with its date, admins get one notice, nobody writes to the
- * player or the parent, and footage or an anonymise removes the mark. Real route handlers and session cookies on a local D1, before the player's first funds are confirmed; no network.
+ * Issue #822: "I don't have enough clips yet" on the video step. The player goes on without footage, staff see the mark with its date and admins get one notice, both only once the
+ * first funds are confirmed (as #819 does with footage), nobody writes to the player or the parent, and footage or an anonymise removes the mark. Real route handlers and session
+ * cookies on a local D1; no network. The first player waits for funds, the others are funded.
  */
 Object.assign(globalThis, { React });
 const STATE = "proof_uploaded" as const, CONTACT = seedContactId(STATE), ACCOUNT = `seed-pay-${STATE}`, OTHER = "seed-pay-funds_received", OTHER_CONTACT = seedContactId("funds_received");
+const SPLIT = "seed-pay-funds_received_split", SPLIT_CONTACT = seedContactId("funds_received_split"), LORE = { id: "lore", role: "admin", status: "active", isFundsReviewer: true };
 const AT = "2026-11-18T10:00:00.000Z", CONFIG = { token: "", locationId: "", contactType: "", readOnly: true } as GhlConfig;
 const VALID = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:10", linkKind: "full" }], clipNote: "Jersey 9" };
 const FORM = {
@@ -51,14 +58,15 @@ const quietly = async <T>(work: () => Promise<T>) => { const { log, error, warn 
 const html = (element: React.ReactElement) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: { refresh: () => undefined } as never }, createElement(SearchParamsContext.Provider, { value: new URLSearchParams() }, element)));
 
 type Route = (request: Request) => Promise<Response>;
-/** Two players of the new flow (one before funds, one after), two active admins and one disabled, a guardian of the first player, and a guardian and an editor who are nothing to them. */
+/** Three players of the new flow (one before funds, one after, one after with a second payment to come), two active admins and one disabled, a guardian of the first player, and a guardian and an editor who are nothing to them. */
 async function world({ guide = false } = {}) {
   const opened = await openPortalDb(), { database, files } = opened;
   await database.prepare(`INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES ('lore','Lore','lore@example.test','admin','active',1,0,0),
     ('ada','Ada','ada@example.test','admin','active',1,0,0), ('old','Old','old@example.test','admin','disabled',1,0,0), ('ed','Eddie','ed@example.test','staff','active',1,0,0),
     ('pat','Pat Parent','pat@example.test','parent','active',1,0,0), ('sam','Sam Stranger','sam@example.test','parent','active',1,0,0)`).run();
   await batch(database, seedSettingsSql("2026-11-01T00:00:00Z"));
-  for (const state of [STATE, "funds_received"] as const) await batch(database, seedPlayerSql(state, { passwordHash: "hash", now: AT, offerExpiresOn: "2026-11-30" }));
+  for (const state of [STATE, "funds_received", "funds_received_split"] as const) await batch(database, seedPlayerSql(state, { passwordHash: "hash", now: AT, offerExpiresOn: "2026-11-30" }));
+  await database.prepare("UPDATE account SET is_funds_reviewer = 1 WHERE id = 'lore'").run();
   await database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('pat', ?)").bind(ACCOUNT).run();
   await database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('sam', ?)").bind(OTHER).run();
   for (const [key, value] of [["shortlist_v1", "on"], ...(guide ? [["filming_guide_video_url", "https://example.com/guide.mp4"]] : [])]) {
@@ -73,26 +81,35 @@ async function world({ guide = false } = {}) {
   };
   const mark = (who = ACCOUNT, body: unknown = { tooFewClips: true }, child?: string, origin?: string) => call(markRoute, "/api/player/video/too-few-clips", who, "POST", body, child, origin);
   const card = async (who = ACCOUNT) => (await call(videoCard, "/api/player/video", who, "GET")).body as unknown as PlayerVideoCardData;
+  /** The real way the first player's funds land: the first payment recorded, then Funds received. */
+  const land = async () => {
+    const flow: FlowDeps = { database, files, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: "http://localhost:3000", zone: "UTC" };
+    const path = `/api/approvals/${seedSubmissionId(STATE)}/plan`;
+    for (const body of [{ action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: "2026-11-18" }, { action: "funds_received" }]) {
+      const response = await quietly(() => planAction(routeRequest(path, body, "", "POST"), flow, LORE as never, seedSubmissionId(STATE)));
+      assert.equal(response.status, 200, await response.clone().text());
+    }
+  };
   const footage = () => call(sendFootage, "/api/player/video", ACCOUNT, "POST", VALID);
-  const marks = async () => (await database.prepare("SELECT contact_id, account_id, marked_at, marked_by FROM player_few_clips ORDER BY contact_id").all<{ contact_id: string; account_id: string; marked_at: string; marked_by: string }>()).results;
-  const notices = async () => (await database.prepare("SELECT account_id, kind, title, href FROM notifications ORDER BY account_id").all<{ account_id: string; kind: string; title: string; href: string }>()).results;
-  const detail = () => quietly(() => getPlayerDetail(CONFIG, database, CONTACT)) as Promise<PlayerDetail>;
+  const marks = async () => (await database.prepare("SELECT contact_id, account_id, marked_at, marked_by FROM player_few_clips WHERE cleared_at IS NULL ORDER BY contact_id").all<{ contact_id: string; account_id: string; marked_at: string; marked_by: string }>()).results;
+  const notices = async () => (await database.prepare("SELECT account_id, kind, title, href FROM notifications WHERE kind = 'too_few_clips' ORDER BY account_id, href").all<{ account_id: string; kind: string; title: string; href: string }>()).results;
+  const detail = (contact = CONTACT) => quietly(() => getPlayerDetail(CONFIG, database, contact)) as Promise<PlayerDetail>;
   const listed = async () => (await queryPlayers(database, parsePlayerQuery("tab=all"), { zone: "UTC" })).rows;
-  return { ...opened, database, files, call, mark, card, footage, marks, notices, detail, listed };
+  return { ...opened, database, files, call, mark, card, land, footage, marks, notices, detail, listed };
 }
 
 test("AC1, AC2, AC3, AC6: a player with no clips confirms; one mark with the date, one notice for each active admin, and nothing for the player or the parent", async () => {
   const s = await world();
   try {
     network.length = 0;
-    const [first, second] = await Promise.all([s.mark(), s.mark()]);
+    const [first, second] = await Promise.all([s.mark(OTHER), s.mark(OTHER)]);
     assert.deepEqual([first.status, second.status], [200, 200], "a double press");
-    assert.equal((await s.mark()).status, 200, "a later press");
+    assert.equal((await s.mark(OTHER)).status, 200, "a later press");
     const [row, ...more] = await s.marks();
-    assert.deepEqual([row.contact_id, row.account_id, row.marked_by, more.length], [CONTACT, ACCOUNT, ACCOUNT, 0]);
+    assert.deepEqual([row.contact_id, row.account_id, row.marked_by, more.length], [OTHER_CONTACT, OTHER, OTHER, 0]);
     assert.ok(Math.abs(Date.parse(row.marked_at) - Date.now()) < 60_000 && first.body.markedAt === row.marked_at);
     const notices = await s.notices();
-    assert.deepEqual(notices.map(notice => [notice.account_id, notice.kind, notice.href]), [["ada", "too_few_clips", `/players/${CONTACT}`], ["lore", "too_few_clips", `/players/${CONTACT}`]]);
+    assert.deepEqual(notices.map(notice => [notice.account_id, notice.kind, notice.href]), [["ada", "too_few_clips", `/players/${OTHER_CONTACT}`], ["lore", "too_few_clips", `/players/${OTHER_CONTACT}`]]);
     assert.match(notices[0].title, /^Pay .* doesn't have enough clips yet$/);
     assert.deepEqual(network, [], "no email, and nothing else leaves the portal");
   } finally { await s.proxy.dispose(); }
@@ -109,14 +126,14 @@ test("AC6: the guardian marks their own child, by their own account; no one else
     assert.deepEqual([await s.marks(), await s.notices()], [[], []]);
     assert.equal((await s.mark("pat", { tooFewClips: true }, ACCOUNT)).status, 200);
     assert.deepEqual((await s.marks()).map(row => [row.contact_id, row.account_id, row.marked_by]), [[CONTACT, ACCOUNT, "pat"]]);
-    assert.deepEqual((await s.notices()).map(notice => notice.account_id), ["ada", "lore"]);
   } finally { await s.proxy.dispose(); }
 });
 
 test("AC4: footage removes the mark; a player with footage cannot be marked; after a withdrawal they can say it again", async () => {
   const s = await world();
   try {
-    await s.mark(); await s.mark(OTHER);
+    await s.land(); await s.mark(); await s.mark(OTHER);
+    assert.ok((await s.detail()).tooFewClipsAt);
     assert.equal((await s.footage()).status, 200);
     assert.deepEqual((await s.marks()).map(row => row.contact_id), [OTHER_CONTACT], "only the sender's mark goes");
     assert.deepEqual([(await s.detail()).tooFewClipsAt, (await s.listed()).find(row => row.id === CONTACT)?.tooFewClipsAt], [undefined, undefined]);
@@ -128,6 +145,7 @@ test("AC4: footage removes the mark; a player with footage cannot be marked; aft
     const form = await s.card();
     assert.ok(form.state === "form" && !form.tooFewClipsAt, "the button is back");
     assert.equal((await s.mark()).status, 200);
+    assert.deepEqual([(await s.marks()).length, (await s.notices()).length], [2, 6], "the new mark is told once more");
   } finally { await s.proxy.dispose(); }
 });
 
@@ -204,10 +222,10 @@ test("AC7: the video step has the button; once marked, the date and what comes n
   assert.ok(!sent.includes(name));
 });
 
-test("AC2, AC10: the Players list, its card and its export, and Player Detail show the mark and its date, before funds too", async () => {
+test("AC2, AC10: the Players list, its card and its export, and Player Detail show the mark and its date once the first funds are confirmed", async () => {
   const s = await world();
   try {
-    await s.mark();
+    await s.mark(); await s.land();
     await s.database.prepare("UPDATE player_few_clips SET marked_at = '2026-12-27T20:00:00.000Z'").run();
     const rowFor = async (match: (row: Player) => boolean) => (await s.listed()).find(match)!;
     const asContact = await rowFor(row => row.id === CONTACT);
@@ -243,8 +261,82 @@ test("AC11: anonymising a player removes their mark and the notices that name th
     const left = async () => ({ marks: (await s.marks()).map(row => row.contact_id), notices: (await s.notices()).filter(notice => notice.kind === "too_few_clips").map(notice => notice.href) });
     await anonymise(ACCOUNT);
     assert.deepEqual(await left(), { marks: [OTHER_CONTACT], notices: [`/players/${OTHER_CONTACT}`, `/players/${OTHER_CONTACT}`] });
-    await s.database.prepare("DELETE FROM player_few_clips").run();
+    await s.database.prepare("UPDATE player_few_clips SET cleared_at = ?").bind(AT).run();
     await anonymise(OTHER);
     assert.deepEqual(await left(), { marks: [], notices: [] }, "a notice whose mark is already gone");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("AC2, #819: before the first funds are confirmed staff see no mark and hear nothing, in no list, card, export, detail or score; with the funds they see the player's date, and each admin is told once", async () => {
+  const s = await world();
+  try {
+    const staff = async () => {
+      const row = (await s.listed()).find(item => item.id === CONTACT)!, detail = await s.detail();
+      return JSON.stringify({ row, card: html(createElement(PlayerCard, { row, handlers: {} as never })), cell: cellText(row, "video"), detail, notices: await s.notices(), readiness: await accountReadiness(s.database, ACCOUNT) });
+    };
+    const before = await staff();
+    const { markedAt } = (await s.mark()).body;
+    assert.equal(await staff(), before, "nothing staff read changes with the mark");
+    assert.ok((await s.card() as { tooFewClipsAt?: string }).tooFewClipsAt, "the player's own step has it at once");
+    await s.land();
+    assert.equal((await s.detail()).tooFewClipsAt, markedAt);
+    assert.equal((await s.listed()).find(item => item.id === CONTACT)?.tooFewClipsAt, markedAt);
+    const told = [["ada", `/players/${CONTACT}`], ["lore", `/players/${CONTACT}`]], notices = async () => (await s.notices()).map(notice => [notice.account_id, notice.href]);
+    assert.deepEqual(await notices(), told);
+    assert.match((await s.notices())[0].title, /^Pay .* doesn't have enough clips yet$/);
+    await fundsReceivedTooFewClipsNotice(s.database, seedSubmissionId(STATE), "2026-11-18T10:00:00.000Z").run();
+    await s.mark();
+    assert.deepEqual(await notices(), told, "once");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("AC4, #819: footage sent before the first funds are confirmed: staff never hear of the mark, also after the funds", async () => {
+  const s = await world();
+  try {
+    await s.mark();
+    assert.equal((await s.footage()).status, 200);
+    const seen = async () => [(await s.notices()).length, (await s.detail()).tooFewClipsAt, (await s.listed()).find(row => row.id === CONTACT)?.tooFewClipsAt];
+    assert.deepEqual(await seen(), [0, undefined, undefined]);
+    await s.land();
+    assert.deepEqual(await seen(), [0, undefined, undefined]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("AC9, #819: a marked player who submits the Shortlist form with no video is not asked for the balance, on the Home card or the page; the approved video asks for it", async () => {
+  const s = await world();
+  try {
+    const deps = { database: s.database, zone: "UTC" };
+    const asked = async () => {
+      const access = await shortlistFormAccess(deps, SPLIT, SPLIT_CONTACT), card = await ownShortlistCard(deps, SPLIT);
+      assert.ok(access.open);
+      return { submitted: !!card?.form?.submittedAt, card: !!(card?.owing || card?.balance), page: !!(await ownBalance(deps, SPLIT, access)) };
+    };
+    await s.mark(SPLIT);
+    const { view } = (await s.call(readShortlist, "/api/player/shortlist", SPLIT, "GET")).body as unknown as { view: ShortlistView };
+    assert.equal((await s.call(saveShortlist, "/api/player/shortlist", SPLIT, "PUT", { ...FORM, formKey: view.formKey })).status, 200);
+    assert.deepEqual(await asked(), { submitted: true, card: false, page: false });
+    const setVideo = (status: string) => s.database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v1', ?1, 'Pay', ?2, ?3, ?3) ON CONFLICT(id) DO UPDATE SET status = excluded.status").bind(SPLIT_CONTACT, status, AT).run();
+    await setVideo("admin_review");
+    assert.deepEqual(await asked(), { submitted: true, card: false, page: false });
+    await setVideo("done");
+    assert.deepEqual(await asked(), { submitted: true, card: true, page: true });
+  } finally { await s.proxy.dispose(); }
+});
+
+test("AC11: anonymising removes the notices that name the player also when footage cleared the mark and the contact's email changed in GHL since", async () => {
+  const s = await world();
+  try {
+    await s.land(); await s.mark(); await s.mark(OTHER);
+    assert.equal((await s.footage()).status, 200);
+    assert.equal((await s.notices()).filter(notice => notice.href.endsWith(CONTACT)).length, 2);
+    // Linked only through the registration, and the synced copy has another email: the contact is no longer provably the account's.
+    await s.database.prepare("DELETE FROM player_account_contacts WHERE contact_id = ?").bind(CONTACT).run();
+    await s.database.prepare("UPDATE player_contacts SET email = 'new-address@example.test' WHERE contact_id = ?").bind(CONTACT).run();
+    assert.equal((await ownContactIds(s.database, ACCOUNT, [CONTACT])).size, 0);
+    await requestDeletion(s.database, { id: ACCOUNT, name: "Pay" });
+    const { id } = (await s.database.prepare("SELECT id FROM deletion_requests WHERE account_id = ?").bind(ACCOUNT).first<{ id: string }>())!;
+    await anonymisePlayer({ database: s.database, files: s.files as never }, id, { id: "lore" });
+    assert.deepEqual((await s.notices()).map(notice => notice.href), [`/players/${OTHER_CONTACT}`, `/players/${OTHER_CONTACT}`]);
+    assert.equal((await s.database.prepare("SELECT COUNT(*) AS n FROM player_few_clips WHERE account_id = ?").bind(ACCOUNT).first<{ n: number }>())!.n, 0);
   } finally { await s.proxy.dispose(); }
 });

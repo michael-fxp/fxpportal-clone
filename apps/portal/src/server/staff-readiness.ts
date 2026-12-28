@@ -43,14 +43,14 @@ export async function profileHasVideo(database: D1Database, contactId: string): 
 /**
  * The player account's score from the same input as the player's Home (`playerWizardInput` builds it from these same reads). `contactId` and `ghlVideo` are given when the
  * caller already has them (Player Detail); otherwise the account's contact and its stored profile are read. Null without open new-flow steps.
- * Issue #819: footage that waits for funds reads as not sent.
+ * Issue #819: footage that waits for funds reads as not sent, and so does the "not enough clips yet" mark (issue #822).
  */
 export async function accountReadiness(database: D1Database, accountId: string, known: { contactId?: string | null; ghlVideo?: boolean } = {}): Promise<Readiness | null> {
   const tasks = await playerTasks(database, accountId);
   if (!tasks) return null;
   const contactId = known.contactId ?? await ownContactId(database, accountId);
   const [cv, video, ghlVideo, fewClipsAt] = contactId
-    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false), tooFewClipsAt(database, contactId)])
+    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false), tooFewClipsAt(database, contactId, { staff: true })])
     : [null, null, false, null];
   return readinessScore({ onboarding: null, cv: cv?.status ?? null, ...(cv?.revisionBy ? { cvRevisionBy: cv.revisionBy } : {}), video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ...(fewClipsAt ? { tooFewClips: true } : {}), ghlVideo, tasks });
 }

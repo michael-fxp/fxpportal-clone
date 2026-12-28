@@ -577,7 +577,7 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
       stepIf(database, id, move.status, actor, "uploaded", move.status, now),
       ...links(id, move.status),
       // Issue #822: footage removes the player's "not enough clips yet" mark.
-      clearTooFewClips(database, player.contactId, id),
+      clearTooFewClips(database, player.contactId, id, now),
     ]);
     if ((results[0]?.meta.changes ?? 0) !== 1) await goneOr(new VideoError("You already have a video in progress.", 409));
     await notifyVideoMove(database, id, move.status, actor, now);

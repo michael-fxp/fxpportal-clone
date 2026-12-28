@@ -13,15 +13,15 @@ import { PORTAL, adminPassword, capture, evidenceDir, open, readState, settle, s
 const out = evidenceDir("too-few-clips-822"), results = [], NAME = "verify822.webm", FILE = join(PORTAL, "public", NAME), made = mkdtempSync(join(tmpdir(), "verify822-"));
 const expect = (name, ok, detail = "") => { results.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`); };
 const sql = text => JSON.parse(execFileSync(join(PORTAL, "node_modules/.bin/wrangler"), ["d1", "execute", "portal-db-local", "--local", "--json", "--command", text], { cwd: PORTAL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).flatMap(part => part.results ?? []);
-// `proof-uploaded` waits for funds and marks themselves; the guardian marks `funds-received`; `overdue` marks themselves and is anonymised.
+// `proof-uploaded` waits for funds and marks themselves, then their funds land; the guardian marks `funds-received`; `overdue` owes a second payment, marks themselves, submits the form and is anonymised.
 const SELF = "proof-uploaded", CHILD = "funds-received", GONE = "overdue", WHO = [SELF, CHILD, GONE], PARENT = "verify822-guardian", BUTTON = "I don't have enough clips yet";
 const contact = who => `skipped-seed-${who}`, account = who => `seed-pay-${who.replaceAll("-", "_")}`;
 const CONTACTS = WHO.map(who => `'${contact(who)}'`).join(","), ACCOUNTS = WHO.map(who => `'${account(who)}'`).join(",");
 const CLEAN = `DELETE FROM player_video_files WHERE video_id IN (SELECT id FROM player_videos WHERE ghl_contact_id IN (${CONTACTS})); DELETE FROM player_video_events WHERE video_id IN (SELECT id FROM player_videos WHERE ghl_contact_id IN (${CONTACTS}));
   DELETE FROM player_videos WHERE ghl_contact_id IN (${CONTACTS}); DELETE FROM player_few_clips WHERE contact_id IN (${CONTACTS}); DELETE FROM notifications WHERE kind IN ('too_few_clips','video_submitted'); DELETE FROM player_filming_guide WHERE account_id IN (${ACCOUNTS});
-  DELETE FROM player_cvs WHERE contact_id IN (${CONTACTS}); DELETE FROM deletion_request_events WHERE request_id IN (SELECT id FROM deletion_requests WHERE account_id IN (${ACCOUNTS})); DELETE FROM deletion_requests WHERE account_id IN (${ACCOUNTS});
+  DELETE FROM player_cvs WHERE contact_id IN (${CONTACTS}); DELETE FROM shortlist_form_events WHERE contact_id IN (${CONTACTS}); DELETE FROM shortlist_forms WHERE contact_id IN (${CONTACTS}); DELETE FROM shortlist_drafts WHERE contact_id IN (${CONTACTS}); DELETE FROM deletion_request_events WHERE request_id IN (SELECT id FROM deletion_requests WHERE account_id IN (${ACCOUNTS})); DELETE FROM deletion_requests WHERE account_id IN (${ACCOUNTS});
   DELETE FROM audit_events WHERE affected_user_id = '${account(GONE)}'; DELETE FROM parent_links WHERE parent_account_id = '${PARENT}'; DELETE FROM session WHERE userId = '${PARENT}'; DELETE FROM credential WHERE userId = '${PARENT}'; DELETE FROM account WHERE id = '${PARENT}'; DELETE FROM portal_settings WHERE key IN ('filming_guide_video_url','shortlist_v1'); DELETE FROM player_seed WHERE applied_by = '${PARENT}'`;
-const marks = () => sql("SELECT contact_id, account_id, marked_at, marked_by FROM player_few_clips ORDER BY marked_at");
+const marks = () => sql("SELECT contact_id, account_id, marked_at, marked_by FROM player_few_clips WHERE cleared_at IS NULL ORDER BY marked_at");
 const notices = () => sql("SELECT n.kind, n.title, n.href, a.role FROM notifications n JOIN account a ON a.id = n.account_id WHERE n.kind = 'too_few_clips' ORDER BY n.created_at");
 
 const password = adminPassword();
@@ -56,6 +56,14 @@ async function confirm(page) {
   const status = (await answer).status(); await told(page).waitFor(); await settle(page); return status;
 }
 
+// What reached a player or the parent since the last call: their own notices, and the mail lines of the server log.
+let logSeen = logFrom, noticesSeen = 0;
+const reached = () => {
+  const personal = sql(`SELECT n.kind FROM notifications n WHERE n.account_id IN (${ACCOUNTS}, '${PARENT}') AND n.created_at >= '${now}' ORDER BY n.rowid`).map(item => item.kind), log = existsSync(logFile) ? readFileSync(logFile, "utf8") : "";
+  const news = { notices: personal.slice(noticesSeen), mail: log.slice(logSeen).split("\n").filter(line => /local_mail_captured|payment_mail_refused/.test(line)) };
+  noticesSeen = personal.length; logSeen = log.length; return news;
+};
+const nothing = news => news.notices.length === 0 && news.mail.length === 0;
 let mark, told1, child;
 try {
   const admin = await as({ as: "admin", width: 1280 }), self = await player({ as: "player:proof_uploaded" }), page = self.page;
@@ -72,7 +80,7 @@ try {
     const status = await confirm(page);
     mark = marks().find(item => item.contact_id === contact(SELF)); told1 = notices().filter(item => item.href.endsWith(contact(SELF)));
     expect("AC1 the confirm is taken without footage", status === 200 && mark?.contact_id === contact(SELF) && mark.marked_by === account(SELF), JSON.stringify(mark));
-    expect("AC2 one notice for each active admin", told1.length === sql("SELECT id FROM account WHERE role = 'admin' AND status = 'active'").length && told1.every(row => row.role === "admin"), JSON.stringify(told1));
+    expect("AC2, #819 no notice before the first funds", told1.length === 0, JSON.stringify(told1));
     expect("AC7 what comes next has the focus and stands in place of the button", await told(page).evaluate(node => document.activeElement?.contains(node)) && await button(page).count() === 0 && await narrow(page));
     await capture(self, join(out, "3-marked"), { fullPage: true });
     await page.getByRole("button", { name: "Continue" }).click(); await page.waitForURL(/step=(details|cv)/); await settle(page);
@@ -98,8 +106,21 @@ try {
   const other = await admin.context.request.post(`${admin.base}/api/player/video/too-few-clips`, { data: { tooFewClips: true }, headers: { origin: admin.base } });
   expect("AC6 an admin cannot mark a player", other.status() === 403, `HTTP ${other.status()}`);
 
-  // ---------- staff, before the funds of the first player ----------
+  // ---------- staff, before and after the funds of the first player ----------
   const row = who => admin.page.getByRole("row").filter({ hasText: `Pay ${who.replaceAll("-", " ")}` }).filter({ hasNotText: "split" }).first();
+  await go(admin.page, "/players?tab=all"); await row(SELF).waitFor();
+  expect("AC2, #819 before the funds the Players list shows only the paid player's mark", !(await row(SELF).innerText()).includes("No clips yet") && (await row(CHILD).innerText()).includes("No clips yet"));
+  await row(CHILD).getByText("No clips yet").scrollIntoViewIfNeeded(); await capture(admin, join(out, "8a-players-list-before-funds"));
+  await go(admin.page, `/players/${contact(SELF)}`);
+  expect("AC2, #819 before the funds Player Detail has no mark", await admin.page.getByText("No clips yet").count() === 0); await capture(admin, join(out, "8b-player-detail-before-funds"));
+  const byMarks = reached();
+  expect("AC3 the player's and the guardian's marks send the player and the parent nothing", nothing(byMarks), JSON.stringify(byMarks));
+  // The admin is the funds reviewer: the two calls of the plan page's own buttons.
+  const pay = async data => (await admin.context.request.post(`${admin.base}/api/approvals/seed-sub-${SELF}/plan`, { data, headers: { origin: admin.base } })).status();
+  const paid = [await pay({ action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: now.slice(0, 10) }), await pay({ action: "funds_received" })];
+  const byFunds = reached();
+  told1 = notices().filter(item => item.href.endsWith(contact(SELF)));
+  expect("AC2 with the funds, one notice for each active admin", paid.join() === "200,200" && told1.length === sql("SELECT id FROM account WHERE role = 'admin' AND status = 'active'").length && told1.every(item => item.role === "admin"), `HTTP ${paid.join()} ${JSON.stringify(told1)}`);
   await go(admin.page, "/players?tab=all"); await row(SELF).waitFor();
   expect("AC10 the Players list shows both marks with the date", (await Promise.all([SELF, CHILD].map(who => row(who).innerText()))).every(text => /No clips yet\s+since \w+ \d+, \d{4}/.test(text)));
   const ink = await row(SELF).getByText("No clips yet").evaluate(chip => [chip, chip.nextElementSibling].map(node => getComputedStyle(node).color));
@@ -112,6 +133,7 @@ try {
 
   // ---------- footage later ----------
   sql(`INSERT INTO player_filming_guide(account_id, watched_at, video_url) VALUES ('${account(SELF)}', '${now}', '/${NAME}')`);
+  await go(page, "/player/home"); // "You're in", once, now that the funds are in
   await video(page);
   const part = page.locator(".footage-wizard__part:not([hidden])"), next = page.locator(".footage-form__send button[type=submit]");
   for (const [index, path] of photos.entries()) { await part.locator('.ds-file-slot:not(.ds-file-slot--filled) input[type="file"]').first().setInputFiles(path); await page.getByRole("button", { name: `Remove photo ${index + 1}` }).waitFor(); }
@@ -130,20 +152,26 @@ try {
 
   // ---------- anonymise ----------
   const gone = await player({ as: "player:overdue" });
-  await video(gone.page); await confirm(gone.page);
-  const asked = await gone.context.request.post(`${gone.base}/api/player/privacy/deletion`, { data: {}, headers: { origin: gone.base } });
-  expect("AC11 the mark is there before", asked.ok() && marks().some(item => item.contact_id === contact(GONE)) && notices().some(item => item.href.endsWith(contact(GONE))));
+  await video(gone.page); const byFootage = reached(); await confirm(gone.page); const byLast = reached();
+  expect("AC3 a paid player's mark, told to the admins at once, sends the player nothing", nothing(byLast), JSON.stringify(byLast));
+  // They still owe the second payment: a form sent with no video asks for none of it.
+  const api = `${gone.base}/api/player/shortlist`, { view } = await (await gone.context.request.get(api)).json();
+  const form = { freeAgent: true, currentClub: "", contractExpiry: "", passports: ["IT"], noVisa: true, visasHeld: "", visaExpiry: "", positions: ["ST"], availableDate: "2027-01-15", countryPreferences: ["ES"], videoHighlight: "", fullMatch: "", transfermarkt: "" };
+  const submitted = (await gone.context.request.put(api, { data: { ...form, formKey: view.formKey }, headers: { origin: gone.base } })).status();
+  const asked = [];
+  for (const [path, name] of [["/player/shortlist", "13a-form-submitted-no-balance"], ["/player/home", "13b-home-no-balance"]]) {
+    await go(gone.page, path); asked.push(await gone.page.getByText(/shortlisted once your balance is paid/).count()); await capture(gone, join(out, name), { fullPage: true });
+  }
+  expect("AC9, #819 a submitted form with no video asks for no balance, on the page and on Home", submitted === 200 && asked.join() === "0,0", `HTTP ${submitted}, ${asked.join()}`);
+  const request = await gone.context.request.post(`${gone.base}/api/player/privacy/deletion`, { data: {}, headers: { origin: gone.base } });
+  expect("AC11 the mark is there before", request.ok() && marks().some(item => item.contact_id === contact(GONE)) && notices().some(item => item.href.endsWith(contact(GONE))));
   await go(admin.page, "/privacy-requests"); await admin.page.getByRole("button", { name: "Anonymise player" }).first().click();
   const done = admin.page.waitForResponse(response => /\/anonymise$/.test(response.url())); await admin.page.getByRole("dialog").getByRole("button", { name: "Anonymise player" }).click();
   const anonymised = (await done).status(); await settle(admin.page); await capture(admin, join(out, "14-anonymised"));
   expect("AC11 anonymising removes the mark and the notices with their name; another player's stay", anonymised === 200 && marks().map(item => item.contact_id).join() === contact(CHILD) && !notices().some(item => item.href.endsWith(contact(GONE))) && notices().length > 0, `HTTP ${anonymised}`);
 
-  // ---------- nobody is written to ----------
-  const personal = sql(`SELECT n.kind FROM notifications n WHERE n.account_id IN (${ACCOUNTS}, '${PARENT}') AND n.created_at >= '${now}'`), log = existsSync(logFile) ? readFileSync(logFile, "utf8").slice(logFrom) : "";
-  const mail = log.split("\n").filter(line => /local_mail_captured|payment_mail_refused/.test(line) && !/footage/i.test(line));
-  writeFileSync(join(out, "rows.json"), JSON.stringify({ firstMark: mark, guardianMark: child, notices: told1, playerNotices: personal, mailLines: mail }, null, 2));
-  expect("AC3 no notification for a player or the parent", personal.length === 0, JSON.stringify(personal));
-  console.log(`Mail lines in the server log during the walk, to read by hand: ${JSON.stringify(mail)}`);
+  writeFileSync(join(out, "rows.json"), JSON.stringify({ firstMark: mark, guardianMark: child, notices: told1, reachedPlayerOrParent: { byMarks, byFunds, byFootage, byLast } }, null, 2));
+  expect("AC3 the funds bring the player only the payment's own notice", byFunds.notices.join() === "payment_funds_received", JSON.stringify(byFunds));
 } catch (error) {
   expect("the walk ran", false, String(error.message).split("\n").slice(0, 4).join(" "));
   for (const [index, session] of sessions.entries()) await capture(session, join(out, `failed-${index}`), { fullPage: true }).catch(() => undefined);

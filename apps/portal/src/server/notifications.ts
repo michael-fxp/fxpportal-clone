@@ -95,7 +95,7 @@ export function fundsReceivedVideoNotice(database: D1Database, submissionId: str
     .bind(notice.kind, notice.title, notice.body, at, submissionId);
 }
 
-/** Issue #822: the admins' one notice that a player has too few clips to send. The portal tells nobody else, so an admin contacts the player. */
+/** Issue #822: the admins' one notice that a player has too few clips to send, once the first funds are confirmed. The portal tells nobody else, so an admin contacts the player. */
 export const TOO_FEW_CLIPS_NOTICE_KIND = "too_few_clips";
 export const tooFewClipsNotice = (player: string, contactId: string) =>
   ({ title: `${player || "A player"} doesn't have enough clips yet`, body: "Contact them by hand. The portal has sent them no message.", href: `/players/${encodeURIComponent(contactId)}` });
@@ -115,6 +115,21 @@ export function fundsReceivedShortlistNotice(database: D1Database, submissionId:
     WHERE s.id = ?5 AND (f.submitted_at >= s.submitted_at OR ${unfundedAtSql("f.contact_id", "f.submitted_at")}) AND ${footageOpenSql("f.contact_id")}
       AND NOT EXISTS (SELECT 1 FROM notifications told WHERE told.kind = ?1 AND told.href = ${href})`)
     .bind(SHORTLIST_NOTICE_KIND, title, body, at, submissionId);
+}
+
+/**
+ * Issue #822: the "not enough clips yet" notice held back while the player waited for funds, in the same Funds received batch: only for a mark that still stands, that staff see (a
+ * highlight video link in GHL hides it) and that no admin was told of since it was made, so it goes out once.
+ */
+export function fundsReceivedTooFewClipsNotice(database: D1Database, submissionId: string, at: string): D1PreparedStatement {
+  const { title, body } = tooFewClipsNotice("{player}", ""), href = "'/players/' || f.contact_id";
+  return database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
+    SELECT lower(hex(randomblob(16))), a.id, ?1, replace(?2, '{player}', COALESCE(NULLIF(trim(p.first_name || ' ' || p.last_name), ''), NULLIF(trim(own.name), ''), 'A player')), ?3, ${href}, max(?4, f.marked_at)
+    FROM onboarding_submissions s JOIN player_few_clips f ON ${ofRegistration("f.contact_id")} LEFT JOIN player_contacts p ON p.contact_id = f.contact_id LEFT JOIN account own ON own.id = f.account_id
+      JOIN account a ON a.status = 'active' AND ${RECIPIENTS.admins}
+    WHERE s.id = ?5 AND f.cleared_at IS NULL AND ${footageOpenSql("f.contact_id")} AND COALESCE(json_extract(p.list_json, '$.videoUrl'), '') = ''
+      AND NOT EXISTS (SELECT 1 FROM notifications told WHERE told.kind = ?1 AND told.href = ${href} AND told.created_at >= f.marked_at)`)
+    .bind(TOO_FEW_CLIPS_NOTICE_KIND, title, body, at, submissionId);
 }
 
 /** Best effort, after the move has been written: a failure here is logged by name and never reaches the caller. */

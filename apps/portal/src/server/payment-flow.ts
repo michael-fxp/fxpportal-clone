@@ -9,7 +9,7 @@ import { eurTolerance, toleranceAccepts } from "@/lib/payment-tolerance";
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import { applicantName, inlineDisposition } from "@/lib/player-approvals";
 import { fundsReceivedCvNotice } from "./cv-answers";
-import { fundsReceivedShortlistNotice, fundsReceivedVideoNotice } from "./notifications";
+import { fundsReceivedShortlistNotice, fundsReceivedTooFewClipsNotice, fundsReceivedVideoNotice } from "./notifications";
 import { mailAllowed } from "@/lib/mail-guard";
 import { checkReceiptFile, MAX_UPLOAD_BYTES, RECEIPT_MESSAGES, RECEIPT_TYPES } from "@/lib/receipt";
 import type { Mail } from "@/lib/approval-notice";
@@ -2311,6 +2311,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       // Issue #819: the same for footage sent while the player waited for funds: it reaches the video queue now.
       fundsReceivedVideoNotice(database, id, at),
       fundsReceivedShortlistNotice(database, id, at),
+      // Issue #822: and for a player who still has too few clips to send.
+      fundsReceivedTooFewClipsNotice(database, id, at),
     ]);
     if (results[0].meta.changes !== 1) return stale();
     // Issue #594: funds received (within the tolerance, or the approver's override) ends the first payment's "Short payment over tolerance" flags.

@@ -57,20 +57,21 @@ export { SHORTLIST_NOTICE_KIND };
  * sent, whatever they still owe (`video`: before that), and gives the video's link once it is approved (`linkLater`). Issue #822: a player who said they have too few clips
  * gets it with no video (`fewClips`), the older player too. An older (migrated or old-flow) player with no portal video still waits for
  * the payment (`formByPayment`): `settle` (the settle-date card) or `closed`. Open: `video` is the shown video this check read (null: none). The view and the save that follow use
- * it, not a second read, so a replacement that arrives in between never gets this video's link (issue #723: the save's batch then refuses with 409).
+ * it, not a second read, so a replacement that arrives in between never gets this video's link (issue #723: the save's batch then refuses with 409). `skipped`: open with no video,
+ * because the player has too few clips.
  */
 export type ShortlistFormAccess =
   | { open: false; reason: "off" | "owner" | "video" | "closed" }
   | { open: false; reason: "settle"; next: Extract<FormByPayment, { kind: "settle" }> }
-  | { open: true; reason: "open"; form: ShortlistFormState; video: ShownVideo | null };
+  | { open: true; reason: "open"; form: ShortlistFormState; video: ShownVideo | null; skipped?: true };
 export async function shortlistFormAccess(deps: Deps, accountId: string, contactId: string): Promise<ShortlistFormAccess> {
   const database = deps.database;
   if (!(await shortlistEnabled(database))) return { open: false, reason: "off" };
   const [owner, live, video] = await Promise.all([accountForContact(database, contactId), readLiveState(database, accountId), shownVideo(database, contactId)]);
   if (owner !== accountId) return { open: false, reason: "owner" };
-  const sentOrSkipped = !!video || await fewClips(database, contactId, video);
-  if (live.newFlow || sentOrSkipped) {
-    return sentOrSkipped ? { open: true, reason: "open", form: await readFormState(database, accountId), video } : { open: false, reason: "video" };
+  const skipped = await fewClips(database, contactId, video);
+  if (live.newFlow || video || skipped) {
+    return video || skipped ? { open: true, reason: "open", form: await readFormState(database, accountId), video, ...(skipped ? { skipped } : {}) } : { open: false, reason: "video" };
   }
   const next = await formByPayment(deps, accountId);
   if (next?.kind === "settle") return { open: false, reason: "settle", next };
@@ -186,15 +187,24 @@ export async function shortlistCard(deps: Deps, accountId: string, contactId: st
   const access = await shortlistFormAccess(deps, accountId, contactId);
   return access.open ? openCard(deps, accountId, contactId, access) : null;
 }
-async function openCard(deps: Deps, accountId: string, contactId: string, { form, video }: Extract<ShortlistFormAccess, { open: true }>): Promise<ShortlistCardData> {
+type OpenAccess = Extract<ShortlistFormAccess, { open: true }>;
+/**
+ * What a submitted player still owes, for the page and the card. Issue #819: it is asked for once the video is approved, not with a form sent before, and (issue #822) not from a player
+ * with too few clips to send: paying cannot put them on the Shortlist yet. A failed read asks for nothing.
+ */
+export async function ownBalance(deps: Deps, accountId: string, { video, skipped }: Pick<OpenAccess, "video" | "skipped">) {
+  if (skipped || (video && video.status !== "done")) return null;
+  return shortlistBalance(deps, accountId).catch(() => { log("shortlist_balance_failed"); return null; });
+}
+async function openCard(deps: Deps, accountId: string, contactId: string, access: OpenAccess): Promise<ShortlistCardData> {
+  const { form, video, skipped } = access;
   if (!form?.submittedAt) {
     const draft = form ? null : await readShortlistDraft(deps.database, contactId, accountId);
     if (!draft) return { form };
-    const missing = missingFields(draft.videoId === (video?.id ?? null) ? draft.answers : { ...draft.answers, videoHighlight: video?.url ?? "" }, { linkLater: linkLater(video, await fewClips(deps.database, contactId, video), null, false) });
+    const missing = missingFields(draft.videoId === (video?.id ?? null) ? draft.answers : { ...draft.answers, videoHighlight: video?.url ?? "" }, { linkLater: linkLater(video, !!skipped, null, false) });
     return { form, ...(missing.length === 1 && missing[0] === "videoHighlight" ? { linkOnly: true as const } : {}) };
   }
-  // Issue #819: what is owed is asked for once the video is approved, not with a form sent before.
-  const balance = video && video.status !== "done" ? null : await shortlistBalance(deps, accountId).catch(() => { log("shortlist_balance_failed"); return null; });
+  const balance = await ownBalance(deps, accountId, access);
   return { form, ...(video?.status === "done" && !video.url ? { newVideo: true as const } : {}), ...(balance ? { owing: true as const, balance } : {}) };
 }
 
