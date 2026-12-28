@@ -30,7 +30,7 @@ import { readResponses } from "./opportunity-responses";
 import { accountNotFullyPaidSql } from "./plan-paid";
 import { rowToPlayer } from "./players-store";
 import type { sessionUser } from "./session-user";
-import { migratedOwing, youtubeLinksFor } from "./shortlist";
+import { ledgerOwing, youtubeLinksFor } from "./shortlist";
 import { containsSql } from "./sql-text";
 import { planProfile } from "./unpaid-home";
 
@@ -88,17 +88,18 @@ const snapshot = (contactId: string, json: string | null, nowMs: number) => rowT
 const storedLevel = (json: string | null): LevelTier | null => { try { return levelTier((JSON.parse(json ?? "{}") as { level?: string }).level); } catch { return null; } };
 const balanceOf = (json: string | null) => { try { return ghlBalanceState(storedBalance((JSON.parse(json ?? "{}") as { balance?: unknown }).balance)); } catch { return null; } };
 
-/** The facts of every player on a page of requests, in one statement (never `requestLock` per row: it runs many reads and can write an event). */
+/** The facts of every player on a page of requests, in at most two reads whatever their number (never `requestLock` or `migratedOwing` per row). */
 export async function requesterFacts(deps: ReadDeps, accountIds: readonly string[]): Promise<Map<string, RequesterFacts>> {
   if (!accountIds.length) return new Map();
   const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? DEFAULT_ZONE;
   const { results } = await deps.database.prepare(FACTS_SQL).bind(JSON.stringify(accountIds)).all<FactsRow>();
-  return new Map(await Promise.all(results.map(async (row): Promise<[string, RequesterFacts]> => {
+  const balances = new Map(results.map(row => [row.id, row.migrated_status === null ? null : balanceOf(row.migrated_json)]));
+  // A migrated player with no GHL balance owes what the old ledger says.
+  const owing = await ledgerOwing(deps.database, results.filter(row => row.migrated_status !== null && !balances.get(row.id) && row.migrated_ledger === 1).map(row => row.id));
+  return new Map(results.map((row): [string, RequesterFacts] => {
     const gone = row.anonymised === 1, lead = planProfile(gone ? null : row.profile_json), copy = row.contact_id && !gone ? snapshot(row.contact_id, row.list_json, nowMs) : null;
     const passports = copy?.passportCountry.length ? copy.passportCountry : lead.passports, age = ageOn(lead.dateOfBirth, todayIn(row.offer_zone || zone, nowMs)) ?? copy?.age ?? null;
-    const migrated = row.migrated_status !== null, ghl = migrated ? balanceOf(row.migrated_json) : null;
-    // A migrated player with no GHL balance owes what the old ledger says: rare, so it is read on its own.
-    const owes = migrated && (ghl ? ghl.owingMinor > 0 : row.migrated_ledger === 1 && !!(await migratedOwing({ ...deps, zone }, row.id)));
+    const migrated = row.migrated_status !== null, owes = (balances.get(row.id)?.owingMinor ?? 0) > 0 || owing.has(row.id);
     const missing = migrated ? migratedLockReasons({ status: row.migrated_status!, cvApproved: row.cv_approved === 1, videoLinked: row.youtube === 1 || !!snapshot("", row.migrated_json, nowMs).videoUrl,
       levelKnown: playerTier(storedLevel(row.migrated_json), row.playing_level) !== null }).filter(reason => reason !== "membership_completed") : [];
     const late = !!row.submission_id && onboardStateOf({ id: row.submission_id, status: row.submission_status ?? "", offer_expires_on: row.offer_expires_on, offer_zone: row.offer_zone, profile_live_at: row.profile_live_at }, zone, nowMs).overdue;
@@ -109,7 +110,7 @@ export async function requesterFacts(deps: ReadDeps, accountIds: readonly string
         ...(row.paused_at ? ["Requests paused by the team or after 3 Not a fit"] : [])],
       cvUrl: safeUrl(copy?.cvUrl), videoUrl: safeUrl(copy?.videoUrl), tmUrl: safeUrl(copy?.tmUrl), contactId: row.contact_id, anonymised: gone, cvRemoved: row.cv_removed === 1,
     }];
-  })));
+  }));
 }
 
 /* ---------- The list ---------- */

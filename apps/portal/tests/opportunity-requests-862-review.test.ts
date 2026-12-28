@@ -158,3 +158,41 @@ withWorld("review 6: a note on a request older than the newest 100 is on the pla
   assert.deepEqual(record.notes.map(note => [note.requestId, note.note]), [["old", NOTE]]);
   assert.deepEqual([record.requests.length, record.requests.at(-1)!.id], [101, "old"], "the newest 100, and the one with a note: the card draws a note under its request");
 });
+
+/* ---------- 7. The cost of a page ---------- */
+
+withWorld("review 7: a page of players who owe by the old ledger costs as many reads as a page of one, and each Unpaid mark is the Send to club refusal", async w => {
+  // Migrated players with no balance in the copy: priced and part paid, priced and unpaid, paid in full, and a ledger with no price.
+  const kinds = [["part", 1000, 400, true], ["none", 1000, 0, true], ["full", 1000, 1000, false], ["free", 0, 0, false]] as const;
+  const add = async (index: number) => {
+    const [kind, price, paid] = kinds[index % 4], id = `led-${index}`, submissionId = `s-${id}`;
+    await w.run("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES (?1,?1,?2,'player','active',1)", id, `${id}@example.test`);
+    await w.run("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at,migrated_live_at,ghl_status,list_json) VALUES (?,'','',?,'active','import','t','t',?,'active','{}')", `c-${id}`, `${id}@example.test`, AT);
+    await w.run("INSERT INTO player_account_contacts(account_id,contact_id,created_by) VALUES (?,?,'admin')", id, `c-${id}`);
+    await registration(w, submissionId, id, `c-${id}`, `${id}@example.test`, AT);
+    // An older registration's money does not count, nor does the one a correction replaced.
+    await registration(w, `${submissionId}-old`, id, `c-${id}`, `${id}@example.test`, "2026-01-01T00:00:00Z");
+    const common = { currency: "USD", actorUserId: "closer-1", ghlContactId: `c-${id}` };
+    await postEntries(w.database, [
+      { ...common, submissionId: `${submissionId}-old`, entryId: `${id}-old`, type: "price", amountMinor: 5000, at: AT },
+      ...(price ? [{ ...common, submissionId, entryId: `${id}-price`, type: "price" as const, amountMinor: price, at: AT }] : []),
+      ...(paid ? [{ ...common, submissionId, entryId: `${id}-pay`, type: "payment_reported" as const, amountMinor: paid, paidOn: "2026-11-01", at: AT },
+        { ...common, submissionId, entryId: `${id}-ver`, type: "payment_verified" as const, relatedEntryId: `${id}-pay`, amountMinor: paid, paidOn: "2026-11-01", at: AT }] : []),
+    ]);
+    await w.ask(`r-${id}`, id);
+    return kind;
+  };
+  const reads = async () => { const { database, calls } = countD1Calls(w.database); const page = await requestQueuePage({ ...w.deps, database }, readQueueFilters(new URLSearchParams("size=100"))); return { calls: calls.length, page }; };
+  await add(0);
+  const one = await reads();
+  for (let index = 1; index < 12; index++) await add(index);
+  const many = await reads();
+  assert.deepEqual([one.page.rows.length, many.page.rows.length], [1, 12]);
+  assert.equal(many.calls, one.calls, "the number of reads does not grow with the rows");
+  for (const row of many.page.rows) {
+    const index = Number(row.accountId.slice(4)), [kind, , , owes] = kinds[index % 4];
+    assert.equal(row.unpaid, owes, kind);
+    const sent = await w.set(row.id, "sent_to_club");
+    assert.deepEqual([sent.ok, sent.ok ? "" : sent.status], owes ? [false, 409] : [true, ""], kind);
+  }
+});
