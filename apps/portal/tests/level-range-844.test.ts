@@ -20,7 +20,7 @@ import { clubCard } from "../src/server/player-card";
 import { listPartnerPlayers } from "../src/server/partner-portal";
 import { createPartner, setPlayerPartners } from "../src/server/partners";
 import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
-import { playerChanges } from "../src/server/player-edit";
+import { playerChanges, savePlayerEdit, savePlayerLevel } from "../src/server/player-edit";
 import { accountTier } from "../src/server/player-tier";
 import { queryPlayers } from "../src/server/players-store";
 import type { AdminShortlist } from "../src/server/shortlist";
@@ -129,15 +129,17 @@ test("the Shortlist card: From and To open with the saved range, a single level 
 });
 
 const LEVEL_FIELD = { id: PLAYING_LEVEL_FIELD_ID, name: "What level are you currently playing?", fieldKey: "contact.application_playing_level", dataType: "SINGLE_OPTIONS" };
+/** GHL's separate free-text "Level" field (#502), read only when the Application Playing Level names no tier. */
+const LEVEL_TEXT_FIELD = { id: "lv-text", name: "Level" };
 let ghl: FakeGhl = fakeGhl();
 const realFetch = globalThis.fetch;
 test.before(() => { globalThis.fetch = ((input: unknown, init?: RequestInit) => ghlFetch(ghl)(input as string, init)) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
 
-/** c-l in the list with `level` in GHL, owned by account p-1, whose plan says Semi Pro, and assigned to one partner. */
-async function world(level = "") {
+/** c-l in the list with `level` in GHL (and `levelText` in the free-text Level field), owned by account p-1, whose plan says Semi Pro, and assigned to one partner. */
+async function world(level = "", levelText = "") {
   const opened = await importWorld(), { database, files } = opened;
-  ghl = { ...fakeGhl([{ ...person("c-l", "Lee", "Level", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, ...(level ? [{ id: PLAYING_LEVEL_FIELD_ID, value: level }] : [])] }]), fields: [...FIELDS, LEVEL_FIELD] };
+  ghl = { ...fakeGhl([{ ...person("c-l", "Lee", "Level", { tags: ACTIVE }), customFields: [{ id: "pp", value: ["ST"] }, ...(level ? [{ id: PLAYING_LEVEL_FIELD_ID, value: level }] : []), ...(levelText ? [{ id: LEVEL_TEXT_FIELD.id, value: levelText }] : [])] }]), fields: [...FIELDS, LEVEL_FIELD, LEVEL_TEXT_FIELD] };
   await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-l", status: "active" }]);
   const run = (sql: string, ...values: unknown[]) => database.prepare(sql).bind(...values).run();
   await run("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('p-1','Lee Level','c-l@example.test','player','active',1)");
@@ -322,4 +324,51 @@ test("review: with no GHL level the plan's tier is the upper end everywhere; a s
     await academy.database.prepare("UPDATE payment_plans SET playing_level = 'College or academy'").run();
     assert.equal((await academy.save("admin-1", { from: "College or academy", to: "Entry Semi Pro" })).status, 200, "the plan's College or academy is an end of the range in use");
   } finally { await academy.proxy.dispose(); }
+});
+
+const setGhlLevel = (value: string) => { ghl.contacts[0].customFields = [...ghl.contacts[0].customFields.filter(field => field.id !== PLAYING_LEVEL_FIELD_ID), { id: PLAYING_LEVEL_FIELD_ID, value }]; };
+
+test("review 2: the save writes To to the Application Playing Level when the level shown comes from the free-text Level field (AC 3)", async () => {
+  const fromText = await world("", "Semi Pro");
+  try {
+    assert.equal(levelLabel(await fromText.listed()), "Semi Pro", "the level shown comes from the free-text Level field");
+    assert.equal((await fromText.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    assert.equal(fromText.ghlLevel(), "Semi Pro", "the Application Playing Level holds To, not blank");
+  } finally { await fromText.proxy.dispose(); }
+});
+
+test("review 2: the save writes To to the Application Playing Level when that field holds a text range (AC 3)", async () => {
+  const textRange = await world("Low Semi-Pro to Mid Semi-Pro");
+  try {
+    assert.equal(levelLabel(await textRange.listed()), "Entry Semi Pro to Semi Pro", "the level shown is the GHL text range");
+    assert.equal((await textRange.save("admin-1", { from: "Semi Pro", to: "Semi Pro" })).status, 200);
+    assert.equal(textRange.ghlLevel(), "Semi Pro", "the Application Playing Level holds To, not the range text");
+    assert.equal(levelLabel(await textRange.listed()), "Semi Pro");
+  } finally { await textRange.proxy.dispose(); }
+});
+
+test("review 2: Amateur in D1 and Semi Pro already in GHL: saving Semi Pro to Semi Pro succeeds and the Players list shows Semi Pro", async () => {
+  const w = await world("Amateur");
+  try {
+    setGhlLevel("Semi Pro");
+    assert.equal(levelLabel(await w.listed()), "Amateur", "the D1 copy is older than GHL");
+    assert.equal((await w.save("admin-1", { from: "Semi Pro", to: "Semi Pro" })).status, 200, "no 'nothing changed'");
+    assert.equal(w.ghlLevel(), "Semi Pro");
+    assert.equal(levelLabel(await w.listed()), "Semi Pro");
+    assert.deepEqual(await w.levelLog(), [["admin-1 name", ["Level set to Semi Pro"]]]);
+  } finally { await w.proxy.dispose(); }
+});
+
+test("review 2: read-only GHL (staging): a first name saved to D1, then a range: the first name stays and the range shows", async () => {
+  const w = await world("Semi Pro");
+  try {
+    const readOnly = { ...configFor(ghl), readOnly: true };
+    await savePlayerEdit(readOnly, w.database, { id: "admin-1" }, "c-l", { "std.firstName": "Leeroy" });
+    assert.deepEqual(await savePlayerLevel(readOnly, w.database, { id: "admin-1" }, "c-l", { from: "Entry Semi Pro", to: "Semi Pro" }), { level: "Entry Semi Pro to Semi Pro" });
+    assert.equal(ghl.calls.filter(call => call.method === "PUT").length, 0, "GHL is never written in read-only mode");
+    const listed = await w.listed();
+    assert.equal(listed.name, "Leeroy Level", "the earlier D1 edit survives");
+    assert.equal(levelLabel(listed), "Entry Semi Pro to Semi Pro");
+    assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" });
+  } finally { await w.proxy.dispose(); }
 });

@@ -120,3 +120,27 @@ test("review: --out is checked by its real path, created new only, and readable 
     assert.equal(statSync(join(dir, "names.csv")).mode & 0o777, 0o600);
   } finally { rmSync(dir, { recursive: true, force: true }); rmSync(inRepo, { recursive: true, force: true }); }
 });
+
+test("review 2: a failed read of the saved ranges counts as none only when the table is not there; any other failure exits 1 before the report", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "levels-dry-run-")), csv = join(dir, "levels.csv");
+  /** The saved-ranges read fails; the table check answers `table` (the table is there, or not) or fails too. */
+  const rangesFail = (table: "there" | "absent" | "fail"): Runner => async args => {
+    const sql = args[args.length - 1];
+    if (sql.includes("FROM player_level_ranges")) return { status: 1, stdout: "", stderr: "network" };
+    if (sql.includes("sqlite_master")) return table === "fail" ? { status: 1, stdout: "", stderr: "network" } : { status: 0, stdout: JSON.stringify([{ results: table === "there" ? [{ name: "player_level_ranges" }] : [] }]), stderr: "" };
+    return fakeWrangler()(args);
+  };
+  try {
+    writeFileSync(csv, "Name,Level\nLia Plan,Mid Semi-Pro\n");
+    for (const table of ["there", "fail"] as const) {
+      const out = join(dir, `names-${table}.csv`), run = await quietly(() => main([csv, "--out", out, "--local"], rangesFail(table)));
+      assert.equal(run.value, 1, `table ${table}: a transient failure exits non-zero`);
+      assert.equal(existsSync(out), false, `table ${table}: no report without the saved ranges`);
+      assert.doesNotMatch(run.printed, /Level dry run/);
+    }
+    const out = join(dir, "names-absent.csv"), absent = await quietly(() => main([csv, "--out", out, "--local"], rangesFail("absent")));
+    assert.equal(absent.value, 0, "before migration 0143 there is no saved range anywhere");
+    assert.ok(existsSync(out));
+    assert.match(absent.printed, /No saved ranges/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
