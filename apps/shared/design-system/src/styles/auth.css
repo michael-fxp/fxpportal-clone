@@ -27,9 +27,10 @@
 .auth-brand{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;line-height:20px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;text-decoration:none}
 .auth-brand .brand-logo{flex:none;width:32px;height:32px;border-radius:50%;object-fit:contain;background:var(--ink);border:1px solid color-mix(in srgb,var(--fxp-gold) 60%,transparent)}
 
-/* The photo: a 240px band when stacked, the whole left column in the split. The image fills a box whose size does not depend on the file, so nothing moves when it arrives. */
-.auth-shell__media{position:relative;height:240px;margin:0;overflow:hidden;background:var(--ink-1);border-bottom:1px solid var(--line)}
-.auth-shell__media img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+/* The photo: a 240px band when stacked, the whole left column in the split. The image fills a box whose size does not depend on the file, so nothing moves when it arrives.
+   It takes the box's full width from the top and is never cropped at the sides, where its text is; its foot is plain --ink-0, so a box taller than the image runs on in the same colour. */
+.auth-shell__media{position:relative;height:240px;margin:0;overflow:hidden;background:var(--ink-0);border-bottom:1px solid var(--line)}
+.auth-shell__media img{position:absolute;inset:0 0 auto;display:block;width:100%;height:auto}
 
 .auth-shell__main{display:flex;flex-direction:column;justify-content:center;min-width:0;padding:16px}
 .auth-shell__footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:16px;letter-spacing:.4px;font-weight:500}

@@ -3,22 +3,22 @@ import { AuthLayout } from "@fxp/design-system";
 import type { AuthFeature, AuthMedia } from "@fxp/design-system";
 
 /**
- * The owner's hero photo (798 px wide, so the widths stop there): AVIF first, WebP behind it. The shell preloads the AVIF set and loads the `<img>` first.
- * Issue #660 (slice 3): each name carries the first 8 hex of the file's SHA-256, so public/_headers can cache `/auth-hero-*` for a year as immutable. A new photo
+ * The owner's hero image (1024 px square, so the widths stop there): AVIF first, WebP behind it. The shell preloads the AVIF set and loads the `<img>` first.
+ * Issue #660 (slice 3): each name carries the first 8 hex of the file's SHA-256, so public/_headers can cache `/auth-hero-*` for a year as immutable. A new image
  * gets new names (tests/static-headers.test.ts fails on a name that does not match its bytes and prints the right one).
  */
 export const AUTH_HERO_FILES = {
-  avif: { 400: "auth-hero-400.fc107922.avif", 600: "auth-hero-600.514ed36d.avif", 798: "auth-hero-798.276362cd.avif" },
-  webp: { 400: "auth-hero-400.53cf4be4.webp", 600: "auth-hero-600.20745467.webp", 798: "auth-hero-798.043db13b.webp" },
+  avif: { 480: "auth-hero-480.d0f523bd.avif", 768: "auth-hero-768.e6c5606b.avif", 1024: "auth-hero-1024.7e98ebec.avif" },
+  webp: { 480: "auth-hero-480.ec048c81.webp", 768: "auth-hero-768.d26fab38.webp", 1024: "auth-hero-1024.f79ead4d.webp" },
 } as const;
-const widths = [400, 600, 798] as const;
+const widths = [480, 768, 1024] as const;
 const set = (extension: keyof typeof AUTH_HERO_FILES) => widths.map(width => `/${AUTH_HERO_FILES[extension][width]} ${width}w`).join(", ");
 export const AUTH_HERO: AuthMedia = {
   sources: [{ type: "image/avif", srcSet: set("avif") }, { type: "image/webp", srcSet: set("webp") }],
-  src: `/${AUTH_HERO_FILES.webp[798]}`, width: 798, height: 813,
-  // The photo is 7/12 of the window from 1000px (the shell's own breakpoint) and the whole width under it.
+  src: `/${AUTH_HERO_FILES.webp[1024]}`, width: 1024, height: 1024,
+  // The image is 7/12 of the window from 1000px (the shell's own breakpoint) and the whole width under it.
   sizes: "(min-width: 1000px) 59vw, 100vw",
-  alt: "Two football players competing on the pitch",
+  alt: "A football player running with the ball beside the FUTXPERFORM pathway: player positioning, direct introductions, trials and opportunities, review and recalibrate",
 };
 export const AUTH_STATEMENT = { title: "Your pathway starts here.", description: "Onboarding, your CV, highlight videos and club opportunities, all in one place." };
 export const AUTH_FEATURES: readonly AuthFeature[] = [
