@@ -4,12 +4,12 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { AuthAction, AuthCard, AuthDivider, AuthForm, AuthFormLinks, AuthLayout, AuthNotice, Button, FormField, Input, OtpInput, PasswordField } from "@fxp/design-system";
 import type { AuthNoticeTone } from "@fxp/design-system";
-import avif480 from "../../../../portal/public/auth-hero-480.d0f523bd.avif";
-import avif768 from "../../../../portal/public/auth-hero-768.e6c5606b.avif";
-import avif1024 from "../../../../portal/public/auth-hero-1024.7e98ebec.avif";
-import webp480 from "../../../../portal/public/auth-hero-480.ec048c81.webp";
-import webp768 from "../../../../portal/public/auth-hero-768.d26fab38.webp";
-import webp1024 from "../../../../portal/public/auth-hero-1024.f79ead4d.webp";
+import avif480 from "../../../../portal/public/auth-hero-480.83cb2116.avif";
+import avif768 from "../../../../portal/public/auth-hero-768.7d4d058c.avif";
+import avif1024 from "../../../../portal/public/auth-hero-1024.304b7f0f.avif";
+import webp480 from "../../../../portal/public/auth-hero-480.79353aec.webp";
+import webp768 from "../../../../portal/public/auth-hero-768.702e95eb.webp";
+import webp1024 from "../../../../portal/public/auth-hero-1024.62d8d388.webp";
 
 export type Device = "desktop" | "mobile";
 export type SceneState = "idle" | "busy" | "fieldError" | "serverError" | "rateLimited" | "linkSent" | "opensSoon" | "offline";
