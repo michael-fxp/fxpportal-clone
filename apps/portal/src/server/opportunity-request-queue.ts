@@ -1,6 +1,6 @@
 import { Effect } from "effect";
-import { levelTier, playerTier } from "@/lib/levels";
-import type { LevelTier } from "@/lib/levels";
+import { effectiveRange, levelRange, levelTier, playerTier } from "@/lib/levels";
+import type { LevelRange, LevelTier } from "@/lib/levels";
 import { MIGRATED_LOCKS, migratedLockReasons } from "@/lib/migrated-access";
 import { STAFF_ONBOARDING_LOCK_LINE } from "@/lib/onboard-by";
 import { REQUEST_STATUS_LABEL } from "@/lib/opportunities";
@@ -13,7 +13,7 @@ import { getPassportRegion } from "@/lib/passport-region";
 import { countryName, todayIn } from "@/lib/payment-plan";
 import { can } from "@/lib/permissions";
 import { migratedContactSql } from "@/lib/player-stage";
-import { safeUrl } from "@/lib/players";
+import { playerRange, safeUrl } from "@/lib/players";
 import { ageOn } from "@/lib/registration";
 import { hostedCvPage } from "@/lib/cv";
 import { ghlBalanceState, storedBalance } from "@/lib/ghl-balance";
@@ -44,14 +44,14 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 /* ---------- The players' side, for a whole page at once ---------- */
 
 export type RequesterFacts = {
-  player: FitPlayer; /** The team counts these toward the automatic pause. */ mismatches: number; paused: boolean;
+  player: FitPlayer; /** Issue #844: the level as staff read it (`effectiveRange`); it ends at `player.tier`. */ range: LevelRange | null; /** The team counts these toward the automatic pause. */ mismatches: number; paused: boolean;
   /** Send to club is refused for money: the same rule as `changeRequestStatus`. */ unpaid: boolean;
   /** Why the player cannot send requests, other than the money: the staff lines. */ locked: string[];
   cvUrl: string; videoUrl: string; tmUrl: string; /** The contact the profile was read from. */ contactId: string | null;
   /** Nothing of the profile is shown. */ anonymised: boolean; /** Anonymised, and no CV file was attached since. */ cvRemoved: boolean;
 };
 type FactsRow = {
-  id: string; contact_id: string | null; anonymised: number; cv_removed: number; list_json: string | null; completed: number; not_fully_paid: number; mismatches: number; paused_at: string | null;
+  id: string; contact_id: string | null; anonymised: number; cv_removed: number; list_json: string | null; level_from: string | null; level_to: string | null; completed: number; not_fully_paid: number; mismatches: number; paused_at: string | null;
   submission_id: string | null; submission_status: string | null; playing_level: string | null; profile_json: string | null; offer_zone: string | null; offer_expires_on: string | null; profile_live_at: string | null;
   migrated_status: string | null; migrated_json: string | null; migrated_ledger: number; cv_approved: number; youtube: number;
 };
@@ -63,21 +63,21 @@ const PROFILE_CONTACT = `COALESCE((SELECT cl.contact_id FROM player_account_cont
   (SELECT cs.ghl_contact_id FROM onboarding_submissions cs WHERE cs.player_account_id = ids.id AND cs.ghl_contact_id IS NOT NULL AND ${ownContactSql("cs.ghl_contact_id", "ids.id")}
     ORDER BY cs.submitted_at DESC, cs.rowid DESC LIMIT 1))`;
 /**
- * The profile of an anonymised player is not read: anonymising leaves GHL's copy (`list_json`) in place, with their links and details. The rule is Player Detail's (issue #727), and the
+ * The profile of an anonymised player is not read: anonymising leaves GHL's copy (`list_json`) and the saved level range in place, with their links and details. The rule is Player Detail's (issue #727), and the
  * account's own erasure. As there, a CV file attached again after it is a real one (`cv_removed`).
  */
 const FACTS_SQL = `WITH ids AS (SELECT DISTINCT value AS id FROM json_each(?1)),
     whose AS (SELECT ids.id, ${PROFILE_CONTACT} AS contact_id FROM ids),
     known AS (SELECT w.id, w.contact_id, ${anonymisedAccountSql("w.id")} OR ${contactAnonymisedSql("w.contact_id", "COALESCE((SELECT lower(pc.email) FROM player_contacts pc WHERE pc.contact_id = w.contact_id), '')")} AS anonymised FROM whose w)
   SELECT ids.id, ids.contact_id, ids.anonymised, ids.anonymised AND NOT EXISTS (SELECT 1 FROM player_cvs rv WHERE rv.contact_id = ids.contact_id AND rv.file_key IS NOT NULL) AS cv_removed,
-    CASE WHEN NOT ids.anonymised THEN c.list_json END AS list_json, ${completedAccountSql("ids.id")} AS completed, ${accountNotFullyPaidSql("ids.id")} AS not_fully_paid, ${mismatchCountSql("ids.id")} AS mismatches,
+    CASE WHEN NOT ids.anonymised THEN c.list_json END AS list_json, lr.level_from, lr.level_to, ${completedAccountSql("ids.id")} AS completed, ${accountNotFullyPaidSql("ids.id")} AS not_fully_paid, ${mismatchCountSql("ids.id")} AS mismatches,
     (SELECT z.paused_at FROM opportunity_request_pauses z WHERE z.account_id = ids.id) AS paused_at,
     t.id AS submission_id, t.status AS submission_status, tp.playing_level, tp.profile_json, tp.offer_zone, tp.offer_expires_on, tx.profile_live_at,
     m.status AS migrated_status, m.list_json AS migrated_json,
     EXISTS (SELECT 1 FROM payments pay JOIN onboarding_submissions os ON os.id = pay.submission_id WHERE os.player_account_id = ids.id OR (os.player_account_id IS NULL AND os.ghl_contact_id = m.contact_id)) AS migrated_ledger,
     EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = m.contact_id AND v.status = 'approved') AS cv_approved,
     EXISTS (SELECT 1 FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = m.contact_id) AS youtube
-  FROM known ids LEFT JOIN player_contacts c ON c.contact_id = ids.contact_id
+  FROM known ids LEFT JOIN player_contacts c ON c.contact_id = ids.contact_id LEFT JOIN player_level_ranges lr ON lr.contact_id = ids.contact_id AND NOT ids.anonymised
     LEFT JOIN onboarding_submissions t ON t.id = (SELECT n.id FROM onboarding_submissions n JOIN payment_plans np ON np.submission_id = n.id WHERE n.player_account_id = ids.id AND n.flow_version = 2
       ORDER BY n.submitted_at DESC, n.rowid DESC LIMIT 1)
     LEFT JOIN payment_plans tp ON tp.submission_id = t.id LEFT JOIN payment_plan_extras tx ON tx.submission_id = t.id
@@ -103,8 +103,9 @@ export async function requesterFacts(deps: ReadDeps, accountIds: readonly string
     const missing = migrated ? migratedLockReasons({ status: row.migrated_status!, cvApproved: row.cv_approved === 1, videoLinked: row.youtube === 1 || !!snapshot("", row.migrated_json, nowMs).videoUrl,
       levelKnown: playerTier(storedLevel(row.migrated_json), row.playing_level) !== null }).filter(reason => reason !== "membership_completed") : [];
     const late = !!row.submission_id && onboardStateOf({ id: row.submission_id, status: row.submission_status ?? "", offer_expires_on: row.offer_expires_on, offer_zone: row.offer_zone, profile_live_at: row.profile_live_at }, zone, nowMs).overdue;
+    const tier = gone ? null : playerTier(copy?.level, row.playing_level);
     return [row.id, {
-      player: { positions: copy?.positions.length ? copy.positions : lead.positions, passport: getPassportRegion(passports), tier: gone ? null : playerTier(copy?.level, row.playing_level), age },
+      player: { positions: copy?.positions.length ? copy.positions : lead.positions, passport: getPassportRegion(passports), tier, age }, range: effectiveRange(tier, levelRange(row.level_from, row.level_to), copy && playerRange(copy)),
       mismatches: row.mismatches, paused: !!row.paused_at, unpaid: row.not_fully_paid === 1 || owes,
       locked: [...(row.completed === 1 ? [MIGRATED_LOCKS.membership_completed.staff] : []), ...missing.map(reason => MIGRATED_LOCKS[reason].staff), ...(late ? [STAFF_ONBOARDING_LOCK_LINE] : []),
         ...(row.paused_at ? ["Requests paused by the team or after 3 Not a fit"] : [])],
@@ -154,7 +155,7 @@ export async function requestQueuePage(deps: ReadDeps, filters: QueueFilters): P
   return {
     rows: results.map(row => {
       const found = facts.get(row.account_id)!;
-      return { ...adminRequest(row, responses, nowMs), fit: requestFit({ levelTier: levelTier(row.level_tier) ?? row.level_tier, passport: row.passport, ageMin: row.age_min, ageMax: row.age_max }, found.player),
+      return { ...adminRequest(row, responses, nowMs), fit: requestFit({ levelTier: levelTier(row.level_tier) ?? row.level_tier, passport: row.passport, ageMin: row.age_min, ageMax: row.age_max }, found.player, found.range),
         passportNeed: row.passport, mismatches: found.mismatches, paused: found.paused, unpaid: found.unpaid, locked: found.locked };
     }),
     total, page, pages, size: filters.size, countries, now: at,
@@ -185,7 +186,7 @@ export async function requestPreview(deps: PreviewDeps, requestId: string): Prom
     contactId && !facts.anonymised ? youtubeLinksFor(database, [contactId]) : {} as Record<string, string>, requestHistory(database, request),
   ]);
   return {
-    request, role, fit: requestFit(role, facts.player), positions: [...facts.player.positions], mismatches: facts.mismatches, pause, unpaid: facts.unpaid,
+    request, role, fit: requestFit(role, facts.player, facts.range), positions: [...facts.player.positions], mismatches: facts.mismatches, pause, unpaid: facts.unpaid,
     locks: lock.locked ? lock.reasons.map(item => ({ reason: item.reason, line: STAFF_LOCK_LINES[item.reason] })) : [],
     cvHref: hosted && contactId ? hostedCvPage(contactId) : externalCv(facts.cvUrl), videoHref: safeUrl(youtube[contactId ?? ""]) || facts.videoUrl || null, transfermarktHref: facts.tmUrl || null,
     history, now: new Date(nowMs).toISOString(),

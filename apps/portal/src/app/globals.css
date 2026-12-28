@@ -633,6 +633,8 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 .request-cell,.request-fact{gap:var(--space-1)}
 .request-cell,.request-fact{justify-items:start}
 .request-actions{display:inline-flex;align-items:center;gap:var(--space-2)}
+/* A level range (issue #844) is long: its chip may take two lines, so the row actions stay inside the table. */
+.request-fit .ds-tone-chip:first-child{white-space:normal}
 @media(min-width:640px){.request-facts{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
 /* Issue #537: the (app) loading placeholder (loading.tsx): the title, an actions line and the main section, spaced like a page. */

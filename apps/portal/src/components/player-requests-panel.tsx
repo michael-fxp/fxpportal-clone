@@ -27,7 +27,7 @@ export const requestColumns = (now: string): DataTableColumn<QueueRow>[] => [
     {row.unpaid && <ToneChip tone="danger" title="Send to club is refused until the balance is paid in full">Unpaid</ToneChip>}
     {row.locked.length > 0 && <ToneChip tone="warning" title={row.locked.join(". ")}>Locked</ToneChip>}</span> },
   { key: "opportunity", header: "Opportunity", render: row => <span className="fxp-stack request-cell"><span className="fxp-row"><span>{row.title}</span>{row.matched && MATCHED_CHIP}<OpportunityStateBadge state={row.opportunityState} /></span><small className="muted">{row.detail}</small></span> },
-  { key: "fit", header: "Fit", render: ({ fit, mismatches }) => <span className="fxp-row">
+  { key: "fit", header: "Fit", render: ({ fit, mismatches }) => <span className="fxp-row request-fit">
     <ToneChip tone={fit.levelState === "ok" ? "success" : fit.levelState === "off" ? "danger" : "warning"} title={`Minimum level: ${fit.minimum}`}>{`${playerLevelLabel(fit)}${fit.levelState === "off" ? ", below minimum" : ""}`}</ToneChip>
     <ToneChip tone={fit.passportState === "off" ? "danger" : fit.passportState === "unknown" ? "warning" : fit.passport ? "success" : "neutral"}>{fit.passport ? `${fit.passport} passport${fit.passportState === "off" ? ", does not fit" : ""}` : "Passport not known"}</ToneChip>
     <ToneChip tone={mismatches >= MISMATCH_PAUSE_AT - 1 ? "danger" : mismatches ? "warning" : "neutral"} title="Not a fit since the last unpause">{`${mismatches} of ${MISMATCH_PAUSE_AT} mismatches`}</ToneChip></span> },

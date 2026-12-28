@@ -1,7 +1,7 @@
 import { PASSPORT_CHIP, REQUEST_STATUS_LABEL, ageChip } from "./opportunities";
 import type { FitPlayer, LiveOpportunity, RequestStatus } from "./opportunities";
-import { levelBlock } from "./levels";
-import type { LevelTier } from "./levels";
+import { levelBlock, rangeLabel } from "./levels";
+import type { LevelRange, LevelTier } from "./levels";
 import { HOUR_MS, STAGE_LABEL } from "./opportunity-responses";
 import type { RequestStage } from "./opportunity-responses";
 import { searchText } from "./search-term";
@@ -58,23 +58,23 @@ export const shownStages = (filters: Pick<QueueFilters, "stages" | "view">): Req
 export type RoleFacts = Pick<LiveOpportunity, "levelTier" | "passport" | "ageMin" | "ageMax">;
 export type FactState = "ok" | "off" | "unknown";
 export type RequestFit = {
-  level: LevelTier | null; minimum: string; levelState: FactState;
+  /** The tier the verdict is for. */ level: LevelTier | null; /** Issue #844: the range in use, which ends at that tier; a single level is from and to the same tier. */ range: LevelRange | null; minimum: string; levelState: FactState;
   passport: "EU" | "Non-EU" | null; passportState: FactState;
   age: number | null; ageRange: string | null; ageState: FactState;
 };
 const state = (known: boolean, ok: boolean): FactState => known ? (ok ? "ok" : "off") : "unknown";
-/** The same rules as `fitsOpportunity` (level at or above the minimum, passport, age), one by one, with "unknown" kept apart from "does not fit". */
-export function requestFit(role: RoleFacts, player: FitPlayer): RequestFit {
+/** The same rules as `fitsOpportunity` (level at or above the minimum, passport, age), one by one, with "unknown" kept apart from "does not fit". `range` is only shown: the level is judged on the tier. */
+export function requestFit(role: RoleFacts, player: FitPlayer, range: LevelRange | null = player.tier && { from: player.tier, to: player.tier }): RequestFit {
   const passport = player.passport || null, { age, tier } = player;
   return {
-    level: tier, minimum: role.levelTier, levelState: state(!!tier, !levelBlock(tier, role.levelTier)),
+    level: tier, range, minimum: role.levelTier, levelState: state(!!tier, !levelBlock(tier, role.levelTier)),
     passport, passportState: role.passport === "any" ? "ok" : state(!!passport, role.passport === "non_eu" || passport === "EU"),
     age, ageRange: ageChip(role.ageMin, role.ageMax)?.replace(/^Age /, "") ?? null,
     ageState: role.ageMin === null && role.ageMax === null ? "ok" : state(age !== null, age !== null && (role.ageMin === null || age >= role.ageMin) && (role.ageMax === null || age <= role.ageMax)),
   };
 }
-/** The player's level as staff read it on a request. One place, so a level range (issue #815's follow-up) can replace the single tier here only. */
-export const playerLevelLabel = (fit: Pick<RequestFit, "level">) => fit.level ?? "No level";
+/** The player's level as staff read it on a request: "Entry Semi Pro to Semi Pro" for a range (issue #844), else the one tier. */
+export const playerLevelLabel = (fit: Pick<RequestFit, "range">) => fit.range ? rangeLabel(fit.range) : "No level";
 export const passportNeed = (passport: LiveOpportunity["passport"]) => PASSPORT_CHIP[passport];
 
 /* ---------- Waiting ---------- */

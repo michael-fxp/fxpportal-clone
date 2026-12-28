@@ -91,6 +91,14 @@ test("the fit is judged fact by fact, and an unknown fact is not a mismatch", ()
   assert.match(cell("fit", row({ mismatches: 2 })), /Amateur, below minimum/);
 });
 
+test("issue #844: a range is drawn in the Fit cell and the preview's Level vs minimum, with the verdict of its upper end", () => {
+  const ranged = (from: "Amateur", to: "Entry Semi Pro" | "Semi Pro") => requestFit(role, { positions: [], passport: "", tier: to, age: null }, { from, to });
+  assert.match(cell("fit", row({ fit: ranged("Amateur", "Semi Pro") })), /success[^>]*title="Minimum level: Semi Pro"[^>]*>Amateur to Semi Pro</);
+  assert.match(cell("fit", row({ fit: ranged("Amateur", "Entry Semi Pro") })), /danger[^>]*>Amateur to Entry Semi Pro, below minimum</);
+  const html = body(preview({ fit: ranged("Amateur", "Semi Pro") }));
+  assert.match(html, /Level vs minimum[\s\S]*?Amateur to Semi Pro[\s\S]*?At or above[\s\S]*?Minimum: Semi Pro/);
+});
+
 test("AC13: a closed request offers no action; the others offer every status but their own", () => {
   assert.deepEqual(actionsFor(request({ status: "closed", stage: "closed" })), []);
   assert.deepEqual(actionsFor(request()), ["sent_to_club", "not_a_fit", "closed"]);
