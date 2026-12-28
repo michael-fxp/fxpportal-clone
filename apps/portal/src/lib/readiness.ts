@@ -35,7 +35,7 @@ export function readinessScore(input: WizardInput): Readiness | null {
     payment: { state: tasks.fundsReceived === true ? "done" : "team", step: "onboarding" },
     details: { state: tasks.details ? "done" : "todo", step: "details" },
     cv: { state: work ? stateOf(cvPhase(input.cv, input.cvRevisionBy)) : "locked", step: "cv" },
-    video: { state: work ? stateOf(videoPhase(input.video, input.ghlVideo)) : "locked", step: "video" },
+    video: { state: work ? stateOf(videoPhase(input.video, input.ghlVideo, false, input.tooFewClips)) : "locked", step: "video" },
   };
   const rows = READINESS_ROWS.map(row => ({ ...row, ...states[row.id] }));
   const score = rows.reduce((sum, row) => sum + (row.state === "done" ? row.points : 0), 0);

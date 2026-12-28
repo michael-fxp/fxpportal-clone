@@ -5,7 +5,7 @@ import { registrationRow } from "@/lib/players";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import type { GhlConfig } from "./ghl";
 import { parseCopy } from "@/lib/ghl-contact";
-import { playerCopyFirst, playerProfile } from "./ghl-copy";
+import { playerCopyFirst, playerProfile, storedProfile } from "./ghl-copy";
 import type { Defer, PlayerProfile } from "./ghl-copy";
 
 /** A GHL contact ID as the Players table has it. Anything else is answered as not found without asking GHL. */
@@ -121,4 +121,12 @@ export async function ownContactId(database: D1Database, accountId: string): Pro
   if (link?.ghl_contact_id) return link.ghl_contact_id;
   const stored = await database.prepare("SELECT contact_id FROM player_account_contacts WHERE account_id = ?").bind(accountId).first<{ contact_id: string }>();
   return stored?.contact_id ?? null;
+}
+
+/** The highlight video link of the player's profile, as the player's Home reads it (the portal-only profile, else the D1 contact copy). D1 only: no copy counts as none. */
+export async function profileHasVideo(database: D1Database, contactId: string): Promise<boolean> {
+  if (isPortalOnly(contactId)) return !!(await portalProfile(database, contactId))?.player.videoUrl;
+  if (!(await database.prepare("SELECT 1 FROM ghl_fields LIMIT 1").first())) return false;
+  const stored = await storedProfile({ token: "", locationId: "", contactType: "", readOnly: true } satisfies GhlConfig, database, contactId);
+  return !!stored?.player.videoUrl;
 }

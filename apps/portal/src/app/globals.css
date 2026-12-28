@@ -85,7 +85,7 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 .players-results__count{font-size:15px;color:var(--ink)}
 .players-results .btn-sm,.players-results__sort .fxp-dropdown__trigger{color:var(--text-secondary)}
 .players-name{display:grid;gap:1px;min-width:0}.players-name small{font-size:12px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-.players-passport,.players-payment,.players-status{display:inline-grid;justify-items:start;gap:3px}.players-passport>span:not(.fxp-status){color:var(--muted);font-size:12px;line-height:1.3}
+.players-passport,.players-payment,.players-status,.players-video{display:inline-grid;justify-items:start;gap:3px}.players-passport>span:not(.fxp-status),.players-video>span:not(.ds-tone-chip){color:var(--muted);font-size:12px;line-height:1.3}
 .players-board .ds-record-table th,.players-board .ds-record-table td{padding-left:10px;padding-right:10px}
 .players-board .ds-record-table .ds-position-chips{flex-wrap:nowrap}
 .players-board .ds-record-table .ds-hub-chips{flex-wrap:nowrap;white-space:nowrap}

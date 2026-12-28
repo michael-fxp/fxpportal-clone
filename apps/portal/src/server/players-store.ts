@@ -9,6 +9,7 @@ import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
 import type { PlayerSnapshot } from "@/lib/player-import";
 import { countRegistrations, openRegistrations } from "./onboarding-registrations";
 import { listPartners, partnersByPlayer } from "./partners";
+import { tooFewClipsByRow } from "./too-few-clips";
 import { onboardFacts, paidLockedSubmissions, paymentCells, planLevels, videoStateOf, videoStatuses } from "./player-list-extras";
 import type { OnboardFacts } from "./player-list-extras";
 import { playerNumbersFor } from "./player-numbers";
@@ -167,20 +168,21 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
   return { rows: sortRows(rows, query.sort, query.dir).map(row => row.player), counts, partnered, complete: facts.complete && registrationsOk };
 }
 
-type ListFacts = { payments: Record<string, PaymentCell> | null; videos: Record<string, string> | null; locked: Set<string> | null; onboard: OnboardFacts | null; complete: boolean };
+type ListFacts = { payments: Record<string, PaymentCell> | null; videos: Record<string, string> | null; fewClips: Record<string, string> | null; locked: Set<string> | null; onboard: OnboardFacts | null; complete: boolean };
 
 /** Issue #356: the D1 facts the Payment and Video columns and the critical rules read, for every row at once. Each failure is logged and leaves that fact out. */
 async function listFacts(database: D1Database, players: readonly Player[], context: ListContext): Promise<ListFacts> {
-  if (!players.length) return { payments: {}, videos: {}, locked: new Set(), onboard: { submissions: new Map(), contacts: new Map() }, complete: true };
+  if (!players.length) return { payments: {}, videos: {}, fewClips: {}, locked: new Set(), onboard: { submissions: new Map(), contacts: new Map() }, complete: true };
   const failed = (event: string) => () => { console.error(JSON.stringify({ event })); return null; };
   const nowMs = context.nowMs ?? Date.now(), contacts = players.filter(player => !player.registration).map(player => player.id);
-  const [payments, videos, critical] = await Promise.all([
+  const [payments, videos, fewClips, critical] = await Promise.all([
     paymentCells(database, players, nowMs).catch(failed("players_payment_lookup_failed")),
     videoStatuses(database, contacts).catch(failed("players_video_lookup_failed")),
+    tooFewClipsByRow(database, players.map(player => player.id)).catch(failed("players_few_clips_lookup_failed")),
     // The paid-but-locked and onboard-by rules: one lookup, one log line when it fails.
     Promise.all([paidLockedSubmissions(database), onboardFacts(database, context.zone || "Asia/Manila", nowMs)]).catch(failed("players_issues_lookup_failed")),
   ]);
-  return { payments, videos, locked: critical?.[0] ?? null, onboard: critical?.[1] ?? null, complete: !!(payments && videos && critical) };
+  return { payments, videos, fewClips, locked: critical?.[0] ?? null, onboard: critical?.[1] ?? null, complete: !!(payments && videos && fewClips && critical) };
 }
 
 const GHL_PLAN = { full: "Full", split: "Split", custom: "Custom", "": "" } as const;
@@ -190,7 +192,9 @@ function withFacts(row: Player, facts: ListFacts): Player {
   const plan = payment.plan === "Full" || payment.plan === "Full (card)" ? "full" : payment.plan === "Split" ? "split" : payment.plan === "Custom" ? "custom" : "";
   const video = !row.registration && facts.videos ? videoStateOf(facts.videos[row.id], row.videoUrl) : undefined;
   const onboard = row.registration ? { submissionId: row.id, overdue: facts.onboard?.submissions.get(row.id) ?? false } : facts.onboard?.contacts.get(row.id);
-  const player: Player = { ...row, payment, paymentPlan: plan, ...(video ? { video } : {}) };
+  // Issue #822: a video by any route comes before the mark.
+  const tooFewClipsAt = row.videoUrl || facts.videos?.[row.id] ? undefined : facts.fewClips?.[row.id];
+  const player: Player = { ...row, payment, paymentPlan: plan, ...(video ? { video } : {}), ...(tooFewClipsAt ? { tooFewClipsAt } : {}) };
   const issues = playerIssues({ player, facts: { paidLocked: !!row.registration && !!facts.locked?.has(row.id), onboardByPassed: !!onboard?.overdue, submissionId: onboard?.submissionId ?? null } });
   return { ...player, issues };
 }

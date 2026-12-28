@@ -1,6 +1,7 @@
 import type { JourneyStepState, JourneySubStepState } from "@fxp/design-system";
 import { cvAwaitsPlayer } from "./cv";
 import type { CvActor, CvStoredStatus } from "./cv";
+import { TOO_FEW_CLIPS_SUB } from "./too-few-clips";
 import { FOOTAGE_MIN_SECONDS, minutesSeconds } from "./video";
 import { videoProgress } from "./video-progress";
 import type { VideoStatus } from "./video";
@@ -61,6 +62,7 @@ export type JourneyInput = {
   /** The CV form's required sections ready to send, while the CV is not sent. */
   cvSections?: { done: number; total: number } | null;
   video: VideoStatus | null; ghlVideo?: boolean;
+  /** Issue #822: the player said they have too few clips, and the team contacts them. */ tooFewClips?: boolean;
   /** The footage form's part on screen and running total in seconds, while the footage is not sent (the form publishes them as the player works). */
   footage?: { part: string; seconds: number; /** Issue #823: a single-clip link is in the total. */ estimated?: boolean } | null;
   live: boolean;
@@ -84,6 +86,7 @@ function cvSub(input: JourneyInput): TrackerSub {
 function footageSub(input: JourneyInput): TrackerSub {
   if (footageSent(input.video, input.ghlVideo)) return { key: "footage", title: "Footage", detail: "Sent", state: "done", target: "video" };
   if (input.video === "files_missing") return { key: "footage", title: "Footage", detail: "Some files are missing", state: "error", target: "video" };
+  if (input.tooFewClips) return { key: "footage", title: "Footage", detail: TOO_FEW_CLIPS_SUB, state: "team", target: "video" };
   const form = input.footage;
   // Issue #367: the running total against the 2:00 minimum, as the footage form shows it, after the part on screen (the form's old parts stepper).
   return { key: "footage", title: "Footage", detail: form ? `${form.part} · ${form.estimated ? "about " : ""}${minutesSeconds(form.seconds)} of ${minutesSeconds(FOOTAGE_MIN_SECONDS)}` : "Send your photos and clips", state: "current", target: "video" };
@@ -159,7 +162,7 @@ export function frameJourney(gate: "wizard" | "invoice" | null, own: { input: Wi
   const payment: JourneyInput["payment"] = tasks ? (tasks.fundsReceived ? "done" : "verifying") : onboardingPhase(input.onboarding) === "done" ? "done" : "open";
   return {
     payment, welcome: tasks ? true : null, details: tasks ? !!tasks.details : null,
-    cv: input.cv, ...(input.cvRevisionBy ? { cvRevisionBy: input.cvRevisionBy } : {}), cvSections: own.cvSections, video: input.video, ghlVideo: !!input.ghlVideo,
+    cv: input.cv, ...(input.cvRevisionBy ? { cvRevisionBy: input.cvRevisionBy } : {}), cvSections: own.cvSections, video: input.video, ghlVideo: !!input.ghlVideo, ...(input.tooFewClips ? { tooFewClips: true } : {}),
     // Issue #227: Home sets `profile_live_at` when the score reaches 100, in the same request whose layout is already drawn. At 100 the tracker shows Live done,
     // so the "You are live" screen never sits under a tracker that still says Live is next.
     live: live || readinessScore(input)?.score === READINESS_TOTAL,

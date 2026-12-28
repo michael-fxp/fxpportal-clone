@@ -210,7 +210,10 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   /** Issue #769: Home's Shortlist cards, above the step. The video step has its own. */ shortlist?: ReactNode;
   /** Issue #824: the Shortlist step's content while the form is on, with its name and reason; absent: the step says "Coming soon". */ shortlistStep?: ReactNode;
 }) {
-  const step = steps.find(item => item.id === selected) ?? steps[0], next = nextOpenStep(steps, step.id);
+  const step = steps.find(item => item.id === selected) ?? steps[0];
+  // Issue #822: the footage is the last step, so a player who skipped it goes on to any step that is still theirs.
+  const skipped = step.id === "video" && step.phase === "waiting" && detail?.journey?.tooFewClips && !detail.journey.video;
+  const next = nextOpenStep(steps, step.id) ?? (skipped ? steps.find(item => item.phase === "action")?.id : undefined);
   // Screens 05 and 06: the step bar, the eyebrow, the display title and the line are visible again (the journey tracker is gone from Home); the heading takes focus after a step change.
   // Numbered as in the sidebar (owner, 18 Nov): Home / 1. Payment & approval.
   useCrumbTitle(`${steps.indexOf(step) + 1}. ${step.title}`);
