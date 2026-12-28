@@ -7,7 +7,8 @@ import { matchFieldDefs } from "@/lib/players";
 import type { GhlContact, GhlField } from "@/lib/players";
 import { GhlError, getPlayerContact, updatePlayerContact } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { COPY_JSON_LIMIT, playerProfile, refreshStatement } from "./ghl-copy";
+import { contactAnonymisedSql } from "./anonymised-contact";
+import { COPY_JSON_LIMIT, copyStatement, playerProfile, refreshStatement } from "./ghl-copy";
 import type { PlayerProfile } from "./ghl-copy";
 import { rangeInUse, saveRangeStatement, savedLevelRange } from "./player-level";
 import { contactPlanTier } from "./player-list-extras";
@@ -40,8 +41,11 @@ export async function playerChanges(database: D1Database, contactId: string): Pr
   });
 }
 
-/** Why a save was refused, so a caller reads it from the code and never from the text. `changed_in_ghl`: the CV Link in GHL is not the copy's (issue #652). `read_only`: GHL is read-only and D1 has no row to hold the change (issue #844). */
-export type EditErrorCode = "not_found" | "invalid" | "nothing_changed" | "no_field" | "changed_in_ghl" | "read_only";
+/**
+ * Why a save was refused, so a caller reads it from the code and never from the text. `changed_in_ghl`: the CV Link in GHL is not the copy's (issue #652). `read_only`: GHL is
+ * read-only and D1 has no row to hold the change (issue #844). `anonymised`: the player was anonymised (issue #844, review 5). `unfinished`: GHL took the level save but D1 did not.
+ */
+export type EditErrorCode = "not_found" | "invalid" | "nothing_changed" | "no_field" | "changed_in_ghl" | "read_only" | "anonymised" | "unfinished";
 export class EditError extends Error { constructor(message: string, readonly status: number, readonly code: EditErrorCode, readonly errors: Record<string, string> = {}) { super(message); } }
 
 /** A save worked out and checked, nothing written yet: what GHL gets, the new copy, and the labels of the changed fields. */
@@ -94,9 +98,10 @@ export async function savePlayerEdit(config: GhlConfig, database: D1Database, ac
  * Issue #844: the level save of Set level, Edit player and the Shortlist card (`{ from, to }`, PUT /api/players/<id>/level). From must be at or below To (400 otherwise).
  * Idempotent: every save writes To to the Application Playing Level in GHL, whatever level the player shows now (that can come from the free-text Level field or a GHL text
  * range), so saving the same range again succeeds and leaves the same state. A GHL failure throws `GhlError` and nothing is written (AC 12). Then the player is read again and
- * one D1 batch writes the copy of that read with To applied (as an Edit player save writes it, so a sync or an edit that landed while GHL answered stays), the `player.edited`
- * row naming both ends, and the range row. College or academy may stay an end only where the range in use already has it. Under GHL_READ_ONLY (staging) a player with no D1
- * row is a 409 `read_only` before anything is written: the save would have nowhere to land.
+ * one D1 batch writes the copy of that read with To applied (as an Edit player save writes it, so a sync or an edit that landed while GHL answered stays, but never the names
+ * and email, which Sync now may have changed since the copy), the `player.edited` row naming both ends, and the range row. College or academy may stay an end only where the
+ * range in use already has it. Before anything is written: an anonymised player (`contactAnonymisedSql`) is a 409 `anonymised`, and under GHL_READ_ONLY (staging) a player
+ * with no D1 row is a 409 `read_only` (the save would have nowhere to land). A failure after GHL took the level is a 503 `unfinished` asking to save again (the save is idempotent).
  */
 export async function savePlayerLevel(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, body: unknown): Promise<{ level: string }> {
   const sent = (body && typeof body === "object" ? body : {}) as { from?: unknown; to?: unknown };
@@ -110,19 +115,29 @@ export async function savePlayerLevel(config: GhlConfig, database: D1Database, a
   const [plan, saved] = await Promise.all([contactPlanTier(database, contactId), savedLevelRange(database, contactId)]);
   const current = rangeInUse(profile.player, plan, saved), kept = new Set([current?.from, current?.to]);
   if ([range.from, range.to].some(end => !tierChoiceOk(end, kept.has(end) ? end : null))) throw new EditError(PICK_LEVELS, 400, "invalid");
+  if (await database.prepare(`SELECT 1 WHERE ${contactAnonymisedSql("?1", "?2")}`).bind(contactId, profile.player.email.toLowerCase()).first()) throw new EditError(ANONYMISED, 409, "anonymised");
   if (config.readOnly && !(await database.prepare("SELECT 1 AS found FROM player_contacts WHERE contact_id = ?").bind(contactId).first())) throw new EditError(READ_ONLY_NO_ROW, 409, "read_only");
   // The copy is worked out before GHL too, so a contact too large to copy is refused (413) before GHL changes.
   const withLevel = (read: PlayerProfile) => { const { update, contact } = applyEdit(read.contact, [{ spec, value: range.to }]); return { update, json: copyJson(contact, read.fields) }; };
   await updatePlayerContact(config, contactId, withLevel(profile).update);
-  const { json } = withLevel(await profileOf(config, database, contactId)), now = new Date().toISOString(), level = rangeLabel(range);
-  await database.batch([
-    refreshStatement(database, json, now),
-    changeStatement(database, actor.id, contactId, "player.edited", now, [`Level set to ${level}`]),
-    saveRangeStatement(database, contactId, range, actor.id, now),
-  ]);
+  const level = rangeLabel(range);
+  try {
+    const { json } = withLevel(await profileOf(config, database, contactId)), now = new Date().toISOString();
+    await database.batch([
+      copyStatement(database, json, now),
+      changeStatement(database, actor.id, contactId, "player.edited", now, [`Level set to ${level}`]),
+      saveRangeStatement(database, contactId, range, actor.id, now),
+    ]);
+  } catch (error) {
+    if (config.readOnly) throw error;
+    console.error(JSON.stringify({ event: "player_level_unfinished_after_ghl" }));
+    throw new EditError(UNFINISHED, 503, "unfinished");
+  }
   return { level };
 }
 const PICK_LEVELS = "Pick a From and a To level from the list.";
+const ANONYMISED = "This player was anonymised, so their level cannot be changed.";
+const UNFINISHED = "GHL took the new level, but the portal did not finish saving it. Press Save again.";
 const READ_ONLY_NO_ROW = "GHL is read-only here and this player has no portal copy yet, so the level was not saved. Add them with Import by email (Players › Import from GHL) first.";
 
 /** The CV Link field of a form, found by its registry key (`cvUrl`) and never by its label. A location with no such field is a 409 `no_field`. */

@@ -10,7 +10,7 @@ const NO_STORE = { "cache-control": "no-store" };
 /**
  * Issue #844: sets a player's level as a range, `{ from, to }` (equal for a single level). Admins only (`players.list`, as the Edit player save), same origin. GHL takes the
  * upper end first, then D1 the range and a `player.edited` row naming both ends (`savePlayerLevel`). 400 for From above To or a level not on the list, 404 for no such player,
- * 503 when GHL fails (nothing saved).
+ * 409 for an anonymised player, 503 when GHL fails (nothing saved), 503 when GHL took the level but D1 did not (save again).
  */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
