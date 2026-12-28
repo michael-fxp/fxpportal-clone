@@ -10,7 +10,8 @@ A player with too few clips presses "I don't have enough clips yet" on the video
 - `clips-staff` the Video column of the Players list, the header of Player Detail, and one `too_few_clips` notice for each active admin. All of it only after the first funds (the rule of #819 for footage): before that the mark is stored and staff see nothing.
 - `clips-balance` a player who sends the Shortlist form with no video is not asked for the balance, on the form or on Home.
 - `clips-clear` a first send of footage clears the mark (`cleared_at`). Anonymising the player deletes the account's marks and the notices of those marks.
-- `clips-owner` a mark is its account's. It counts only while that account owns the contact and the contact has no video, in the portal or as a highlight link in GHL. The next account of the contact starts with no mark. The walk does not cover this: `tests/too-few-clips-822.test.ts` and `tests/shortlist-form-702.test.ts` do.
+- `clips-owner` a mark is its account's, whatever GHL contact the account has. Only the player's footage or an anonymise ends it. A highlight link in GHL hides it on the staff pages and completes the video step, but the mark stays. The next account of a contact starts with no mark. The walk does not cover this: `tests/too-few-clips-822.test.ts` and `tests/shortlist-form-702.test.ts` do.
+- `clips-shortlisted` a submitted Shortlist form with no video, in the form, the portal or GHL, does not make a player shortlisted: the admin card says "no highlights video yet". The tests cover this, not the walk.
 
 ## How to get to it (user POV)
 

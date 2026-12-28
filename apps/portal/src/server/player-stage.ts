@@ -54,11 +54,10 @@ export async function readPlayerStage(database: D1Database, accountId: string, l
 }
 
 /**
- * The rule of `accountForContact` as SQL, for a check inside a write (issue #702): `contact` is a qualified column or a parameter, used twice. One row, `account_id`, or none.
+ * The rule of `accountForContact` as SQL, for a check inside a write (issue #702): its two `?` are the contact ID, both times. One row, `account_id`, or none.
  */
-export const accountForContactSql = (contact: string) => `SELECT account_id FROM player_account_contacts WHERE contact_id = ${contact}
-  UNION ALL SELECT * FROM (SELECT player_account_id FROM onboarding_submissions WHERE ghl_contact_id = ${contact} AND player_account_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1) LIMIT 1`;
-export const ACCOUNT_FOR_CONTACT_SQL = accountForContactSql("?");
+export const ACCOUNT_FOR_CONTACT_SQL = `SELECT account_id FROM player_account_contacts WHERE contact_id = ?
+  UNION ALL SELECT * FROM (SELECT player_account_id FROM onboarding_submissions WHERE ghl_contact_id = ? AND player_account_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1) LIMIT 1`;
 /** The player account behind a GHL contact (the admin's /players/<contact id>): the login link first, else the newest registration's account. */
 export async function accountForContact(database: D1Database, contactId: string): Promise<string | null> {
   const row = await database.prepare(ACCOUNT_FOR_CONTACT_SQL).bind(contactId, contactId).first<{ account_id: string }>();

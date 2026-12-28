@@ -80,7 +80,7 @@ export function videoNoticeStatements(database: D1Database, videoId: string, to:
 }
 
 /** The contacts of registration `s`: its own and its account's. */
-export const ofRegistration = (column: string) => `(${column} = s.ghl_contact_id OR ${column} IN (SELECT l.contact_id FROM player_account_contacts l WHERE l.account_id = s.player_account_id
+const ofRegistration = (column: string) => `(${column} = s.ghl_contact_id OR ${column} IN (SELECT l.contact_id FROM player_account_contacts l WHERE l.account_id = s.player_account_id
   UNION SELECT c.contact_id FROM player_cvs c WHERE c.player_account_id = s.player_account_id))`;
 
 /**

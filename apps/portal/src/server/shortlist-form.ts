@@ -18,7 +18,7 @@ import { readOnlyRefusal } from "./migrated-access";
 import { footageOpenSql, formHeldSql } from "./held-players";
 import { SHORTLIST_NOTICE_KIND, shortlistNotice } from "./notifications";
 import { digest, readCapped, withinRateLimit } from "./onboarding";
-import { ownContactId } from "./own-contact";
+import { ownContactId, profileHasVideo } from "./own-contact";
 import type { OwnContact } from "./own-contact";
 import { ACCOUNT_FOR_CONTACT_SQL, accountForContact, readLiveState } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
@@ -58,18 +58,18 @@ export { SHORTLIST_NOTICE_KIND };
  * gets it with no video (`fewClips`), the older player too. An older (migrated or old-flow) player with no portal video still waits for
  * the payment (`formByPayment`): `settle` (the settle-date card) or `closed`. Open: `video` is the shown video this check read (null: none). The view and the save that follow use
  * it, not a second read, so a replacement that arrives in between never gets this video's link (issue #723: the save's batch then refuses with 409). `skipped`: open with no video,
- * because the player has too few clips. `ghlVideo`: the profile has a highlight link, when the caller read the profile.
+ * because the player has too few clips.
  */
 export type ShortlistFormAccess =
   | { open: false; reason: "off" | "owner" | "video" | "closed" }
   | { open: false; reason: "settle"; next: Extract<FormByPayment, { kind: "settle" }> }
   | { open: true; reason: "open"; form: ShortlistFormState; video: ShownVideo | null; skipped?: true };
-export async function shortlistFormAccess(deps: Deps, accountId: string, contactId: string, ghlVideo?: boolean): Promise<ShortlistFormAccess> {
+export async function shortlistFormAccess(deps: Deps, accountId: string, contactId: string): Promise<ShortlistFormAccess> {
   const database = deps.database;
   if (!(await shortlistEnabled(database))) return { open: false, reason: "off" };
   const [owner, live, video] = await Promise.all([accountForContact(database, contactId), readLiveState(database, accountId), shownVideo(database, contactId)]);
   if (owner !== accountId) return { open: false, reason: "owner" };
-  const skipped = await fewClips(database, contactId, accountId, video, ghlVideo);
+  const skipped = await fewClips(database, contactId, accountId, video, live.newFlow);
   if (live.newFlow || video || skipped) {
     return video || skipped ? { open: true, reason: "open", form: await readFormState(database, accountId), video, ...(skipped ? { skipped } : {}) } : { open: false, reason: "video" };
   }
@@ -78,8 +78,14 @@ export async function shortlistFormAccess(deps: Deps, accountId: string, contact
   if (next?.kind !== "shortlist") return { open: false, reason: "closed" };
   return { open: true, reason: "open", form: next.form ?? null, video };
 }
-/** Issue #822: no video, in the portal or in GHL, because the player said they have too few clips. */
-const fewClips = async (database: D1Database, contactId: string, accountId: string, video: ShownVideo | null, ghlVideo?: boolean) => !video && !!(await tooFewClipsAt(database, contactId, accountId, { ghlVideo }));
+/**
+ * Issue #822: no portal video, because the player said they have too few clips. A highlight link that comes from GHL later leaves a new-flow player's form open, with the answers they
+ * sent. An older player goes back to the payment's rule (`formByPayment`), which is theirs with such a link and no mark. `newFlow`: when the caller read it.
+ */
+async function fewClips(database: D1Database, contactId: string, accountId: string, video: ShownVideo | null, newFlow?: boolean): Promise<boolean> {
+  if (video || !(await tooFewClipsAt(database, accountId))) return false;
+  return (newFlow ?? (await readLiveState(database, accountId)).newFlow) || !(await profileHasVideo(database, contactId));
+}
 export const VIDEO_FIRST = "The Shortlist form opens once you send your footage.";
 
 /* ---------- Reads ---------- */
@@ -430,7 +436,7 @@ export async function playerShortlistRoute(request: Request, deps: Deps & { own:
     }
     const own = await deps.own(viewer);
     if (own.status !== "ready") return answer({ error: "Your profile is being set up. Try again later." }, 409);
-    const access = await shortlistFormAccess(deps, viewer.id, own.contactId, own.player.videoUrl ? true : undefined);
+    const access = await shortlistFormAccess(deps, viewer.id, own.contactId);
     if (access.reason === "off" || access.reason === "owner") return answer({ error: SETTING_NOT_FOUND }, 404);
     if (access.reason === "video") return answer({ error: VIDEO_FIRST }, 404);
     if (!access.open) return write ? answer({ error: SHORTLIST_NOT_OPEN }, 409) : answer({ open: false, next: access.reason === "settle" ? access.next : null });

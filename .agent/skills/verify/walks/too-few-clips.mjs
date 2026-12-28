@@ -23,13 +23,13 @@ const VIDEOS = `(SELECT id FROM player_videos WHERE ghl_contact_id IN (${CONTACT
 const MADE = {
   // The admins' notices link to a player or a video. They go first, while the videos are there to name them.
   notifications: `(kind = 'too_few_clips' AND (${WHO.map(who => `href LIKE '/players/${contact(who)}?clips=%'`).join(" OR ")})) OR (kind = 'video_submitted' AND EXISTS (SELECT 1 FROM player_videos v WHERE v.ghl_contact_id IN (${CONTACTS}) AND instr(href, v.id) > 0))`,
-  player_video_files: `video_id IN ${VIDEOS}`, player_video_events: `video_id IN ${VIDEOS}`, player_videos: `ghl_contact_id IN (${CONTACTS})`, player_few_clips: `contact_id IN (${CONTACTS})`,
+  player_video_files: `video_id IN ${VIDEOS}`, player_video_events: `video_id IN ${VIDEOS}`, player_videos: `ghl_contact_id IN (${CONTACTS})`, player_few_clips: `account_id IN (${ACCOUNTS})`,
   player_filming_guide: `account_id IN (${ACCOUNTS})`, player_cvs: `contact_id IN (${CONTACTS})`, shortlist_form_events: `contact_id IN (${CONTACTS})`, shortlist_forms: `contact_id IN (${CONTACTS})`,
   shortlist_drafts: `contact_id IN (${CONTACTS})`, deletion_request_events: `request_id IN ${REQUESTS}`, deletion_requests: `account_id IN (${ACCOUNTS})`, audit_events: `affected_user_id IN (${ACCOUNTS})`,
   parent_links: `parent_account_id = '${PARENT}'`, session: `userId = '${PARENT}'`, credential: `userId = '${PARENT}'`, account: `id = '${PARENT}'`, player_seed: `applied_by = '${PARENT}'`,
 };
 const SETTINGS = "'filming_guide_video_url','shortlist_v1'", quoted = value => value === null ? "NULL" : `'${String(value).replaceAll("'", "''")}'`;
-const marks = () => sql("SELECT id, contact_id, account_id, marked_at, marked_by FROM player_few_clips WHERE cleared_at IS NULL ORDER BY marked_at");
+const marks = () => sql("SELECT id, account_id, marked_at, marked_by FROM player_few_clips WHERE cleared_at IS NULL ORDER BY marked_at");
 const notices = () => sql("SELECT n.kind, n.title, n.href, a.role FROM notifications n JOIN account a ON a.id = n.account_id WHERE n.kind = 'too_few_clips' ORDER BY n.created_at");
 const noticesOf = who => notices().filter(item => item.href.startsWith(`/players/${contact(who)}?clips=`));
 
@@ -43,11 +43,7 @@ const CLEAN = [...Object.entries(MADE).map(([table, where]) => `DELETE FROM ${ta
   ...settings.map(row => `INSERT INTO portal_settings(${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(quoted).join(", ")})`)].join("; ");
 if (existsSync(FILE)) throw new Error(`${FILE} is there already: remove it first.`);
 const ffmpeg = (source, ...rest) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", source, ...rest]);
-ffmpeg("testsrc=size=640x360:rate=24:duration=6", "-c:v", "libvpx", "-b:v", "600k", FILE);
 const photos = [1, 2].map(n => join(made, `photo-${n}.jpg`)), clip = join(made, "clip.webm");
-photos.forEach((path, index) => ffmpeg(`testsrc2=size=900x${900 + index * 100}`, "-frames:v", "1", path));
-ffmpeg("testsrc=size=160x90:rate=5:duration=125", "-c:v", "libvpx", "-b:v", "40k", clip);
-writeFileSync(join(made, "guardian.email"), `${PARENT}@example.test`); writeFileSync(join(made, "guardian.password"), password, { mode: 0o600 });
 const now = new Date().toISOString();
 
 const logFile = join(stateDir(), "server.log"), logFrom = existsSync(logFile) ? readFileSync(logFile, "utf8").length : 0;
@@ -76,6 +72,10 @@ const reached = () => {
 const nothing = news => news.notices.length === 0 && news.mail.length === 0;
 let mark, told1, child;
 try {
+  ffmpeg("testsrc=size=640x360:rate=24:duration=6", "-c:v", "libvpx", "-b:v", "600k", FILE);
+  photos.forEach((path, index) => ffmpeg(`testsrc2=size=900x${900 + index * 100}`, "-frames:v", "1", path));
+  ffmpeg("testsrc=size=160x90:rate=5:duration=125", "-c:v", "libvpx", "-b:v", "40k", clip);
+  writeFileSync(join(made, "guardian.email"), `${PARENT}@example.test`); writeFileSync(join(made, "guardian.password"), password, { mode: 0o600 });
   sql(`INSERT INTO portal_settings(key, value, updated_at) VALUES ('filming_guide_video_url', '/${NAME}', '${now}'), ('shortlist_v1', 'on', '${now}') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
     INSERT INTO player_seed(id, apply_id, applied_by, applied_at) VALUES (1, '${PARENT}', '${PARENT}', '${now}') ON CONFLICT DO NOTHING;
     INSERT INTO account(id, name, email, role, status, emailVerified, password_reset_required, must_change_password) VALUES ('${PARENT}', 'Pat Guardian', '${PARENT}@example.test', 'parent', 'active', 1, 0, 0);
@@ -92,10 +92,10 @@ try {
     await capture(self, join(out, "1-video-step-locked"), { fullPage: true });
     await button(page).click(); await dialog(page).waitFor(); await capture(self, join(out, "2-confirm"));
     await dialog(page).getByRole("button", { name: "Cancel" }).click(); await dialog(page).waitFor({ state: "detached" });
-    expect("AC7 Cancel stores nothing", !marks().some(item => item.contact_id === contact(SELF)) && !noticesOf(SELF).length);
+    expect("AC7 Cancel stores nothing", !marks().some(item => item.account_id === account(SELF)) && !noticesOf(SELF).length);
     const status = await confirm(page);
-    mark = marks().find(item => item.contact_id === contact(SELF)); told1 = noticesOf(SELF);
-    expect("AC1 the confirm is taken without footage", status === 200 && mark?.contact_id === contact(SELF) && mark.marked_by === account(SELF), JSON.stringify(mark));
+    mark = marks().find(item => item.account_id === account(SELF)); told1 = noticesOf(SELF);
+    expect("AC1 the confirm is taken without footage", status === 200 && mark?.account_id === account(SELF) && mark.marked_by === account(SELF), JSON.stringify(mark));
     expect("AC2, #819 no notice before the first funds", told1.length === 0, JSON.stringify(told1));
     expect("AC7 what comes next has the focus and stands in place of the button", await told(page).evaluate(node => document.activeElement?.contains(node)) && await button(page).count() === 0 && await narrow(page));
     await capture(self, join(out, "3-marked"), { fullPage: true });
@@ -114,7 +114,7 @@ try {
   const guardianMarks = async () => {
     const guardian = await player({ emailFile: join(made, "guardian.email"), passwordFile: join(made, "guardian.password") });
     await video(guardian.page); await capture(guardian, join(out, "7-guardian-before"), { fullPage: true });
-    const byGuardian = await confirm(guardian.page); child = marks().find(row => row.contact_id === contact(CHILD));
+    const byGuardian = await confirm(guardian.page); child = marks().find(row => row.account_id === account(CHILD));
     expect("AC6 the guardian marks the child, by their own account", byGuardian === 200 && child?.account_id === account(CHILD) && child.marked_by === PARENT, JSON.stringify(child));
     await capture(guardian, join(out, "8-guardian-marked"), { fullPage: true });
   };
@@ -142,8 +142,8 @@ try {
   const ink = await row(SELF).getByText("No clips yet").evaluate(chip => [chip, chip.nextElementSibling].map(node => getComputedStyle(node).color));
   expect("AC10 the mark keeps its warning colour, apart from the date", ink[0] !== ink[1], ink.join(" / "));
   await row(SELF).getByText("No clips yet").scrollIntoViewIfNeeded(); await capture(admin, join(out, "9-players-list"));
-  await go(admin.page, "/notifications"); await admin.page.getByText("doesn't have enough clips yet").first().waitFor(); await capture(admin, join(out, "10-notifications"));
-  await admin.page.getByText("Pay proof uploaded doesn't have enough clips yet").first().click(); await admin.page.waitForURL(/\/players\/skipped-seed-proof-uploaded/); await settle(admin.page);
+  await go(admin.page, "/notifications"); await admin.page.getByText("said they don't have enough clips yet").first().waitFor(); await capture(admin, join(out, "10-notifications"));
+  await admin.page.getByText("Pay proof uploaded said they don't have enough clips yet").first().click(); await admin.page.waitForURL(/\/players\/skipped-seed-proof-uploaded/); await settle(admin.page);
   expect("AC2, AC10 the notice opens Player Detail, with the mark and its date", await admin.page.getByText(/No clips yet since \w+ \d+, \d{4}/).count() === 1);
   await capture(admin, join(out, "11-player-detail"));
 
@@ -158,7 +158,7 @@ try {
   await part.getByLabel(/Timestamps/).fill("0:05 - 0:20 Run in behind"); await next.click(); await next.click(); await page.getByRole("heading", { name: "Check and send" }).waitFor();
   const answer = page.waitForResponse(response => response.url().endsWith("/api/player/video") && response.request().method() === "POST"); await next.click();
   const sent = (await answer).status(); await told(page).waitFor({ state: "detached" }); await settle(page);
-  expect("AC4 footage removes the mark, and only this player's", sent === 200 && marks().map(item => item.contact_id).join() === contact(CHILD), `HTTP ${sent}`);
+  expect("AC4 footage removes the mark, and only this player's", sent === 200 && marks().map(item => item.account_id).join() === account(CHILD), `HTTP ${sent}`);
   await capture(self, join(out, "12-footage-sent"), { fullPage: true });
   await go(admin.page, "/players?tab=all"); await row(SELF).waitFor();
   expect("AC4 the Players list has no mark for them", !(await row(SELF).innerText()).includes("No clips yet") && (await row(CHILD).innerText()).includes("No clips yet"));
@@ -180,11 +180,11 @@ try {
   }
   expect("AC9, #819 a submitted form with no video asks for no balance, on the page and on Home", submitted === 200 && asked.join() === "0,0", `HTTP ${submitted}, ${asked.join()}`);
   const request = await gone.context.request.post(`${gone.base}/api/player/privacy/deletion`, { data: {}, headers: { origin: gone.base } });
-  expect("AC11 the mark is there before", request.ok() && marks().some(item => item.contact_id === contact(GONE)) && noticesOf(GONE).length > 0);
+  expect("AC11 the mark is there before", request.ok() && marks().some(item => item.account_id === account(GONE)) && noticesOf(GONE).length > 0);
   await go(admin.page, "/privacy-requests"); await admin.page.getByRole("button", { name: "Anonymise player" }).first().click();
   const done = admin.page.waitForResponse(response => /\/anonymise$/.test(response.url())); await admin.page.getByRole("dialog").getByRole("button", { name: "Anonymise player" }).click();
   const anonymised = (await done).status(); await settle(admin.page); await capture(admin, join(out, "14-anonymised"));
-  expect("AC11 anonymising removes the mark and the notices with their name; another player's stay", anonymised === 200 && marks().map(item => item.contact_id).join() === contact(CHILD) && !noticesOf(GONE).length && noticesOf(SELF).length > 0, `HTTP ${anonymised}`);
+  expect("AC11 anonymising removes the mark and the notices with their name; another player's stay", anonymised === 200 && marks().map(item => item.account_id).join() === account(CHILD) && !noticesOf(GONE).length && noticesOf(SELF).length > 0, `HTTP ${anonymised}`);
 
   writeFileSync(join(out, "rows.json"), JSON.stringify({ firstMark: mark, guardianMark: child, notices: told1, reachedPlayerOrParent: { byMarks, byFunds, byFootage, byLast } }, null, 2));
   expect("AC3 the funds bring the player only the payment's own notice", byFunds.notices.join() === "payment_funds_received", JSON.stringify(byFunds));

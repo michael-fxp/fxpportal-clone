@@ -8,7 +8,7 @@ import { playerFlowRecord } from "./payment-flow";
 import { accountForContact, readLiveState } from "./player-stage";
 import { playerTasks } from "./player-tasks";
 import { readinessPlan } from "./readiness";
-import { tooFewClipsAt } from "./too-few-clips";
+import { staffTooFewClipsAt } from "./too-few-clips";
 import { videoSummary } from "./videos";
 
 /**
@@ -40,7 +40,7 @@ export async function accountReadiness(database: D1Database, accountId: string, 
   if (!tasks) return null;
   const contactId = known.contactId ?? await ownContactId(database, accountId);
   const [cv, video, ghlVideo, fewClipsAt] = contactId
-    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false), tooFewClipsAt(database, contactId, accountId, { staff: true, ghlVideo: known.ghlVideo })])
+    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false), staffTooFewClipsAt(database, contactId, accountId)])
     : [null, null, false, null];
   return readinessScore({ onboarding: null, cv: cv?.status ?? null, ...(cv?.revisionBy ? { cvRevisionBy: cv.revisionBy } : {}), video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ...(fewClipsAt ? { tooFewClips: true } : {}), ghlVideo, tasks });
 }

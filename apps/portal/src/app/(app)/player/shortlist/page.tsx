@@ -41,7 +41,7 @@ export default async function PlayerShortlist() {
     // Issue #793: a completed player's Shortlist answers are read only.
     if (await accountCompleted(database, player.id)) return wrap(<ReadOnlyNotice title="Shortlist form" line={readOnlyLine("completed")} />);
     const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || undefined;
-    const access = await shortlistFormAccess({ database, zone }, player.id, own.contactId, own.player.videoUrl ? true : undefined);
+    const access = await shortlistFormAccess({ database, zone }, player.id, own.contactId);
     if (access.reason === "off" || access.reason === "owner") notFound();
     if (access.reason === "video") {
       return wrap(<Item variant="outline" tone="warning" icon="video-camera" title="Send your footage first" description={VIDEO_FIRST}
