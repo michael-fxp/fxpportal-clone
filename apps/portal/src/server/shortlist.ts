@@ -7,10 +7,11 @@ import type { ShortlistBalance, ShortlistFormState } from "@/lib/shortlist-form"
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { addDays, businessToday, paymentStatus, scheduleOf, summarize } from "@/lib/payments";
+import type { Summary } from "@/lib/payments";
 import { videoDue } from "@/lib/payment-plan";
 import { playerWizardSteps } from "@/lib/player-wizard";
 import { formatPlayerId } from "@/lib/player-id";
-import { loadInstallments, loadLedger } from "./payments-ledger";
+import { ledgerLines, loadInstallments, loadLedger } from "./payments-ledger";
 import { playerPlan, scheduleOf as planSchedule, secondPayment } from "./payment-flow";
 import { depositWaitingSql } from "./payment-flow-jobs";
 import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
@@ -62,8 +63,11 @@ export type PaymentInfo = {
 };
 
 /** The account's newest old-flow registration that no correction replaced: by the account, else by the login's stored contact. */
-const OLD_SUBMISSION_SQL = `SELECT s.id FROM onboarding_submissions s WHERE (s.player_account_id = ?1 OR (s.player_account_id IS NULL AND s.ghl_contact_id = (SELECT contact_id FROM player_account_contacts WHERE account_id = ?1)))
+const oldSubmissionSql = (account: string) => `SELECT s.id FROM onboarding_submissions s WHERE (s.player_account_id = ${account} OR (s.player_account_id IS NULL AND s.ghl_contact_id = (SELECT contact_id FROM player_account_contacts WHERE account_id = ${account})))
   AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
+
+const ledgerState = ({ priceMinor, verifiedMinor }: Pick<Summary, "priceMinor" | "verifiedMinor">): PaymentState =>
+  priceMinor <= 0 ? "unknown" : verifiedMinor >= priceMinor ? "clear" : verifiedMinor > 0 ? "partial" : "unpaid";
 
 /**
  * New flow: `clear` once the plan is fully paid (`club_outreach_started_at`, read through `readLiveState`), else `partial` after Funds received, else `unpaid`.
@@ -79,7 +83,7 @@ export async function paymentState(database: D1Database, accountId: string): Pro
     }
   }
   const [submission, contact] = await Promise.all([
-    database.prepare(OLD_SUBMISSION_SQL).bind(accountId).first<{ id: string }>(),
+    database.prepare(oldSubmissionSql("?1")).bind(accountId).first<{ id: string }>(),
     live.newFlow ? Promise.resolve(null) : migratedBalance(database, accountId),
   ]);
   // Issue #501 (build-note decision 2): a migrated player's GHL fields come first when the total is above 0; else the old-flow ledger; else unknown.
@@ -87,8 +91,7 @@ export async function paymentState(database: D1Database, accountId: string): Pro
   if (ghl) return { state: ghl.state, newFlow: false, submissionId: submission?.id ?? null, plan: null, priceMinor: ghl.totalMinor, verifiedMinor: ghl.paidMinor, source: "ghl", migrated, ghlDueOn: ghl.dueOn, currency: "EUR" };
   if (!submission) return { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0, source: "none", migrated, currency: "" };
   const summary = summarize(await loadLedger(database, submission.id));
-  const state: PaymentState = summary.priceMinor <= 0 ? "unknown" : summary.verifiedMinor >= summary.priceMinor ? "clear" : summary.verifiedMinor > 0 ? "partial" : "unpaid";
-  return { state, newFlow: false, submissionId: submission.id, plan: null, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, source: summary.priceMinor > 0 ? "ledger" : "none", migrated, currency: summary.currency };
+  return { state: ledgerState(summary), newFlow: false, submissionId: submission.id, plan: null, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, source: summary.priceMinor > 0 ? "ledger" : "none", migrated, currency: summary.currency };
 }
 
 /**
@@ -163,6 +166,19 @@ export async function migratedOwing(deps: Deps, accountId: string): Promise<{ ow
   if (!(await migratedBalance(deps.database, accountId))) return null;
   const view = await balanceView(deps, accountId);
   return view.locks ? { owingMinor: Math.max(0, view.info.priceMinor - view.info.verifiedMinor), dueOn: view.agreedOn } : null;
+}
+
+/**
+ * Issue #862: which of these migrated players with no GHL balance owe by the old ledger, in one read for a page of requests. The caller has checked both conditions; the registration, the
+ * state and the lock are the ones `migratedOwing` reads for one player.
+ */
+export async function ledgerOwing(database: D1Database, accountIds: readonly string[]): Promise<Set<string>> {
+  if (!accountIds.length) return new Set();
+  const { results } = await database.prepare(`SELECT ids.value AS account_id, p.* FROM json_each(?) ids JOIN payments p ON p.submission_id = (${oldSubmissionSql("ids.value")}) ORDER BY p.created_at, p.rowid`)
+    .bind(JSON.stringify(accountIds)).all<{ account_id: string }>();
+  const lines = new Map(accountIds.map(id => [id, [] as unknown[]]));
+  for (const row of results) lines.get(row.account_id)!.push(row);
+  return new Set(accountIds.filter(id => balanceLocks({ newFlow: false, paymentState: ledgerState(summarize(ledgerLines(lines.get(id)!))) })));
 }
 
 /** What the settle-date card shows (Home's live screen and the Opportunities lock): the question, or the agreed date. Null: no card. */

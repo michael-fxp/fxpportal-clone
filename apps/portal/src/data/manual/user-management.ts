@@ -256,7 +256,7 @@ export const userManagement: ManualSection = {
         "The partner can watch the finished highlight video when it is uploaded to the portal. Until then the page says Video not ready.",
         "When you remove a player from a partner, the partner cannot open that player any more.",
         "A partner can send an opportunity at a club: Partner page, Send an opportunity. When you set countries for the partner, the partner can choose only those countries. When you set none, the partner can choose any country.",
-        "A new opportunity from a partner shows under From partners on the Opportunities log. Admins and Recruitment staff get a notification.",
+        "A new opportunity from a partner shows on the From partners tab of Opportunities. Admins and Recruitment staff get a notification.",
         "Click Publish to open the opportunity form with the values of the partner. Check them and click Publish. The portal adds an open opportunity and alerts the live players it fits. The team and the offer stay with the submission. Players never see them.",
         "Click Decline to refuse it. Enter the reason. The partner sees the reason and the status of each opportunity that the partner sent.",
       ],

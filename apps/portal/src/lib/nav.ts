@@ -10,8 +10,8 @@ type GroupSpec = { pinned?: boolean; hideWhen?: Action; items: NavSpec[] };
 /** The Editor Portal's board (portal 0.147.1): `/video/editing`, named Editor's Task Board in the editor-only sidebar and in every breadcrumb (admins' and multi-hub staff's sidebar item stays Editing). */
 export const EDITOR_HOME = "/video/editing", EDITOR_BOARD_LABEL = "Editor's Task Board";
 /** Badge counts the layout supplies, each shown only to those who may do its action. The approvals count is the admins' work queue (a closer never gets it); the unread messages count (issue #266) is the team's. */
-type Count = "pendingApprovals" | "unreadMessages" | "paymentTasks";
-const COUNT_ACTIONS: Record<Count, Action> = { pendingApprovals: "registrations.all", unreadMessages: "messages.inbox", paymentTasks: "funds.review" };
+type Count = "pendingApprovals" | "unreadMessages" | "paymentTasks" | "opportunityWork";
+const COUNT_ACTIONS: Record<Count, Action> = { pendingApprovals: "registrations.all", unreadMessages: "messages.inbox", paymentTasks: "funds.review", opportunityWork: "opportunities.manage" };
 
 /**
  * Sidebar navigation. Every item names the action of its page in `lib/permissions.ts`, so an item shows only when `can()` lets the user open the page (issue #274).
@@ -45,9 +45,10 @@ const GROUPS: GroupSpec[] = [
     // Issue #266: the team's inbox of player threads and the announcements; the badge is the unread thread count.
     { label: "Messages", icon: "messages", href: "/messages", action: "messages.inbox", count: "unreadMessages" },
   ] },
-  // Issues #179 and #184: the unpaid journey's tables. Issue #199: the Line library (the letter's approved struggle lines) sits with them. Issue #274: Recruitment staff see the Opportunities log.
+  // Issues #179 and #184: the unpaid journey's tables. Issue #199: the Line library (the letter's approved struggle lines) sits with them. Issue #274: Recruitment staff see Opportunities.
   { items: [
-    { label: "Opportunities log", icon: "opportunities", href: "/opportunities", action: "opportunities.manage" },
+    // Issue #862: the badge is what waits for the team there: unanswered player requests and undecided partner submissions.
+    { label: "Opportunities", icon: "opportunities", href: "/opportunities", action: "opportunities.manage", count: "opportunityWork" },
     // Issue #462: Recruitment's research on clubs looking for players (pay included), for the same people as the log.
     { label: "Opportunity Bank", icon: "globe", href: "/opportunity-bank", action: "opportunities.manage" },
     // Issue #265: the players' bi-weekly check-ins and the missed check-in rules (admins and Recruitment staff).
@@ -148,7 +149,7 @@ export function breadcrumbsFor(pathname: string, role?: string, title?: string, 
   if (path === "/") return [{ label: "Dashboard" }];
   if (path === "/workspaces") return [home, { label: "Workspaces" }];
   if (path === "/users") return [home, { label: "Users" }];
-  if (path === "/opportunities") return [home, { label: "Opportunities log" }];
+  if (path === "/opportunities") return [home, { label: "Opportunities" }];
   if (path === "/opportunity-bank") return [home, { label: "Opportunity Bank" }];
   if (path === "/results") return [home, { label: "Results" }];
   if (path === "/checkins") return [home, { label: "Check-ins" }];

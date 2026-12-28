@@ -14,6 +14,7 @@ import { messagesV2Enabled } from "./chat";
 import { db } from "./db";
 import { readGhlSync } from "./ghl-sync";
 import { playerUnread, staffUnread } from "./messages";
+import { opportunityWork } from "./opportunity-work";
 import { ownContacts } from "./own-contacts";
 import type { OwnContacts } from "./own-contacts";
 import { ownPlayerCountries, ownPlayerJourney, ownPlayerPosition } from "./own-player-page";
@@ -43,17 +44,18 @@ export async function inboxSection(side: "player" | "staff", guard: SectionGuard
 }
 
 /**
- * The staff sidebar with its counts (staff only; a player's shell has its own nav): the approvals queue (admins, not closers: plan 0053) and the open payment tasks (funds reviewers, issue #344). The Messages count comes
+ * The staff sidebar with its counts (staff only; a player's shell has its own nav): the approvals queue (admins, not closers: plan 0053) the open payment tasks (funds reviewers, issue #344) and what waits on Opportunities (issue #862). The Messages count comes
  * from the inbox section. A failed count shows no badge.
  */
 export async function countedNavSection(fundsReviewer: boolean, guard: SectionGuard = sectionUser): Promise<SidebarGroupData[] | null> {
   const user = await guard({ unlocked: true });
   if (!user || usesPlayerShell(user.role)) return null;
-  const [pendingApprovals, paymentTasks] = await Promise.all([
+  const [pendingApprovals, paymentTasks, waiting] = await Promise.all([
     canView(user) ? pendingApprovalCount(await db()).catch(() => { log("approvals_count_failed")(); return undefined; }) : undefined,
     fundsReviewer ? openTaskCount(await db()).catch(() => { log("payment_tasks_count_failed")(); return undefined; }) : undefined,
+    can(user, "opportunities.manage") ? opportunityWork(await db()).then(work => work.requests + work.partners).catch(() => { log("opportunity_work_count_failed")(); return undefined; }) : undefined,
   ]);
-  return buildNav({ ...user, fundsReviewer }, { pendingApprovals, paymentTasks });
+  return buildNav({ ...user, fundsReviewer }, { pendingApprovals, paymentTasks, opportunityWork: waiting });
 }
 
 /** A player's wizard steps and journey tracker input (issue #143, #368): D1 contact copy first, GHL only without a copy. While a gate holds the pages: none (the layout shows the gate's own). */

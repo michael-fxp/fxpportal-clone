@@ -295,6 +295,8 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
     // Issue #702: the account's own Shortlist form rows, their log and the admins' bell notices about them (never another account's form on a shared contact).
     ...shortlistPrivacyStatements(database, accountId),
     ...tooFewClipsPrivacyStatements(database, accountId),
+    // Issue #862: the team's notes on the player's opportunity requests. The decisions stay (what was set, when and by whom).
+    database.prepare("UPDATE opportunity_request_decisions SET note = NULL WHERE note IS NOT NULL AND request_id IN (SELECT id FROM opportunity_requests WHERE account_id = ?)").bind(accountId),
     database.prepare("DELETE FROM guardian_contacts WHERE player_profile_id IN (SELECT id FROM player_profiles WHERE user_id = ?)").bind(accountId),
     database.prepare("DELETE FROM player_profiles WHERE user_id = ?").bind(accountId),
     database.prepare("DELETE FROM session WHERE userId = ?").bind(accountId),

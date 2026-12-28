@@ -5,6 +5,7 @@ import { currentLevel } from "@/lib/levels";
 import { FROM_PARTNERS_HREF, PARTNER_SUBMISSIONS_PER_DAY, declineSchema, partnerOpportunitySchema } from "@/lib/partner-opportunities";
 import type { PartnerOpportunityStatus, PartnerSubmission, StaffPartnerSubmission } from "@/lib/partner-opportunities";
 import { gate, insertOpportunity } from "./journey-admin";
+import { OPPORTUNITY_RECIPIENTS } from "./opportunity-work";
 import { partnerGate } from "./partner-portal";
 import type { PartnerSession } from "./partner-portal";
 import { requireSameOrigin } from "./security";
@@ -62,10 +63,6 @@ export async function staffPartnerSubmissions(database: D1Database): Promise<Sta
   return results.map(row => ({ ...toSubmission(row), partnerName: row.partner_name ?? "", decidedAt: row.decided_at ?? null, opportunityId: row.opportunity_id ?? null }));
 }
 
-/** Admins and staff with the Recruitment hub (the `opportunities.manage` rule), active, never the actor. */
-const STAFF_RECIPIENTS = `SELECT a.id FROM account a WHERE a.status = 'active' AND (a.role = 'admin'
-  OR (a.role = 'staff' AND EXISTS (SELECT 1 FROM user_hub_access h WHERE h.user_id = a.id AND h.hub = 'recruitment')))`;
-
 /** Saves a partner's submission with its audit row and the staff notices, in one batch. */
 export async function submitPartnerOpportunity(deps: PartnerOpportunityDeps, partner: { partnerId: string; accountId: string }, body: unknown): Promise<Response> {
   const database = deps.database;
@@ -81,7 +78,7 @@ export async function submitPartnerOpportunity(deps: PartnerOpportunityDeps, par
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?)`)
       .bind(id, partner.partnerId, partner.accountId, input.country, input.team, JSON.stringify(input.positions), input.passport, input.kind, input.levelTier, input.offer, input.notes, at),
     audit(database, partner.accountId, partner.accountId, "partner.opportunity_submitted", { id }, at),
-    database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT lower(hex(randomblob(16))), r.id, 'partner_opportunity', ?, ?, ?, ? FROM (${STAFF_RECIPIENTS}) r`)
+    database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at) SELECT lower(hex(randomblob(16))), r.id, 'partner_opportunity', ?, ?, ?, ? FROM (${OPPORTUNITY_RECIPIENTS}) r`)
       .bind(`New opportunity from ${name}`, `${countryName(input.country)} · ${KIND_LABEL[input.kind]} · ${input.levelTier}`, FROM_PARTNERS_HREF, at),
   ]);
   return json({ ok: true, id }, 201);

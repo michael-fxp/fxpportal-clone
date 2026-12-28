@@ -381,7 +381,7 @@ export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, iden
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  // Issue #702: the bell notice of a first Shortlist form opens `?open=shortlist#shortlist`: the Market & Opportunities card starts open, so the Shortlist card is in view.
-  const closedAtStart = params.get("open") === "shortlist" ? OVERVIEW_CLOSED.filter(key => key !== "market") : OVERVIEW_CLOSED;
+  // Issue #702: the bell notice of a first Shortlist form opens `?open=shortlist#shortlist`: the Market & Opportunities card starts open, so the Shortlist card is in view. Issue #862: `?open=requests` does the same for the opportunity requests.
+  const closedAtStart = ["shortlist", "requests"].includes(params.get("open") ?? "") ? OVERVIEW_CLOSED.filter(key => key !== "market") : OVERVIEW_CLOSED;
   return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} closedAtStart={closedAtStart} editing={audience === "admin" && params.get("edit") === "1"} avatarSeed={avatarSeed} identity={identity} messagesHref={messagesHref} zone={zone} playerId={playerId} slots={slots} summaries={summaries} locked={locked} activityHref={activityHref} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
 }

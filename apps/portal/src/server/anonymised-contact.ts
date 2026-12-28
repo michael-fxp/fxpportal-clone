@@ -25,3 +25,8 @@ export const contactAnonymisedSql = (contact: string, email: string) => `EXISTS 
           EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.ghl_contact_id = ${contact} AND s.player_account_id = dr.account_id AND s.flow_version = 2)
           OR EXISTS (SELECT 1 FROM player_cvs own WHERE own.contact_id = ${contact} AND own.player_account_id = dr.account_id
             AND NOT EXISTS (SELECT 1 FROM player_cv_events moved WHERE moved.contact_id = ${contact} AND moved.from_status = 'not_started' AND moved.to_status = 'approved'))) END))`;
+
+/** SQL, true when the account itself was anonymised (Privacy). `account` is an SQL expression; it must not use the alias `ad`. */
+export const anonymisedAccountSql = (account: string) => `EXISTS (SELECT 1 FROM deletion_requests ad WHERE ad.status = 'anonymised' AND ad.account_id = ${account})`;
+export const accountAnonymised = async (database: D1Database, accountId: string): Promise<boolean> =>
+  (await database.prepare(`SELECT ${anonymisedAccountSql("?")} AS gone`).bind(accountId).first<{ gone: number }>())?.gone === 1;
