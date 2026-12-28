@@ -147,3 +147,14 @@ withWorld("review 5: the preview and the list write nothing, also for a player w
   await requestLock(w.deps, OWING);
   assert.equal(await w.count("SELECT COUNT(*) n FROM plan_events WHERE kind = 'opportunity_requests_locked'"), 1, "the player's own pages still log the lock once");
 });
+
+/* ---------- 6. Every note is reachable ---------- */
+
+withWorld("review 6: a note on a request older than the newest 100 is on the player's record, with its request", async w => {
+  await w.run("INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 130) SELECT 'o-' || i, 'SE', 'Semi Pro', 'ST', 'trial', '2026-11-24', 'any', ?1, ?1, 'Division 2', '[\"ST\"]', 'open' FROM n", AT);
+  await w.ask("old", FIT, { at: hoursAgo(900) }); await w.ask("older", FIT, { opportunity: "no-closed", at: hoursAgo(950) }); await w.set("old", "not_a_fit", NOTE);
+  await w.run("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at) SELECT 'n-' || id, id, ?1, 'sent_to_club', ?2, ?2 FROM opportunities WHERE id LIKE 'o-%'", FIT, hoursAgo(3));
+  const record = (await adminPlayerRequests(w.database, seedContactId(PLAYERS.fit), { zone: ZONE, now: () => NOW }))!;
+  assert.deepEqual(record.notes.map(note => [note.requestId, note.note]), [["old", NOTE]]);
+  assert.deepEqual([record.requests.length, record.requests.at(-1)!.id], [101, "old"], "the newest 100, and the one with a note: the card draws a note under its request");
+});

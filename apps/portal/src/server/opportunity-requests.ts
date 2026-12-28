@@ -472,7 +472,7 @@ export async function readDecisions(database: D1Database, requestIds: readonly s
 
 /** A player's requests and pause on their record (/players/<contact id>). Null without a portal account. */
 export type AdminPlayerRequests = {
-  requests: AdminRequest[]; pause: RequestPause; mismatches: number;
+  /** The newest 100, and every older one that has a note (issue #862: each stored note is readable, under its request). */ requests: AdminRequest[]; pause: RequestPause; mismatches: number;
   /** Issue #862: the staff-only notes of the Not a fit decisions, newest first. */ notes: RequestDecision[];
   /** Issue #264: "Requests locked: payment overdue"; issue #276: "Requests locked: onboarding overdue"; issue #297: "Requests locked: balance outstanding"; else null. */ locked: string | null; /** Issue #276: why, else null. */ lockReason: LockReason | null;
   /** Issue #502: every reason that holds, with its staff line, in order ([] when unlocked). `locked` and `lockReason` are the first. */ lockReasons: { reason: LockReason; line: string }[];
@@ -484,7 +484,8 @@ export async function adminPlayerRequests(database: D1Database, contactId: strin
   const accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
   const [rows, pause, mismatches, lock, guarantee, presentations, declines, open] = await Promise.all([
-    database.prepare(`SELECT ${ADMIN_REQUEST_COLUMNS} ${ADMIN_REQUEST_FROM} WHERE r.account_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(accountId).all<AdminRequestDb>(),
+    database.prepare(`SELECT ${ADMIN_REQUEST_COLUMNS} ${ADMIN_REQUEST_FROM} WHERE r.account_id = ?1 AND (r.id IN (SELECT n.id FROM opportunity_requests n WHERE n.account_id = ?1 ORDER BY n.created_at DESC LIMIT 100)
+      OR EXISTS (SELECT 1 FROM opportunity_request_decisions d WHERE d.request_id = r.id AND d.note IS NOT NULL)) ORDER BY r.created_at DESC`).bind(accountId).all<AdminRequestDb>(),
     readPause(database, accountId), mismatchesSinceUnpause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
     readGuarantee(database, accountId), playerPresentations(database, accountId), playerDeclines(database, accountId), openOpportunityRows(database),
   ]);
