@@ -377,3 +377,44 @@ test("review 2: read-only GHL (staging): a first name saved to D1, then a range:
     assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" });
   } finally { await w.proxy.dispose(); }
 });
+
+test("review 3: Sync now and a profile edit land in D1 while the level save waits on GHL: both stay, and only the level changes", async () => {
+  const w = await world("Semi Pro"), passThrough = globalThis.fetch;
+  try {
+    let landed = false;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+      if (init?.method === "PUT" && !landed) {
+        landed = true;
+        ghl.contacts[0].firstName = "Leeroy";
+        await refreshPlayer(configFor(ghl), w.database, "c-l");
+        await savePlayerEdit({ ...configFor(ghl), readOnly: true }, w.database, { id: "admin-1" }, "c-l", { "std.lastName": "Lever" });
+      }
+      return passThrough(input as string, init);
+    }) as typeof fetch;
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    assert.ok(landed, "the D1 writes ran between the save's read and its batch");
+    const listed = await w.listed(), detail = await w.detail();
+    assert.equal(listed.name, "Leeroy Lever", "the Players row keeps both D1 changes");
+    assert.equal(detail.player.name, "Leeroy Lever", "the D1 copy keeps both D1 changes");
+    assert.deepEqual(await w.database.prepare("SELECT first_name, last_name FROM player_contacts WHERE contact_id = 'c-l'").first(), { first_name: "Leeroy", last_name: "Lever" });
+    assert.equal(levelLabel(listed), "Entry Semi Pro to Semi Pro");
+    assert.equal(levelLabel(detail.player), "Entry Semi Pro to Semi Pro");
+    assert.equal(detail.levels?.set, "Semi Pro", "the copy's Application Playing Level is To");
+  } finally { globalThis.fetch = passThrough; await w.proxy.dispose(); }
+});
+
+test("review 3: read-only GHL (staging) and no D1 row: the save is refused and writes nothing; with GHL writable it saves as before", async () => {
+  const w = await world("Semi Pro");
+  try {
+    await w.database.prepare("DELETE FROM player_contacts WHERE contact_id = 'c-l'").run();
+    await assert.rejects(savePlayerLevel({ ...configFor(ghl), readOnly: true }, w.database, { id: "admin-1" }, "c-l", { from: "Entry Semi Pro", to: "Semi Pro" }),
+      (error: Error & { status?: number; code?: string }) => error.status === 409 && error.code === "read_only" && /read-only/.test(error.message));
+    assert.equal(await w.savedRow(), null, "no range row");
+    assert.deepEqual(await w.levelLog(), [], "no history row");
+    assert.equal(ghl.calls.filter(call => call.method === "PUT").length, 0);
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200, "GHL writable: no D1 row is no refusal");
+    assert.equal(w.ghlLevel(), "Semi Pro");
+    assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" });
+    assert.equal((await w.levelLog()).length, 1);
+  } finally { await w.proxy.dispose(); }
+});
