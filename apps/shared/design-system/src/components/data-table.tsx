@@ -50,7 +50,8 @@ export type DataTableProps<T> = {
 
 const fromControl = (target: EventTarget | null, row: Element) => {
   const control = target instanceof Element ? target.closest("button,a,input,select,textarea,label,[role=menuitem]") : null;
-  return control !== null && row.contains(control);
+  // Issue #862: a menu or dialog opened from the row sits outside it in the page, but React still sends its clicks through the row.
+  return !row.contains(target as Node | null) || (control !== null && row.contains(control));
 };
 
 /** Includes endpoints and the current neighborhood without rendering thousands of buttons. */

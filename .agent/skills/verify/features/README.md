@@ -42,6 +42,7 @@ Each file has an H1 and one paragraph, then four H2s in this order: `Sub-feature
 - [Auth shell](./auth.md): every signed-out screen (sign in, forgot and reset password, invitation, change password, activation, the expired link) in every state at 390 and 1280 px, and the screenshot spec.
 - [Payment recording](./payment-recording.md): staff record first and second payments; a short second payment and its top-up (#633). Proven.
 - [Player opportunities](./player-opportunities.md): Matched for you, the Requested tab, Answer now, the decline step at 390 px (#628).
+- [Player requests](./player-requests.md): the Player requests tab, its preview, Not a fit with an internal note, the refusals, the bells and the counts (#862). Proven.
 - [Staff Messages inbox](./staff-inbox.md): inbox rows with the Player or Guardian badge and the Payment pending tag (#618).
 - [Offer reopen](./offer-reopen.md): an ended offer, Request to reopen, and the new deadline in the player's time zone (#621).
 - [CV upload and history](./cv-upload.md): Upload my CV (prefill), Start blank, and the staff CV history (#619).

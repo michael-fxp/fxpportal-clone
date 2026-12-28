@@ -224,9 +224,9 @@ test("every count links to its list (no filter exists on most), and its accessib
       cvs: ["/cv-review", "3 CVs to review"], videos: ["/video", "2 videos to review"], editing: ["/video/editing", "0 highlights in my editing queue"], broken: ["/video", "1 broken video"],
       clips: [null, "2 extra clips to review"],
     });
-    assert.deepEqual(links(summary.requests).fresh, ["/opportunities", "2 new requests"]);
+    assert.deepEqual(links(summary.requests).fresh, ["/opportunities?tab=requests&stage=requested", "2 new requests"]);
     assert.deepEqual(links(summary.messages), { unread: ["/messages", "2 unread message threads"], notifications: ["/notifications", "2 unread notifications"] });
-    assert.deepEqual(links(summary.partners).submitted, ["/opportunities", "2 partner opportunities waiting for a decision"]);
+    assert.deepEqual(links(summary.partners).submitted, ["/opportunities?tab=partners", "2 partner opportunities waiting for a decision"]);
   } finally { await proxy.dispose(); }
 });
 
@@ -237,6 +237,8 @@ test("Needs Attention: overdue first (final notice due, deletion open 7+ days, d
     assert.deepEqual(attention.failedSources, []);
     assert.deepEqual(attention.rows.map(row => [row.id, row.overdue, row.href]), [
       ["checkin:seed-pay-funds_received", true, "/checkins"],
+      ["request:r1", true, "/opportunities?tab=requests&request=r1"],
+      ["request:r2", true, "/opportunities?tab=requests&request=r2"],
       ["deletion:del1", true, "/privacy-requests"],
       ["due:d1", true, `/approvals/${seedSubmissionId("funds_received_split")}`],
       ["task:t1", false, "/payment-tasks"],
@@ -244,8 +246,7 @@ test("Needs Attention: overdue first (final notice due, deletion open 7+ days, d
       ["approval:seed-sub-terms", false, "/approvals/seed-sub-terms"],
       ["card:cr1", false, "/approvals?tab=cards"],
       ["deletion:del2", false, "/privacy-requests"],
-      ["due:d2", false, `/approvals/${seedSubmissionId("funds_received")}`],
-    ]);
+    ], "the newest row, due:d2, is the 11th");
     assert.equal(attention.viewAll, "/checkins");
     assert.deepEqual(attention.rows[0].status, { label: "Final notice due", tone: "red" });
     assert.match(attention.rows.find(row => row.id === "task:t2")!.item, /^No player matched · Unmatched deposit$/);
@@ -258,8 +259,8 @@ test("Needs Attention shows at most 10 rows and an empty list has no View all", 
     for (let index = 0; index < 12; index++) await run(database, "INSERT INTO payment_tasks (id, kind, status, created_at) VALUES (?, 'unmatched', 'open', ?)", `tx${index}`, dayAgo(50 + index));
     const attention = data((await load(database, ADMIN)).attention);
     assert.equal(attention.rows.length, 10);
-    assert.deepEqual(attention.rows.slice(0, 3).map(row => row.overdue), [true, true, true], "overdue rows are never cut for older ones");
-    assert.equal(attention.rows[3].id, "task:tx11", "then the oldest");
+    assert.deepEqual(attention.rows.slice(0, 5).map(row => row.overdue), [true, true, true, true, true], "overdue rows are never cut for older ones");
+    assert.equal(attention.rows[5].id, "task:tx11", "then the oldest");
   } finally { await proxy.dispose(); }
   const empty = await openPortalDb();
   try {
@@ -286,7 +287,7 @@ test("roles: Creatives, Recruitment, a highlight editor, funds review and the re
     assert.deepEqual(states(recruiter), { paymentTasks: "locked", players: "hidden", assets: "hidden", requests: "data", partners: "hidden", messages: "data", opportunities: "data", pathway: "data", activity: "data", attention: "data" });
     assert.ok(data(recruiter.pathway).bars.every(bar => bar.href === null), "no link to /players without players.list");
     assert.deepEqual(data(recruiter.activity).metrics.map(metric => metric.key), ["posted"], "activity.view is admin only");
-    assert.deepEqual(data(recruiter.attention).rows.map(row => row.kind), ["checkin"], "check-ins only");
+    assert.deepEqual(data(recruiter.attention).rows.map(row => row.kind), ["checkin", "opportunity_request", "opportunity_request"], "check-ins and (issue #862) unanswered requests only");
     assert.deepEqual(values(recruiter.messages), { unread: 2, notifications: 1 });
 
     const editor = await load(database, EDITOR);
@@ -384,9 +385,9 @@ test("one failed read: only that section is unavailable, the others keep their d
     assert.equal(assets.value.assets.state, "unavailable", "a failed figure fails its card: never a 0");
     assert.deepEqual(assets.lines.map(line => JSON.parse(line)), [{ event: "dashboard_assets_failed" }]);
 
-    const recruiter = await quietly(() => load(spied(database, /WITH live AS/).database, RECRUITER));
+    const recruiter = await quietly(() => load(spied(database, /WITH live AS|r\.created_at, a\.name, o\.country/).database, RECRUITER));
     assert.equal(recruiter.value.attention.state, "unavailable", "every allowed source failed");
-    assert.deepEqual(recruiter.lines.map(line => JSON.parse(line)), [{ event: "dashboard_checkins_failed" }, { event: "dashboard_attention_failed" }]);
+    assert.deepEqual(recruiter.lines.map(line => (JSON.parse(line) as { event: string }).event).sort(), ["dashboard_attention_failed", "dashboard_checkins_failed", "dashboard_opportunity_requests_failed"]);
   } finally { await proxy.dispose(); }
 });
 

@@ -10,7 +10,9 @@ import { OpportunityRecordCard } from "../src/components/opportunity-record-card
 import { DECLINE_STEP, GUARANTEE_LABEL, decisionMessage } from "../src/lib/opportunity-decline";
 import { MAIL_SAMPLES } from "../scripts/mail-samples";
 import { alertNewOpportunity, markClubResponded, playerAnswerRoute, runOpportunityJobs } from "../src/server/opportunity-responses";
-import { adminPlayerRequests, changeRequestStatus, fitContext, playerOpportunities, requestOpportunity, requestQueue } from "../src/server/opportunity-requests";
+import { adminPlayerRequests, changeRequestStatus, fitContext, playerOpportunities, requestOpportunity } from "../src/server/opportunity-requests";
+import { requestQueuePage } from "../src/server/opportunity-request-queue";
+import { readQueueFilters } from "../src/lib/opportunity-request-queue";
 import { matchOpportunity, matchRoute } from "../src/server/opportunity-matches";
 import { declineDecisionRoute, decideDecline, playerDeclineRoute } from "../src/server/opportunity-declines";
 import { presentationStatement, readGuarantee, recordPortalPresentations, shownSentence } from "../src/server/opportunity-record";
@@ -174,7 +176,7 @@ test("Match to player: a Sent to club request with a 48-hour window, logged as m
     const html = router(createElement(PlayerOpportunitiesView, { data: page, initialTab: "requested" }));
     for (const text of ["Matched for you", "Waiting for your answer", "Tell us within 48 hours if you are interested.", ">Interested<", ">Not interested<"]) assert.ok(html.includes(text), text);
     // Staff see it on the Opportunities log and the player's page as matched.
-    assert.equal((await requestQueue(s.database, NOW)).requests[0].matched, true);
+    assert.equal((await requestQueuePage({ database: s.database, now: () => NOW }, readQueueFilters(new URLSearchParams("view=all")))).rows[0].matched, true);
     assert.equal((await adminPlayerRequests(s.database, s.contact("fit"), { zone: ZONE, now: () => NOW }))!.requests[0].stageLabel, "Matched, waiting for the player");
     // Interested on a matched opportunity is the ordinary answer: no step, no flag, the guarantee as it was.
     const yes = await playerAnswerRoute(request(`/api/player/opportunities/requests/${made.requestId}/response`, "POST", { answer: "interested" }), { database: s.database, now: () => NOW + HOUR },
