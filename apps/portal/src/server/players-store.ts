@@ -159,6 +159,7 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
   // Issue #844: that tier is the upper end of the range in use (`withRangeInUse`).
   rows = rows.map(row => {
     const { player } = row, tier = (player.registration ? playerTier(null, levels?.submissions.get(player.id)) : playerTier(player.level, levels?.contacts.get(player.id))) ?? levelTier(player.level);
+    if (!tier) return row;
     const next = withRangeInUse(player, tier, player.registration ? null : ranges.get(player.id) ?? null);
     return { ...row, player: next, level: rankOf(next) };
   });
