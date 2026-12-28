@@ -10,6 +10,14 @@
 export const OPPORTUNITY_RECIPIENTS = `SELECT a.id FROM account a WHERE a.status = 'active' AND (a.role = 'admin'
   OR (a.role = 'staff' AND EXISTS (SELECT 1 FROM user_hub_access h WHERE h.user_id = a.id AND h.hub = 'recruitment')))`;
 
+/** Issue #862: the bell kinds that name a player and go to these recipients only. */
+export const REQUEST_ADMIN_NOTICE_KIND = "opportunity_request_new", ANSWER_NOTICE_KIND = "opportunity_answer";
+/**
+ * SQL, for any read of an account's own notices: a request or answer alert counts only while the account is still a recipient. The alert stays stored after the Recruitment hub or the
+ * admin role is taken away, and it names a player. `account` is an SQL expression for the reader; `kind` is the notice's column.
+ */
+export const noticeAllowedSql = (account: string, kind = "kind") => `(${kind} NOT IN ('${REQUEST_ADMIN_NOTICE_KIND}', '${ANSWER_NOTICE_KIND}') OR ${account} IN (${OPPORTUNITY_RECIPIENTS}))`;
+
 /** Issue #862: unanswered player requests and undecided partner submissions. The tabs of Opportunities show each; the sidebar badge shows their sum. */
 export type OpportunityWork = { requests: number; partners: number };
 export async function opportunityWork(database: D1Database): Promise<OpportunityWork> {

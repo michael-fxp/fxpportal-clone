@@ -16,7 +16,7 @@ import { accountCompleted, completedAccountSql } from "./migrated-access";
 import { fitContext } from "./opportunity-requests";
 import { moveStageAfter } from "./player-stage";
 import { DECLINE_ERRORS } from "@/lib/opportunity-decline";
-import { OPPORTUNITY_RECIPIENTS } from "./opportunity-work";
+import { ANSWER_NOTICE_KIND, OPPORTUNITY_RECIPIENTS } from "./opportunity-work";
 import { isMatched, presentationStatement, playerZone } from "./opportunity-record";
 import { sendLogged } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
@@ -199,7 +199,7 @@ export async function closeResponseStatements(database: D1Database, input: { req
  */
 export const answerNotice = (database: D1Database, input: { requestId: string; name: string; answer: ResponseAnswer; at: string }) =>
   database.prepare(`INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at)
-    SELECT 'opportunity-answer:' || ? || ':' || r.id, r.id, 'opportunity_answer', ?, NULL, ?, ? FROM (${OPPORTUNITY_RECIPIENTS}) r`)
+    SELECT 'opportunity-answer:' || ? || ':' || r.id, r.id, '${ANSWER_NOTICE_KIND}', ?, NULL, ?, ? FROM (${OPPORTUNITY_RECIPIENTS}) r`)
     .bind(input.requestId, `${input.name} answered the club: ${ANSWER_LABEL[input.answer]}`, requestAdminHref(input.requestId), input.at);
 
 export type AnswerResult = { ok: true; answer: ResponseAnswer } | { ok: false; status: 400 | 404 | 409; error: string };

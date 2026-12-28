@@ -114,3 +114,21 @@ withWorld("review 3: a player whose only registration matched a sibling's login-
   assert.deepEqual([row.contactId, shown.request.contactId, shown.cvHref, row.fit.level], [null, null, null, null]);
   assert.doesNotMatch(JSON.stringify([row, shown]), /mika|c-mig/i);
 });
+
+/* ---------- 4. An alert outlives the access ---------- */
+
+withWorld("review 4: request and answer alerts are read only while the account may manage opportunities: gone from the list and every unread count without Recruitment, back with it", async w => {
+  await w.run("INSERT INTO notifications(id, account_id, kind, title, href, created_at) SELECT k.kind || a.id, a.id, k.kind, 'Fia Fit ' || k.kind, '/x', ? FROM account a, (SELECT 'opportunity_request_new' AS kind UNION ALL SELECT 'opportunity_answer' UNION ALL SELECT 'message') k WHERE a.id IN ('admin-1','recruit-1')", AT);
+  const read = async (id: string) => { const found = await listNotifications(w.database, id); return [found.unread, found.items.map(item => item.kind).sort()]; };
+  const card = async () => {
+    const summary = await quietly(() => dashboardSummary({ database: w.database, zone: ZONE, now: () => NOW }, { id: RECRUITER.id, role: "staff", status: "active", hubs: ["highlight_editors"] } as unknown as DashboardViewer));
+    return summary.messages.state === "data" ? summary.messages.data.figures.find(figure => figure.key === "notifications")?.value : null;
+  };
+  const all = [3, ["message", "opportunity_answer", "opportunity_request_new"]];
+  assert.deepEqual([await read("admin-1"), await read("recruit-1"), await card()], [all, all, 3]);
+  await w.run("UPDATE user_hub_access SET hub = 'highlight_editors' WHERE user_id = 'recruit-1'");
+  assert.deepEqual([await read("recruit-1"), await card(), await read("admin-1")], [[1, ["message"]], 1, all]);
+  assert.equal(await markNotificationsRead(w.database, "recruit-1", { all: true }), 1, "what they cannot see is not marked read");
+  await w.run("UPDATE user_hub_access SET hub = 'recruitment' WHERE user_id = 'recruit-1'");
+  assert.deepEqual(await read("recruit-1"), [2, all[1]]);
+});

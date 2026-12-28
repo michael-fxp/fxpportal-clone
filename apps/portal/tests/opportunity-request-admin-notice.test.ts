@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { REQUEST_ADMIN_NOTICE_KIND, REQUEST_MESSAGES, fitContext, requestOpportunity } from "../src/server/opportunity-requests";
+import { REQUEST_MESSAGES, fitContext, requestOpportunity } from "../src/server/opportunity-requests";
+import { REQUEST_ADMIN_NOTICE_KIND } from "../src/server/opportunity-work";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { openPortalDb } from "./portal-db";

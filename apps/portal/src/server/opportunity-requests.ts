@@ -27,7 +27,7 @@ import { onboardState } from "./onboard-by";
 import { MATCHED_WAITING_LABEL, MATCHED_WAITING_STAFF_LABEL, requestStage, stageLabel } from "@/lib/opportunity-responses";
 import { judgedLevel, matchedOpportunityIds, OPPORTUNITY_CHANGED, playerDeclines, playerPresentations, readGuarantee, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
 import type { AdminDecline } from "./opportunity-record";
-import { OPPORTUNITY_RECIPIENTS } from "./opportunity-work";
+import { OPPORTUNITY_RECIPIENTS, REQUEST_ADMIN_NOTICE_KIND } from "./opportunity-work";
 import type { PresentationRow } from "@/lib/opportunity-presentations";
 import type { GuaranteeState } from "@/lib/opportunity-decline";
 import type { RequestStage, ResponseState } from "@/lib/opportunity-responses";
@@ -250,7 +250,6 @@ const notice = (database: D1Database, accountId: string, title: string, body: st
  * Issue #507: the team's "new opportunity request" notice as one `INSERT ... SELECT`, one row per active admin and (issue #862) active Recruitment staff, inside the request's own
  * batch, so a refused or failed request notifies nobody. It links to the request's preview on the Player requests tab.
  */
-export const REQUEST_ADMIN_NOTICE_KIND = "opportunity_request_new";
 const adminRequestNotice = (database: D1Database, requestId: string, title: string, at: string) => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
   SELECT lower(hex(randomblob(16))), t.id, ?1, 'New opportunity request from ' || coalesce(nullif(p.name, ''), 'a player'), ?2, ?3, ?4
   FROM (${OPPORTUNITY_RECIPIENTS}) t LEFT JOIN account p ON p.id = (SELECT account_id FROM opportunity_requests WHERE id = ?5)

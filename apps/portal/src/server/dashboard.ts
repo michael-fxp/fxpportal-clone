@@ -14,6 +14,7 @@ import { listCheckins } from "./checkins";
 import { footageOpenSql, notHeldSql, videoOpenSql } from "./held-players";
 import { cvVersionSql } from "./cv";
 import { staffUnread } from "./messages";
+import { noticeAllowedSql } from "./opportunity-work";
 import { listRegistrations } from "./onboarding-registrations";
 import { nameOf } from "./payment-flow";
 import { TASK_KIND_LABEL, openTaskCount } from "./payment-tasks";
@@ -198,7 +199,7 @@ async function messages(database: D1Database, viewer: DashboardViewer, nowMs: nu
       inbox ? staffUnread(database) : null,
       inbox ? database.prepare("SELECT COUNT(*) AS n FROM message_threads WHERE last_player_message_at IS NOT NULL AND last_player_message_at > COALESCE(staff_read_at, '') AND last_player_message_at < ?")
         .bind(overdueBefore).first<{ n: number }>().then(row => row?.n ?? 0) : null,
-      bell ? database.prepare("SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL").bind(viewer.id).first<{ n: number }>().then(row => row?.n ?? 0) : null,
+      bell ? database.prepare(`SELECT COUNT(*) AS n FROM notifications WHERE account_id = ? AND read_at IS NULL AND ${noticeAllowedSql("account_id")}`).bind(viewer.id).first<{ n: number }>().then(row => row?.n ?? 0) : null,
     ]);
     const figures: Figure[] = [];
     if (threads !== null) figures.push({ key: "unread", label: "Unread threads", value: threads, tone: "amber", href: "/messages", linkLabel: `${threads} unread message ${threads === 1 ? "thread" : "threads"}` });
