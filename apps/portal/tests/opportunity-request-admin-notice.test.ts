@@ -1,23 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import * as React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { REQUEST_ADMIN_NOTICE_KIND, REQUEST_MESSAGES, fitContext, requestOpportunity } from "../src/server/opportunity-requests";
-import type { AdminRequest } from "../src/server/opportunity-requests";
-import { RequestQueueCard, requestRowId } from "../src/components/opportunities-page";
 import { seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import type { SeedState } from "../src/server/payment-flow-seed";
 import { openPortalDb } from "./portal-db";
 import { seedTestPriceList } from "./onboarding-fixtures";
 
 /*
- * Issue #507: a player's opportunity request notifies each active admin once in the bell (linking to /opportunities?request=<id>), in the request's own batch. A disabled admin,
- * Recruitment staff and the player get none, and a refused request (409: locked, duplicate, not a fit) notifies nobody. The Opportunities log highlights that request.
+ * Issue #507: a player's opportunity request notifies each active admin and (issue #862) each active Recruitment staff once in the bell, in the request's own batch, linking to its
+ * preview on the Player requests tab. A disabled account, other staff and the player get none, and a refused request (409: locked, duplicate, not a fit) notifies nobody.
  */
-Object.assign(globalThis, { React });
 const NOW = Date.parse("2026-11-25T10:00:00Z"), ZONE = "Europe/London", AT = "2026-11-18T02:00:00Z";
 const PLAYERS = { fit: "funds_received", cm: "funds_received_split", locked: "overdue" } as const satisfies Record<string, SeedState>;
-const STAFF = [["admin-1", "Lore", "admin", "active"], ["admin-2", "Mika", "admin", "active"], ["admin-off", "Gone", "admin", "disabled"], ["recruit-1", "Rae", "staff", "active"]] as const;
+const STAFF = [["admin-1", "Lore", "admin", "active"], ["admin-2", "Mika", "admin", "active"], ["admin-off", "Gone", "admin", "disabled"], ["recruit-1", "Rae", "staff", "active"], ["recruit-off", "Old", "staff", "disabled"], ["creative-1", "Cleo", "staff", "active"]] as const;
 
 async function seeded() {
   const opened = await openPortalDb(), { database } = opened;
@@ -25,7 +20,7 @@ async function seeded() {
   const run = (sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
   await run(seedSettingsSql("2026-11-01T00:00:00Z"));
   for (const [id, name, role, status] of STAFF) await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES (?,?,?,?,?,1)").bind(id, name, `${id}@example.test`, role, status).run();
-  await database.prepare("INSERT INTO user_hub_access(user_id, hub) VALUES ('recruit-1', 'recruitment')").run();
+  await database.prepare("INSERT INTO user_hub_access(user_id, hub) VALUES ('recruit-1', 'recruitment'), ('recruit-off', 'recruitment'), ('creative-1', 'creatives')").run();
   for (const [key, state] of Object.entries(PLAYERS)) {
     await run(seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-27" }));
     const submission = seedSubmissionId(state);
@@ -49,16 +44,17 @@ async function seeded() {
 
 const quietly = async <T>(work: () => Promise<T>) => { const error = console.error; console.error = () => undefined; try { return await work(); } finally { console.error = error; } };
 
-test("a request notifies each active admin once, linking to the highlighted request; a disabled admin, Recruitment staff and the player get none", async () => {
+test("a request notifies each active admin and Recruitment staff once, linking to its preview; disabled accounts, other staff and the player get none", async () => {
   const s = await seeded();
   try {
     const made = await s.ask("fit");
     assert.ok(made.ok);
     const name = (await s.database.prepare("SELECT name FROM account WHERE id = ?").bind(s.account("fit")).first<{ name: string }>())!.name;
-    const href = `/opportunities?request=${made.id}`;
+    const href = `/opportunities?tab=requests&request=${made.id}`;
     assert.deepEqual(await s.notices(), [
       { account_id: "admin-1", title: `New opportunity request from ${name}`, body: "Sweden · Division 2", href },
       { account_id: "admin-2", title: `New opportunity request from ${name}`, body: "Sweden · Division 2", href },
+      { account_id: "recruit-1", title: `New opportunity request from ${name}`, body: "Sweden · Division 2", href },
     ]);
   } finally { await s.proxy.dispose(); }
 });
@@ -72,18 +68,8 @@ test("a refused request notifies nobody: duplicate, not a fit and a locked playe
     assert.deepEqual(misfit, { ok: false, status: 409, error: REQUEST_MESSAGES.notFit });
     assert.deepEqual(await s.notices(), []);
     assert.ok((await s.ask("fit")).ok);
-    assert.equal((await s.notices()).length, 2);
+    assert.equal((await s.notices()).length, 3);
     assert.deepEqual(await s.ask("fit"), { ok: false, status: 409, error: REQUEST_MESSAGES.duplicate });
-    assert.equal((await s.notices()).length, 2, "the duplicate adds none");
+    assert.equal((await s.notices()).length, 3, "the duplicate adds none");
   } finally { await s.proxy.dispose(); }
-});
-
-test("the Opportunities log highlights the request named in ?request=", () => {
-  const row = (id: string): AdminRequest => ({ id, opportunityId: "se", title: "Sweden · Division 2", detail: "Striker · Trial", status: "requested", createdAt: "2026-11-25T10:00:00Z",
-    statusAt: "2026-11-25T10:00:00Z", playerName: "A player", contactId: null, stage: "requested", stageLabel: "Requested", deadlineAt: null });
-  const html = renderToStaticMarkup(React.createElement(RequestQueueCard, { requests: [row("r-1"), row("r-2")], highlight: "r-2", busy: false, onSet: () => undefined }));
-  assert.match(html, new RegExp(`<li id="${requestRowId("r-2")}" class="fxp-row request-highlight" aria-current="true">`));
-  assert.match(html, new RegExp(`<li id="${requestRowId("r-1")}" class="fxp-row">`));
-  const none = renderToStaticMarkup(React.createElement(RequestQueueCard, { requests: [row("r-1")], highlight: "missing", busy: false, onSet: () => undefined }));
-  assert.doesNotMatch(none, /request-highlight/);
 });

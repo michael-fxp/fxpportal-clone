@@ -7,7 +7,9 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PlayerOpportunitiesView } from "../src/components/player-opportunities";
 import type { PlayerOpportunities } from "../src/server/opportunity-requests";
 import { alertable, alertNewOpportunity, answerResponse, markClubResponded, playerAnswerRoute, runOpportunityJobs } from "../src/server/opportunity-responses";
-import { adminPlayerRequests, changeRequestStatus, fitContext, playerOpportunities, requestLock, requestOpportunity, requestQueue, requestStatusRoute } from "../src/server/opportunity-requests";
+import { adminPlayerRequests, changeRequestStatus, fitContext, playerOpportunities, requestLock, requestOpportunity, requestStatusRoute } from "../src/server/opportunity-requests";
+import { requestQueuePage } from "../src/server/opportunity-request-queue";
+import { readQueueFilters } from "../src/lib/opportunity-request-queue";
 import { opportunityRoute } from "../src/server/journey-admin";
 import { runScheduledJobs } from "../src/server/scheduled-jobs";
 import type { FlowDeps } from "../src/server/payment-flow";
@@ -25,6 +27,8 @@ import { seedTestPriceList } from "./onboarding-fixtures";
  */
 // tsx compiles the design-system sources with the classic JSX runtime, which looks up a global React.
 Object.assign(globalThis, { React });
+/** The staff list, every stage, at this time. */
+const queueAt = (database: D1Database, nowMs: number) => requestQueuePage({ database, now: () => nowMs }, readQueueFilters(new URLSearchParams("view=all")));
 const NOW = Date.parse("2026-11-25T10:00:00Z"), HOUR = 3_600_000, ZONE = "Europe/London", ORIGIN = "http://localhost:3000";
 const ADMIN = { id: "admin-1", role: "admin", status: "active", mustChangePassword: false };
 const quietly = async <T>(work: () => Promise<T>) => { const error = console.error, info = console.log; console.error = () => undefined; console.log = () => undefined; try { return await work(); } finally { console.error = error; console.log = info; } };
@@ -154,7 +158,7 @@ test("response window: Club responded on Sent to club only; 48-hour deadline; on
 
     const page = await playerOpportunities(s.database, fit, context, { zone: ZONE, now: () => NOW });
     assert.deepEqual([page.requested[0].stage, page.requested[0].statusLabel, page.requested[0].response], ["club_responded", "Club responded", { respondedAt: new Date(NOW).toISOString(), deadlineAt, answer: null }]);
-    assert.equal((await requestQueue(s.database, NOW)).requests[0].stageLabel, "Club responded");
+    assert.equal((await queueAt(s.database, NOW)).rows[0].stageLabel, "Club responded");
 
     // The cron: nothing 7 hours before; the reminder from 6 hours before (42 hours in), once.
     const jobs = (ms: number) => { s.setClock(ms); return quietly(() => runOpportunityJobs(s.flow)); };
@@ -204,11 +208,11 @@ test("no response: after 48 hours the player cannot answer, staff see No respons
     assert.deepEqual(await quietly(() => runOpportunityJobs(s.flow)), { responseReminders: 0, responseExpiries: 0 }, "logged once");
     assert.deepEqual((await s.events("fit", "opportunity_response_expired")).map(event => event.outcome), ["no_response"]);
     assert.deepEqual(await answerResponse({ database: s.database, now: () => NOW + 48 * HOUR }, fit, made.id, { answer: "interested" }), { ok: false, status: 409, error: RESPONSE_MESSAGES.late });
-    const queue = await requestQueue(s.database, NOW + 48 * HOUR);
-    assert.deepEqual([queue.requests[0].stage, queue.requests[0].stageLabel], ["no_response", "No response"]);
+    const queue = await queueAt(s.database, NOW + 48 * HOUR);
+    assert.deepEqual([queue.rows[0].stage, queue.rows[0].stageLabel], ["no_response", "No response"]);
     assert.ok((await changeRequestStatus({ database: s.database, now: () => NOW + 49 * HOUR }, ADMIN, made.id, "closed")).ok);
     assert.deepEqual((await s.events("fit", "opportunity_response_outcome")).map(event => event.outcome), ["no_response"]);
-    assert.equal((await requestQueue(s.database, NOW + 49 * HOUR)).requests[0].stageLabel, "Closed · No response");
+    assert.equal((await queueAt(s.database, NOW + 49 * HOUR)).rows[0].stageLabel, "Closed · No response");
   } finally { await s.proxy.dispose(); }
 });
 
