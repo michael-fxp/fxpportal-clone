@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { AuthLayout } from "@fxp/design-system";
-import type { AuthFeature, AuthMedia } from "@fxp/design-system";
+import type { AuthBackdrop, AuthFeature, AuthMedia } from "@fxp/design-system";
 
 /**
  * The owner's hero image (1024 px square, so the widths stop there): AVIF first, WebP behind it. The shell preloads the AVIF set and loads the `<img>` first.
@@ -20,6 +20,9 @@ export const AUTH_HERO: AuthMedia = {
   sizes: "(min-width: 1000px) 59vw, 100vw",
   alt: "A football player running with the ball beside the FUTXPERFORM pathway: player positioning, direct introductions, trials and opportunities, review and recalibrate",
 };
+/** The wall of signed-player posts behind the shell (the owner's "On the call" deck): 1800 x 896, cropped to its posts so it repeats without a seam, and darkened to 40% in the file, which halves its size. Named like the hero. */
+export const AUTH_WALL_FILES = { avif: "auth-hero-wall-1800.670a0d8a.avif", webp: "auth-hero-wall-1800.4eaef25e.webp" } as const;
+export const AUTH_WALL: AuthBackdrop = { avif: `/${AUTH_WALL_FILES.avif}`, webp: `/${AUTH_WALL_FILES.webp}` };
 export const AUTH_STATEMENT = { title: "Your pathway starts here.", description: "Onboarding, your CV, highlight videos and club opportunities, all in one place." };
 export const AUTH_FEATURES: readonly AuthFeature[] = [
   { icon: "video-camera", title: "Match Reels", description: "Edited for scouts" },
@@ -34,7 +37,7 @@ export const AUTH_FEATURES: readonly AuthFeature[] = [
  */
 export function PortalAuthLayout({ page, signedIn, children }: { page: string; signedIn?: boolean; children: ReactNode }) {
   return (
-    <AuthLayout brand="FUTXPERFORM" brandHref="/login" media={AUTH_HERO} statement={AUTH_STATEMENT} features={AUTH_FEATURES} label={page} signedIn={signedIn}
+    <AuthLayout brand="FUTXPERFORM" brandHref="/login" media={AUTH_HERO} backdrop={AUTH_WALL} statement={AUTH_STATEMENT} features={AUTH_FEATURES} label={page} signedIn={signedIn}
       // Issue #279: the Privacy Policy, readable before signing in.
       footer={<><a href="/privacy">Privacy Policy</a><span>© {new Date().getFullYear()} FUTXPERFORM. All rights reserved.</span></>}>
       {children}
