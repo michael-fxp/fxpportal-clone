@@ -6,6 +6,7 @@ import { actorIdOf } from "@/lib/portal-context";
 import { raiseAdminFlag, resolveAdminFlag } from "./admin-flags";
 import { sendStaffMessage } from "./messages";
 import { isMatched, opportunitySentence } from "./opportunity-record";
+import { answerNotice } from "./opportunity-responses";
 import type { FlowDeps } from "./payment-flow";
 import { requireSameOrigin } from "./security";
 import { workflowDenied } from "./player-workflow";
@@ -91,6 +92,8 @@ export async function declineMatched(deps: FlowDeps, accountId: string, requestI
       .bind(crypto.randomUUID(), row.submission_id, at, "opportunity_response_answered", actorId, JSON.stringify({ requestId, opportunityId: row.opportunity_id, answer: "not_interested", matched: true, action: input.action }), requestId, at)] : []),
   ]);
   if (results[0].meta.changes !== 1 || results[1].meta.changes !== 1) return { ok: false, status: 409, error: DECLINE_ERRORS.answered };
+  // Issue #862: the same bell as any other answer, so Recruitment staff (who get no flag) hear of it. It says Not interested, never the reason.
+  try { await answerNotice(database, { requestId, name: row.name?.trim() || "A player", answer: "not_interested", at }).run(); } catch { log("opportunity_answer_log_failed"); }
 
   // The team hears of it: one flag per decline (the once key), whatever happens to the email. A flag that fails here is raised by the cron (`raiseMissingDeclineFlags`).
   try { await raiseDeclineFlag(deps, { id: declineId, accountId, submissionId: row.submission_id, action: input.action, reason: input.action === "tell_us_why" ? input.reason : null, note: input.action === "tell_us_why" ? input.note : null, shown: what }); }

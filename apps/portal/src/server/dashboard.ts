@@ -3,7 +3,10 @@ import { can } from "@/lib/permissions";
 import { editorLanding } from "@/lib/nav";
 import type { Action, PermissionUser } from "@/lib/permissions";
 import { zonedInstant } from "@/lib/letter-fields";
-import { addDays, todayIn } from "@/lib/payment-plan";
+import { requestAdminHref } from "@/lib/opportunities";
+import { waitingLate } from "@/lib/opportunity-request-queue";
+import { FROM_PARTNERS_HREF } from "@/lib/partner-opportunities";
+import { addDays, countryName, todayIn } from "@/lib/payment-plan";
 import { STAGES } from "@/lib/player-stage";
 import { ADMIN_FLAGS_HREF } from "@/lib/admin-flags";
 import { openAdminFlags } from "./admin-flags";
@@ -39,7 +42,7 @@ export type PlayersData = { total: number; active: number; paused: number; compl
 export type PathwayData = { bars: { stage: number; label: string; value: number; href: string | null }[]; comingSoon: string[] };
 export type ActivityMetric = { key: string; label: string; /** What the count counts, for the link's name ("4 player requests in the last 30 days"). */ noun: string; current: number; previous: number; change: { value: string; direction: "up" | "down" | "neutral" }; href: string };
 export type ActivityData = { range: string; from: string; to: string; metrics: ActivityMetric[] };
-export type AttentionKind = "payment_task" | "approval" | "card_request" | "due_date" | "deletion" | "checkin" | "flag";
+export type AttentionKind = "payment_task" | "approval" | "card_request" | "due_date" | "deletion" | "checkin" | "flag" | "opportunity_request";
 export type AttentionRow = { id: string; kind: AttentionKind; item: string; type: string; status: { label: string; tone: Tone }; overdue: boolean; since: string; href: string; action: string };
 export type AttentionData = { rows: AttentionRow[]; viewAll: string | null; failedSources: string[] };
 
@@ -120,11 +123,11 @@ const ASSET_FIGURES: readonly FigureDef[] = [
 ];
 
 const REQUEST_FIGURES: readonly FigureDef[] = [
-  { key: "fresh", label: "New", noun: "new requests", one: "new request", tone: "red", action: "opportunities.manage", href: "/opportunities",
+  { key: "fresh", label: "New", noun: "new requests", one: "new request", tone: "red", action: "opportunities.manage", href: "/opportunities?tab=requests&stage=requested",
     sql: "SELECT COUNT(*) FROM opportunity_requests WHERE status = 'requested'" },
-  { key: "sent", label: "Awaiting club", noun: "requests sent to a club with no reply yet", one: "request sent to a club with no reply yet", tone: "amber", action: "opportunities.manage", href: "/opportunities",
+  { key: "sent", label: "Awaiting club", noun: "requests sent to a club with no reply yet", one: "request sent to a club with no reply yet", tone: "amber", action: "opportunities.manage", href: "/opportunities?tab=requests&stage=sent_to_club",
     sql: "SELECT COUNT(*) FROM opportunity_requests q WHERE q.status = 'sent_to_club' AND NOT EXISTS (SELECT 1 FROM opportunity_responses r WHERE r.request_id = q.id)" },
-  { key: "answer", label: "Awaiting player", noun: "requests waiting for the player's answer", one: "request waiting for the player's answer", tone: "blue", action: "opportunities.manage", href: "/opportunities",
+  { key: "answer", label: "Awaiting player", noun: "requests waiting for the player's answer", one: "request waiting for the player's answer", tone: "blue", action: "opportunities.manage", href: "/opportunities?tab=requests&stage=club_responded",
     sql: "SELECT COUNT(*) FROM opportunity_responses r JOIN opportunity_requests q ON q.id = r.request_id WHERE r.answer IS NULL AND r.closed_at IS NULL AND r.deadline_at > ?1 AND q.status = 'sent_to_club'" },
 ];
 
@@ -133,7 +136,7 @@ const PARTNER_FIGURES: readonly FigureDef[] = [
     sql: "SELECT COUNT(*) FROM partners WHERE archived_at IS NULL" },
   { key: "assigned", label: "Assigned players", noun: "players assigned to an active partner", one: "player assigned to an active partner", tone: "blue", action: "partners.manage", href: "/partners",
     sql: "SELECT COUNT(DISTINCT pp.contact_id) FROM player_partners pp JOIN partners p ON p.id = pp.partner_id WHERE p.archived_at IS NULL" },
-  { key: "submitted", label: "Opportunities to decide", noun: "partner opportunities waiting for a decision", one: "partner opportunity waiting for a decision", tone: "amber", action: "partners.manage", also: "opportunities.manage", href: "/opportunities",
+  { key: "submitted", label: "Opportunities to decide", noun: "partner opportunities waiting for a decision", one: "partner opportunity waiting for a decision", tone: "amber", action: "partners.manage", also: "opportunities.manage", href: FROM_PARTNERS_HREF,
     sql: "SELECT COUNT(*) FROM partner_opportunities WHERE status = 'submitted'" },
   // A CV is sent when the partner can open it: an assigned player whose approved CV has a confirmed contact-free copy at the approved version (cv-redact.ts).
   { key: "cvs", label: "CVs sent", noun: "CVs sent to partners", one: "CV sent to partners", tone: "green", action: "partners.manage", href: "/partners",
@@ -148,7 +151,7 @@ const PARTNER_FIGURES: readonly FigureDef[] = [
 const OPPORTUNITY_FIGURES: readonly FigureDef[] = [
   { key: "open", label: "Posted", noun: "open opportunities", one: "open opportunity", tone: "green", action: "opportunities.manage", href: "/opportunities",
     sql: "SELECT COUNT(*) FROM opportunities WHERE status = 'open' AND archived_at IS NULL" },
-  { key: "review", label: "In review", noun: "partner opportunities in review", one: "partner opportunity in review", tone: "amber", action: "opportunities.manage", href: "/opportunities",
+  { key: "review", label: "In review", noun: "partner opportunities in review", one: "partner opportunity in review", tone: "amber", action: "opportunities.manage", href: FROM_PARTNERS_HREF,
     sql: "SELECT COUNT(*) FROM partner_opportunities WHERE status = 'submitted'" },
   { key: "closed", label: "Closed", noun: "closed opportunities", one: "closed opportunity", tone: "gray", action: "opportunities.manage", href: "/opportunities",
     sql: "SELECT COUNT(*) FROM opportunities WHERE status = 'closed' AND archived_at IS NULL" },
@@ -168,7 +171,7 @@ async function requests(database: D1Database, viewer: DashboardViewer, nowMs: nu
   if (!can(viewer, "opportunities.manage")) return HIDDEN;
   return guard("requests", async () => {
     const figures = (await readFigures(database, viewer, REQUEST_FIGURES, [new Date(nowMs).toISOString()]))!, total = sum(figures);
-    return { total, href: "/opportunities", caption: total ? "Open" : NONE_WAITING, figures };
+    return { total, href: "/opportunities?tab=requests", caption: total ? "Open" : NONE_WAITING, figures };
   });
 }
 
@@ -308,7 +311,7 @@ const OVERDUE: AttentionRow["status"] = { label: "Overdue", tone: "red" };
 
 /** "View all" for the top row's kind: its queue. Due-date requests have no list of their own; they are decided on the registration, reached from Approvals. */
 export const ATTENTION_QUEUE: Record<AttentionKind, string> = {
-  payment_task: "/payment-tasks", approval: "/approvals", card_request: "/approvals?tab=cards", due_date: "/approvals", deletion: "/privacy-requests", checkin: "/checkins", flag: ADMIN_FLAGS_HREF,
+  payment_task: "/payment-tasks", approval: "/approvals", card_request: "/approvals?tab=cards", due_date: "/approvals", deletion: "/privacy-requests", checkin: "/checkins", flag: ADMIN_FLAGS_HREF, opportunity_request: "/opportunities?tab=requests",
 };
 
 /** Overdue first, then oldest first. */
@@ -352,6 +355,14 @@ function attentionSources(deps: Required<DashboardDeps>, viewer: DashboardViewer
   if (can(viewer, "flags.manage")) {
     sources.push({ key: "admin_flags", label: "Flags", read: async () => (await openAdminFlags(database, limit))
       .map(row => ({ id: `flag:${row.id}`, kind: "flag", item: `${row.name} · ${row.title}`, type: "Flag", status: OPEN, overdue: false, since: row.createdAt, href: ADMIN_FLAGS_HREF, action: "Open" })) });
+  }
+  if (can(viewer, "opportunities.manage")) {
+    // Issue #862: the players' requests nobody answered yet; late (High priority) from 48 hours. Review opens the request's preview.
+    sources.push({ key: "opportunity_requests", label: "Opportunity requests", read: async () => (await database.prepare(`SELECT r.id, r.created_at, a.name, o.country, o.division FROM opportunity_requests r
+      JOIN opportunities o ON o.id = r.opportunity_id LEFT JOIN account a ON a.id = r.account_id WHERE r.status = 'requested' ORDER BY r.created_at, r.id LIMIT ${limit}`)
+      .all<{ id: string; created_at: string; name: string | null; country: string; division: string | null }>()).results
+      .map(row => { const overdue = waitingLate(row.created_at, nowMs); return { id: `request:${row.id}`, kind: "opportunity_request", item: `${row.name?.trim() || "Unnamed player"} · ${[countryName(row.country), row.division].filter(Boolean).join(" · ")}`,
+        type: "Opportunity request", status: overdue ? OVERDUE : OPEN, overdue, since: row.created_at, href: requestAdminHref(row.id), action: "Review" }; }) });
   }
   if (can(viewer, "checkins.manage")) {
     // listCheckins makes a fixed number of reads (live players, cycles, holds). It is the heaviest read here, so it is its own source: its failure leaves the other rows.

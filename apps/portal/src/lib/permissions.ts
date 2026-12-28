@@ -41,7 +41,7 @@ export const PERMISSIONS = {
   "players.nextWindow": { roles: ADMIN, label: "Next window of a completed player: placed or not, and the player's own price (issue #794)" },
   "referrals.manage": { roles: ADMIN, label: "Referrals page (who referred whom, issue #797) and referral rewards: confirm or remove one, record a paid upgrade, cash paid and credit or a free window used (issue #796)" },
   "players.market": { roles: ADMIN, staffHubs: ["creatives"], label: "Market feedback on a player" },
-  "opportunities.manage": { roles: ADMIN, staffHubs: ["recruitment"], label: "Opportunities log, Opportunity Bank (pay included), opportunity requests and responses, request pause" },
+  "opportunities.manage": { roles: ADMIN, staffHubs: ["recruitment"], label: "Opportunities log, Opportunity Bank (pay included), opportunity requests, their staff notes and responses, request pause" },
   "checkins.manage": { roles: ADMIN, staffHubs: ["recruitment"], label: "Check-ins: the list, final notice, Mark complete from the list, holds and the player page card" },
   "cv.review": { roles: ADMIN, staffHubs: ["creatives"], label: "CV Review: queue, review page, files, redaction, partner copy" },
   // Issue #675: the ?cv= link holds the player's email, phone, date of birth and references in the URL, so Creatives staff (who open CV Review) never get it.
@@ -76,7 +76,7 @@ export const PERMISSIONS = {
   "messages.announce": { roles: ADMIN, label: "Announcements" },
   // Issue #375: create, rename and archive group chats and add or remove their players (behind the messages_v2 switch). Everyone with messages.inbox reads, posts and moderates in every group.
   "messages.groups": { roles: ADMIN, label: "Group chats: create, rename, archive, add and remove players" },
-  "notifications.view": { roles: ["admin", "player", "closer"], staffHubs: ["highlight_editors", "recruitment"], label: "Notifications bell and page, own notices only (Recruitment staff: new partner opportunities, issue #268; closers: offer flags on their plans, issue #466)" },
+  "notifications.view": { roles: ["admin", "player", "closer"], staffHubs: ["highlight_editors", "recruitment"], label: "Notifications bell and page, own notices only (Recruitment staff: new partner opportunities, player requests and answers, issues #268 and #862; closers: offer flags on their plans, issue #466)" },
   "partners.manage": { roles: ADMIN, label: "Partners" },
   "users.manage": { roles: ADMIN, label: "Users: invite, role, hubs, reviewer settings, sessions, passwords" },
   "activity.view": { roles: ADMIN, label: "Activity log" },

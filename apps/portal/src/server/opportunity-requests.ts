@@ -1,9 +1,9 @@
 import { actorIdOf } from "@/lib/portal-context";
 import {
-  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, fitsOpportunity, isAdminRequestStatus, levelHint,
-  liveOpportunityCard, newFitCount, openOpportunities, positionsText, storedPositions,
+  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, REQUEST_ARCHIVED_REFUSAL, REQUEST_CHANGED_REFUSAL, REQUEST_CLOSED_REFUSAL, REQUEST_COMPLETED_REFUSAL, REQUEST_NOTE_MAX, REQUEST_NOTE_REPEATED, fitsOpportunity, isAdminRequestStatus, levelHint,
+  liveOpportunityCard, newFitCount, openOpportunities, positionsText, requestAdminHref, storedPositions,
 } from "@/lib/opportunities";
-import type { FitPlayer, LiveOpportunityCard, OpportunityPlayer, RequestStatus } from "@/lib/opportunities";
+import type { AdminRequestStatus, FitPlayer, LiveOpportunityCard, OpportunityPlayer, RequestStatus } from "@/lib/opportunities";
 import { ageOn } from "@/lib/registration";
 import { getPassportRegion } from "@/lib/passport-region";
 import { savedRegions } from "@/lib/player-goals";
@@ -26,12 +26,14 @@ import { onboardState } from "./onboard-by";
 import { MATCHED_WAITING_LABEL, MATCHED_WAITING_STAFF_LABEL, requestStage, stageLabel } from "@/lib/opportunity-responses";
 import { judgedLevel, matchedOpportunityIds, OPPORTUNITY_CHANGED, playerDeclines, playerPresentations, readGuarantee, STILL_AS_JUDGED, WITH_REQUEST } from "./opportunity-record";
 import type { AdminDecline } from "./opportunity-record";
+import { OPPORTUNITY_RECIPIENTS } from "./opportunity-work";
 import type { PresentationRow } from "@/lib/opportunity-presentations";
 import type { GuaranteeState } from "@/lib/opportunity-decline";
 import type { RequestStage, ResponseState } from "@/lib/opportunity-responses";
 import { closeResponseStatements, markClubResponded, opportunityLine, readResponses } from "./opportunity-responses";
 import { playerDate } from "@/lib/dates";
 import type { ResponseDeps } from "./opportunity-responses";
+import type { RequestSource } from "@/lib/opportunity-request-queue";
 import { can } from "@/lib/permissions";
 import { STAFF_BALANCE_LOCK_LINE } from "@/lib/shortlist";
 import { balanceLock, migratedOwing, settleCard } from "./shortlist";
@@ -39,7 +41,7 @@ import { clubOutreachRefusal } from "@/lib/ghl-balance";
 import { accountNotFullyPaid, submissionNotFullyPaid } from "./plan-paid";
 import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
-import { accountCompleted, migratedLocks } from "./migrated-access";
+import { accountCompleted, completedAccountSql, migratedLocks } from "./migrated-access";
 import { accountTier } from "./player-tier";
 import { LEVEL_BLOCK_MESSAGE } from "@/lib/levels";
 import type { SettleCard } from "./shortlist";
@@ -244,15 +246,14 @@ const notice = (database: D1Database, accountId: string, title: string, body: st
     .bind(crypto.randomUUID(), accountId, "opportunity_request", title, body, "/player/opportunities?tab=requested", at);
 
 /**
- * Issue #507: the admins' "new opportunity request" notice as one `INSERT ... SELECT`, one row per active admin (not Recruitment staff), inside the request's own batch, so a
- * refused or failed request notifies nobody. It links to the Opportunities log with the request highlighted (`?request=<id>`).
+ * Issue #507: the team's "new opportunity request" notice as one `INSERT ... SELECT`, one row per active admin and (issue #862) active Recruitment staff, inside the request's own
+ * batch, so a refused or failed request notifies nobody. It links to the request's preview on the Player requests tab.
  */
 export const REQUEST_ADMIN_NOTICE_KIND = "opportunity_request_new";
-export const requestAdminHref = (requestId: string) => `/opportunities?request=${encodeURIComponent(requestId)}`;
 const adminRequestNotice = (database: D1Database, requestId: string, title: string, at: string) => database.prepare(`INSERT INTO notifications (id, account_id, kind, title, body, href, created_at)
-  SELECT lower(hex(randomblob(16))), a.id, ?1, 'New opportunity request from ' || coalesce(nullif(p.name, ''), 'a player'), ?2, ?3, ?4
-  FROM account a LEFT JOIN account p ON p.id = (SELECT account_id FROM opportunity_requests WHERE id = ?5)
-  WHERE a.role = 'admin' AND a.status = 'active' AND EXISTS (SELECT 1 FROM opportunity_requests WHERE id = ?5)`).bind(REQUEST_ADMIN_NOTICE_KIND, title, requestAdminHref(requestId), at, requestId);
+  SELECT lower(hex(randomblob(16))), t.id, ?1, 'New opportunity request from ' || coalesce(nullif(p.name, ''), 'a player'), ?2, ?3, ?4
+  FROM (${OPPORTUNITY_RECIPIENTS}) t LEFT JOIN account p ON p.id = (SELECT account_id FROM opportunity_requests WHERE id = ?5)
+  WHERE EXISTS (SELECT 1 FROM opportunity_requests WHERE id = ?5)`).bind(REQUEST_ADMIN_NOTICE_KIND, title, requestAdminHref(requestId), at, requestId);
 
 export const REQUEST_MESSAGES = {
   paused: "Your requests are paused. Contact the FXP team to talk it through.",
@@ -298,11 +299,11 @@ export async function requestOpportunity(deps: { database: D1Database; zone?: st
   return { ok: true, id: requestId };
 }
 
-/** "Not a fit" requests since the last unpause (decision 6). */
+/** SQL: how many "Not a fit" requests the account has since the last unpause (decision 6). `account` is an SQL expression for the account ID. */
+export const mismatchCountSql = (account: string) => `(SELECT COUNT(*) FROM opportunity_requests mr WHERE mr.account_id = ${account} AND mr.status = 'not_a_fit'
+    AND mr.status_at > COALESCE((SELECT unpaused_at FROM opportunity_request_pauses WHERE account_id = ${account}), ''))`;
 async function mismatchesSinceUnpause(database: D1Database, accountId: string): Promise<number> {
-  const row = await database.prepare(`SELECT COUNT(*) AS n FROM opportunity_requests WHERE account_id = ?1 AND status = 'not_a_fit'
-    AND status_at > COALESCE((SELECT unpaused_at FROM opportunity_request_pauses WHERE account_id = ?1), '')`).bind(accountId).first<{ n: number }>();
-  return row?.n ?? 0;
+  return (await database.prepare(`SELECT ${mismatchCountSql("?1")} AS n`).bind(accountId).first<{ n: number }>())?.n ?? 0;
 }
 const pauseStatement = (database: D1Database, accountId: string, at: string, by: string | null, reason: string) =>
   database.prepare(`INSERT INTO opportunity_request_pauses(account_id, paused_at, paused_by, reason) VALUES (?,?,?,?)
@@ -310,19 +311,46 @@ const pauseStatement = (database: D1Database, accountId: string, at: string, by:
 
 export type ChangeResult = { ok: true; paused: boolean } | { ok: false; status: 400 | 404 | 409; error: string };
 /**
- * An admin sets a request's status (Sent to club, Not a fit or Closed). The same status again changes nothing. The status, the plan event and the player's notification are one
- * batch. After a "Not a fit", the third since the last unpause pauses the player's requests (logged and notified too); an already paused player stays as they are.
+ * Issue #862: the decision row that leads a status change's batch. Its request id is NULL unless the request still has the status staff decided from (and, for Sent to club, may
+ * still be sent), and the column refuses NULL, so the whole batch rolls back: a decision that did not happen is never recorded.
  */
-export async function changeRequestStatus(deps: { database: D1Database; now?: () => number }, actor: { id: string }, requestId: string, status: unknown): Promise<ChangeResult> {
+const decisionStatement = (database: D1Database, input: { requestId: string; at: string; by: string; from: RequestStatus; to: AdminRequestStatus; note: string | null }) => {
+  const sendable = `AND NOT ${completedAccountSql("r.account_id")} AND EXISTS (SELECT 1 FROM opportunities o WHERE o.id = r.opportunity_id AND o.archived_at IS NULL)`;
+  return database.prepare(`INSERT INTO opportunity_request_decisions (id, request_id, at, by_id, from_status, status, note)
+    VALUES (?1, (SELECT r.id FROM opportunity_requests r WHERE r.id = ?2 AND r.status = ?5 ${input.to === "sent_to_club" ? sendable : ""}), ?3, ?4, ?5, ?6, ?7)`)
+    .bind(crypto.randomUUID(), input.requestId, input.at, input.by, input.from, input.to, input.note);
+};
+const decisionOutdated = (error: unknown) => String(error).includes("opportunity_request_decisions.request_id");
+
+/** The optional note of a Not a fit: trimmed, blank is none. Undefined: it cannot be saved (not text, too long or with another status). */
+function decisionNote(status: AdminRequestStatus, value: unknown): string | null | undefined {
+  if (value === undefined || value === null) return null;
+  const note = typeof value === "string" ? value.trim() : undefined;
+  if (note === undefined || note.length > REQUEST_NOTE_MAX || (note && status !== "not_a_fit")) return undefined;
+  return note || null;
+}
+
+/**
+ * Staff set a request's status (Sent to club, Not a fit or Closed). The same status again changes nothing. The decision, the status, the plan event and the player's notification
+ * are one batch. After a "Not a fit", the third since the last unpause pauses the player's requests (logged and notified too); an already paused player stays as they are.
+ * Issue #862: a closed request is read-only; Sent to club is refused for a completed player and an archived opportunity. `note` is the staff-only note of a Not a fit: it is stored
+ * on the decision row and nowhere else (never in an event, a notice, a mail or a log).
+ */
+export async function changeRequestStatus(deps: { database: D1Database; now?: () => number }, actor: { id: string }, requestId: string, status: unknown, noteInput?: unknown): Promise<ChangeResult> {
   // Issue #267: closing a request the club responded to logs its outcome (the answer, else No response).
   if (!isAdminRequestStatus(status)) return { ok: false, status: 400, error: "Choose Sent to club, Not a fit or Closed." };
+  const note = decisionNote(status, noteInput);
+  if (note === undefined) return { ok: false, status: 400, error: `Add a note only to Not a fit, in at most ${REQUEST_NOTE_MAX} characters.` };
   const database = deps.database;
-  const row = ID.test(requestId) ? await database.prepare("SELECT account_id, opportunity_id, status FROM opportunity_requests WHERE id = ?").bind(requestId)
-    .first<{ account_id: string; opportunity_id: string; status: RequestStatus }>() : null;
+  const row = ID.test(requestId) ? await database.prepare(`SELECT r.account_id, r.opportunity_id, r.status, o.archived_at FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id
+    WHERE r.id = ?`).bind(requestId).first<{ account_id: string; opportunity_id: string; status: RequestStatus; archived_at: string | null }>() : null;
   if (!row) return { ok: false, status: 404, error: "This request was not found." };
-  if (row.status === status) return { ok: true, paused: (await readPause(database, row.account_id)).paused };
-  // Issue #501: club outreach waits for fully paid. A migrated player with a balance owing cannot be moved to Sent to club (409, the staff balance line).
+  if (row.status === status) return note ? { ok: false, status: 409, error: REQUEST_NOTE_REPEATED } : { ok: true, paused: (await readPause(database, row.account_id)).paused };
+  if (row.status === "closed") return { ok: false, status: 409, error: REQUEST_CLOSED_REFUSAL };
   if (status === "sent_to_club") {
+    if (await accountCompleted(database, row.account_id)) return { ok: false, status: 409, error: REQUEST_COMPLETED_REFUSAL };
+    if (row.archived_at) return { ok: false, status: 409, error: REQUEST_ARCHIVED_REFUSAL };
+    // Issue #501: club outreach waits for fully paid. A migrated player with a balance owing cannot be moved to Sent to club (409, the staff balance line).
     const owing = await migratedOwing({ database, now: deps.now }, row.account_id);
     if (owing) return { ok: false, status: 409, error: clubOutreachRefusal(owing.owingMinor, owing.dueOn) };
     // Issue #598 (spec 4.7): a new-flow split or Custom plan that is not fully paid is not sent to clubs either.
@@ -333,12 +361,16 @@ export async function changeRequestStatus(deps: { database: D1Database; now?: ()
   const outcome = status === "closed" ? await closeResponseStatements(database, { requestId, actorId: actor.id, at, nowMs, submissionId: submission?.id ?? null }) : [];
   try {
     await database.batch([
+      decisionStatement(database, { requestId, at, by: actor.id, from: row.status, to: status, note }),
       database.prepare("UPDATE opportunity_requests SET status = ?, status_at = ?, status_by = ? WHERE id = ?").bind(status, at, actor.id, requestId),
       ...logged("opportunity_request_status", { requestId, opportunityId: row.opportunity_id, from: row.status, to: status }),
       ...outcome,
       notice(database, row.account_id, REQUEST_NOTICE_TITLE[status], null, at),
     ]);
-  } catch (error) { log("opportunity_request_status_failed"); throw error; }
+  } catch (error) {
+    if (decisionOutdated(error)) return { ok: false, status: 409, error: REQUEST_CHANGED_REFUSAL };
+    log("opportunity_request_status_failed"); throw error;
+  }
   // Issue #273: a request sent to the club lifts the player to stage 2 (Actively being presented) if they are below it.
   if (status === "sent_to_club") await moveStageAfter(deps, row.account_id, "sent_to_club");
   const pause = await readPause(database, row.account_id);
@@ -373,47 +405,61 @@ export async function setRequestPause(deps: { database: D1Database; now?: () => 
   return { ok: true, pause: await readPause(database, accountId) };
 }
 
-/** A request as the admin sees it: the player (name, contact for the record link), the opportunity's lines and the status. */
+/** A request as staff see it: the player (name, contact for the record link), the opportunity's lines and the status. */
 export type AdminRequest = {
-  id: string; opportunityId: string; title: string; detail: string; playerName: string; contactId: string | null; status: RequestStatus; createdAt: string; statusAt: string;
+  id: string; accountId: string; opportunityId: string; title: string; detail: string; playerName: string; contactId: string | null; status: RequestStatus; createdAt: string; statusAt: string;
   /** Issue #267: the combined status and its label ("Club responded", "No response", "Closed · Interested"), and the deadline while the club's response is open. */
   stage: RequestStage; stageLabel: string; deadlineAt: string | null;
   /** Issue #593: the team matched this opportunity to the player (the request was made by staff, with the reply window open from the match). */ matched: boolean;
+  /** Issue #862: who sent it, and the guardian's name when a guardian did (issue #605). */ source: RequestSource; guardianName: string | null;
+  /** Issue #862: a closed opportunity warns before Send to club; an archived one refuses it. */ opportunityState: "open" | "closed" | "archived";
 };
-type AdminRequestDb = {
-  id: string; opportunity_id: string; status: RequestStatus; created_at: string; status_at: string; name: string | null; contact_id: string | null;
+export type AdminRequestDb = {
+  id: string; account_id: string; opportunity_id: string; status: RequestStatus; created_at: string; status_at: string; name: string | null; contact_id: string | null;
   country: string; division: string | null; positions_json: string | null; position: string; kind: "trial" | "signing"; timing: string | null; matched: number;
+  opportunity_status: string; archived_at: string | null; guardian: number; guardian_name: string | null;
 };
-const ADMIN_REQUEST_SQL = `SELECT r.id, r.opportunity_id, r.status, r.created_at, r.status_at, a.name,
+/** SQL: the team matched the opportunity of the request `r` to its player. */
+export const MATCHED_SQL = "EXISTS (SELECT 1 FROM opportunity_presentations p WHERE p.opportunity_id = r.opportunity_id AND p.account_id = r.account_id AND p.kind = 'matched')";
+/** SQL: a guardian sent the request `r` for the player (`requested_by` is NULL for the player's own older rows and for a match). */
+export const GUARDIAN_SQL = "(r.requested_by IS NOT NULL AND r.requested_by <> r.account_id)";
+export const ADMIN_REQUEST_COLUMNS = `r.id, r.account_id, r.opportunity_id, r.status, r.created_at, r.status_at, a.name,
   COALESCE((SELECT contact_id FROM player_account_contacts WHERE account_id = r.account_id),
     (SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = r.account_id AND ghl_contact_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1)) AS contact_id,
-  o.country, o.division, o.positions_json, o.position, o.kind, o.timing,
-  EXISTS (SELECT 1 FROM opportunity_presentations p WHERE p.opportunity_id = r.opportunity_id AND p.account_id = r.account_id AND p.kind = 'matched') AS matched
-  FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id LEFT JOIN account a ON a.id = r.account_id`;
-const adminRequest = (row: AdminRequestDb, responses: ReadonlyMap<string, ResponseState>, nowMs: number): AdminRequest => {
-  const response = responses.get(row.id) ?? null, stage = requestStage(row.status, response, nowMs);
+  o.country, o.division, o.positions_json, o.position, o.kind, o.timing, o.status AS opportunity_status, o.archived_at,
+  ${MATCHED_SQL} AS matched, ${GUARDIAN_SQL} AS guardian, (SELECT g.name FROM account g WHERE g.id = r.requested_by) AS guardian_name`;
+export const ADMIN_REQUEST_FROM = "FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id LEFT JOIN account a ON a.id = r.account_id";
+export const adminRequest = (row: AdminRequestDb, responses: ReadonlyMap<string, ResponseState>, nowMs: number): AdminRequest => {
+  const response = responses.get(row.id) ?? null, stage = requestStage(row.status, response, nowMs), guardian = row.guardian === 1, matched = row.matched === 1;
   return {
-    id: row.id, opportunityId: row.opportunity_id, title: titleOf(row), detail: [positionsText(storedPositions(row.positions_json, row.position)), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "),
+    id: row.id, accountId: row.account_id, opportunityId: row.opportunity_id, title: titleOf(row), detail: [positionsText(storedPositions(row.positions_json, row.position)), KIND_LABEL[row.kind], row.timing].filter(Boolean).join(" · "),
     playerName: row.name?.trim() || "Player", contactId: row.contact_id, status: row.status, createdAt: row.created_at, statusAt: row.status_at,
-    stage, stageLabel: row.matched === 1 && stage === "club_responded" ? MATCHED_WAITING_STAFF_LABEL : stageLabel(stage, response?.outcome ?? null), deadlineAt: response && !response.answer && row.status === "sent_to_club" ? response.deadlineAt : null,
-    matched: row.matched === 1,
+    stage, stageLabel: matched && stage === "club_responded" ? MATCHED_WAITING_STAFF_LABEL : stageLabel(stage, response?.outcome ?? null), deadlineAt: response && !response.answer && row.status === "sent_to_club" ? response.deadlineAt : null,
+    matched, source: guardian ? "guardian" : matched ? "matched" : "player", guardianName: guardian ? row.guardian_name?.trim() || "Guardian" : null,
+    opportunityState: row.archived_at ? "archived" : row.opportunity_status === "open" ? "open" : "closed",
   };
 };
 
-/** The admin queue on the Opportunities log: open requests first (oldest first, so the longest wait leads), then the rest newest first; and a count per opportunity. */
-export type RequestQueue = { requests: AdminRequest[]; counts: Record<string, number> };
-export async function requestQueue(database: D1Database, nowMs = Date.now()): Promise<RequestQueue> {
-  const [rows, counts] = await Promise.all([
-    database.prepare(`${ADMIN_REQUEST_SQL} ORDER BY r.status = 'requested' DESC, CASE WHEN r.status = 'requested' THEN r.created_at END ASC, r.status_at DESC LIMIT 200`).all<AdminRequestDb>(),
-    database.prepare("SELECT opportunity_id, COUNT(*) AS n FROM opportunity_requests GROUP BY opportunity_id").all<{ opportunity_id: string; n: number }>(),
-  ]);
-  const responses = await readResponses(database, rows.results.map(row => row.id));
-  return { requests: rows.results.map(row => adminRequest(row, responses, nowMs)), counts: Object.fromEntries(counts.results.map(row => [row.opportunity_id, row.n])) };
+/** How many requests each opportunity has, for the Opportunities log (the salary is locked from the first one). */
+export async function requestCounts(database: D1Database): Promise<Record<string, number>> {
+  const { results } = await database.prepare("SELECT opportunity_id, COUNT(*) AS n FROM opportunity_requests GROUP BY opportunity_id").all<{ opportunity_id: string; n: number }>();
+  return Object.fromEntries(results.map(row => [row.opportunity_id, row.n]));
+}
+
+/** Issue #862: a status staff set, with the staff-only note of a Not a fit. Only for `opportunities.manage`. */
+export type RequestDecision = { id: string; requestId: string; at: string; from: RequestStatus; status: AdminRequestStatus; note: string | null; by: string };
+export async function readDecisions(database: D1Database, requestIds: readonly string[]): Promise<RequestDecision[]> {
+  if (!requestIds.length) return [];
+  const { results } = await database.prepare(`SELECT d.id, d.request_id, d.at, d.from_status, d.status, d.note, a.name FROM opportunity_request_decisions d LEFT JOIN account a ON a.id = d.by_id
+    WHERE d.request_id IN (SELECT value FROM json_each(?)) ORDER BY d.at DESC, d.id`).bind(JSON.stringify(requestIds))
+    .all<{ id: string; request_id: string; at: string; from_status: RequestStatus; status: AdminRequestStatus; note: string | null; name: string | null }>();
+  return results.map(row => ({ id: row.id, requestId: row.request_id, at: row.at, from: row.from_status, status: row.status, note: row.note, by: row.name?.trim() || "Staff" }));
 }
 
 /** A player's requests and pause on their record (/players/<contact id>). Null without a portal account. */
 export type AdminPlayerRequests = {
   requests: AdminRequest[]; pause: RequestPause; mismatches: number;
+  /** Issue #862: the staff-only notes of the Not a fit decisions, newest first. */ notes: RequestDecision[];
   /** Issue #264: "Requests locked: payment overdue"; issue #276: "Requests locked: onboarding overdue"; issue #297: "Requests locked: balance outstanding"; else null. */ locked: string | null; /** Issue #276: why, else null. */ lockReason: LockReason | null;
   /** Issue #502: every reason that holds, with its staff line, in order ([] when unlocked). `locked` and `lockReason` are the first. */ lockReasons: { reason: LockReason; line: string }[];
   /** Issue #593 (spec 7.1 and 7.2): the player's guarantee status, the permanent log of what was put in front of them, their declines of matched opportunities, and the open ones staff can still match. */
@@ -424,14 +470,14 @@ export async function adminPlayerRequests(database: D1Database, contactId: strin
   const accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
   const [rows, pause, mismatches, lock, guarantee, presentations, declines, open] = await Promise.all([
-    database.prepare(`${ADMIN_REQUEST_SQL} WHERE r.account_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(accountId).all<AdminRequestDb>(),
+    database.prepare(`SELECT ${ADMIN_REQUEST_COLUMNS} ${ADMIN_REQUEST_FROM} WHERE r.account_id = ? ORDER BY r.created_at DESC LIMIT 100`).bind(accountId).all<AdminRequestDb>(),
     readPause(database, accountId), mismatchesSinceUnpause(database, accountId), requestLock({ database, ...lockDeps }, accountId),
     readGuarantee(database, accountId), playerPresentations(database, accountId), playerDeclines(database, accountId), openOpportunityRows(database),
   ]);
   const asked = new Set(rows.results.map(row => row.opportunity_id));
-  const responses = await readResponses(database, rows.results.map(row => row.id)), nowMs = (lockDeps.now ?? Date.now)();
+  const ids = rows.results.map(row => row.id), [responses, decisions] = await Promise.all([readResponses(database, ids), readDecisions(database, ids)]), nowMs = (lockDeps.now ?? Date.now)();
   return {
-    requests: rows.results.map(row => adminRequest(row, responses, nowMs)), pause, mismatches, locked: lock.locked ? STAFF_LOCK_LINES[lock.reason] : null, lockReason: lock.locked ? lock.reason : null,
+    requests: rows.results.map(row => adminRequest(row, responses, nowMs)), pause, mismatches, notes: decisions.filter(decision => decision.note), locked: lock.locked ? STAFF_LOCK_LINES[lock.reason] : null, lockReason: lock.locked ? lock.reason : null,
     lockReasons: lock.locked ? lock.reasons.map(item => ({ reason: item.reason, line: STAFF_LOCK_LINES[item.reason] })) : [],
     record: { guarantee, presentations, declines, matchable: open.filter(row => !row.archived && !asked.has(row.id)).slice(0, 100).map(row => ({ id: row.id, label: `${opportunityLine(row)} · ${playerDate(row.opportunityOn)}` })) },
   };
@@ -461,20 +507,20 @@ export async function playerRequestRoute(request: Request, deps: { database: D1D
 }
 
 /**
- * PATCH /api/opportunity-requests/<id> `{ status }`: `opportunities.manage` (admins and Recruitment staff, issue #274), same origin. Issue #267: `{ status: "club_responded" }` marks the club's response (a request
+ * PATCH /api/opportunity-requests/<id> `{ status, note? }`: `opportunities.manage` (admins and Recruitment staff, issue #274), same origin. Issue #267: `{ status: "club_responded" }` marks the club's response (a request
  * Sent to club only) and starts the player's reply window (48 hours); with the mailer in `deps` the player is emailed too.
  */
 export async function requestStatusRoute(request: Request, deps: { database: D1Database; now?: () => number } & Partial<ResponseDeps>, user: Viewer | null | undefined, requestId: string): Promise<Response> {
   try { requireSameOrigin(request); } catch { return answer({ error: "Not allowed." }, 403); }
   const denied = workflowDenied(user, "opportunities.manage");
   if (denied) return denied;
-  const body = await request.json().catch(() => undefined) as { status?: unknown } | undefined;
+  const body = await request.json().catch(() => undefined) as { status?: unknown; note?: unknown } | undefined;
   try {
     if (body?.status === "club_responded") {
       const marked = await markClubResponded(deps, user!, requestId);
       return marked.ok ? answer({ ok: true, deadlineAt: marked.deadlineAt }) : answer({ error: marked.error }, marked.status);
     }
-    const result = await changeRequestStatus(deps, user!, requestId, body?.status);
+    const result = await changeRequestStatus(deps, user!, requestId, body?.status, body?.note);
     return result.ok ? answer({ ok: true, paused: result.paused }) : answer({ error: result.error }, result.status);
   } catch { return answer({ error: "The status could not be saved. Try again." }, 500); }
 }

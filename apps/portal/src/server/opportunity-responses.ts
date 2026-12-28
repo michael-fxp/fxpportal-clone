@@ -1,5 +1,5 @@
 import { actorIdOf } from "@/lib/portal-context";
-import { fitsOpportunity, positionsText, KIND_LABEL, storedPositions } from "@/lib/opportunities";
+import { REQUEST_CHANGED_REFUSAL, REQUEST_CLOSED_REFUSAL, fitsOpportunity, positionsText, KIND_LABEL, requestAdminHref, storedPositions } from "@/lib/opportunities";
 import type { LiveOpportunity } from "@/lib/opportunities";
 import {
   ALERT_MAX_AGE_DAYS, ALERT_NOTICE_TITLE, ANSWER_LABEL, CLUB_RESPONDED_TITLE, OPPORTUNITIES_HREF, REMINDER_LINE, REQUESTED_HREF, RESPONSE_MESSAGES,
@@ -16,6 +16,7 @@ import { accountCompleted, completedAccountSql } from "./migrated-access";
 import { fitContext } from "./opportunity-requests";
 import { moveStageAfter } from "./player-stage";
 import { DECLINE_ERRORS } from "@/lib/opportunity-decline";
+import { OPPORTUNITY_RECIPIENTS } from "./opportunity-work";
 import { isMatched, presentationStatement, playerZone } from "./opportunity-record";
 import { sendLogged } from "./payment-flow";
 import type { FlowDeps } from "./payment-flow";
@@ -149,16 +150,18 @@ export async function markClubResponded(deps: Partial<ResponseDeps> & { database
     FROM opportunity_requests r LEFT JOIN account a ON a.id = r.account_id LEFT JOIN opportunities o ON o.id = r.opportunity_id WHERE r.id = ?`)
     .bind(requestId).first<{ account_id: string; opportunity_id: string; status: string; email: string | null; name: string | null } & OpportunityColumns>() : null;
   if (!row) return { ok: false, status: 404, error: CLUB_RESPONDED_ERRORS.missing };
+  // Issue #862: a closed request is read-only, whether or not a club responded before the close.
+  if (row.status === "closed") return { ok: false, status: 409, error: REQUEST_CLOSED_REFUSAL };
   const existing = await database.prepare("SELECT deadline_at FROM opportunity_responses WHERE request_id = ?").bind(requestId).first<{ deadline_at: string }>();
   if (existing) return { ok: true, deadlineAt: existing.deadline_at };
   if (row.status !== "sent_to_club") return { ok: false, status: 409, error: CLUB_RESPONDED_ERRORS.notSent };
   const nowMs = nowOf(deps), at = iso(nowMs), settings = await readR3Settings(database), deadlineMs = responseDeadline(nowMs, settings.opportunity_reply_hours), deadlineAt = iso(deadlineMs);
   const submission = await newestSubmission(database, row.account_id), completed = await accountCompleted(database, row.account_id);
-  const inserted = await database.prepare("INSERT OR IGNORE INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) VALUES (?,?,?,?)")
-    .bind(requestId, at, actor.id, deadlineAt).run();
+  const inserted = await database.prepare(`INSERT OR IGNORE INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at)
+    SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM opportunity_requests WHERE id = ? AND status = 'sent_to_club')`).bind(requestId, at, actor.id, deadlineAt, requestId).run();
   if (inserted.meta.changes !== 1) {
     const raced = await database.prepare("SELECT deadline_at FROM opportunity_responses WHERE request_id = ?").bind(requestId).first<{ deadline_at: string }>();
-    return { ok: true, deadlineAt: raced?.deadline_at ?? deadlineAt };
+    return raced ? { ok: true, deadlineAt: raced.deadline_at } : { ok: false, status: 409, error: REQUEST_CHANGED_REFUSAL };
   }
   try {
     await database.batch([
@@ -190,10 +193,19 @@ export async function closeResponseStatements(database: D1Database, input: { req
   ];
 }
 
+/**
+ * The team's bell for a player's answer, one per person and request (fixed ids): active admins and Recruitment staff (issue #862). It opens the request on the Player requests tab.
+ * A decline of a matched opportunity sends it too (server/opportunity-declines.ts), never with the player's reason: that is in the funds reviewers' flag.
+ */
+export const answerNotice = (database: D1Database, input: { requestId: string; name: string; answer: ResponseAnswer; at: string }) =>
+  database.prepare(`INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at)
+    SELECT 'opportunity-answer:' || ? || ':' || r.id, r.id, 'opportunity_answer', ?, NULL, ?, ? FROM (${OPPORTUNITY_RECIPIENTS}) r`)
+    .bind(input.requestId, `${input.name} answered the club: ${ANSWER_LABEL[input.answer]}`, requestAdminHref(input.requestId), input.at);
+
 export type AnswerResult = { ok: true; answer: ResponseAnswer } | { ok: false; status: 400 | 404 | 409; error: string };
 /**
  * The player answers the club, once, before the deadline: their own request only (another account's request is 404), Sent to club with a response not closed. The answer and the
- * `opportunity_response_answered` event are one batch; the active admins get a notice so the team can act.
+ * `opportunity_response_answered` event are one batch; the team gets a notice so they can act (`answerNotice`).
  */
 /** `actorId` (issue #605): who answered, the guardian's own account when a guardian answers for the player (`accountId`); the player by default. */
 export async function answerResponse(deps: { database: D1Database; now?: () => number }, accountId: string, requestId: string, body: unknown, actorId: string = accountId): Promise<AnswerResult> {
@@ -214,11 +226,10 @@ export async function answerResponse(deps: { database: D1Database; now?: () => n
     .bind(answer, at, requestId, at).run();
   if (saved.meta.changes !== 1) return { ok: false, status: 409, error: RESPONSE_MESSAGES.answered };
   const submission = await newestSubmission(database, accountId), name = row.name?.trim() || "A player";
-  const admins = (await database.prepare("SELECT id FROM account WHERE role = 'admin' AND status = 'active'").all<{ id: string }>()).results;
   try {
     await database.batch([
       ...(submission ? [planEvent(database, submission, at, "opportunity_response_answered", actorId, { requestId, opportunityId: row.opportunity_id, answer })] : []),
-      ...admins.map(admin => notice(database, `opportunity-answer:${requestId}:${admin.id}`, admin.id, "opportunity_answer", `${name} answered the club: ${ANSWER_LABEL[answer]}`, null, "/opportunities", at)),
+      answerNotice(database, { requestId, name, answer, at }),
     ]);
   } catch { log("opportunity_answer_log_failed"); }
   return { ok: true, answer };
