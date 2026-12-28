@@ -59,16 +59,18 @@ export function Progress({ value, label = "Progress" }: { value: number; label?:
  * link opens the same tab; the first tab leaves the address clean. Every panel is rendered on the server and only the chosen one is shown.
  * Issue #540 (PRD #535, decision 7): with `lazy`, a panel mounts the first time its tab opens and stays mounted after, so a panel that reads its own data reads nothing
  * until it is opened. A tab's `count` or `countSlot` shows after its label (see `Tabs`).
+ * Issue #862: with `active` and `onChange` the page owns the chosen tab and the address, so a link to another tab of the page already open switches to it.
  */
-export function PanelTabs({ panels, initial, param = "tab", label = "Sections", id = "fxp-panel-tabs", variant = "underline", lazy = false }: {
+export function PanelTabs({ panels, initial, param = "tab", label = "Sections", id = "fxp-panel-tabs", variant = "underline", lazy = false, active: controlled, onChange }: {
   panels: { value: string; label: string; content: ReactNode; count?: number; countLabel?: string; countSlot?: ReactNode }[]; initial?: string; param?: string; label?: string; id?: string;
-  variant?: "pill" | "underline"; lazy?: boolean;
+  variant?: "pill" | "underline"; lazy?: boolean; active?: string; onChange?: (value: string) => void;
 }) {
-  const [active, setActive] = useState(panels.some(panel => panel.value === initial) ? initial! : panels[0]?.value);
+  const [chosen, setChosen] = useState(panels.some(panel => panel.value === initial) ? initial! : panels[0]?.value), active = controlled ?? chosen;
   const [opened, setOpened] = useState<ReadonlySet<string | undefined>>(() => new Set([active]));
+  if (!opened.has(active)) setOpened(new Set([...opened, active]));
   function choose(value: string) {
-    setActive(value);
-    setOpened(seen => seen.has(value) ? seen : new Set([...seen, value]));
+    if (controlled !== undefined) { onChange?.(value); return; }
+    setChosen(value);
     const url = new URL(window.location.href);
     if (value === panels[0]?.value) url.searchParams.delete(param); else url.searchParams.set(param, value);
     window.history.replaceState(window.history.state, "", url);
