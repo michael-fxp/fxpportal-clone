@@ -79,3 +79,38 @@ withWorld("review 2: the list and the preview of an anonymised player show nothi
   await w.run("UPDATE player_cvs SET file_key = 'cv/c-mig/b.pdf' WHERE contact_id = 'c-mig'");
   assert.equal((await w.preview("r1", true))!.cvHref, "/cv/c-mig");
 });
+
+/* ---------- 3. A registration matched to a sibling's contact ---------- */
+
+withWorld("review 3: the CV, video and fit are the player's own contact's, never those of a sibling's contact a newer registration matched; with no contact proven theirs, nothing", async w => {
+  // Mika has a login link; their newer registration matched the sibling's contact by the guardian's details. Otto's (new-flow Fia's) only registration did the same.
+  await w.run("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('sib','Sia Sibling','sib@example.test','player','active',1), ('solo','Solo Player','solo@example.test','player','active',1), ('shared','Shay Shared','shay@example.test','player','active',1)");
+  for (const [contact, email] of [["c-sib", "sib@example.test"], ["c-solo", "solo@example.test"], ["c-family", "parent@example.test"]]) await w.run("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at) VALUES (?,'','',?,'active','import','t','t')", contact, email);
+  await w.run("INSERT INTO player_account_contacts(account_id,contact_id,created_by) VALUES ('sib','c-sib','admin')");
+  for (const [contact, who] of [["c-mig", "mika"], ["c-sib", "sia"], ["c-solo", "solo"], ["c-family", "family"]]) { await setProfile(w, contact, who, who === "sia" || who === "family" ? "Professional" : "Amateur"); await youtube(w, contact, who); }
+  await registration(w, "s-mig", "mig", "c-sib", "mig@example.test", hoursAgo(5));
+  await registration(w, "s-solo", "solo", "c-solo", "solo@example.test", hoursAgo(5));
+  await registration(w, "s-solo-2", "solo", "c-sib", "solo@example.test", hoursAgo(4));
+  await registration(w, "s-shared", "shared", "c-family", "shay@example.test", hoursAgo(5));
+  for (const account of ["mig", "solo", "shared"]) await w.ask(`r-${account}`, account);
+  const rows = Object.fromEntries((await w.list()).rows.map(row => [row.id, row]));
+  for (const [id, who, contact] of [["r-mig", "mika", "c-mig"], ["r-solo", "solo", "c-solo"]] as const) {
+    const asked: string[] = [];
+    const shown = (await requestPreview({ ...w.deps, hostedCv: async contactId => { asked.push(contactId); return false; } }, id))!;
+    assert.deepEqual([shown.cvHref, shown.videoHref, shown.transfermarktHref, shown.fit.level, asked], [`https://files.example.test/${who}-cv.pdf`, `https://youtu.be/${who}`, `https://files.example.test/${who}-tm`, "Amateur", [contact]], id);
+    assert.equal(rows[id].fit.level, "Amateur"); assert.equal(shown.request.contactId, contact, "the link opens the player's own page");
+    assert.doesNotMatch(JSON.stringify([shown, rows[id]]), /sia|c-sib/i);
+  }
+  // The family's contact carries the parent's email: whose it is cannot be proven, so nothing of it shows, and the hosted CV is not even looked for.
+  const unsure = (await requestPreview({ ...w.deps, hostedCv: async () => { throw new Error("not asked"); } }, "r-shared"))!;
+  assert.deepEqual([unsure.cvHref, unsure.videoHref, unsure.transfermarktHref, unsure.fit.level, unsure.positions, rows["r-shared"].fit.level], [null, null, null, null, [], null]);
+});
+
+withWorld("review 3: a player whose only registration matched a sibling's login-linked contact gets no link to the sibling's page", async w => {
+  await w.run("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('solo','Solo Player','solo@example.test','player','active',1)");
+  await registration(w, "s-solo", "solo", "c-mig", "solo@example.test", hoursAgo(4)); await setProfile(w, "c-mig", "mika", "Professional");
+  await w.ask("r-solo", "solo");
+  const row = (await w.list()).rows[0], shown = (await w.preview("r-solo", true))!;
+  assert.deepEqual([row.contactId, shown.request.contactId, shown.cvHref, row.fit.level], [null, null, null, null]);
+  assert.doesNotMatch(JSON.stringify([row, shown]), /mika|c-mig/i);
+});

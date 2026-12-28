@@ -21,6 +21,7 @@ import { ForbiddenError, NotFoundError, UnauthorizedError, runEffectRoute } from
 import { OPPORTUNITY_COLUMNS, toOpportunity } from "./journey-admin";
 import type { OpportunityRecord } from "./journey-admin";
 import { anonymisedAccountSql, contactAnonymisedSql } from "./anonymised-contact";
+import { ownContactSql } from "./contact-ownership";
 import { completedAccountSql } from "./migrated-access";
 import { onboardStateOf } from "./onboard-by";
 import { ADMIN_REQUEST_COLUMNS, ADMIN_REQUEST_FROM, GUARDIAN_SQL, MATCHED_SQL, STAFF_LOCK_LINES, adminRequest, mismatchCountSql, readDecisions, readPause, requestLock } from "./opportunity-requests";
@@ -54,9 +55,13 @@ type FactsRow = {
   submission_id: string | null; submission_status: string | null; playing_level: string | null; profile_json: string | null; offer_zone: string | null; offer_expires_on: string | null; profile_live_at: string | null;
   migrated_status: string | null; migrated_json: string | null; migrated_ledger: number; cv_approved: number; youtube: number;
 };
-/** The contact whose stored copy holds the player's profile, by the rule `accountTier` reads the level with, so the level shown is the level matching uses. */
-const PROFILE_CONTACT = `COALESCE((SELECT cs.ghl_contact_id FROM onboarding_submissions cs WHERE cs.player_account_id = ids.id AND cs.ghl_contact_id IS NOT NULL ORDER BY cs.submitted_at DESC, cs.rowid DESC LIMIT 1),
-  (SELECT cl.contact_id FROM player_account_contacts cl WHERE cl.account_id = ids.id))`;
+/**
+ * The contact whose stored copy is the player's profile: their login link's, else the newest registration's that is provably their own (issue #722: a match by guardian details can point
+ * at a sibling's contact), else none, and then the page shows no profile. Matching reads the newest registration's contact (`accountTier`), so its level can differ for such a player.
+ */
+const PROFILE_CONTACT = `COALESCE((SELECT cl.contact_id FROM player_account_contacts cl WHERE cl.account_id = ids.id),
+  (SELECT cs.ghl_contact_id FROM onboarding_submissions cs WHERE cs.player_account_id = ids.id AND cs.ghl_contact_id IS NOT NULL AND ${ownContactSql("cs.ghl_contact_id", "ids.id")}
+    ORDER BY cs.submitted_at DESC, cs.rowid DESC LIMIT 1))`;
 /**
  * The profile of an anonymised player is not read: anonymising leaves GHL's copy (`list_json`) in place, with their links and details. The rule is Player Detail's (issue #727), and the
  * account's own erasure. As there, a CV file attached again after it is a real one (`cv_removed`).
@@ -173,7 +178,7 @@ export async function requestPreview(deps: PreviewDeps, requestId: string): Prom
     database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities WHERE id = ?`).bind(row.opportunity_id).first<OpportunityRecord>().then(found => toOpportunity(found!)),
     readResponses(database, [requestId]), requesterFacts(deps, [row.account_id]).then(found => found.get(row.account_id)!), readPause(database, row.account_id), requestLock(deps, row.account_id),
   ]);
-  const request = adminRequest(row, responses, nowMs), contactId = facts.contactId ?? request.contactId;
+  const request = adminRequest(row, responses, nowMs), contactId = facts.contactId;
   const [hosted, youtube, history] = await Promise.all([
     contactId && !facts.cvRemoved ? deps.hostedCv(contactId).catch(() => { console.error(JSON.stringify({ event: "opportunity_preview_cv_failed" })); return false; }) : false,
     contactId && !facts.anonymised ? youtubeLinksFor(database, [contactId]) : {} as Record<string, string>, requestHistory(database, request),

@@ -425,9 +425,16 @@ export type AdminRequestDb = {
 export const MATCHED_SQL = "EXISTS (SELECT 1 FROM opportunity_presentations p WHERE p.opportunity_id = r.opportunity_id AND p.account_id = r.account_id AND p.kind = 'matched')";
 /** SQL: a guardian sent the request `r` for the player (`requested_by` is NULL for the player's own older rows and for a match). */
 export const GUARDIAN_SQL = "(r.requested_by IS NOT NULL AND r.requested_by <> r.account_id)";
+/**
+ * `contact_id` is where staff open the player's page: the login link's contact, else the newest registration's whose page is this player's by the rule of `accountForContact`. A contact with
+ * another player's login link, or a newer registration by another player, opens that player's page, so there is no link to it.
+ */
 export const ADMIN_REQUEST_COLUMNS = `r.id, r.account_id, r.opportunity_id, r.status, r.created_at, r.status_at, a.name,
   COALESCE((SELECT contact_id FROM player_account_contacts WHERE account_id = r.account_id),
-    (SELECT ghl_contact_id FROM onboarding_submissions WHERE player_account_id = r.account_id AND ghl_contact_id IS NOT NULL ORDER BY submitted_at DESC LIMIT 1)) AS contact_id,
+    (SELECT rs.ghl_contact_id FROM onboarding_submissions rs WHERE rs.player_account_id = r.account_id AND rs.ghl_contact_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM player_account_contacts rl WHERE rl.contact_id = rs.ghl_contact_id)
+      AND r.account_id = (SELECT rn.player_account_id FROM onboarding_submissions rn WHERE rn.ghl_contact_id = rs.ghl_contact_id AND rn.player_account_id IS NOT NULL ORDER BY rn.submitted_at DESC LIMIT 1)
+      ORDER BY rs.submitted_at DESC LIMIT 1)) AS contact_id,
   o.country, o.division, o.positions_json, o.position, o.kind, o.timing, o.status AS opportunity_status, o.archived_at,
   ${MATCHED_SQL} AS matched, ${GUARDIAN_SQL} AS guardian, (SELECT g.name FROM account g WHERE g.id = r.requested_by) AS guardian_name`;
 export const ADMIN_REQUEST_FROM = "FROM opportunity_requests r JOIN opportunities o ON o.id = r.opportunity_id LEFT JOIN account a ON a.id = r.account_id";
