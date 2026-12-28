@@ -113,6 +113,7 @@ test("sort by name, age, level, status and date added, both ways, blanks last; t
   assert.deepEqual(ids(sortRows(rows, "added", "asc")), ["c-ana", "r-pending", "c-bo", "c-eve", "r-await", "c-noage"]);
   // Level has no value until PR B: every row is blank, so the tie-breaker orders them.
   assert.deepEqual(ids(sortRows(rows, "level", "desc")), ["c-ana", "c-bo", "c-noage", "r-await", "r-pending", "c-eve"]);
-  const leveled = rows.map((item, index) => ({ ...item, level: index % 2 ? index : null }));
+  // Issue #844: the sort key is the [lower, upper] rank pair; a single level has both ends the same.
+  const leveled = rows.map((item, index) => ({ ...item, level: index % 2 ? [index, index] as const : null }));
   assert.deepEqual(ids(sortRows(leveled, "level", "desc")), ["c-eve", "r-await", "c-ana", "c-bo", "c-noage", "r-pending"], "the level seam: high first, blanks last");
 });
