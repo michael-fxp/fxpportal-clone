@@ -10,7 +10,8 @@
  * High Amateur, for this file only). The stored level is the portal's (decision 8): the GHL tier, else the newest plan's. Player names go only to the `--out` file, a new
  * file (never one that exists) in a folder whose real path is outside the repository, readable by its owner only; the terminal shows counts and fixed messages only, never
  * wrangler's output, and wrangler writes no log file. The database is read with SELECT only. `--name-column` and `--level-column` name the columns when the header has no
- * column with "name" or "level" in it. Exit code 1 on a read failure.
+ * column with "name" or "level" in it. Exit code 1 on a read failure, before any file is written; a failed read of the saved ranges counts as none only when the table is
+ * confirmed absent (before migration 0143 is released).
  */
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
@@ -122,6 +123,7 @@ export function namesCsv(result: DryRun): string {
 const PLAYERS_SQL = `SELECT contact_id, first_name, last_name, CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.name') END AS name,
   CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.level') END AS level, CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.levelFrom') END AS level_from FROM player_contacts`;
 const RANGES_SQL = "SELECT contact_id, level_from AS saved_from, level_to AS saved_to FROM player_level_ranges";
+const RANGES_TABLE_SQL = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'player_level_ranges'";
 
 /**
  * A read-only query on the portal database, local or remote. Null when wrangler fails: its output is never passed on, because it can echo the rows it read (player names).
@@ -154,10 +156,11 @@ export async function main(args: readonly string[], run: Runner = wranglerRunner
   const file = fileRows(readFileSync(csv, "utf8"), { name: option(list, "--name-column"), level: option(list, "--level-column") });
   const [players, plans] = [await query(PLAYERS_SQL), await query(`${PLAN_LEVELS_SQL} ${NEWEST}`)];
   if (!players || !plans) { console.error("The database could not be read. Check that wrangler is signed in (or the local database is migrated), then run again."); return 1; }
-  // Before migration 0143 there is no saved range anywhere.
-  const ranges = await query(RANGES_SQL);
-  if (!ranges) console.error("No saved ranges read (the table is not there yet); counting GHL and plan levels only.");
-  const saved = new Map((ranges ?? []).map(row => [String(row.contact_id), row])), planTiers = planTiersOf(plans as PlanLevelRow[]).contacts;
+  // Before migration 0143 there is no saved range anywhere. Only a table confirmed absent counts as none; any other failure stops before the report.
+  const ranges = (await query(RANGES_SQL)) ?? ((await query(RANGES_TABLE_SQL))?.length === 0 ? [] : null);
+  if (!ranges) { console.error("The saved level ranges could not be read. Run again."); return 1; }
+  if (!ranges.length) console.error("No saved ranges read (none saved, or the table is not there yet); counting GHL and plan levels only.");
+  const saved = new Map(ranges.map(row => [String(row.contact_id), row])), planTiers = planTiersOf(plans as PlanLevelRow[]).contacts;
   const result = dryRun(file, (players as StoredPlayer[]).map(player => ({ ...player, plan: planTiers.get(player.contact_id) ?? null, ...saved.get(player.contact_id) })));
   // `wx`: a new file only, so an existing file (or a symlink planted at the name) is never written through.
   try { writeFileSync(target, namesCsv(result), { flag: "wx", mode: 0o600 }); }

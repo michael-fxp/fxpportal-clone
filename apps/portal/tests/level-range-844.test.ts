@@ -195,20 +195,25 @@ test("an admin saves Entry Semi Pro to Semi Pro: GHL holds Semi Pro, the row, th
     const own = await getOwnPlayerDetail(configFor(ghl), w.database, { id: "p-1", email: "c-l@example.test" } as never);
     assert.equal(own.status, "ready");
     assert.ok(!JSON.stringify(own).includes("Entry Semi Pro to Semi Pro") && !JSON.stringify(own).includes("levelFrom"), "staff only");
-    // Saving the same range again changes nothing.
-    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 400);
+    // Review 2: saving the same range again succeeds and leaves the same state (the log names who saved it again).
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    assert.equal(w.ghlLevel(), "Semi Pro");
+    assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" });
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro");
+    assert.deepEqual((await w.levelLog()).map(entry => entry[1]), [["Level set to Entry Semi Pro to Semi Pro"], ["Level set to Entry Semi Pro to Semi Pro"]]);
   } finally { await w.proxy.dispose(); }
 });
 
-test("From and To the same level show as one name; changing only From skips GHL and keeps the log (AC 4)", async () => {
+test("From and To the same level show as one name; every save, changing only From too, writes the upper end to GHL and the log (AC 4)", async () => {
   const w = await world("Semi Pro");
   try {
-    assert.equal((await w.save("admin-1", { from: "Semi Pro", to: "Semi Pro" })).status, 400, "the level in use already");
+    const ghlWrites = () => ghl.calls.filter(call => call.method === "PUT").map(call => (call.body?.customFields as { id: string; field_value: unknown }[] | undefined)?.find(field => field.id === PLAYING_LEVEL_FIELD_ID)?.field_value);
+    assert.equal((await w.save("admin-1", { from: "Semi Pro", to: "Semi Pro" })).status, 200, "review 2: the level in use already is no 400");
     assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
-    assert.equal(ghl.calls.filter(call => call.method === "PUT").length, 0, "GHL already holds the upper end");
     assert.equal((await w.save("admin-1", { from: "Semi Pro", to: "Semi Pro" })).status, 200);
+    assert.deepEqual(ghlWrites(), ["Semi Pro", "Semi Pro", "Semi Pro"], "review 2: GHL is written on every save, never skipped");
     assert.equal(levelLabel(await w.listed()), "Semi Pro");
-    assert.deepEqual((await w.levelLog()).map(entry => entry[1]), [["Level set to Semi Pro"], ["Level set to Entry Semi Pro to Semi Pro"]]);
+    assert.deepEqual((await w.levelLog()).map(entry => entry[1]), [["Level set to Semi Pro"], ["Level set to Entry Semi Pro to Semi Pro"], ["Level set to Semi Pro"]]);
   } finally { await w.proxy.dispose(); }
 });
 
@@ -237,7 +242,7 @@ test("GHL refuses the save: an error, and neither end changes (AC 12)", async ()
     assert.equal(((await refused.json()) as { error: string }).error, "GHL could not be updated, so nothing was saved. Try again.");
     ghl.failWrite = undefined;
     ghl.fail = 500;
-    assert.equal((await w.save("admin-1", { from: "High Amateur", to: "Entry Pro" })).status, 503, "GHL cannot be read: nothing is saved either");
+    assert.equal((await w.save("admin-1", { from: "High Amateur", to: "Entry Pro" })).status, 503, "GHL answers nothing: nothing is saved either");
     ghl.fail = undefined;
     assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" });
     assert.equal(w.ghlLevel(), "Semi Pro");
@@ -285,13 +290,13 @@ test("a player with no level: saving a range clears Level not set (AC 9); a sing
   } finally { await single.proxy.dispose(); }
 });
 
-test("review: a save reads the level from GHL live, so a stale D1 copy never skips the GHL write (AC 3, 12)", async () => {
+test("review: a stale D1 copy never skips the GHL write (AC 3, 12)", async () => {
   const w = await world("Semi Pro");
   try {
     assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
     // GHL moves to Entry Pro; the D1 copy still says Semi Pro until the next sync.
     ghl.contacts[0].customFields = [...ghl.contacts[0].customFields.filter(field => field.id !== PLAYING_LEVEL_FIELD_ID), { id: PLAYING_LEVEL_FIELD_ID, value: "Entry Pro" }];
-    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200, "not 'nothing changed': GHL no longer holds Semi Pro");
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200, "not 'nothing changed'");
     assert.equal(w.ghlLevel(), "Semi Pro", "GHL took the upper end");
     await refreshPlayer(configFor(ghl), w.database, "c-l");
     assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", "the next sync keeps the range");
@@ -315,7 +320,7 @@ test("review: with no GHL level the plan's tier is the upper end everywhere; a s
     assert.deepEqual(detail.levels?.range, { from: "Entry Semi Pro", to: "Semi Pro" });
     assert.equal(detail.edit?.fields.find(field => field.key === LEVEL_RANGE_EDIT_KEY)?.value, "Entry Semi Pro to Semi Pro", "Edit player opens with it");
     assert.deepEqual(chosen(card(detail.levels)), ["Entry Semi Pro", "Semi Pro"], "the Shortlist card opens with it");
-    // The save's range in use has the same precedence: GHL holds no level yet, so the same range is a save that writes GHL, not "nothing changed".
+    // GHL holds no level yet: saving the same range writes GHL.
     assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
     assert.equal(w.ghlLevel(), "Semi Pro");
   } finally { await w.proxy.dispose(); }
