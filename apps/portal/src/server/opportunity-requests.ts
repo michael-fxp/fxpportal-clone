@@ -117,15 +117,24 @@ export const lockMessage = (lock: RequestLock) => (lock.locked ? lock.reasons.ma
  */
 type LockDeps = { database: D1Database; zone?: string; now?: () => number };
 /** Issue #793: a completed player is locked however they were onboarded, with or without a payment plan; the membership leads, any other reason follows. */
-export async function requestLock(deps: LockDeps, accountId: string): Promise<RequestLock> {
-  const [lock, completed] = await Promise.all([planLock(deps, accountId), accountCompleted(deps.database, accountId)]);
+export const requestLock = (deps: LockDeps, accountId: string): Promise<RequestLock> => lockWith(deps, accountId, logOverdue);
+/** Issue #862: the same lock, read only: it does not log the first overdue instalment. For staff reads (GET). */
+export const readRequestLock = (deps: LockDeps, accountId: string): Promise<RequestLock> => lockWith(deps, accountId);
+type OverdueInstalment = { submissionId: string; seq: number; dueOn: string | null; nowMs: number };
+async function lockWith(deps: LockDeps, accountId: string, onOverdue?: (database: D1Database, overdue: OverdueInstalment) => Promise<unknown>): Promise<RequestLock> {
+  const [lock, completed] = await Promise.all([planLock(deps, accountId, onOverdue), accountCompleted(deps.database, accountId)]);
   const reasons = lock.locked ? lock.reasons.filter(item => completed || item.reason !== "membership_completed") : [];
   if (!completed || reasons.some(item => item.reason === "membership_completed")) return lockOf(reasons);
   const { title, message, href } = MIGRATED_LOCKS.membership_completed;
   return lockOf([{ reason: "membership_completed", title, message, href }, ...reasons]);
 }
+const logOverdue = (database: D1Database, { submissionId, seq, dueOn, nowMs }: OverdueInstalment) =>
+  database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'opportunity_requests_locked',NULL,?
+    WHERE NOT EXISTS (SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'opportunity_requests_locked' AND json_extract(detail_json, '$.seq') = ?)`)
+    .bind(crypto.randomUUID(), submissionId, new Date(nowMs).toISOString(), JSON.stringify({ reason: "payment_overdue", seq, dueOn }), submissionId, seq)
+    .run().catch(() => log("opportunity_lock_log_failed"));
 /** Every other reason: the payment, the onboarding date, the balance and what a migrated player misses. */
-async function planLock(deps: LockDeps, accountId: string): Promise<RequestLock> {
+async function planLock(deps: LockDeps, accountId: string, onOverdue?: Parameters<typeof lockWith>[2]): Promise<RequestLock> {
   const database = deps.database, plan = await playerPlan(database, accountId);
   const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? "Asia/Manila";
   const balance = async (): Promise<LockItem[]> => { const lock = await balanceLock({ database, zone, now: () => nowMs }, accountId); return lock ? [{ reason: lock.reason, message: lock.message, title: lock.title, href: lock.href }] : []; };
@@ -143,10 +152,7 @@ async function planLock(deps: LockDeps, accountId: string): Promise<RequestLock>
     return lockOf([...(onboarding?.overdue ? [{ reason: "onboarding_overdue" as const, message: ONBOARDING_LOCK_MESSAGE, title: ONBOARDING_OVERDUE, href: ONBOARDING_HREF }] : await balance()), ...unpaid]);
   }
   const title = instalmentTitle(second);
-  await database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'opportunity_requests_locked',NULL,?
-    WHERE NOT EXISTS (SELECT 1 FROM plan_events WHERE submission_id = ? AND kind = 'opportunity_requests_locked' AND json_extract(detail_json, '$.seq') = ?)`)
-    .bind(crypto.randomUUID(), plan.submission_id, new Date(nowMs).toISOString(), JSON.stringify({ reason: "payment_overdue", seq: second.seq, dueOn: second.dueOn }), plan.submission_id, second.seq)
-    .run().catch(() => log("opportunity_lock_log_failed"));
+  await onOverdue?.(database, { submissionId: plan.submission_id, seq: second.seq, dueOn: second.dueOn, nowMs });
   const overdue: LockItem = { reason: "payment_overdue", message: overdueLockMessage(title), title: `${title} overdue`, href: PAYMENT_HREF };
   // Issue #599 (spec 4.8): 28 days late the whole program is paused (computed from the due date, so recording the balance lifts it); it leads, the overdue line follows.
   return lockOf(second.dueOn && today >= addDays(second.dueOn, PROGRAM_PAUSE_DAYS) ? [{ reason: "program_paused", message: PROGRAM_PAUSED_MESSAGE, title: PROGRAM_PAUSED_TITLE, href: PAYMENT_HREF }, overdue] : [overdue]);

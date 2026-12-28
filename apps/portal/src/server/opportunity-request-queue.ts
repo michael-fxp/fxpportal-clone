@@ -24,7 +24,7 @@ import { anonymisedAccountSql, contactAnonymisedSql } from "./anonymised-contact
 import { ownContactSql } from "./contact-ownership";
 import { completedAccountSql } from "./migrated-access";
 import { onboardStateOf } from "./onboard-by";
-import { ADMIN_REQUEST_COLUMNS, ADMIN_REQUEST_FROM, GUARDIAN_SQL, MATCHED_SQL, STAFF_LOCK_LINES, adminRequest, mismatchCountSql, readDecisions, readPause, requestLock } from "./opportunity-requests";
+import { ADMIN_REQUEST_COLUMNS, ADMIN_REQUEST_FROM, GUARDIAN_SQL, MATCHED_SQL, STAFF_LOCK_LINES, adminRequest, mismatchCountSql, readDecisions, readPause, readRequestLock } from "./opportunity-requests";
 import type { AdminRequest, AdminRequestDb, LockReason, RequestPause } from "./opportunity-requests";
 import { readResponses } from "./opportunity-responses";
 import { accountNotFullyPaidSql } from "./plan-paid";
@@ -176,7 +176,7 @@ export async function requestPreview(deps: PreviewDeps, requestId: string): Prom
   if (!row) return null;
   const [role, responses, facts, pause, lock] = await Promise.all([
     database.prepare(`SELECT ${OPPORTUNITY_COLUMNS} FROM opportunities WHERE id = ?`).bind(row.opportunity_id).first<OpportunityRecord>().then(found => toOpportunity(found!)),
-    readResponses(database, [requestId]), requesterFacts(deps, [row.account_id]).then(found => found.get(row.account_id)!), readPause(database, row.account_id), requestLock(deps, row.account_id),
+    readResponses(database, [requestId]), requesterFacts(deps, [row.account_id]).then(found => found.get(row.account_id)!), readPause(database, row.account_id), readRequestLock(deps, row.account_id),
   ]);
   const request = adminRequest(row, responses, nowMs), contactId = facts.contactId;
   const [hosted, youtube, history] = await Promise.all([

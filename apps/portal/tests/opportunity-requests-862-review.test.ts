@@ -132,3 +132,18 @@ withWorld("review 4: request and answer alerts are read only while the account m
   await w.run("UPDATE user_hub_access SET hub = 'recruitment' WHERE user_id = 'recruit-1'");
   assert.deepEqual(await read("recruit-1"), [2, all[1]]);
 });
+
+/* ---------- 5. The preview reads ---------- */
+
+withWorld("review 5: the preview and the list write nothing, also for a player whose second payment is overdue; the lock is still named", async w => {
+  await w.run("UPDATE payment_plans SET first_funds_on = '2026-10-15', funds_received_at = '2026-10-15T10:00:00Z' WHERE submission_id = ?", seedSubmissionId(PLAYERS.owing));
+  await w.ask("r1", OWING);
+  const { database, calls } = countD1Calls(w.database), before = await w.written();
+  const shown = (await requestPreview({ ...w.deps, database, hostedCv: async () => false }, "r1"))!;
+  await requestQueuePage({ ...w.deps, database }, readQueueFilters(new URLSearchParams()));
+  assert.ok(shown.locks.some(lock => lock.reason === "payment_overdue"));
+  assert.deepEqual(calls.filter(call => !/^(first|all) \s*(SELECT|WITH)\b/.test(call)), []);
+  assert.deepEqual(await w.written(), before);
+  await requestLock(w.deps, OWING);
+  assert.equal(await w.count("SELECT COUNT(*) n FROM plan_events WHERE kind = 'opportunity_requests_locked'"), 1, "the player's own pages still log the lock once");
+});
