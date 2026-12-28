@@ -126,7 +126,7 @@ test("the signed-out screen: player statement, no staff chips, the card's greeti
   for (const screen of [html, render({ page: "Sign in", children: card("Sign in") })]) {
     assert.match(screen, /<div class="auth-shell ds-player-theme" data-theme="dark">/);
     assert.ok(!/theme-toggle/.test(screen), "no theme switch");
-    assert.match(screen, /<picture><source type="image\/avif" srcSet="\/auth-hero-400\.fc107922\.avif 400w, \/auth-hero-600\.514ed36d\.avif 600w, \/auth-hero-798\.276362cd\.avif 798w"/, "the photo is a picture");
+    assert.match(screen, /<picture><source type="image\/avif" srcSet="\/auth-hero-480\.83cb2116\.avif 480w, \/auth-hero-768\.7d4d058c\.avif 768w, \/auth-hero-1024\.304b7f0f\.avif 1024w"/, "the photo is a picture");
     assert.ok(!screen.includes("login-player"), "the old photo is gone");
   }
   const mail = playerInviteMail({ to: "x@example.test", firstName: "X", link: "https://p.test/accept-invite?token=a", newFlow: true });
