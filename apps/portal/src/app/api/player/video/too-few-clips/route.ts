@@ -14,6 +14,6 @@ export async function POST(request: Request) {
   return withOwnVideo(request, async (own, actor, database) => {
     const body = await request.json().catch(() => undefined);
     if (own.status !== "ready") return videoAnswer({ error: SETTING_UP }, 409);
-    return runEffectRoute(markTooFewClips({ database }, { contactId: own.contactId, name: own.player.name, videoUrl: own.player.videoUrl }, actor, body), { event: "too_few_clips_failed" });
+    return runEffectRoute(markTooFewClips({ database }, { contactId: own.contactId, videoUrl: own.player.videoUrl }, actor, body), { event: "too_few_clips_failed" });
   }, async (actor, database) => (await withinRateLimit(database, actor.id, Date.now(), "too-few-clips", RATE_LIMIT) ? undefined : videoAnswer({ error: "Too many attempts. Try again later." }, 429)));
 }

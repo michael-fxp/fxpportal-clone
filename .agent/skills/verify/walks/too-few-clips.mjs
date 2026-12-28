@@ -3,7 +3,8 @@
 //   mise exec node@22.13.0 -- node .agent/skills/verify/scripts/launch.mjs --port 3122
 //   mise exec node@22.13.0 -- node .agent/skills/verify/walks/too-few-clips.mjs
 // Local only. Needs ffmpeg: it makes a guide video in apps/portal/public (removed at the end), two photos and a 2:05 clip. By SQL it sets the guide link, `shortlist_v1`, the Players list's import marker, the CV that waits on the team, one
-// guardian account (verify822-guardian) and, for the send, the guide as watched. It anonymises the seed player `overdue`: run launch.mjs again before the next walk.
+// guardian account (verify822-guardian) and, for the send, the guide as watched. It anonymises the seed player `overdue`.
+// It starts only on fresh seed players (else it stops and changes nothing), and at the end it deletes the rows on them and puts the two settings back. Before the next walk run cleanup.mjs, then launch.mjs.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,14 +18,29 @@ const sql = text => JSON.parse(execFileSync(join(PORTAL, "node_modules/.bin/wran
 const SELF = "proof-uploaded", CHILD = "funds-received", GONE = "overdue", WHO = [SELF, CHILD, GONE], PARENT = "verify822-guardian", BUTTON = "I don't have enough clips yet";
 const contact = who => `skipped-seed-${who}`, account = who => `seed-pay-${who.replaceAll("-", "_")}`;
 const CONTACTS = WHO.map(who => `'${contact(who)}'`).join(","), ACCOUNTS = WHO.map(who => `'${account(who)}'`).join(",");
-const CLEAN = `DELETE FROM player_video_files WHERE video_id IN (SELECT id FROM player_videos WHERE ghl_contact_id IN (${CONTACTS})); DELETE FROM player_video_events WHERE video_id IN (SELECT id FROM player_videos WHERE ghl_contact_id IN (${CONTACTS}));
-  DELETE FROM player_videos WHERE ghl_contact_id IN (${CONTACTS}); DELETE FROM player_few_clips WHERE contact_id IN (${CONTACTS}); DELETE FROM notifications WHERE kind IN ('too_few_clips','video_submitted'); DELETE FROM player_filming_guide WHERE account_id IN (${ACCOUNTS});
-  DELETE FROM player_cvs WHERE contact_id IN (${CONTACTS}); DELETE FROM shortlist_form_events WHERE contact_id IN (${CONTACTS}); DELETE FROM shortlist_forms WHERE contact_id IN (${CONTACTS}); DELETE FROM shortlist_drafts WHERE contact_id IN (${CONTACTS}); DELETE FROM deletion_request_events WHERE request_id IN (SELECT id FROM deletion_requests WHERE account_id IN (${ACCOUNTS})); DELETE FROM deletion_requests WHERE account_id IN (${ACCOUNTS});
-  DELETE FROM audit_events WHERE affected_user_id = '${account(GONE)}'; DELETE FROM parent_links WHERE parent_account_id = '${PARENT}'; DELETE FROM session WHERE userId = '${PARENT}'; DELETE FROM credential WHERE userId = '${PARENT}'; DELETE FROM account WHERE id = '${PARENT}'; DELETE FROM portal_settings WHERE key IN ('filming_guide_video_url','shortlist_v1'); DELETE FROM player_seed WHERE applied_by = '${PARENT}'`;
-const marks = () => sql("SELECT contact_id, account_id, marked_at, marked_by FROM player_few_clips WHERE cleared_at IS NULL ORDER BY marked_at");
+// Rows on the three seed players. The walk starts only when they have none, so at the end every one of them is its own; it deletes no other row.
+const VIDEOS = `(SELECT id FROM player_videos WHERE ghl_contact_id IN (${CONTACTS}))`, REQUESTS = `(SELECT id FROM deletion_requests WHERE account_id IN (${ACCOUNTS}))`;
+const MADE = {
+  // The admins' notices link to a player or a video. They go first, while the videos are there to name them.
+  notifications: `(kind = 'too_few_clips' AND (${WHO.map(who => `href LIKE '/players/${contact(who)}?clips=%'`).join(" OR ")})) OR (kind = 'video_submitted' AND EXISTS (SELECT 1 FROM player_videos v WHERE v.ghl_contact_id IN (${CONTACTS}) AND instr(href, v.id) > 0))`,
+  player_video_files: `video_id IN ${VIDEOS}`, player_video_events: `video_id IN ${VIDEOS}`, player_videos: `ghl_contact_id IN (${CONTACTS})`, player_few_clips: `contact_id IN (${CONTACTS})`,
+  player_filming_guide: `account_id IN (${ACCOUNTS})`, player_cvs: `contact_id IN (${CONTACTS})`, shortlist_form_events: `contact_id IN (${CONTACTS})`, shortlist_forms: `contact_id IN (${CONTACTS})`,
+  shortlist_drafts: `contact_id IN (${CONTACTS})`, deletion_request_events: `request_id IN ${REQUESTS}`, deletion_requests: `account_id IN (${ACCOUNTS})`, audit_events: `affected_user_id IN (${ACCOUNTS})`,
+  parent_links: `parent_account_id = '${PARENT}'`, session: `userId = '${PARENT}'`, credential: `userId = '${PARENT}'`, account: `id = '${PARENT}'`, player_seed: `applied_by = '${PARENT}'`,
+};
+const SETTINGS = "'filming_guide_video_url','shortlist_v1'", quoted = value => value === null ? "NULL" : `'${String(value).replaceAll("'", "''")}'`;
+const marks = () => sql("SELECT id, contact_id, account_id, marked_at, marked_by FROM player_few_clips WHERE cleared_at IS NULL ORDER BY marked_at");
 const notices = () => sql("SELECT n.kind, n.title, n.href, a.role FROM notifications n JOIN account a ON a.id = n.account_id WHERE n.kind = 'too_few_clips' ORDER BY n.created_at");
+const noticesOf = who => notices().filter(item => item.href.startsWith(`/players/${contact(who)}?clips=`));
 
 const password = adminPassword();
+const found = Object.entries(MADE).filter(([table, where]) => sql(`SELECT 1 AS found FROM ${table} WHERE ${where} LIMIT 1`).length).map(([table]) => table);
+const ready = sql(`SELECT id FROM onboarding_submissions WHERE id = 'seed-sub-${SELF}' AND status = 'proof_uploaded' UNION ALL SELECT id FROM account WHERE id IN (${ACCOUNTS}) AND status = 'active'`).length === 4;
+if (found.length || !ready) throw new Error(`The seed players ${WHO.join(", ")} are not fresh${found.length ? ` (rows in ${found.join(", ")})` : ""}. Nothing was changed. Run cleanup.mjs, then launch.mjs. Rows that stay are not this walk's: look at them before you remove them.`);
+const settings = sql(`SELECT * FROM portal_settings WHERE key IN (${SETTINGS})`);
+// At the end: the walk's own rows go, and the two settings are as they were.
+const CLEAN = [...Object.entries(MADE).map(([table, where]) => `DELETE FROM ${table} WHERE ${where}`), `DELETE FROM portal_settings WHERE key IN (${SETTINGS})`,
+  ...settings.map(row => `INSERT INTO portal_settings(${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(quoted).join(", ")})`)].join("; ");
 if (existsSync(FILE)) throw new Error(`${FILE} is there already: remove it first.`);
 const ffmpeg = (source, ...rest) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", source, ...rest]);
 ffmpeg("testsrc=size=640x360:rate=24:duration=6", "-c:v", "libvpx", "-b:v", "600k", FILE);
@@ -33,12 +49,6 @@ photos.forEach((path, index) => ffmpeg(`testsrc2=size=900x${900 + index * 100}`,
 ffmpeg("testsrc=size=160x90:rate=5:duration=125", "-c:v", "libvpx", "-b:v", "40k", clip);
 writeFileSync(join(made, "guardian.email"), `${PARENT}@example.test`); writeFileSync(join(made, "guardian.password"), password, { mode: 0o600 });
 const now = new Date().toISOString();
-sql(`${CLEAN}; INSERT INTO portal_settings(key, value, updated_at) VALUES ('filming_guide_video_url', '/${NAME}', '${now}'), ('shortlist_v1', 'on', '${now}');
-  INSERT INTO player_seed(id, apply_id, applied_by, applied_at) VALUES (1, '${PARENT}', '${PARENT}', '${now}') ON CONFLICT DO NOTHING;
-  INSERT INTO account(id, name, email, role, status, emailVerified, password_reset_required, must_change_password) VALUES ('${PARENT}', 'Pat Guardian', '${PARENT}@example.test', 'parent', 'active', 1, 0, 0);
-  INSERT INTO credential(id, accountId, providerId, userId, password, createdAt, updatedAt) SELECT '${PARENT}', '${PARENT}', 'credential', '${PARENT}', password, createdAt, updatedAt FROM credential WHERE userId = 'verify-admin';
-  INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('${PARENT}', '${account(CHILD)}');
-  INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES ('${contact(CHILD)}', '${account(CHILD)}', 'Pay funds received', 'generated', 'for_review', '${now}', '${now}')`);
 
 const logFile = join(stateDir(), "server.log"), logFrom = existsSync(logFile) ? readFileSync(logFile, "utf8").length : 0;
 // The page with the guide video never goes quiet on the network, so `settle` waits 3 s for that at most; a page load has its own limit.
@@ -66,6 +76,12 @@ const reached = () => {
 const nothing = news => news.notices.length === 0 && news.mail.length === 0;
 let mark, told1, child;
 try {
+  sql(`INSERT INTO portal_settings(key, value, updated_at) VALUES ('filming_guide_video_url', '/${NAME}', '${now}'), ('shortlist_v1', 'on', '${now}') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at;
+    INSERT INTO player_seed(id, apply_id, applied_by, applied_at) VALUES (1, '${PARENT}', '${PARENT}', '${now}') ON CONFLICT DO NOTHING;
+    INSERT INTO account(id, name, email, role, status, emailVerified, password_reset_required, must_change_password) VALUES ('${PARENT}', 'Pat Guardian', '${PARENT}@example.test', 'parent', 'active', 1, 0, 0);
+    INSERT INTO credential(id, accountId, providerId, userId, password, createdAt, updatedAt) SELECT '${PARENT}', '${PARENT}', 'credential', '${PARENT}', password, createdAt, updatedAt FROM credential WHERE userId = 'verify-admin';
+    INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('${PARENT}', '${account(CHILD)}');
+    INSERT INTO player_cvs(contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES ('${contact(CHILD)}', '${account(CHILD)}', 'Pay funds received', 'generated', 'for_review', '${now}', '${now}')`);
   const admin = await as({ as: "admin", width: 1280 }), self = await player({ as: "player:proof_uploaded" }), page = self.page;
 
   // ---------- the player, before their funds are confirmed, with the guide lock on ----------
@@ -76,9 +92,9 @@ try {
     await capture(self, join(out, "1-video-step-locked"), { fullPage: true });
     await button(page).click(); await dialog(page).waitFor(); await capture(self, join(out, "2-confirm"));
     await dialog(page).getByRole("button", { name: "Cancel" }).click(); await dialog(page).waitFor({ state: "detached" });
-    expect("AC7 Cancel stores nothing", !marks().some(item => item.contact_id === contact(SELF)) && !notices().some(item => item.href.endsWith(contact(SELF))));
+    expect("AC7 Cancel stores nothing", !marks().some(item => item.contact_id === contact(SELF)) && !noticesOf(SELF).length);
     const status = await confirm(page);
-    mark = marks().find(item => item.contact_id === contact(SELF)); told1 = notices().filter(item => item.href.endsWith(contact(SELF)));
+    mark = marks().find(item => item.contact_id === contact(SELF)); told1 = noticesOf(SELF);
     expect("AC1 the confirm is taken without footage", status === 200 && mark?.contact_id === contact(SELF) && mark.marked_by === account(SELF), JSON.stringify(mark));
     expect("AC2, #819 no notice before the first funds", told1.length === 0, JSON.stringify(told1));
     expect("AC7 what comes next has the focus and stands in place of the button", await told(page).evaluate(node => document.activeElement?.contains(node)) && await button(page).count() === 0 && await narrow(page));
@@ -119,8 +135,8 @@ try {
   const pay = async data => (await admin.context.request.post(`${admin.base}/api/approvals/seed-sub-${SELF}/plan`, { data, headers: { origin: admin.base } })).status();
   const paid = [await pay({ action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: now.slice(0, 10) }), await pay({ action: "funds_received" })];
   const byFunds = reached();
-  told1 = notices().filter(item => item.href.endsWith(contact(SELF)));
-  expect("AC2 with the funds, one notice for each active admin", paid.join() === "200,200" && told1.length === sql("SELECT id FROM account WHERE role = 'admin' AND status = 'active'").length && told1.every(item => item.role === "admin"), `HTTP ${paid.join()} ${JSON.stringify(told1)}`);
+  told1 = noticesOf(SELF);
+  expect("AC2 with the funds, one notice for each active admin", paid.join() === "200,200" && told1.length === sql("SELECT id FROM account WHERE role = 'admin' AND status = 'active'").length && told1.every(item => item.role === "admin" && item.href.endsWith(`?clips=${mark.id}`)), `HTTP ${paid.join()} ${JSON.stringify(told1)}`);
   await go(admin.page, "/players?tab=all"); await row(SELF).waitFor();
   expect("AC10 the Players list shows both marks with the date", (await Promise.all([SELF, CHILD].map(who => row(who).innerText()))).every(text => /No clips yet\s+since \w+ \d+, \d{4}/.test(text)));
   const ink = await row(SELF).getByText("No clips yet").evaluate(chip => [chip, chip.nextElementSibling].map(node => getComputedStyle(node).color));
@@ -164,11 +180,11 @@ try {
   }
   expect("AC9, #819 a submitted form with no video asks for no balance, on the page and on Home", submitted === 200 && asked.join() === "0,0", `HTTP ${submitted}, ${asked.join()}`);
   const request = await gone.context.request.post(`${gone.base}/api/player/privacy/deletion`, { data: {}, headers: { origin: gone.base } });
-  expect("AC11 the mark is there before", request.ok() && marks().some(item => item.contact_id === contact(GONE)) && notices().some(item => item.href.endsWith(contact(GONE))));
+  expect("AC11 the mark is there before", request.ok() && marks().some(item => item.contact_id === contact(GONE)) && noticesOf(GONE).length > 0);
   await go(admin.page, "/privacy-requests"); await admin.page.getByRole("button", { name: "Anonymise player" }).first().click();
   const done = admin.page.waitForResponse(response => /\/anonymise$/.test(response.url())); await admin.page.getByRole("dialog").getByRole("button", { name: "Anonymise player" }).click();
   const anonymised = (await done).status(); await settle(admin.page); await capture(admin, join(out, "14-anonymised"));
-  expect("AC11 anonymising removes the mark and the notices with their name; another player's stay", anonymised === 200 && marks().map(item => item.contact_id).join() === contact(CHILD) && !notices().some(item => item.href.endsWith(contact(GONE))) && notices().length > 0, `HTTP ${anonymised}`);
+  expect("AC11 anonymising removes the mark and the notices with their name; another player's stay", anonymised === 200 && marks().map(item => item.contact_id).join() === contact(CHILD) && !noticesOf(GONE).length && noticesOf(SELF).length > 0, `HTTP ${anonymised}`);
 
   writeFileSync(join(out, "rows.json"), JSON.stringify({ firstMark: mark, guardianMark: child, notices: told1, reachedPlayerOrParent: { byMarks, byFunds, byFootage, byLast } }, null, 2));
   expect("AC3 the funds bring the player only the payment's own notice", byFunds.notices.join() === "payment_funds_received", JSON.stringify(byFunds));

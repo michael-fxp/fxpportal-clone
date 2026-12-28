@@ -3,9 +3,7 @@ import type { PermissionUser } from "@/lib/permissions";
 import { readinessScore } from "@/lib/readiness";
 import type { Readiness } from "@/lib/readiness";
 import { cvSummary } from "./cv";
-import type { GhlConfig } from "./ghl";
-import { storedProfile } from "./ghl-copy";
-import { isPortalOnly, ownContactId, portalProfile } from "./own-contact";
+import { ownContactId, profileHasVideo } from "./own-contact";
 import { playerFlowRecord } from "./payment-flow";
 import { accountForContact, readLiveState } from "./player-stage";
 import { playerTasks } from "./player-tasks";
@@ -32,14 +30,6 @@ export function canSeeReadiness(user: StaffViewer | null | undefined, onboardedB
   return can(user, "registrations.own") && !!onboardedBy && onboardedBy === user.id;
 }
 
-/** The highlight video link of the player's profile, as the player's Home reads it (the portal-only profile, else the D1 contact copy). D1 only: no copy counts as none. */
-export async function profileHasVideo(database: D1Database, contactId: string): Promise<boolean> {
-  if (isPortalOnly(contactId)) return !!(await portalProfile(database, contactId))?.player.videoUrl;
-  if (!(await database.prepare("SELECT 1 FROM ghl_fields LIMIT 1").first())) return false;
-  const stored = await storedProfile({ token: "", locationId: "", contactType: "", readOnly: true } satisfies GhlConfig, database, contactId);
-  return !!stored?.player.videoUrl;
-}
-
 /**
  * The player account's score from the same input as the player's Home (`playerWizardInput` builds it from these same reads). `contactId` and `ghlVideo` are given when the
  * caller already has them (Player Detail); otherwise the account's contact and its stored profile are read. Null without open new-flow steps.
@@ -50,7 +40,7 @@ export async function accountReadiness(database: D1Database, accountId: string, 
   if (!tasks) return null;
   const contactId = known.contactId ?? await ownContactId(database, accountId);
   const [cv, video, ghlVideo, fewClipsAt] = contactId
-    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false), tooFewClipsAt(database, contactId, { staff: true })])
+    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false), tooFewClipsAt(database, contactId, accountId, { staff: true, ghlVideo: known.ghlVideo })])
     : [null, null, false, null];
   return readinessScore({ onboarding: null, cv: cv?.status ?? null, ...(cv?.revisionBy ? { cvRevisionBy: cv.revisionBy } : {}), video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ...(fewClipsAt ? { tooFewClips: true } : {}), ghlVideo, tasks });
 }

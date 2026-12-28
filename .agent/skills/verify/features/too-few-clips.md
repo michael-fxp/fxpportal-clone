@@ -9,7 +9,8 @@ A player with too few clips presses "I don't have enough clips yet" on the video
 - `clips-guardian` a guardian can press it for a linked child. Every other account is refused by `POST /api/player/video/too-few-clips`.
 - `clips-staff` the Video column of the Players list, the header of Player Detail, and one `too_few_clips` notice for each active admin. All of it only after the first funds (the rule of #819 for footage): before that the mark is stored and staff see nothing.
 - `clips-balance` a player who sends the Shortlist form with no video is not asked for the balance, on the form or on Home.
-- `clips-clear` a first send of footage clears the mark (`cleared_at`). Anonymising the player deletes the row and its notices.
+- `clips-clear` a first send of footage clears the mark (`cleared_at`). Anonymising the player deletes the account's marks and the notices of those marks.
+- `clips-owner` a mark is its account's. It counts only while that account owns the contact and the contact has no video, in the portal or as a highlight link in GHL. The next account of the contact starts with no mark. The walk does not cover this: `tests/too-few-clips-822.test.ts` and `tests/shortlist-form-702.test.ts` do.
 
 ## How to get to it (user POV)
 
@@ -22,12 +23,13 @@ Preconditions: `ffmpeg`, a fresh `launch.mjs`, and the seed players `proof_uploa
 
 - **All sub-features.** Run `walks/too-few-clips.mjs`. It sets its rows by SQL, uploads real files, and prints one PASS or FAIL line per acceptance criterion of #822.
 - **By hand.** `getByRole("button", { name: "I don't have enough clips yet" })`, then the confirm button in the dialog. The result is the note "On <date> you told us that you don't have enough clips yet."
-- **Second view.** `SELECT * FROM player_few_clips WHERE cleared_at IS NULL`, and `notifications` with the kind `too_few_clips`.
+- **Second view.** `SELECT * FROM player_few_clips WHERE cleared_at IS NULL`, and `notifications` with the kind `too_few_clips` (the link holds the mark's id: `/players/<contact>?clips=<id>`).
 
 Status: proven locally on 2026-12-28 with its walk.
 
 ## Gotchas
 
 - The walk anonymises the seed player `overdue`. Before the next walk run `cleanup.mjs`, then `launch.mjs`: a launch with the server already up does not seed again. The walk removes the audit row of the anonymise, because that row stops the seed.
+- The walk starts only when its three seed players have no footage, mark, CV, form, guide or audit rows. If they have some, it stops, names the tables and changes nothing. It deletes only the rows on those players and its own guardian, and puts the two settings back.
 - A new local database has no `player_seed` row, so the Players list says "Not seeded yet". The walk adds the row and removes it.
 - A guardian request with no child, or with the wrong one, answers 409 (the child was switched), not 403.

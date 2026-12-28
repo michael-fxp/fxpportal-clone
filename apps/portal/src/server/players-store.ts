@@ -192,7 +192,7 @@ function withFacts(row: Player, facts: ListFacts): Player {
   const plan = payment.plan === "Full" || payment.plan === "Full (card)" ? "full" : payment.plan === "Split" ? "split" : payment.plan === "Custom" ? "custom" : "";
   const video = !row.registration && facts.videos ? videoStateOf(facts.videos[row.id], row.videoUrl) : undefined;
   const onboard = row.registration ? { submissionId: row.id, overdue: facts.onboard?.submissions.get(row.id) ?? false } : facts.onboard?.contacts.get(row.id);
-  const tooFewClipsAt = row.videoUrl ? undefined : facts.fewClips?.[row.id];
+  const tooFewClipsAt = facts.fewClips?.[row.id];
   const player: Player = { ...row, payment, paymentPlan: plan, ...(video ? { video } : {}), ...(tooFewClipsAt ? { tooFewClipsAt } : {}) };
   const issues = playerIssues({ player, facts: { paidLocked: !!row.registration && !!facts.locked?.has(row.id), onboardByPassed: !!onboard?.overdue, submissionId: onboard?.submissionId ?? null } });
   return { ...player, issues };

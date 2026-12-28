@@ -22,7 +22,6 @@ import { GET as videoCard, POST as sendFootage } from "../src/app/api/player/vid
 import { POST as markRoute } from "../src/app/api/player/video/too-few-clips/route";
 import { GET as readShortlist, PUT as saveShortlist } from "../src/app/api/player/shortlist/route";
 import type { GhlConfig } from "../src/server/ghl";
-import { fundsReceivedTooFewClipsNotice } from "../src/server/notifications";
 import { planAction } from "../src/server/payment-flow";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
@@ -31,6 +30,7 @@ import { queryPlayers } from "../src/server/players-store";
 import { ownBalance, ownShortlistCard, shortlistFormAccess } from "../src/server/shortlist-form";
 import { anonymisePlayer, exportPlayerData, requestDeletion } from "../src/server/privacy";
 import { accountReadiness } from "../src/server/staff-readiness";
+import { fundsReceivedTooFewClipsNotice } from "../src/server/too-few-clips";
 import { withdrawPlayerVideo } from "../src/server/withdrawals";
 import { ownContactIds } from "../src/server/contact-ownership";
 import { cookieFor, routeRequest, withBindings } from "./player-import-fixtures";
@@ -90,12 +90,30 @@ async function world({ guide = false } = {}) {
       assert.equal(response.status, 200, await response.clone().text());
     }
   };
+  /** The first player's contact and registration move to another account (Bea), with her email. */
+  const reassign = async () => {
+    await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES ('bea','Bea','bea@example.test','player','active',1,0,0)").run();
+    await database.prepare("UPDATE onboarding_submissions SET player_account_id = 'bea', player_email = 'bea@example.test', answers_json = json_set(answers_json, '$.playerEmail', 'bea@example.test') WHERE id = ?").bind(seedSubmissionId(STATE)).run();
+    await database.prepare("UPDATE player_account_contacts SET account_id = 'bea' WHERE contact_id = ?").bind(CONTACT).run();
+    await database.prepare("UPDATE player_contacts SET email = 'bea@example.test' WHERE contact_id = ?").bind(CONTACT).run();
+  };
+  const anonymise = async (account: string) => {
+    await requestDeletion(database, { id: account, name: "Pay" });
+    const { id } = (await database.prepare("SELECT id FROM deletion_requests WHERE account_id = ?").bind(account).first<{ id: string }>())!;
+    await anonymisePlayer({ database, files: files as never }, id, { id: "lore" });
+  };
+  const withdraw = async () => {
+    const { id } = (await database.prepare("SELECT id FROM player_videos WHERE ghl_contact_id = ?").bind(CONTACT).first<{ id: string }>())!;
+    await quietly(() => withdrawPlayerVideo(database, files as never, CONTACT, { kind: "player", id: ACCOUNT }, { id }));
+  };
   const footage = () => call(sendFootage, "/api/player/video", ACCOUNT, "POST", VALID);
   const marks = async () => (await database.prepare("SELECT contact_id, account_id, marked_at, marked_by FROM player_few_clips WHERE cleared_at IS NULL ORDER BY contact_id").all<{ contact_id: string; account_id: string; marked_at: string; marked_by: string }>()).results;
-  const notices = async () => (await database.prepare("SELECT account_id, kind, title, href FROM notifications WHERE kind = 'too_few_clips' ORDER BY account_id, href").all<{ account_id: string; kind: string; title: string; href: string }>()).results;
+  /** The bell notices, without the mark's id in their link. */
+  const notices = async () => (await database.prepare("SELECT account_id, kind, title, href FROM notifications WHERE kind = 'too_few_clips' ORDER BY account_id, href").all<{ account_id: string; kind: string; title: string; href: string }>()).results
+    .map(row => { assert.match(row.href, /\?clips=[0-9a-f-]{36}$/); return { ...row, href: row.href.split("?")[0] }; });
   const detail = (contact = CONTACT) => quietly(() => getPlayerDetail(CONFIG, database, contact)) as Promise<PlayerDetail>;
   const listed = async () => (await queryPlayers(database, parsePlayerQuery("tab=all"), { zone: "UTC" })).rows;
-  return { ...opened, database, files, call, mark, card, land, footage, marks, notices, detail, listed };
+  return { ...opened, database, files, call, mark, card, land, reassign, anonymise, withdraw, footage, marks, notices, detail, listed };
 }
 
 test("AC1, AC2, AC3, AC6: a player with no clips confirms; one mark with the date, one notice for each active admin, and nothing for the player or the parent", async () => {
@@ -140,8 +158,7 @@ test("AC4: footage removes the mark; a player with footage cannot be marked; aft
     const refused = await s.mark();
     assert.deepEqual([refused.status, refused.body.error], [409, FOOTAGE_ALREADY_SENT]);
     assert.deepEqual([(await s.marks()).length, (await s.notices()).length], [1, 4], "no new mark and no new notice");
-    const { id } = (await s.database.prepare("SELECT id FROM player_videos WHERE ghl_contact_id = ?").bind(CONTACT).first<{ id: string }>())!;
-    await quietly(() => withdrawPlayerVideo(s.database, s.files as never, CONTACT, { kind: "player", id: ACCOUNT }, { id }));
+    await s.withdraw();
     const form = await s.card();
     assert.ok(form.state === "form" && !form.tooFewClipsAt, "the button is back");
     assert.equal((await s.mark()).status, 200);
@@ -252,17 +269,12 @@ test("AC11: anonymising a player removes their mark and the notices that name th
   const s = await world();
   try {
     await s.mark(); await s.mark(OTHER);
-    assert.ok(((await exportPlayerData(s.database, ACCOUNT))!.tooFewClips as { markedAt: string }).markedAt);
-    const anonymise = async (account: string) => {
-      await requestDeletion(s.database, { id: account, name: "Pay" });
-      const { id } = (await s.database.prepare("SELECT id FROM deletion_requests WHERE account_id = ?").bind(account).first<{ id: string }>())!;
-      await anonymisePlayer({ database: s.database, files: s.files as never }, id, { id: "lore" });
-    };
+    assert.ok(((await exportPlayerData(s.database, ACCOUNT))!.tooFewClips as { markedAt: string }[])[0].markedAt);
     const left = async () => ({ marks: (await s.marks()).map(row => row.contact_id), notices: (await s.notices()).filter(notice => notice.kind === "too_few_clips").map(notice => notice.href) });
-    await anonymise(ACCOUNT);
+    await s.anonymise(ACCOUNT);
     assert.deepEqual(await left(), { marks: [OTHER_CONTACT], notices: [`/players/${OTHER_CONTACT}`, `/players/${OTHER_CONTACT}`] });
     await s.database.prepare("UPDATE player_few_clips SET cleared_at = ?").bind(AT).run();
-    await anonymise(OTHER);
+    await s.anonymise(OTHER);
     assert.deepEqual(await left(), { marks: [], notices: [] }, "a notice whose mark is already gone");
   } finally { await s.proxy.dispose(); }
 });
@@ -333,10 +345,48 @@ test("AC11: anonymising removes the notices that name the player also when foota
     await s.database.prepare("DELETE FROM player_account_contacts WHERE contact_id = ?").bind(CONTACT).run();
     await s.database.prepare("UPDATE player_contacts SET email = 'new-address@example.test' WHERE contact_id = ?").bind(CONTACT).run();
     assert.equal((await ownContactIds(s.database, ACCOUNT, [CONTACT])).size, 0);
-    await requestDeletion(s.database, { id: ACCOUNT, name: "Pay" });
-    const { id } = (await s.database.prepare("SELECT id FROM deletion_requests WHERE account_id = ?").bind(ACCOUNT).first<{ id: string }>())!;
-    await anonymisePlayer({ database: s.database, files: s.files as never }, id, { id: "lore" });
+    await s.anonymise(ACCOUNT);
     assert.deepEqual((await s.notices()).map(notice => notice.href), [`/players/${OTHER_CONTACT}`, `/players/${OTHER_CONTACT}`]);
     assert.equal((await s.database.prepare("SELECT COUNT(*) AS n FROM player_few_clips WHERE account_id = ?").bind(ACCOUNT).first<{ n: number }>())!.n, 0);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("AC6: a mark counts only while its account owns the contact: the next account inherits it nowhere (footage, Shortlist, wizard, staff views, the funds notice), and makes its own", async () => {
+  const s = await world();
+  try {
+    await s.mark(); await s.reassign();
+    const card = await s.card("bea");
+    assert.ok(card.state === "form" && !card.tooFewClipsAt && !card.shortlist, JSON.stringify(card));
+    assert.equal((await s.call(readShortlist, "/api/player/shortlist", "bea", "GET")).status, 404, "her Shortlist form is closed until her footage or her own mark");
+    const step = async () => (await quietly(() => getOwnPlayerJourney(CONFIG, s.database, { id: "bea", email: "bea@example.test", name: "Bea" }))).steps.find(item => item.id === "video")!.phase;
+    assert.equal(await step(), "action");
+    await s.land();
+    const staff = async () => [(await s.detail()).tooFewClipsAt, (await s.listed()).find(row => row.id === CONTACT)?.tooFewClipsAt, (await accountReadiness(s.database, "bea"))!.rows.find(row => row.id === "video")!.state === "team", (await s.notices()).length];
+    assert.deepEqual(await staff(), [undefined, undefined, false, 0], "the old account's mark tells staff nothing about her");
+    assert.ok([403, 409].includes((await s.mark()).status), "the old account cannot mark the contact any more");
+    assert.equal((await s.notices()).length, 0);
+    const own = await s.mark("bea");
+    assert.equal(own.status, 200);
+    assert.deepEqual(await staff(), [own.body.markedAt, own.body.markedAt, true, 2], "her own mark, with her own date, told once");
+    assert.equal(await step(), "waiting");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("AC11: anonymising an account removes its own notices only: the next owner of the contact keeps theirs, and their mark", async () => {
+  const s = await world();
+  try {
+    await s.land(); await s.mark();
+    assert.equal((await s.footage()).status, 200);
+    await s.withdraw(); await s.reassign();
+    assert.equal((await s.mark("bea")).status, 200);
+    const ids = async () => (await s.database.prepare("SELECT id FROM notifications WHERE kind = 'too_few_clips' ORDER BY rowid").all<{ id: string }>()).results.map(row => row.id), before = await ids();
+    assert.equal(before.length, 4, "two for each account");
+    assert.ok(before.every(id => id.length <= 64), "the bell's read call takes the id");
+    await s.anonymise(ACCOUNT);
+    assert.deepEqual(await ids(), before.slice(2), "only hers are left");
+    assert.deepEqual((await s.marks()).map(row => row.account_id), ["bea"]);
+    assert.ok((await s.detail()).tooFewClipsAt);
+    await s.anonymise("bea");
+    assert.deepEqual([await ids(), await s.marks()], [[], []]);
   } finally { await s.proxy.dispose(); }
 });

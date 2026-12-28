@@ -39,7 +39,7 @@ export async function GET(request: Request) {
     // Issue #334 (decision 6): the Application's video link from the contact already read (no extra GHL call), only when it is a good clip link.
     const applicationVideo = contactApplicationVideo(own.contact, own.fields);
     // Issue #228: the filming guide gate, only for a new form (no video record and no GHL video) and only while the setting has a value.
-    const guide = await filmingGuideGate(database, actor.id), marked = await tooFewClipsAt(database, own.contactId), shortlist = marked ? await shortlistOf() : null;
+    const guide = await filmingGuideGate(database, actor.id), marked = await tooFewClipsAt(database, own.contactId, actor.id, { ghlVideo: false }), shortlist = marked ? await shortlistOf() : null;
     return videoAnswer({ state: "form", cvUrl, label, ...(applicationVideo && footageLinkProblem(applicationVideo, "clip") === "" ? { applicationVideo } : {}), ...(guide ? { guide } : {}), ...(marked ? { tooFewClipsAt: marked } : {}), ...(shortlist ? { shortlist } : {}) } satisfies PlayerVideoCardData);
   });
 }

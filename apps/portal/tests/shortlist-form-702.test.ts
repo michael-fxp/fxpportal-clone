@@ -17,7 +17,9 @@ import { paidHome } from "../src/server/paid-home";
 import { postEntries } from "../src/server/payments-ledger";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, formByPayment, shownVideo } from "../src/server/shortlist";
-import { formKeyOf } from "../src/server/shortlist-form";
+import { formKeyOf, ownShortlistCard } from "../src/server/shortlist-form";
+import { markTooFewClips } from "../src/server/too-few-clips";
+import { runEffectRoute } from "../src/server/effect-http";
 import { accountForContact } from "../src/server/player-stage";
 import {
   CONTACT_QUERY_RESERVE, FORM_RATE_LIMIT, GRANDFATHER_CRON, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, VIDEO_CHANGED, VIDEO_FIRST, adminShortlistForm,
@@ -618,6 +620,23 @@ test("old flow with no portal video: open once paid; the GHL video link is the p
     assert.equal((await shortlistFormAccess(owing.deps, "p-old", "c-old")).reason, "settle", "a balance: the settle date, not the form");
     assert.equal((await owing.route("PUT", VALID)).status, 409);
   } finally { await owing.proxy.dispose(); }
+});
+
+test("#822: an older player's too-few-clips mark stops counting once a highlight link is synced from GHL: the settle-date screen is back, as without the mark", async () => {
+  const s = await oldFlowWorld(false);
+  try {
+    const setLink = (link: string) => s.database.prepare(`UPDATE player_contacts SET contact_json = json_set(contact_json, '$.custom."contact.video_highlight"', ?) WHERE contact_id = 'c-old'`).bind(link).run();
+    const access = () => shortlistFormAccess(s.deps, "p-old", "c-old"), unmarked = await access();
+    assert.equal(unmarked.reason, "settle");
+    await setLink("");
+    const marked = await runEffectRoute(markTooFewClips(s.deps, { contactId: "c-old", videoUrl: "" }, { kind: "player", id: "p-old" }, { tooFewClips: true }), { event: "test" });
+    assert.equal(marked.status, 200);
+    assert.equal((await access()).open, true, "no video by any route: the mark opens the form");
+    await setLink("https://www.youtube.com/watch?v=eeeeeeeeeee");
+    assert.deepEqual(await access(), unmarked);
+    assert.equal(await ownShortlistCard(s.deps, "p-old"), null);
+    assert.equal((await s.route("PUT", VALID)).status, 409);
+  } finally { await s.proxy.dispose(); }
 });
 
 test("concurrent first saves: one bell notice per admin and one submitted event; both answers carry the stored first-submit time", async () => {
