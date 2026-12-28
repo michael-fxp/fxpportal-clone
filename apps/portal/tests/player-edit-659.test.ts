@@ -7,7 +7,7 @@ import { PUT as partnersRoute } from "../src/app/api/players/[id]/partners/route
 import { GET as editFormRoute } from "../src/app/api/players/[id]/edit/route";
 import { PATCH as editRoute } from "../src/app/api/players/[id]/route";
 import { EditSaveError, sendEdit } from "../src/lib/player-edit-save";
-import { LEVEL_EDIT_KEY, PARTNERS_EDIT_KEY, editForm, editSpecs } from "../src/lib/player-edit";
+import { LEVEL_EDIT_KEY, LEVEL_RANGE_EDIT_KEY, PARTNERS_EDIT_KEY, editForm, editSpecs } from "../src/lib/player-edit";
 import type { EditForm } from "../src/lib/player-edit";
 import { PLAYING_LEVEL_FIELD_ID } from "../src/lib/players";
 import { resetFieldCache } from "../src/server/ghl";
@@ -122,7 +122,7 @@ test("the form route: 401 signed out, 403 for staff, 404 for no player, 409 for 
     const state = await ok.json() as { name: string; edit: EditForm; guardian: unknown };
     assert.equal(state.name, "Ann One");
     assert.deepEqual(state.edit.fields.filter(field => field.tab === "opportunities").map(field => [field.key, field.kind, field.value, field.names]), [[PARTNERS_EDIT_KEY, "partners", club.id, { [club.id]: "Club A" }]], "Partners sits in Opportunities, with the player's partners and their names");
-    assert.equal(state.edit.fields.find(field => field.key === LEVEL_EDIT_KEY)?.value, "Semi Pro", "the same form as the page: the level is on it");
+    assert.equal(state.edit.fields.find(field => field.key === LEVEL_RANGE_EDIT_KEY)?.value, "Semi Pro", "the same form as the page: the level is on it (issue #844: as a range)");
     assert.ok(!ghl.calls.some(call => call.method !== "GET" && call.method !== "POST"), "reading the form writes nothing to GHL");
     assert.equal(await count(database, "audit_events WHERE action = 'player.edited'"), edited, "and writes no audit row");
   } finally { await proxy.dispose(); }

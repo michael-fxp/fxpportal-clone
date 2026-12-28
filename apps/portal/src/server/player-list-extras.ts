@@ -7,33 +7,21 @@ import { dueOf, hasSecondPayment, recordedMinor, scheduleOf } from "./payment-fl
 import type { PaymentPart, PlanRow } from "./payment-flow";
 import { videoOpenSql } from "./held-players";
 import { onboardStateOf } from "./onboard-by";
+import { NEWEST, NOT_SUPERSEDED, PLAN_LEVELS_SQL, planTiersOf } from "@/lib/plan-levels";
+import type { PlanLevelRow } from "@/lib/plan-levels";
 
 /**
  * The Players list columns that come from D1 beyond the snapshot (issue #153, plan 0115 PR B): the playing level of the newest linked plan, the payment plan and state
  * (issue "Payment state rules"), and the video state. Read only, no GHL call. Ids are bound as one JSON value (`json_each`), so a page of 100 fits D1's parameter limit.
  */
 
-const NOT_SUPERSEDED = "NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id)";
-
-const PLAN_LEVELS_SQL = `SELECT s.id, s.ghl_contact_id, p.playing_level FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
-  WHERE p.playing_level IS NOT NULL AND trim(p.playing_level) <> '' AND ${NOT_SUPERSEDED}`;
-const NEWEST = "ORDER BY s.submitted_at DESC, s.rowid DESC";
-
 /**
- * The plan tiers from `payment_plans.playing_level`: per contact the newest linked submission's plan with a tier, and per submission (a registration row). Read for every row,
- * because the Level filter and sort run over the whole set. Free text that names no tier is left out (issue #179). Issue #635 decision 2: a contact's plan tier is only the
- * fallback; the store puts it through `playerTier` after the snapshot's GHL tier.
+ * The plan tiers (`planTiersOf`), per contact and per submission (a registration row). Read for every row, because the Level filter and sort run over the whole set. Issue #635
+ * decision 2: a contact's plan tier is only the fallback; the store puts it through `playerTier` after the snapshot's GHL tier.
  */
 export async function planLevels(database: D1Database): Promise<{ contacts: Map<string, LevelTier>; submissions: Map<string, LevelTier> }> {
-  const { results } = await database.prepare(`${PLAN_LEVELS_SQL} ${NEWEST}`).all<{ id: string; ghl_contact_id: string | null; playing_level: string }>();
-  const contacts = new Map<string, LevelTier>(), submissions = new Map<string, LevelTier>();
-  for (const row of results) {
-    const tier = levelTier(row.playing_level);
-    if (!tier) continue;
-    submissions.set(row.id, tier);
-    if (row.ghl_contact_id && !contacts.has(row.ghl_contact_id)) contacts.set(row.ghl_contact_id, tier);
-  }
-  return { contacts, submissions };
+  const { results } = await database.prepare(`${PLAN_LEVELS_SQL} ${NEWEST}`).all<PlanLevelRow>();
+  return planTiersOf(results);
 }
 
 /** Issue #635: one contact's plan tier as `planLevels` reads it (the newest linked plan with a tier), for Player Detail; null when none. */
