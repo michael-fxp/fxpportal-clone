@@ -11,7 +11,7 @@ import { eventDate } from "./player-detail";
 import { safeUrl } from "./players";
 import { normalizePositions } from "./field-lists";
 import type { Player } from "./players";
-import { YOUTUBE_CLIP_ERROR, isYoutubeClipLink } from "./filming-guide";
+import { YOUTUBE_CLIP_ERROR, isYoutubeClipLink, youtubeVideoId } from "./filming-guide";
 import type { FilmingGuideGate, FilmingGuideStatus } from "./filming-guide";
 import type { ShortlistCardData } from "./shortlist-form";
 
@@ -86,8 +86,15 @@ export const canManageVideos = (user: VideoViewer) => usable(user) && can(user, 
 /** The editor board: admins, or staff holding the Highlight Editors hub. Holding the hub alone shows nothing: every query also filters by assignment (`server/videos.ts`). */
 export const canUseEditingBoard = (user: VideoViewer) => usable(user) && can(user, "videos.edit");
 
-/** One clip of a submission (issue #88): a link or an uploaded file's portal link, its title and timestamps, and the length the browser read from an uploaded file (null for a link). */
-export type VideoClip = { url: string; title: string; timestamps: string; durationSeconds: number | null; };
+/** Issue #823: what the player says a clip link is, since a link's length cannot be read: one action, or a longer video. */
+export const LINK_KINDS = ["single", "full"] as const;
+export type LinkKind = typeof LINK_KINDS[number];
+export const LINK_KIND_LABEL: Record<LinkKind, string> = { single: "Single clip", full: "Full video" };
+/**
+ * One clip of a submission (issue #88): a link or an uploaded file's portal link, its title and timestamps, and the length the browser read from an uploaded file (null for a link).
+ * `linkKind` is null for a file, and for a link sent before issue #823.
+ */
+export type VideoClip = { url: string; title: string; timestamps: string; durationSeconds: number | null; linkKind: LinkKind | null };
 
 /** A card as the admin board sees it. */
 export type AdminVideo = {
@@ -315,19 +322,38 @@ const clipObject = z.strictObject({
   title: z.string().trim().max(CLIP_TITLE_MAX, `A clip title can be at most ${CLIP_TITLE_MAX} characters.`).prefault(""),
   timestamps: z.string().trim().max(TIMESTAMPS_MAX, `Timestamps can be at most ${TIMESTAMPS_MAX} characters.`).prefault(""),
   durationSeconds: z.number().finite().min(0).max(24 * 3600).nullish(),
+  linkKind: z.enum(LINK_KINDS, { message: "Choose single clip or full video for each link." }).nullish(),
 });
 /** A clip as a plain link (the form before issue #88) is still read, as a link with no title, so the rule below names what is missing. */
 export const footageClipSchema = z.preprocess(value => (typeof value === "string" ? { url: value } : value), clipObject)
-  .transform((value): VideoClip => ({ url: value.url, title: value.title, timestamps: value.timestamps, durationSeconds: footageIdOf(value.url) && value.durationSeconds != null ? Math.floor(value.durationSeconds) : null }));
+  .transform((value): VideoClip => {
+    const file = Boolean(footageIdOf(value.url)), linkKind = file ? null : value.linkKind ?? null;
+    // A single clip has no title and no timestamps: any sent with it are dropped, as a link's length is.
+    return { url: value.url, title: linkKind === "single" ? "" : value.title, timestamps: linkKind === "single" ? "" : value.timestamps, durationSeconds: file && value.durationSeconds != null ? Math.floor(value.durationSeconds) : null, linkKind };
+  });
 
+export type ClipNeed = "kind" | "timestamps" | "title";
 /**
- * The clip rule (issue #88): an uploaded clip of 1 minute or longer needs timestamps; one under 1 minute needs nothing (issue #820: without a title it is shown by its number).
- * A link's length is unknown, so it needs a title (Senior Developer decision).
- * The length is the one the browser read from the file and sent; an upload sent without one counts as a link. Returns the problem in words, or "".
+ * The clip rule, as what is still missing. A link (issue #823): its kind first; then a full video needs timestamps and a title, and a single clip needs nothing.
+ * An uploaded file (issue #88): timestamps when it is 1 minute or longer, nothing when it is shorter (issue #820: without a title it is shown by its number), a title when the browser could not
+ * read its length. A clip with no URL is a file still on its way up.
  */
+export function clipNeeds(clip: VideoClip): ClipNeed[] {
+  if (clip.url && !footageIdOf(clip.url)) {
+    if (!clip.linkKind) return ["kind"];
+    return clip.linkKind === "single" ? [] : [...(clip.timestamps ? [] : ["timestamps" as const]), ...(clip.title ? [] : ["title" as const])];
+  }
+  if (clip.durationSeconds === null) return clip.title ? [] : ["title"];
+  return clip.durationSeconds < ONE_MINUTE || clip.timestamps ? [] : ["timestamps"];
+}
+/** The first thing a clip still needs, in words, or "". */
 export function clipProblem(clip: VideoClip, number: number): string {
-  if (clip.durationSeconds === null) return clip.title ? "" : `Clip ${number}: add a title.`;
-  return clip.durationSeconds < ONE_MINUTE || clip.timestamps ? "" : `Clip ${number} is 1 minute or longer: add timestamps, such as "0:05 - 0:10 Good dribbling".`;
+  switch (clipNeeds(clip)[0]) {
+    case "kind": return `Clip ${number}: say if this link is a single clip or a full video.`;
+    case "timestamps": return `Clip ${number} is ${clip.linkKind === "full" ? "a full video" : "1 minute or longer"}: add timestamps, such as "0:05 - 0:10 Good dribbling".`;
+    case "title": return `Clip ${number}: add a title.`;
+    default: return "";
+  }
 }
 
 /* ---------- Issue #367 (R2 §7): the 2-minute footage minimum ---------- */
@@ -359,12 +385,25 @@ export function timestampSeconds(text: string): number {
   }
   return total;
 }
-/** What one clip adds to the total: an uploaded file its full length (`durationSeconds`), a link (or a file whose length could not be read) the sum of its timestamp ranges. */
-export const clipSeconds = (clip: Pick<VideoClip, "timestamps" | "durationSeconds">) => (clip.durationSeconds != null ? Math.max(0, Math.floor(clip.durationSeconds)) : timestampSeconds(clip.timestamps));
+/** Issue #823: what a single-clip link counts, since its length cannot be read. A total with one in it is an estimate (`footageEstimated`). */
+export const SINGLE_CLIP_SECONDS = 10;
+type CountedClip = Pick<VideoClip, "timestamps" | "durationSeconds" | "linkKind">;
+/** What one clip adds to the total: an uploaded file its full length (`durationSeconds`), a single-clip link 10 seconds, a full video (or a file whose length could not be read) the sum of its timestamp ranges. */
+export const clipSeconds = (clip: CountedClip) => (clip.durationSeconds != null ? Math.max(0, Math.floor(clip.durationSeconds)) : clip.linkKind === "single" ? SINGLE_CLIP_SECONDS : timestampSeconds(clip.timestamps));
+/**
+ * Which clips add no time because their video counts already, in the clips' order: a single-clip link to a video (by its YouTube id) that an earlier single clip, or a full video
+ * anywhere in the list, counts. A full video always counts its own timestamps.
+ */
+export function repeatedClips(clips: readonly (CountedClip & Pick<VideoClip, "url">)[]): boolean[] {
+  const video = (clip: Pick<VideoClip, "url">) => youtubeVideoId(clip.url) || clip.url;
+  const counted = new Set(clips.filter(clip => clip.linkKind === "full" && clipSeconds(clip) > 0).map(video));
+  return clips.map(clip => { if (clip.linkKind !== "single") return false; const id = video(clip), repeated = counted.has(id); counted.add(id); return repeated; });
+}
 /** The footage total of a submission's clips, in seconds. */
-export const footageSeconds = (clips: readonly Pick<VideoClip, "timestamps" | "durationSeconds">[]) => clips.reduce((total, clip) => total + clipSeconds(clip), 0);
-/** The server's refusal under 2:00, naming the total it counted. */
-export const footageShortMessage = (seconds: number) => `Your clips add up to ${minutesSeconds(seconds)}. Send at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} of footage in total: add clips, or start and end times to your links.`;
+export const footageSeconds = (clips: readonly (CountedClip & Pick<VideoClip, "url">)[]) => { const repeated = repeatedClips(clips); return clips.reduce((total, clip, index) => total + (repeated[index] ? 0 : clipSeconds(clip)), 0); };
+export const footageEstimated = (clips: readonly Pick<VideoClip, "linkKind">[]) => clips.some(clip => clip.linkKind === "single");
+/** The server's refusal under 2:00, naming the total it counted. `repeated`: a single-clip link in it added no time. */
+export const footageShortMessage = (seconds: number, estimated = false, repeated = false) => `Your clips add up to ${estimated ? "about " : ""}${minutesSeconds(seconds)}. Send at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} of footage in total: add clips, or start and end times to your full videos.${repeated ? " A video linked more than once as a single clip counts once." : ""}`;
 
 /* ---------- Issue #367 (R2 §7): the on-screen label from the CV ---------- */
 
@@ -402,7 +441,7 @@ export const submissionSchema = z.strictObject({
   if (problem) { context.addIssue({ code: "custom", message: problem, path: ["clips"] }); return; }
   // Issue #367: at least 2:00 of footage in total, counted as the form counts it.
   const seconds = footageSeconds(value.clips);
-  if (value.clips.length && seconds < FOOTAGE_MIN_SECONDS) context.addIssue({ code: "custom", message: footageShortMessage(seconds), path: ["clips"] });
+  if (value.clips.length && seconds < FOOTAGE_MIN_SECONDS) context.addIssue({ code: "custom", message: footageShortMessage(seconds, footageEstimated(value.clips), repeatedClips(value.clips).includes(true)), path: ["clips"] });
 });
 export type VideoSubmission = z.output<typeof submissionSchema>;
 export const decisionSchema = z.discriminatedUnion("decision", [

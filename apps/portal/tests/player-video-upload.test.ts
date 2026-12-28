@@ -4,13 +4,14 @@ import { createAccountAuth } from "../src/server/account-auth";
 import { resetFieldCache } from "../src/server/ghl";
 import { hashPassword } from "../src/server/password";
 import { POST as submit } from "../src/app/api/player/video/route";
+import { POST as newFootage } from "../src/app/api/player/video/new-footage/route";
 import { POST as decide } from "../src/app/api/player/video/decision/route";
 import { POST as upload } from "../src/app/api/player/video/upload/route";
 import { POST as cvPhoto } from "../src/app/api/player/video/cv-photo/route";
 import { emptyCvAnswers } from "../src/lib/cv-answers";
 import { GET as openFile } from "../src/app/api/player/video/files/[id]/route";
 import { clipProblem, decisionSchema } from "../src/lib/video";
-import { decidePlayerVideo, listVideoActivity, VideoError } from "../src/server/videos";
+import { decidePlayerVideo, listAdminVideos, listEditingVideos, listVideoActivity, readPlayerVideo, VideoError } from "../src/server/videos";
 import { FOOTAGE_TYPES, headMatches } from "../src/lib/video-files";
 import { carryOverPasswords, openPortalDb } from "./portal-db";
 
@@ -91,8 +92,8 @@ const uploaded = async (cookie: string, bytes: Uint8Array, type: string) => {
 const open = (cookie: string, id: string, headers: Record<string, string> = {}) => openFile(new Request(`${ORIGIN}/api/player/video/files/${id}`, { headers: { host: "portal.test", ...(cookie ? { cookie } : {}), ...headers } }), params(id));
 const LINK_PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"];
 
-test("the clip rule: an upload under 1 minute needs nothing (issue #820), 1 minute or longer needs timestamps, a link (no length) needs a title", () => {
-  const clip = (durationSeconds: number | null, title = "", timestamps = "") => ({ url: "x", title, timestamps, durationSeconds });
+test("the clip rule: an upload under 1 minute needs nothing (issue #820), 1 minute or longer needs timestamps, an upload with no length needs a title", () => {
+  const clip = (durationSeconds: number | null, title = "", timestamps = "") => ({ url: `/api/player/video/files/${"a".repeat(32)}.mp4`, title, timestamps, durationSeconds, linkKind: null });
   assert.equal(clipProblem(clip(59), 1), "");
   assert.equal(clipProblem(clip(59, "Goal"), 1), "");
   assert.match(clipProblem(clip(60, "Goal"), 2), /Clip 2 is 1 minute or longer: add timestamps/);
@@ -143,9 +144,9 @@ test("submit: the rule is enforced on the server, uploaded files must be the pla
     const body = (clips: unknown[], photos: string[] = [photo.url, LINK_PHOTOS[0]]) => ({ photos, clips, onScreenLabel: "", clipNote: "" });
     for (const [clips, problem] of [
       [[{ url: clip.url, title: "Goal", durationSeconds: 75 }], /Clip 1 is 1 minute or longer: add timestamps/],
-      [[{ url: "https://youtu.be/abc", timestamps: "0:05 - 0:10" }], /Clip 1: add a title/],
-      [["https://youtu.be/abc"], /Clip 1: add a title/],
-      [[{ url: clip.url, timestamps: "0:01", durationSeconds: 90 }, { url: "https://youtu.be/abc" }], /Clip 2: add a title/],
+      [[{ url: "https://youtu.be/abc", timestamps: "0:05 - 0:10", linkKind: "full" }], /Clip 1: add a title/],
+      [["https://youtu.be/abc"], /Clip 1: say if this link is a single clip or a full video/],
+      [[{ url: clip.url, timestamps: "0:01", durationSeconds: 90 }, { url: "https://youtu.be/abc" }], /Clip 2: say if this link/],
       [[{ url: olusClip.url, title: "Not mine", timestamps: "0:05 - 0:10", durationSeconds: 130 }], /could not be found. Upload it again/],
       [[{ url: photo.url, title: "A photo as a clip" }], /clip link must be a full link/],
     ] as const) {
@@ -159,7 +160,7 @@ test("submit: the rule is enforced on the server, uploaded files must be the pla
     const sent = await send(pia, body([
       { url: clip.url, title: "", timestamps: "0:05 - 0:10 Good one-on-one dribbling, 0:15 - 0:20 Strong finish", durationSeconds: 75.8 },
       // Issue #367: 1:15 of upload and 0:45 of link times make exactly 2:00.
-      { url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45", durationSeconds: 12 },
+      { url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45", durationSeconds: 12, linkKind: "full" },
     ]));
     assert.equal(sent.status, 200);
     const rows = (await database.prepare("SELECT kind, url, title, timestamps, duration_seconds, file_key FROM player_video_files ORDER BY kind DESC, rowid").all()).results;
@@ -169,6 +170,67 @@ test("submit: the rule is enforced on the server, uploaded files must be the pla
       { kind: "clip", url: clip.url, title: null, timestamps: "0:05 - 0:10 Good one-on-one dribbling, 0:15 - 0:20 Strong finish", duration_seconds: 75, file_key: `videos/c-pia/${clip.id}` },
       { kind: "clip", url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45", duration_seconds: null, file_key: null },
     ], "a link's length is never stored");
+  });
+});
+
+test("issue #823: a link's kind is asked for by the server, stored, and read by the player, the admin and the editor; a link sent before it reads as before", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), single = (n: number) => ({ url: `https://youtu.be/clip${n}`, linkKind: "single" }), twelve = Array.from({ length: 12 }, (_, n) => single(n));
+    for (const [clips, problem] of [
+      [[...twelve, { url: "https://youtu.be/none", title: "Goal", timestamps: "0:00 - 2:00" }], /^Clip 13: say if this link is a single clip or a full video\.$/],
+      [[...twelve, { url: "https://youtu.be/none", linkKind: "half" }], /Choose single clip or full video for each link/],
+      [[...twelve, { url: "https://youtu.be/match", title: "Match", linkKind: "full" }], /^Clip 13 is a full video: add timestamps/],
+      [twelve.slice(1), /^Your clips add up to about 1:50\. Send at least 2:00/],
+    ] as const) {
+      const refused = await send(pia, { photos: LINK_PHOTOS, clips });
+      assert.equal(refused.status, 400, String(problem)); assert.match(await errorOf(refused), problem);
+    }
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_videos").first<number>("n"), 0, "nothing stored on a refusal");
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [...twelve, { url: "https://youtu.be/match", title: "Match", timestamps: "0:10 - 0:20", linkKind: "full" }] })).status, 200, "twelve single clips meet 2:00, with no title and no timestamps");
+    const stored = (await database.prepare("SELECT title, timestamps, link_kind FROM player_video_files WHERE kind = 'clip' ORDER BY rowid").all()).results;
+    assert.deepEqual([stored.length, stored[0], stored[12]], [13, { title: null, timestamps: null, link_kind: "single" }, { title: "Match", timestamps: "0:10 - 0:20", link_kind: "full" }]);
+
+    await signedIn(database, "carla", "staff", ["highlight_editors"]);
+    await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, title, created_at) SELECT 'before-823', id, 'clip', 'https://youtu.be/before', 'Old goal', '2020-01-01T00:00:00.000Z' FROM player_videos").run();
+    await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
+    const kinds = (clips: readonly { linkKind: string | null }[]) => [clips.length, clips[0].linkKind, clips[1].linkKind, clips[13].linkKind], expected = [14, null, "single", "full"];
+    assert.deepEqual(kinds((await listAdminVideos(database))[0].clips), expected);
+    assert.deepEqual(kinds((await listEditingVideos(database, { kind: "editor", id: "carla" }))[0].clips), expected);
+    assert.deepEqual(kinds((await readPlayerVideo(database, "c-pia", "pia"))!.clips), expected);
+
+    const none = await decision(pia, { decision: "revise", note: "Add this", clips: [{ url: "https://youtu.be/late", title: "Late" }] });
+    assert.equal(none.status, 400); assert.match(await errorOf(none), /Clip 1: say if this link/);
+    assert.equal((await decision(pia, { decision: "revise", note: "Add this", clips: [{ url: "https://youtu.be/late", linkKind: "single" }] })).status, 200);
+    assert.equal(await database.prepare("SELECT link_kind FROM player_video_files WHERE url = 'https://youtu.be/late'").first("link_kind"), "single");
+  });
+});
+
+test("issue #823: a single clip is stored with no title and no timestamps whatever is sent, on a first send, a resend and a revision request", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), typed = (id: string) => ({ url: `https://youtu.be/${id}`, title: "Old title", timestamps: "0:00 - 5:00", linkKind: "single" });
+    const full = { url: "https://youtu.be/match", title: "Match", timestamps: "0:00 - 2:00", linkKind: "full" }, bare = { title: null, timestamps: null, link_kind: "single" };
+    const stored = async () => (await database.prepare("SELECT title, timestamps, link_kind FROM player_video_files WHERE kind = 'clip' AND link_kind = 'single' ORDER BY rowid").all()).results;
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [typed("one"), full] })).status, 200);
+    assert.deepEqual(await stored(), [bare]);
+    await database.prepare("UPDATE player_videos SET status = 'files_missing'").run();
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [typed("one"), typed("two"), full] })).status, 200);
+    assert.deepEqual(await stored(), [bare, bare]);
+    await signedIn(database, "carla", "staff", ["highlight_editors"]);
+    await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
+    assert.equal((await decision(pia, { decision: "revise", note: "Add this", clips: [typed("late")] })).status, 200);
+    assert.deepEqual(await stored(), [bare, bare, bare]);
+    assert.ok(!JSON.stringify([await listAdminVideos(database), await listEditingVideos(database, { kind: "editor", id: "carla" })]).includes("Old title"), "staff and the editor never see it");
+  });
+});
+
+test("issue #823: one YouTube video in twelve single-clip rows is refused by every route with the 2:00 minimum", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), same = Array.from({ length: 12 }, (_, n) => ({ url: n % 2 ? "https://youtu.be/same" : "https://www.youtube.com/watch?v=same", linkKind: "single" })), body = { photos: LINK_PHOTOS, clips: same };
+    const again = () => newFootage(request("/api/player/video/new-footage", { method: "POST", cookie: pia, body }));
+    for (const answer of [await send(pia, body), await again()]) { assert.equal(answer.status, 400); assert.match(await errorOf(answer), /^Your clips add up to about 0:10\./); }
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/match", title: "Match", timestamps: "0:00 - 2:00", linkKind: "full" }] })).status, 200);
+    await database.prepare("UPDATE player_videos SET status = 'files_missing'").run();
+    assert.equal((await send(pia, body)).status, 400, "also when footage is sent again");
   });
 });
 
@@ -207,11 +269,11 @@ test("an uploaded file opens for its player, an admin and the video's assigned e
 const decision = (cookie: string, body: unknown) => decide(request("/api/player/video/decision", { method: "POST", cookie, body }));
 
 test("plan 0096: the revision schema takes optional clips under the submit rule; approve takes none", () => {
-  const link = { url: "https://youtu.be/abc", title: "Forgot this one" };
+  const link = { url: "https://youtu.be/abc", title: "Forgot this one", linkKind: "single" };
   assert.ok(decisionSchema.safeParse({ decision: "revise", note: "Trim" }).success, "no clips");
   assert.deepEqual(decisionSchema.parse({ decision: "revise", note: "Trim", clips: [] }), { decision: "revise", note: "Trim", clips: [] });
   assert.equal((decisionSchema.parse({ decision: "revise", note: "Trim", clips: [link, link, link] }) as { clips: unknown[] }).clips.length, 3);
-  assert.ok(!decisionSchema.safeParse({ decision: "revise", note: "Trim", clips: [{ url: "https://youtu.be/abc" }] }).success, "a link needs a title");
+  assert.ok(!decisionSchema.safeParse({ decision: "revise", note: "Trim", clips: [{ url: "https://youtu.be/abc", title: "Goal" }] }).success, "a link needs its kind (issue #823)");
   assert.ok(!decisionSchema.safeParse({ decision: "revise", note: "Trim", clips: Array(81).fill(link) }).success);
   assert.ok(!decisionSchema.safeParse({ decision: "approve", clips: [link] }).success, "approve takes no clips");
 });
@@ -223,7 +285,7 @@ test("plan 0096: clips added with a revision are stored in Player review only, w
     const first = await uploaded(pia, MP4, "video/mp4"), added = await uploaded(pia, MP4, "video/mp4"), olusClip = await uploaded(olu, MP4, "video/mp4");
     assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: first.url, title: "Goal", timestamps: "0:05 - 0:10 Goal", durationSeconds: 120 }] })).status, 200);
     const clipRows = async () => (await database.prepare("SELECT url, title, file_key FROM player_video_files WHERE kind = 'clip' ORDER BY created_at, rowid").all<{ url: string; title: string; file_key: string | null }>()).results;
-    const two = [{ url: added.url, title: "Forgot", durationSeconds: 15 }, { url: "https://youtu.be/xyz", title: "Linked" }];
+    const two = [{ url: added.url, title: "Forgot", durationSeconds: 15 }, { url: "https://youtu.be/xyz", title: "Linked", timestamps: "0:05 - 0:10", linkKind: "full" }];
 
     assert.equal((await decision(pia, { decision: "revise", note: "Too early", clips: two })).status, 409, "not in Player review");
     assert.equal((await clipRows()).length, 1);
@@ -262,7 +324,7 @@ test("plan 0096: a revision with no clips reads as before", async () => {
   await run(async database => {
     const pia = await player(database, "pia");
     await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
-    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00" }] })).status, 200);
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full" }] })).status, 200);
     await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
     assert.equal((await decision(pia, { decision: "revise", note: "Trim" })).status, 200);
     const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
@@ -275,11 +337,11 @@ test("plan 0096 fix 1: of two racing revision requests with clips, the loser get
   await run(async database => {
     const pia = await player(database, "pia");
     await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
-    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00" }] })).status, 200);
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full" }] })).status, 200);
     await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
     const { id, ghl_contact_id: contact } = (await database.prepare("SELECT id, ghl_contact_id FROM player_videos").first<{ id: string; ghl_contact_id: string }>())!;
     for (let index = 0; index < 77; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
-    const two = [{ url: "https://youtu.be/one", title: "One", fileKey: null }, { url: "https://youtu.be/two", title: "Two", fileKey: null }];
+    const two = [{ url: "https://youtu.be/one", title: "One", linkKind: "single", fileKey: null }, { url: "https://youtu.be/two", title: "Two", linkKind: "single", fileKey: null }];
     const actor = { kind: "player" as const, id: "pia" };
     // The loser has read its row (Player review, 78 clips) when the winner's whole request lands: the loser's cap check then sees 80 clips.
     let winner: Promise<unknown> | null = null;
@@ -309,7 +371,7 @@ test("plan 0096 fix 2: the activity row counts the first clips a revision added,
   await run(async database => {
     const pia = await player(database, "pia");
     await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
-    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00" }] })).status, 200);
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full" }] })).status, 200);
     await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
     await database.prepare("DELETE FROM player_video_files WHERE kind = 'clip'").run();
     const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
@@ -318,7 +380,7 @@ test("plan 0096 fix 2: the activity row counts the first clips a revision added,
     // A legacy clip with the decision's own timestamp is not one this request added.
     await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES ('legacy', ?, 'clip', 'https://example.com/l.mp4', ?)").bind(id, now).run();
     await decidePlayerVideo(database, (await database.prepare("SELECT ghl_contact_id FROM player_videos").first<string>("ghl_contact_id"))!, { kind: "player", id: "pia" },
-      { decision: "revise", note: "Add", clips: [{ url: "https://youtu.be/one", title: "One", fileKey: null }] }, now);
+      { decision: "revise", note: "Add", clips: [{ url: "https://youtu.be/one", title: "One", linkKind: "single", fileKey: null }] }, now);
     assert.equal((await listVideoActivity(database, id, { kind: "admin", id: "ada" }))[0]!.text, "Player asked for changes, added 1 clip");
   });
 });
@@ -375,7 +437,7 @@ test("issue #367: uploaded files count their full length, and a mix of uploads a
     assert.equal((await send(pia, body([upload(clip.url, 60), upload(other.url, 60)]))).status, 200, "2:00 of uploads");
 
     // A mix: an upload's own length plus a link's ranges. The upload's timestamps never add to it.
-    const mine = await uploaded(olu, MP4, "video/mp4"), link = (timestamps: string) => ({ url: "https://youtu.be/abc", title: "Second half", timestamps });
+    const mine = await uploaded(olu, MP4, "video/mp4"), link = (timestamps: string) => ({ url: "https://youtu.be/abc", title: "Second half", timestamps, linkKind: "full" });
     assert.equal((await send(olu, body([upload(mine.url, 90), link("0:00 - 0:29")]))).status, 400, "1:30 + 0:29 = 1:59");
     assert.equal((await send(olu, body([upload(mine.url, 90), link("0:00 - 0:30")]))).status, 200, "1:30 + 0:30 = 2:00");
   });

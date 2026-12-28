@@ -37,12 +37,12 @@ test("a clip link is a YouTube watch, shorts, live, embed or share link; anythin
 });
 
 test("the server's schemas refuse a non-YouTube clip link in a submission and a revision, with the same words as the form", () => {
-  const photos = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clip = { title: "Goal", timestamps: "0:00 - 2:00" };
+  const photos = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clip = { title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full" };
   const refused = submissionSchema.safeParse({ photos, clips: [{ ...clip, url: "https://vimeo.com/1" }] });
   assert.deepEqual(refused.success ? [] : refused.error.issues.map(issue => issue.message), [YOUTUBE_CLIP_ERROR]);
   assert.equal(submissionSchema.safeParse({ photos, clips: [{ ...clip, url: "https://youtu.be/goal" }] }).success, true);
-  assert.equal(decisionSchema.safeParse({ decision: "revise", note: "More", clips: [{ url: "https://drive.google.com/x", title: "x" }] }).success, false);
-  assert.equal(decisionSchema.safeParse({ decision: "revise", note: "More", clips: [{ url: "https://youtu.be/x", title: "x" }] }).success, true);
+  assert.equal(decisionSchema.safeParse({ decision: "revise", note: "More", clips: [{ url: "https://drive.google.com/x", title: "x", linkKind: "single" }] }).success, false);
+  assert.equal(decisionSchema.safeParse({ decision: "revise", note: "More", clips: [{ url: "https://youtu.be/x", title: "x", linkKind: "single" }] }).success, true);
 });
 
 /* ---------- The setting and the gate state ---------- */
@@ -107,7 +107,7 @@ test("markup: the tick can be ticked only once the video has ended (FilmingGuide
 });
 
 test("markup: not gated: a files-missing resubmission (even if a guide was passed) and a revision request show no guide video and no lock", () => {
-  const video: PlayerVideo = { status: "files_missing", onScreenLabel: "", clipNote: "", missingFilesNote: "Clip 1 is private", revisionsLeft: 3, photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/a", title: "Goal", timestamps: "0:00 - 2:00", durationSeconds: null }], finalUrl: "", revisions: [] };
+  const video: PlayerVideo = { status: "files_missing", onScreenLabel: "", clipNote: "", missingFilesNote: "Clip 1 is private", revisionsLeft: 3, photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/a", title: "Goal", timestamps: "0:00 - 2:00", durationSeconds: null, linkKind: "full" }], finalUrl: "", revisions: [] };
   for (const status of ["files_missing", "player_review"] as const) {
     const html = renderToStaticMarkup(createElement(PlayerVideoDetail, { card: { state: "video", cvUrl: "", video: { ...video, status } }, onDone: () => undefined }));
     assert.ok(!html.includes("<video") && !html.includes(GUIDE_LOCKED_NOTE) && !html.includes(GUIDE_NEXT), status);

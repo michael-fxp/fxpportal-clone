@@ -92,7 +92,7 @@ async function liveNow(database: D1Database, contactId: string, videoUrl = "") {
   const steps = playerWizardSteps({ journey: { onboarding: null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore }, cv: cv ? { status: cv.status } : null, player: { videoUrl } });
   return playerIsLive(database, await accountOf(database, contactId), steps);
 }
-const FOOTAGE = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/newgoals01", title: "New goals", timestamps: "0:00 - 2:10 Goals", durationSeconds: null }], clipNote: "" };
+const FOOTAGE = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/newgoals01", title: "New goals", timestamps: "0:00 - 2:10 Goals", durationSeconds: null, linkKind: "full" }], clipNote: "" };
 const stored = { photos: FOOTAGE.photos.map(url => ({ url, fileKey: null })), clips: FOOTAGE.clips.map(clip => ({ ...clip, fileKey: null })), labelSuggestion: "", clipNote: "" };
 
 test("the live rule: a done older video and an open newer one keep the video step done, so an old-flow player stays live", () => {
