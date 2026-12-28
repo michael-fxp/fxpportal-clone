@@ -32,3 +32,4 @@ Status: proven locally on 2026-12-29 with its walk.
 - Do not run `wrangler d1 execute` while the pages save. A second process on the local D1 can make the server's own write fail ("Failed to get session commit token"). The walk reads the SQLite file read only.
 - `/players/<id>` needs GHL, except for a contact whose id starts with `skipped-` and that has a registration.
 - An open dialog hides the page behind it from roles. Use `includeHidden` to find the tabs then.
+- The preview reads the CV, video, Transfermarkt link and fit from the player's own contact: the login link's, or a registration's contact with the account's email. Give a test contact that email, or the preview is empty. An anonymised player shows none of them.
