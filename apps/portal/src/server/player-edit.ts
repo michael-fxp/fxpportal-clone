@@ -4,7 +4,8 @@ import type { EditSpec, GhlContactUpdate } from "@/lib/player-edit";
 import type { PlayerChange } from "@/lib/player-detail";
 import { contactRow, importContact } from "@/lib/player-import";
 import { matchFieldDefs } from "@/lib/players";
-import type { GhlContact, GhlField } from "@/lib/players";
+import type { GhlContact, GhlField, Player } from "@/lib/players";
+import type { ContactCopy } from "@/lib/ghl-contact";
 import { GhlError, getPlayerContact, updatePlayerContact } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { COPY_JSON_LIMIT, playerProfile, refreshStatement } from "./ghl-copy";
@@ -40,8 +41,8 @@ export async function playerChanges(database: D1Database, contactId: string): Pr
   });
 }
 
-/** Why a save was refused, so a caller reads it from the code and never from the text. `changed_in_ghl`: the CV Link in GHL is not the copy's (issue #652). */
-export type EditErrorCode = "not_found" | "invalid" | "nothing_changed" | "no_field" | "changed_in_ghl";
+/** Why a save was refused, so a caller reads it from the code and never from the text. `changed_in_ghl`: the CV Link in GHL is not the copy's (issue #652). `read_only`: GHL is read-only and D1 has no row to hold the change (issue #844). */
+export type EditErrorCode = "not_found" | "invalid" | "nothing_changed" | "no_field" | "changed_in_ghl" | "read_only";
 export class EditError extends Error { constructor(message: string, readonly status: number, readonly code: EditErrorCode, readonly errors: Record<string, string> = {}) { super(message); } }
 
 /** A save worked out and checked, nothing written yet: what GHL gets, the new copy, and the labels of the changed fields. */
@@ -93,9 +94,9 @@ export async function savePlayerEdit(config: GhlConfig, database: D1Database, ac
 /**
  * Issue #844: the level save of Set level, Edit player and the Shortlist card (`{ from, to }`, PUT /api/players/<id>/level). From must be at or below To (400 otherwise).
  * Idempotent: every save writes To to the Application Playing Level in GHL, whatever level the player shows now (that can come from the free-text Level field or a GHL text
- * range), so saving the same range again succeeds and leaves the same state. A GHL failure throws `GhlError` and nothing is written (AC 12). Then one D1 batch: the level set
- * on the current D1 copy (its other fields kept, so an edit saved under GHL_READ_ONLY stays), the `player.edited` row naming both ends, and the range row. College or
- * academy may stay an end only where the range in use already has it.
+ * range), so saving the same range again succeeds and leaves the same state. A GHL failure throws `GhlError` and nothing is written (AC 12). Then one D1 batch: only the
+ * level patched into the D1 row as it is then (`levelStatement`), the `player.edited` row naming both ends, and the range row. College or academy may stay an end only where
+ * the range in use already has it. Under GHL_READ_ONLY (staging) a player with no D1 row is a 409 `read_only` before anything is written: the save would have nowhere to land.
  */
 export async function savePlayerLevel(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, body: unknown): Promise<{ level: string }> {
   const sent = (body && typeof body === "object" ? body : {}) as { from?: unknown; to?: unknown };
@@ -109,17 +110,33 @@ export async function savePlayerLevel(config: GhlConfig, database: D1Database, a
   const [plan, saved] = await Promise.all([contactPlanTier(database, contactId), savedLevelRange(database, contactId)]);
   const current = rangeInUse(profile.player, plan, saved), kept = new Set([current?.from, current?.to]);
   if ([range.from, range.to].some(end => !tierChoiceOk(end, kept.has(end) ? end : null))) throw new EditError(PICK_LEVELS, 400, "invalid");
+  if (config.readOnly && !(await database.prepare("SELECT 1 AS found FROM player_contacts WHERE contact_id = ?").bind(contactId).first())) throw new EditError(READ_ONLY_NO_ROW, 409, "read_only");
   const { update, contact } = applyEdit(profile.contact, [{ spec, value: range.to }]), json = copyJson(contact, profile.fields);
   await updatePlayerContact(config, contactId, update);
   const now = new Date().toISOString(), level = rangeLabel(range);
   await database.batch([
-    refreshStatement(database, json, now),
+    levelStatement(database, contactId, json, update.customFields, profile.fields, now),
     changeStatement(database, actor.id, contactId, "player.edited", now, [`Level set to ${level}`]),
     saveRangeStatement(database, contactId, range, actor.id, now),
   ]);
   return { level };
 }
 const PICK_LEVELS = "Pick a From and a To level from the list.";
+const READ_ONLY_NO_ROW = "GHL is read-only here and this player has no portal copy yet, so the level was not saved. Run Sync now first.";
+
+/**
+ * The level of a save (`json`, one item as `copyJson` writes it) patched into the player's row as it is when the statement runs, never a whole copy read earlier, so a sync or
+ * an edit that landed while GHL was written stays: `level` and `levelFrom` of `list_json`, and in `contact_json` only the custom fields GHL was sent (`written`). A row with no
+ * copy yet takes the whole copy read live (there is no D1 copy to keep). Names, email and status are never touched.
+ */
+function levelStatement(database: D1Database, contactId: string, json: string, written: GhlContactUpdate["customFields"], fields: readonly GhlField[], now: string) {
+  const [{ list, contact }] = JSON.parse(json) as [{ list: string; contact: ContactCopy }], { level, levelFrom } = JSON.parse(list) as Pick<Player, "level" | "levelFrom">;
+  const keys = new Map(fields.map(field => [field.id, field.fieldKey || field.id]));
+  const custom = Object.fromEntries((written ?? []).map(entry => [keys.get(entry.id) ?? entry.id, entry.field_value]));
+  return database.prepare(`UPDATE player_contacts SET list_json = json_patch(json_remove(list_json, '$.levelFrom'), ?),
+      contact_json = CASE WHEN contact_copied_at IS NULL THEN ? ELSE json_patch(contact_json, ?) END, contact_copied_at = ?, updated_at = ? WHERE contact_id = ?`)
+    .bind(JSON.stringify({ level: level ?? "", ...(levelFrom ? { levelFrom } : {}) }), JSON.stringify(contact), JSON.stringify({ custom }), now, now, contactId);
+}
 
 /** The CV Link field of a form, found by its registry key (`cvUrl`) and never by its label. A location with no such field is a 409 `no_field`. */
 const cvLinkSpec = (specs: readonly EditSpec[]): EditSpec => {
