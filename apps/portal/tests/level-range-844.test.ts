@@ -21,7 +21,9 @@ import { listPartnerPlayers } from "../src/server/partner-portal";
 import { createPartner, setPlayerPartners } from "../src/server/partners";
 import { getOwnPlayerDetail, getPlayerDetail } from "../src/server/player-detail";
 import { playerChanges, savePlayerEdit, savePlayerLevel } from "../src/server/player-edit";
+import { runSync } from "../src/server/player-sync";
 import { accountTier } from "../src/server/player-tier";
+import { anonymisePlayer } from "../src/server/privacy";
 import { queryPlayers } from "../src/server/players-store";
 import type { AdminShortlist } from "../src/server/shortlist";
 import { ACTIVE, FIELDS, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, person, routeRequest, seedPlayers, withBindings } from "./player-import-fixtures";
@@ -476,4 +478,68 @@ test("review 4: read-only GHL (staging) and a copied '{}' contact_json: the copy
     assert.equal(copy.id, "c-l");
     assert.equal(copy.custom[LEVEL_FIELD.fieldKey], "Semi Pro");
   } finally { await w.proxy.dispose(); }
+});
+
+/** Review 5: c-l's D1 row as one read: names, email, copy, list columns, the range row and the level history. */
+const d1State = async (database: D1Database) => ({
+  row: await database.prepare("SELECT first_name, last_name, email, contact_json, list_json, contact_copied_at, updated_at FROM player_contacts WHERE contact_id = 'c-l'").first(),
+  range: await database.prepare("SELECT level_from, level_to, updated_by, updated_at FROM player_level_ranges WHERE contact_id = 'c-l'").first(),
+  history: (await playerChanges(database, "c-l")).map(change => change.id),
+});
+
+test("review 5: an anonymised player: the level save is a 409 under Save, GHL is not written, and D1 keeps the anonymised identity, copy, range and history", async () => {
+  const w = await world("Semi Pro");
+  try {
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    await w.database.prepare("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES ('req-p-1', 'p-1', 'open', '2026-12-02T00:00:00Z')").run();
+    await anonymisePlayer({ database: w.database, files: w.files, now: () => Date.parse("2026-12-03T00:00:00Z") }, "req-p-1", { id: "admin-1" });
+    const before = await d1State(w.database), writes = ghl.calls.filter(call => call.method === "PUT").length;
+    assert.deepEqual([before.row?.first_name, before.row?.email, before.row?.contact_json], ["", "", "{}"], "the real anonymise cleared the portal identity and copy");
+    const refused = await w.save("admin-1", { from: "High Amateur", to: "Entry Pro" });
+    assert.equal(refused.status, 409);
+    assert.equal(((await refused.json()) as { error: string }).error, "This player was anonymised, so their level cannot be changed.");
+    assert.equal(ghl.calls.filter(call => call.method === "PUT").length, writes, "no GHL write");
+    assert.deepEqual(await d1State(w.database), before, "D1 unchanged");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("review 5: Sync now changed the name and email while the D1 copy still has the old ones: a level save keeps Sync now's name and email, and the range shows", async () => {
+  const w = await world("Semi Pro");
+  try {
+    Object.assign(ghl.contacts[0], { firstName: "Leeroy", lastName: "Lever", email: "leeroy@example.test" });
+    assert.equal((await runSync(w.database, "manual", async () => configFor(ghl))).status, "done");
+    const identity = () => w.database.prepare("SELECT first_name, last_name, email FROM player_contacts WHERE contact_id = 'c-l'").first();
+    assert.deepEqual(await identity(), { first_name: "Leeroy", last_name: "Lever", email: "leeroy@example.test" }, "Sync now wrote the columns, not the copy");
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    assert.deepEqual(await identity(), { first_name: "Leeroy", last_name: "Lever", email: "leeroy@example.test" }, "the level save does not roll them back");
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro");
+    assert.equal(levelLabel((await w.detail()).player), "Entry Semi Pro to Semi Pro");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("review 5: GHL took the level but the read after it failed: an error that says so and asks to press Save again, D1 unchanged; Save again with GHL healthy succeeds", async () => {
+  const w = await world("Amateur"), passThrough = globalThis.fetch;
+  try {
+    // A copy the save cannot use, so the read after the GHL write goes to GHL live.
+    await setRow(w.database, "contact_json", "{broken");
+    const before = await d1State(w.database);
+    let written = false;
+    globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+      if (written && (init?.method ?? "GET") === "GET") return new Response("upstream down", { status: 500 });
+      const answer = await passThrough(input as string, init);
+      if (init?.method === "PUT") written = true;
+      return answer;
+    }) as typeof fetch;
+    const failed = await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" });
+    assert.ok(written, "GHL took the PUT");
+    assert.equal(w.ghlLevel(), "Semi Pro");
+    assert.ok(failed.status >= 400, "not a success");
+    assert.equal(((await failed.json()) as { error: string }).error, "GHL took the new level, but the portal did not finish saving it. Press Save again.");
+    assert.deepEqual(await d1State(w.database), before, "D1 unchanged");
+    globalThis.fetch = passThrough;
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200, "Save again");
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro");
+    assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" });
+    assert.equal((await w.levelLog()).length, 1);
+  } finally { globalThis.fetch = passThrough; await w.proxy.dispose(); }
 });
