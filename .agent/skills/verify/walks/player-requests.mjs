@@ -158,8 +158,8 @@ async function decide(session, admin) {
   expect("AC4 the decision and its note are stored for a migrated player", (read("SELECT note FROM opportunity_request_decisions WHERE request_id = 'verify862-guardian'"))[0]?.note === NOTE && await statusOf("guardian") === "not_a_fit");
   expect("AC2 the row leaves Needs action", await until(async () => { const all = await names(); return all.length > 0 && !all.includes("Gil Child"); }));
   expect("AC8 the sidebar count follows without a reload", await until(async () => { const now = await waiting(); return await badge() === String(now.requests + now.partners); }), await badge()); compared();
-  await choose("Sid Strikes", "Not a fit"); await confirmBox.getByText("Strike 3 of 3: requests will pause").waitFor(); await page.waitForTimeout(300); await shot("9-strike-3"); expect("AC4 strike 3 is the stronger warning", await confirmBox.locator("[role=alert]").count() >= 1);
-  await confirmBox.getByRole("button", { name: "Cancel" }).click(); await dialog.waitFor({ state: "detached" });
+  await visit("/opportunities?tab=requests&request=verify862-strike"); await dialog.getByRole("button", { name: "Not a fit" }).click(); await confirmBox.getByText("Strike 3 of 3: requests will pause").waitFor(); await page.waitForTimeout(300); await shot("9-strike-3"); expect("AC4, AC25 Not a fit in the preview asks first; strike 3 is the stronger warning", await confirmBox.locator("[role=alert]").count() >= 1 && await focused() === "Cancel");
+  await confirmBox.getByRole("button", { name: "Cancel" }).click(); expect("AC25 Cancel goes back to the preview", await until(async () => await dialog.count() === 1 && await dialog.getByText("Level vs minimum").count() === 1) && await statusOf("strike") === "requested");
   for (const [who, one] of [["Recruitment", session], ["Admin", admin]]) {
     const view = on(one); await view.visit("/opportunities?tab=requests&request=verify862-guardian"); await view.dialog.getByText(NOTE).waitFor();
     expect(`AC14 ${who} staff read the note in the preview`, await view.dialog.getByText(/^Rae Recruit/).count() >= 1);
