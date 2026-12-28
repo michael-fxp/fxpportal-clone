@@ -1,10 +1,11 @@
 import { BODY_MEASURE_KEYS, resolveMeasure } from "@/lib/body-measures";
 import type { BodyMeasure, MeasureSources } from "@/lib/body-measures";
-import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
+import { ageFrom, facetsOf, hasAdvanced, levelFields, matchesAdvanced, playerRange, PLAYER_TABS } from "@/lib/players";
 import type { PaymentCell, Player, PlayerFacets, PlayerTab } from "@/lib/players";
 import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
 import { matchesIssues, playerIssues } from "@/lib/player-issues";
 import { levelTier, playerTier } from "@/lib/levels";
+import type { LevelRange } from "@/lib/levels";
 import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
 import type { PlayerSnapshot } from "@/lib/player-import";
 import { countRegistrations, openRegistrations } from "./onboarding-registrations";
@@ -17,6 +18,7 @@ import { youtubeLinksFor } from "./shortlist";
 import { storedBalance } from "@/lib/ghl-balance";
 import { migratedContactIds } from "./migrated-access";
 import { containsSql } from "./sql-text";
+import { savedLevelRanges, withRangeInUse } from "./player-level";
 
 /**
  * Players from D1 (plan 0083 PR B): `player_contacts` decides who is a player, the tab (status) and the list columns (`list_json`, the snapshot an import wrote).
@@ -47,7 +49,8 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
     passportRegion: text(snapshot.passportRegion), passportCountry: list(snapshot.passportCountry), positions: list(snapshot.positions), partners: list(snapshot.partners),
     // Issue #153 PR B: an older snapshot has no split (unknown until the next sync or import rewrites it) and no level.
     ...(Array.isArray(snapshot.primaryPositions) && Array.isArray(snapshot.secondaryPositions) ? { primaryPositions: list(snapshot.primaryPositions), secondaryPositions: list(snapshot.secondaryPositions) } : {}),
-    level: levelTier(text(snapshot.level)) ?? "",
+    // Issue #844: the lower end of a GHL text range is kept only while it reads as a range with the level.
+    ...levelFields(playerRange({ level: levelTier(text(snapshot.level)) ?? "", levelFrom: levelTier(text(snapshot.levelFrom)) ?? undefined })),
     cvUrl: text(snapshot.cvUrl), videoUrl: text(snapshot.videoUrl), tmUrl: text(snapshot.tmUrl),
     age: ageFrom(snapshot.dateOfBirth ?? null, now), preferredCountries: list(snapshot.preferredCountries), club: text(snapshot.club),
     paymentPlan: snapshot.paymentPlan === "full" || snapshot.paymentPlan === "split" || snapshot.paymentPlan === "custom" ? snapshot.paymentPlan : "",
@@ -128,7 +131,7 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
   const q = query.q.trim(), filters = filtersOf(query);
   const withRegistrations = query.tab === "all" || query.tab === "onboarding";
   let registrationsOk = true;
-  const [contacts, registrations, counts, levels, managerKnown] = await Promise.all([
+  const [contacts, registrations, counts, levels, ranges, managerKnown] = await Promise.all([
     contactRows(database, query.tab, q),
     withRegistrations ? openRegistrations(database, q).catch(() => {
       console.error(JSON.stringify({ event: "players_registrations_lookup_failed" }));
@@ -141,16 +144,24 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
       console.error(JSON.stringify({ event: "players_level_lookup_failed" }));
       return null;
     }),
+    // Issue #844: the ranges admins saved. A failure shows each player's single level.
+    savedLevelRanges(database).catch(() => {
+      console.error(JSON.stringify({ event: "players_level_range_lookup_failed" }));
+      return new Map<string, LevelRange>();
+    }),
     // Issue #356: an account ID that names no account is no filter.
     query.manager && query.manager !== "none" && query.manager !== "me"
       ? database.prepare("SELECT 1 AS found FROM account WHERE id = ?").bind(query.manager).first<{ found: number }>().then(row => !!row, () => false)
       : Promise.resolve(true),
   ]);
   let rows = [...contacts, ...registrations];
-  // Issue #635: `playerTier`, the GHL tier in the snapshot first (a registration has none), then the plan's.
-  if (levels) rows = rows.map(row => {
-    const level = row.player.registration ? playerTier(null, levels.submissions.get(row.player.id)) : playerTier(row.player.level, levels.contacts.get(row.player.id));
-    return level && level !== row.player.level ? { ...row, player: { ...row.player, level }, level: rankOf({ level }) } : row;
+  // Issue #635: `playerTier`, the GHL tier in the snapshot first (a registration has none), then the plan's; the row's own level when neither names one (or the plan lookup failed).
+  // Issue #844: that tier is the upper end of the range in use (`withRangeInUse`).
+  rows = rows.map(row => {
+    const { player } = row, tier = (player.registration ? playerTier(null, levels?.submissions.get(player.id)) : playerTier(player.level, levels?.contacts.get(player.id))) ?? levelTier(player.level);
+    if (!tier) return row;
+    const next = withRangeInUse(player, tier, player.registration ? null : ranges.get(player.id) ?? null);
+    return { ...row, player: next, level: rankOf(next) };
   });
   const partnered = !!filters.partners?.length;
   if (partnered) {

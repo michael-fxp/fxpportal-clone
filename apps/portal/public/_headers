@@ -5,6 +5,6 @@
 /_next/static/*
   Cache-Control: public, max-age=31536000, immutable
 
-# The auth hero photo and the wall behind the shell: the first 8 hex of its SHA-256 are in each name (src/components/portal-auth-layout.tsx).
+# The auth hero photo: the first 8 hex of its SHA-256 are in each name (src/components/portal-auth-layout.tsx).
 /auth-hero-*
   Cache-Control: public, max-age=31536000, immutable

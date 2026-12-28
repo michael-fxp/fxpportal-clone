@@ -11,7 +11,7 @@ import { formatPlayerId } from "./player-id";
 import { issuesText } from "./player-issues";
 import { STATUS_LABELS } from "./player-query";
 import type { PlayerQuery } from "./player-query";
-import { profileText } from "./players";
+import { levelLabel, profileText } from "./players";
 import { NO_CLIPS_YET, noClipsSince } from "./too-few-clips";
 import type { Player } from "./players";
 
@@ -48,7 +48,7 @@ export function cellText(player: Player, key: PlayerColumnKey): string {
       const main = list(player.primaryPositions), other = list(player.secondaryPositions);
       return other ? `${main}${main ? "; " : ""}secondary: ${other}` : main;
     }
-    case "level": return player.level ?? "";
+    case "level": return levelLabel(player);
     case "payment": {
       const plan = player.payment?.plan ?? "", state = player.payment?.state ?? "";
       return plan && state ? `${plan} (${state})` : plan || state;
