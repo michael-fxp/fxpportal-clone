@@ -95,6 +95,11 @@ export function fundsReceivedVideoNotice(database: D1Database, submissionId: str
     .bind(notice.kind, notice.title, notice.body, at, submissionId);
 }
 
+/** Issue #822: the admins' one notice that a player has too few clips to send. The portal tells nobody else, so an admin contacts the player. */
+export const TOO_FEW_CLIPS_NOTICE_KIND = "too_few_clips";
+export const tooFewClipsNotice = (player: string, contactId: string) =>
+  ({ title: `${player || "A player"} doesn't have enough clips yet`, body: "Contact them by hand. The portal has sent them no message.", href: `/players/${encodeURIComponent(contactId)}` });
+
 export const SHORTLIST_NOTICE_KIND = "shortlist_submitted";
 export const shortlistNotice = (player: string) => ({ title: `${player || "A player"} submitted the Shortlist form`, body: "Open their answers on Player Detail." });
 /**

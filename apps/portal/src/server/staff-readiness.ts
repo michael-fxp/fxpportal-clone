@@ -10,6 +10,7 @@ import { playerFlowRecord } from "./payment-flow";
 import { accountForContact, readLiveState } from "./player-stage";
 import { playerTasks } from "./player-tasks";
 import { readinessPlan } from "./readiness";
+import { tooFewClipsAt } from "./too-few-clips";
 import { videoSummary } from "./videos";
 
 /**
@@ -48,10 +49,10 @@ export async function accountReadiness(database: D1Database, accountId: string, 
   const tasks = await playerTasks(database, accountId);
   if (!tasks) return null;
   const contactId = known.contactId ?? await ownContactId(database, accountId);
-  const [cv, video, ghlVideo] = contactId
-    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false)])
-    : [null, null, false];
-  return readinessScore({ onboarding: null, cv: cv?.status ?? null, ...(cv?.revisionBy ? { cvRevisionBy: cv.revisionBy } : {}), video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ghlVideo, tasks });
+  const [cv, video, ghlVideo, fewClipsAt] = contactId
+    ? await Promise.all([cvSummary(database, contactId), videoSummary(database, contactId, { staff: true }), known.ghlVideo ?? profileHasVideo(database, contactId).catch(() => false), tooFewClipsAt(database, contactId)])
+    : [null, null, false, null];
+  return readinessScore({ onboarding: null, cv: cv?.status ?? null, ...(cv?.revisionBy ? { cvRevisionBy: cv.revisionBy } : {}), video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ...(fewClipsAt ? { tooFewClips: true } : {}), ghlVideo, tasks });
 }
 
 /** The score with the onboard-by date and the live time. Null when the account has no score. */

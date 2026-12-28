@@ -12,6 +12,7 @@ import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
 import { PAUSE_REASON_MAX, profileText } from "@/lib/players";
 import type { PaymentState, Player, PlayerTab, VideoState, WorkflowAction } from "@/lib/players";
 import { dueText, euroText, ghlBalanceState } from "@/lib/ghl-balance";
+import { NO_CLIPS_YET, noClipsSince } from "@/lib/too-few-clips";
 import type { PlayerIssues } from "@/lib/player-issues";
 import { activeFilterCount, clearFilters, PAGE_SIZES, parsePlayerQuery, playerQueryString, POSITION_NAMES, SORT_OPTIONS, STATUS_LABELS, VIEW_TAB_LABELS, VIEW_TABS, withChange } from "@/lib/player-query";
 import { formatMeasure } from "@/lib/body-measures";
@@ -130,7 +131,8 @@ const paymentCell = (row: Player) => {
   if (!plan && !state && !balanceLine) return dash;
   return <span className="players-payment">{plan ? <span>{plan}</span> : dash}{state && <ToneChip tone={PAYMENT_TONE[state]}>{state}</ToneChip>}{balanceLine}</span>;
 };
-const videoCell = (row: Player) => !row.video ? dash : row.video === "None" ? <span className="muted">None</span> : <ToneChip tone={VIDEO_TONE[row.video]}>{row.video}</ToneChip>;
+/** Issue #822: a player who said they have too few clips has no video, so the mark and its date stand in the column. */
+const videoCell = (row: Player) => row.tooFewClipsAt ? <span className="players-video"><ToneChip tone="warning">{NO_CLIPS_YET}</ToneChip><span>{noClipsSince(row.tooFewClipsAt)}</span></span> : !row.video ? dash : row.video === "None" ? <span className="muted">None</span> : <ToneChip tone={VIDEO_TONE[row.video]}>{row.video}</ToneChip>;
 /** The Issues popover's items: critical first, each flagged (issue #356). */
 export const issueItems = (issues: PlayerIssues | undefined): IssueItem[] => issues ? [...issues.critical.map(item => ({ ...item, critical: true })), ...issues.issues] : [];
 /** Issue #356: a dash for none, an amber count for data gaps, a red "N critical"; a click or Enter opens the list of fixes. A failed lookup (no issues) shows the dash. */

@@ -13,6 +13,7 @@ import { withdrawPlayerVideo } from "@/server/withdrawals";
 import { WITHDRAW_MESSAGES } from "@/lib/withdrawals";
 import { shortlistCard } from "@/server/shortlist-form";
 import { filmingGuideGate, guideBlocks } from "@/server/filming-guide";
+import { tooFewClipsAt } from "@/server/too-few-clips";
 import { GUIDE_REQUIRED } from "@/lib/filming-guide";
 
 const SUBMIT_RATE_LIMIT = 30, WITHDRAW_RATE_LIMIT = 10;
@@ -24,19 +25,22 @@ export async function GET(request: Request) {
     const cv = await readCv(database, own.contactId), cvUrl = playerCvLink(own.player, cv), video = await readPlayerVideo(database, own.contactId, actor.id);
     // Issue #367: the label the CV gives now, read only in the footage form (a send stores it).
     const label = await cvLabelFor(database, own.contactId, own.player.name);
+    // Issue #819: the Shortlist form's card from the moment the footage is sent, or (issue #822) the player said they have too few clips, while `shortlist_v1` is on. A failed read hides it.
+    const shortlistOf = async () => {
+      const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || undefined;
+      return shortlistCard({ database, zone }, actor.id, own.contactId).catch(() => { console.error(JSON.stringify({ event: "video_shortlist_card_failed" })); return null; });
+    };
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;
-      // Issue #819: the Shortlist form's card from the moment the footage is sent, while `shortlist_v1` is on. A failed read hides it.
-      const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || undefined;
-      const shortlist = await shortlistCard({ database, zone }, actor.id, own.contactId).catch(() => { console.error(JSON.stringify({ event: "video_shortlist_card_failed" })); return null; });
+      const shortlist = await shortlistOf();
       return videoAnswer({ state: "video", cvUrl, video, label, ...(support ? { support } : {}), ...(shortlist ? { shortlist } : {}) } satisfies PlayerVideoCardData);
     }
     if (own.player.videoUrl) return videoAnswer({ state: "complete", cvUrl, videoUrl: own.player.videoUrl } satisfies PlayerVideoCardData);
     // Issue #334 (decision 6): the Application's video link from the contact already read (no extra GHL call), only when it is a good clip link.
     const applicationVideo = contactApplicationVideo(own.contact, own.fields);
     // Issue #228: the filming guide gate, only for a new form (no video record and no GHL video) and only while the setting has a value.
-    const guide = await filmingGuideGate(database, actor.id);
-    return videoAnswer({ state: "form", cvUrl, label, ...(applicationVideo && footageLinkProblem(applicationVideo, "clip") === "" ? { applicationVideo } : {}), ...(guide ? { guide } : {}) } satisfies PlayerVideoCardData);
+    const guide = await filmingGuideGate(database, actor.id), marked = await tooFewClipsAt(database, own.contactId), shortlist = marked ? await shortlistOf() : null;
+    return videoAnswer({ state: "form", cvUrl, label, ...(applicationVideo && footageLinkProblem(applicationVideo, "clip") === "" ? { applicationVideo } : {}), ...(guide ? { guide } : {}), ...(marked ? { tooFewClipsAt: marked } : {}), ...(shortlist ? { shortlist } : {}) } satisfies PlayerVideoCardData);
   });
 }
 

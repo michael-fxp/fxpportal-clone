@@ -55,6 +55,8 @@ export type WizardInput = {
    * (`player_videos.is_update`, sent only once a video was done or a GHL link was on file). The video step then stays done while the new footage goes through the board.
    */
   videoDoneBefore?: boolean;
+  /** Issue #822: the player said they have too few clips. With no video the step then waits on the team, who contact them; it is not done. */
+  tooFewClips?: boolean;
   /** A new-flow registration at Proof uploaded or Funds received: Confirm your details (done or not) and whether the work steps are open. Absent or null: the old steps. The welcome video is always done (issue #179). Issue #365: no step reads the stored rules. */
   tasks?: Pick<PlayerTasksView, "details" | "workOpen" | "fundsReceived"> | null;
 };
@@ -74,9 +76,10 @@ export function cvPhase(status: CvStoredStatus | null, revisionBy?: CvActor): Wi
   if (status === "approved") return "done";
   return status && CV_WAITING.includes(status) && !cvAwaitsPlayer(status, revisionBy) ? "waiting" : "action";
 }
-/** Issue #490: `doneBefore` (an older finished video, or new footage after one) keeps the step done, so new footage never takes a live player off the live Home. */
-export function videoPhase(status: VideoStatus | null, ghlVideo = false, doneBefore = false): WizardPhase {
+/** Issue #490: `doneBefore` (an older finished video, or new footage after one) keeps the step done, so new footage never takes a live player off the live Home. Issue #822: `tooFewClips` waits on the team. */
+export function videoPhase(status: VideoStatus | null, ghlVideo = false, doneBefore = false, tooFewClips = false): WizardPhase {
   if (status === "done" || doneBefore || (!status && ghlVideo)) return "done";
+  if (!status && tooFewClips) return "waiting";
   return status && VIDEO_WAITING.includes(status) ? "waiting" : "action";
 }
 
@@ -91,12 +94,12 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
     const all = [{ id: "onboarding" as const, title: PAYMENT_STEP_TITLE }, ...NEW_FLOW_STEPS];
     // Issue #366 (replacing #176): CV information and Footage open at Proof uploaded once the invoice details are in, while the payment is checked.
     const work = tasks.workOpen !== false;
-    const phases: WizardPhase[] = ["done", "done", task(tasks.details), work ? cvPhase(input.cv, input.cvRevisionBy) : "locked", work ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore) : "locked"];
+    const phases: WizardPhase[] = ["done", "done", task(tasks.details), work ? cvPhase(input.cv, input.cvRevisionBy) : "locked", work ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore, input.tooFewClips) : "locked"];
     const current = currentIndex(phases);
     return all.map((step, index) => ({ id: step.id, title: step.title, phase: phases[index], state: phases[index] === "done" ? "done" : phases[index] === "locked" ? "locked" : index === current ? "current" : "pending" }));
   }
   const first = onboardingPhase(input.onboarding), open = first === "done";
-  const phases: WizardPhase[] = [first, open ? cvPhase(input.cv, input.cvRevisionBy) : "locked", open ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore) : "locked", "soon", "soon"];
+  const phases: WizardPhase[] = [first, open ? cvPhase(input.cv, input.cvRevisionBy) : "locked", open ? videoPhase(input.video, input.ghlVideo, input.videoDoneBefore, input.tooFewClips) : "locked", "soon", "soon"];
   const current = currentIndex(phases);
   return WIZARD_STEPS.map((step, index) => {
     const phase = phases[index];
@@ -106,11 +109,11 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
 }
 
 /** The steps of the signed-in player's own record (the wizard and the sidebar). Without a record, step 1 says the profile is being set up and the other steps stay locked. */
-type OwnRecord = { journey?: { onboarding: RegistrationStatus | null; video: VideoStatus | null; videoDoneBefore?: boolean; tasks?: WizardInput["tasks"] } | null; cv?: { status: CvStoredStatus; portalFlow?: boolean; revisionBy?: CvActor } | null; player: { videoUrl?: string | null } };
+type OwnRecord = { journey?: { onboarding: RegistrationStatus | null; video: VideoStatus | null; videoDoneBefore?: boolean; tooFewClips?: boolean; tasks?: WizardInput["tasks"] } | null; cv?: { status: CvStoredStatus; portalFlow?: boolean; revisionBy?: CvActor } | null; player: { videoUrl?: string | null } };
 /** The wizard's input from the player's own record (the steps here, the readiness score of issue #227). */
 export function playerWizardInput(detail?: OwnRecord): WizardInput {
   return detail
-    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, ...(detail.cv?.revisionBy ? { cvRevisionBy: detail.cv.revisionBy } : {}), video: detail.journey?.video ?? null, ...(detail.journey?.videoDoneBefore ? { videoDoneBefore: true } : {}), ghlVideo: !!detail.player.videoUrl, tasks: detail.journey?.tasks ?? null }
+    ? { onboarding: detail.journey?.onboarding ?? null, cv: detail.cv?.status ?? null, ...(detail.cv?.revisionBy ? { cvRevisionBy: detail.cv.revisionBy } : {}), video: detail.journey?.video ?? null, ...(detail.journey?.videoDoneBefore ? { videoDoneBefore: true } : {}), ...(detail.journey?.tooFewClips ? { tooFewClips: true } : {}), ghlVideo: !!detail.player.videoUrl, tasks: detail.journey?.tasks ?? null }
     : { onboarding: "pending_review", cv: null, video: null };
 }
 export function playerWizardSteps(detail?: OwnRecord): WizardStep[] {

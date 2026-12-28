@@ -27,7 +27,7 @@ const wrap = (children: ReactNode) => <div className="admin-grid"><h1 className=
 
 /**
  * Issue #702: the player's Shortlist form. 404 while `shortlist_v1` is off. The form shows only when `shortlistFormAccess` opens it (the same check as Home and the API): a player
- * gets it once their footage is sent (issue #819), whatever they owe; at the video's approval it has that video's files for YouTube and, once submitted, what is still owed. An older member with
+ * gets it once their footage is sent (issue #819) or they said they have too few clips (issue #822), whatever they owe; at the video's approval it has that video's files for YouTube and, once submitted, what is still owed. An older member with
  * no portal video and a balance gets the settle-date card. The contact is the session's own. A failed read of the form shows an error; the files and the balance are left out.
  */
 export default async function PlayerShortlist() {
