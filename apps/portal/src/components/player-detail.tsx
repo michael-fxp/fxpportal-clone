@@ -26,6 +26,7 @@ import type { PlayerSlots, PlayerSummaries } from "./player-admin-slots";
 import { STAFF_READINESS_TITLE } from "./staff-readiness";
 import { BALANCE_PAID, BALANCE_UNKNOWN, dueText, euroText, ghlBalanceState, staffOwingLine } from "@/lib/ghl-balance";
 import type { GhlBalance } from "@/lib/ghl-balance";
+import { NO_CLIPS_YET, noClipsSince } from "@/lib/too-few-clips";
 
 const playerIdLine = (id: string | null) => (id ? `${PLAYER_ID_LABEL} ${id}` : PLAYER_ID_PENDING);
 
@@ -102,7 +103,11 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         titleAside={<JourneyChip detail={detail} />}
         avatar={avatarSeed ? { name: player.name, seed: avatarSeed, art: "player" } : undefined}
         meta={[<DetailHeaderMeta key="meta">{metaLine}</DetailHeaderMeta>]}
-        badges={badge ? <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge> : undefined}
+        badges={(badge || detail.tooFewClipsAt) && <>
+          {badge && <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
+          {/* Issue #822: on every tab, because the team contacts the player by hand. */}
+          {detail.tooFewClipsAt && <StatusBadge tone="warning">{`${NO_CLIPS_YET} ${noClipsSince(detail.tooFewClipsAt, zone)}`}</StatusBadge>}
+        </>}
         variant="card"
         actionsEnd={admin}
         actions={admin ? <div role="group" aria-label="Player actions" className="player-detail__actions">

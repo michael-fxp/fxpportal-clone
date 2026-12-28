@@ -18,6 +18,7 @@ export const shortlistManual: Manual = {
         "The form opens when the player sends the footage for the highlight video. The player does not have to approve the video first. It also opens when the player still owes money.",
         "An older member with no video in the portal gets the form when the payment is complete. An unknown payment that an admin checked also opens it. With a balance, that member sees the settle date card.",
         "A player is shortlisted when the profile is live, the payment is complete and the form is submitted.",
+        "A submitted form also needs a highlights video or a video highlight link. Without one, the Shortlist card shows no highlights video yet.",
         "Players who were shortlisted on the release day stay shortlisted. They do not have to submit the form.",
         "A job copies those players' earlier GHL answers into the form, in small steps every 15 minutes. Until it has checked every player, a live and paid player stays shortlisted without the form.",
         "The job keeps whoever is live and paid when it reaches them. When shortlist_v1 is turned on late, it also keeps the players who were paid by then.",

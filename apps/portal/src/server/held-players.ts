@@ -44,7 +44,7 @@ export const videoOpenSql = (video: string) => `(${video}.assigned_editor_id IS 
 /** Issue #819: true (SQL) when the player was, at time `at`, under a registration whose first funds are still not confirmed. `contact` and `at` must be qualified, or bound. */
 export const unfundedAtSql = (contact: string, at: string) => matches(waitingSql(at), contact);
 /**
- * Issue #819: THE rule for the Shortlist form, which a new-flow player can open only by sending footage: while the contact waits for funds, staff see nothing the player did in it
+ * Issue #819: THE rule for the Shortlist form, which a new-flow player opens by sending footage (issue #822: or by saying they have too few clips): while the contact waits for funds, staff see nothing the player did in it
  * (the submit, its log, a YouTube link) at a time `at` when no funds were confirmed. What came in under an earlier registration whose funds were confirmed stays. True (SQL): hidden.
  */
 export const formHeldSql = (contact: string, at: string) => `(NOT ${footageOpenSql(contact)} AND ${unfundedAtSql(contact, at)})`;

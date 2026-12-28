@@ -140,6 +140,8 @@ export type Player = {
   level?: LevelTier | "";
   /** Set by the list for its page only (issue #153 PR B), never stored: the permanent player number (#297), the newest finished video's YouTube link, payment and video. */
   playerNumber?: number | null; youtubeUrl?: string; payment?: PaymentCell; video?: VideoState;
+  /** Issue #822: when the player said they have too few clips to send, while they have no video. */
+  tooFewClipsAt?: string;
   /** Set on an Onboarding row that is a saved registration not approved yet (not a GHL contact): its status and when it was saved. */
   registration?: { status: RegistrationStatus; submittedAt: string };
   /** A contact row's D1 status (issue #153): the row's actions, its pause reason and the Status column follow it on every tab, All included. Unset on a registration. */

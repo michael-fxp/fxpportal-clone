@@ -14,11 +14,12 @@ import type { AdminShortlist } from "@/server/shortlist";
 import type { AdminShortlistForm } from "@/server/shortlist-form";
 import { ShortlistAnswersSummary, ShortlistForm } from "./shortlist-form";
 
-/** Why a player is not shortlisted, in the rule's order: live, the payment, then the Shortlist form (issue #702). */
-export function notShortlistedWhy(data: Pick<AdminShortlist, "live" | "paymentState" | "checked">): string {
+/** Why a player is not shortlisted, in the rule's order: live, the payment, then the Shortlist form (issue #702) and its video (issue #822). */
+export function notShortlistedWhy(data: Pick<AdminShortlist, "live" | "paymentState" | "checked" | "noVideo">): string {
   if (!data.live) return "profile not live yet";
   if (data.paymentState === "unknown" && !data.checked) return "payment not checked";
-  return paidForShortlist({ paymentState: data.paymentState, checkedUnknown: data.checked }) ? "form not submitted" : "balance outstanding";
+  if (!paidForShortlist({ paymentState: data.paymentState, checkedUnknown: data.checked })) return "balance outstanding";
+  return data.noVideo ? "no highlights video yet" : "form not submitted";
 }
 const EVENT_LABEL: Record<string, string> = { submitted: "Submitted", edited: "Edited by the player", admin_edited: "Edited by staff", grandfathered: "Grandfathered" };
 

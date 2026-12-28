@@ -17,7 +17,9 @@ import { paidHome } from "../src/server/paid-home";
 import { postEntries } from "../src/server/payments-ledger";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
 import { adminShortlist, contactYoutube, formByPayment, shownVideo } from "../src/server/shortlist";
-import { formKeyOf } from "../src/server/shortlist-form";
+import { formKeyOf, ownShortlistCard } from "../src/server/shortlist-form";
+import { markTooFewClips } from "../src/server/too-few-clips";
+import { runEffectRoute } from "../src/server/effect-http";
 import { accountForContact } from "../src/server/player-stage";
 import {
   CONTACT_QUERY_RESERVE, FORM_RATE_LIMIT, GRANDFATHER_CRON, GRANDFATHER_CURSOR_KEY, GRANDFATHER_DONE_KEY, SHORTLIST_NOTICE_KIND, VIDEO_CHANGED, VIDEO_FIRST, adminShortlistForm,
@@ -620,6 +622,50 @@ test("old flow with no portal video: open once paid; the GHL video link is the p
   } finally { await owing.proxy.dispose(); }
 });
 
+test("#822: an older player's too-few-clips mark stops counting once a highlight link is synced from GHL: the settle-date screen is back, as without the mark", async () => {
+  const s = await oldFlowWorld(false);
+  try {
+    const setLink = (link: string) => s.database.prepare(`UPDATE player_contacts SET contact_json = json_set(contact_json, '$.custom."contact.video_highlight"', ?) WHERE contact_id = 'c-old'`).bind(link).run();
+    const access = () => shortlistFormAccess(s.deps, "p-old", "c-old"), unmarked = await access();
+    assert.equal(unmarked.reason, "settle");
+    await setLink("");
+    const marked = await runEffectRoute(markTooFewClips(s.deps, { contactId: "c-old", videoUrl: "" }, { kind: "player", id: "p-old" }, { tooFewClips: true }), { event: "test" });
+    assert.equal(marked.status, 200);
+    assert.equal((await access()).open, true, "no video by any route: the mark opens the form");
+    await setLink("https://www.youtube.com/watch?v=eeeeeeeeeee");
+    assert.deepEqual(await access(), unmarked);
+    assert.equal(await ownShortlistCard(s.deps, "p-old"), null);
+    assert.equal((await s.route("PUT", VALID)).status, 409);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("#822: a paid, live, imported member who sends the form with no video is not shortlisted, for want of a video; the link, a portal video or a GHL link makes them so; a grandfathered member stays shortlisted", async () => {
+  const s = await oldFlowWorld(true);
+  try {
+    const db = s.database;
+    await db.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('p-old', 'c-old', 'import')").run();
+    await db.prepare(`UPDATE player_contacts SET migrated_live_at = '2026-11-01T00:00:00.000Z', contact_json = json_set(contact_json, '$.custom."contact.video_highlight"', '') WHERE contact_id = 'c-old'`).run();
+    await markGrandfatherDone(db);
+    const card = async (ghlVideo = "") => { const data = (await adminShortlist(s.deps, "c-old", ghlVideo))!; return [data.live, data.shortlisted, notShortlistedWhy(data)]; };
+    assert.deepEqual(await card(), [true, false, "form not submitted"]);
+    const marked = await runEffectRoute(markTooFewClips(s.deps, { contactId: "c-old", videoUrl: "" }, { kind: "player", id: "p-old" }, { tooFewClips: true }), { event: "test" });
+    assert.equal(marked.status, 200);
+    assert.equal((await s.route("PUT", { ...VALID, videoHighlight: "" })).status, 200);
+    assert.deepEqual(await card(), [true, false, "no highlights video yet"]);
+    const html = render(createElement(ShortlistAdminCard, { contactId: "c-old", data: (await adminShortlist(s.deps, "c-old"))!, manage: false }));
+    assert.ok(html.includes("Not shortlisted: no highlights video yet"));
+    assert.equal((await card("https://www.youtube.com/watch?v=eeeeeeeeeee"))[1], true, "a highlight link in GHL");
+    await db.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v-old', 'c-old', 'Old', 'admin_review', 'x', 'x')").run();
+    assert.equal((await card())[1], true, "a portal video");
+    await db.prepare("DELETE FROM player_videos").run();
+    assert.equal((await card())[1], false);
+    assert.equal((await s.route("PUT", VALID)).status, 200);
+    assert.equal((await card())[1], true, "the link in the form");
+    await db.prepare("UPDATE shortlist_forms SET grandfathered_at = '2026-12-01', submitted_at = NULL, answers_json = json_set(answers_json, '$.videoHighlight', '')").run();
+    assert.equal((await card())[1], true, "grandfathered, with no video at all");
+  } finally { await s.proxy.dispose(); }
+});
+
 test("concurrent first saves: one bell notice per admin and one submitted event; both answers carry the stored first-submit time", async () => {
   const s = await world();
   try {
@@ -693,6 +739,21 @@ test("ownership: another account's row on the player's contact is never read or 
     assert.deepEqual(await shortlistFormAccess(s.deps, ACCOUNT, CONTACT), { open: false, reason: "owner" }, "the page's check: the contact is another account's");
     assert.deepEqual([(await s.route("GET")).status, (await s.route("PUT", VALID)).status], [404, 404]);
     assert.equal(await count(db, "SELECT COUNT(*) n FROM shortlist_forms"), 0);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("ownership: a form sent with footage, then the contact moves to another player: her own save answers 404, with no too-few-clips mark involved", async () => {
+  const s = await world();
+  try {
+    const db = s.database, bea = { id: "bea", role: "player", status: "active" };
+    assert.equal((await s.route("PUT", VALID)).status, 200);
+    await db.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('bea','Bea','bea@example.test','player','active',1,0)").run();
+    await db.prepare("UPDATE onboarding_submissions SET player_account_id = 'bea' WHERE id = ?").bind(SUBMISSION).run();
+    await db.prepare("UPDATE player_account_contacts SET account_id = 'bea' WHERE contact_id = ?").bind(CONTACT).run();
+    const got = await (await s.route("GET", undefined, bea)).json() as { view: { saved: boolean } };
+    assert.equal(got.view.saved, false, "his answers are not shown");
+    assert.equal((await s.route("PUT", VALID, bea)).status, 404);
+    assert.deepEqual([await count(db, "SELECT COUNT(*) n FROM player_few_clips"), await count(db, "SELECT COUNT(*) n FROM shortlist_forms WHERE account_id = ?", ACCOUNT)], [0, 1]);
   } finally { await s.proxy.dispose(); }
 });
 

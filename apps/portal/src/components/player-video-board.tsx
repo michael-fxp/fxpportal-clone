@@ -18,6 +18,7 @@ import { FootageStrip, footageKind } from "./video-card-modal";
 import { WithdrawButton } from "./withdraw-button";
 import { useJourneyLive } from "./journey-live";
 import { ShortlistFormCard } from "./shortlist-form-card";
+import { TooFewClips } from "./too-few-clips";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 import { FILMING_GUIDE_PATH, GUIDE_CAPTION, GUIDE_LOCKED_NOTE, GUIDE_RULES, GUIDE_TICK, GUIDE_TICK_FAILED, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState } from "@/lib/filming-guide";
 import type { FilmingGuideGate } from "@/lib/filming-guide";
@@ -917,6 +918,8 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
       {(card.state === "form" || card.state === "video") && (cvUrl
         ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>
         : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
+      {card.state === "form" && <TooFewClips markedAt={card.tooFewClipsAt} onDone={onChanged} />}
+      {card.state === "form" && card.shortlist && <ShortlistFormCard {...card.shortlist} />}
       {card.state === "form" && <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} partInUrl onDone={() => void onChanged()} />}
       {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} partInUrl onDone={() => void onChanged()} />}
     </section>

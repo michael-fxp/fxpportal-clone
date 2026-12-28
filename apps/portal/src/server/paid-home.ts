@@ -50,7 +50,7 @@ export type PaidHome = {
   /** Issue #502: the "To unlock Apply" card's rows, only what is missing (approved CV, linked video), each with its link; [] or missing: no card. */ unlock?: UnlockItem[];
   /** Issue #502 QA fix: why the unlock rows have no links (the read-only membership line); missing otherwise. */ unlockNote?: string;
   /**
-   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlistFormAccess`: `shortlist_v1` on and, issue #819, the footage sent; with no
+   * Issue #702: the Shortlist form's card while the form is open to the player (`shortlistFormAccess`: `shortlist_v1` on and, issue #819, the footage sent or, issue #822, too few clips to send; with no
    * portal video, paid in full). Missing: no card.
    */
   shortlist?: ShortlistCardData;
