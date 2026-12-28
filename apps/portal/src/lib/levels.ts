@@ -102,10 +102,23 @@ export function levelRange(from: string | null | undefined, to: string | null | 
 }
 /** Why a pick of two ends is no range (decision 3), as the server and the forms say it. */
 export const RANGE_ORDER_PROBLEM = "The From level must be at or below the To level.";
-/** Decision 9: a free text "X to Y" whose two sides each read as a tier (`asTier`), X at or below Y, is that range; any other text is null and reads as today. */
+/** A level name with case, spaces and hyphens ignored: "Low Semi-Pro" and "low semipro" are one key. */
+export const levelNameKey = (text: string): string => text.toLowerCase().replace(/[\s-]+/g, "");
+/**
+ * The whole names a side of a GHL text range may be: the seven tiers, College or academy, the names before #815, and the file names of decision 16. "Academy" reads as College
+ * or academy, as GHL text does today (decision 17).
+ */
+const RANGE_END_NAMES: ReadonlyMap<string, LevelTier> = new Map([
+  ...[...TIER_BY_TEXT].map(([name, tier]) => [levelNameKey(name), tier] as const),
+  ["lowsemipro", "Entry Semi Pro"], ["midsemipro", "Semi Pro"], ["highsemipro", "High Semi Pro"], ["lowpro", "Entry Pro"], ["amateur", "Amateur"], ["academy", RETIRED_TIER],
+]);
+/**
+ * Decision 9: a free text "X to Y" where X and Y are each a whole level name (`RANGE_END_NAMES`), X at or below Y, is that range. Any other text is null and reads as today, so a
+ * sentence such as "Amateur looking to turn pro" stays one tier (AC 5).
+ */
 export function parseLevelRange(text: string | null | undefined): LevelRange | null {
-  const sides = (text ?? "").split(/\s+to\s+/i);
-  return sides.length === 2 ? levelRange(asTier(sides[0]), asTier(sides[1])) : null;
+  const sides = (text ?? "").split(/\s+to\s+/i).map(side => RANGE_END_NAMES.get(levelNameKey(side)));
+  return sides.length === 2 ? levelRange(sides[0], sides[1]) : null;
 }
 /** "Entry Semi Pro to Semi Pro", or one name for a single level. */
 export const rangeLabel = (range: LevelRange): string => (range.from === range.to ? range.to : `${range.from} to ${range.to}`);

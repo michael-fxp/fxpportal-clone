@@ -19,10 +19,13 @@ export const REPO_ROOT = resolve(PORTAL_DIR, "../..");
 export const appDir = (app: string) => resolve(REPO_ROOT, "apps", app);
 export const configOf = (app: string) => resolve(appDir(app), "wrangler.jsonc");
 
-/** The portal's wrangler, with its output captured (the scripts print only what they judged, never wrangler's raw output). */
+/**
+ * The portal's wrangler, with its output captured (the scripts print only what they judged, never wrangler's raw output). `WRANGLER_WRITE_LOGS` off: wrangler's debug log file
+ * would keep that raw output (query rows, player names) on disk (issue #844).
+ */
 export function wranglerRunner(bin = resolve(PORTAL_DIR, "node_modules/.bin/wrangler")): Runner {
   return args => new Promise(done => {
-    const child = spawn(bin, args, { cwd: PORTAL_DIR, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", FORCE_COLOR: "0" } });
+    const child = spawn(bin, args, { cwd: PORTAL_DIR, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_WRITE_LOGS: "false", FORCE_COLOR: "0" } });
     let stdout = "", stderr = "";
     child.stdout.on("data", chunk => { stdout += chunk; });
     child.stderr.on("data", chunk => { stderr += chunk; });

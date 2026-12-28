@@ -3,12 +3,14 @@ import { RANGE_ORDER_PROBLEM, levelRange, levelTier, rangeLabel, tierChoiceOk } 
 import type { EditSpec, GhlContactUpdate } from "@/lib/player-edit";
 import type { PlayerChange } from "@/lib/player-detail";
 import { contactRow, importContact } from "@/lib/player-import";
-import { matchFieldDefs, playerRange } from "@/lib/players";
+import { mapPlayerDetail, matchFieldDefs } from "@/lib/players";
+import type { GhlContact, GhlField } from "@/lib/players";
 import { GhlError, getPlayerContact, updatePlayerContact } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { COPY_JSON_LIMIT, playerProfile, refreshStatement } from "./ghl-copy";
 import type { PlayerProfile } from "./ghl-copy";
-import { saveRangeStatement, savedLevelRange, withRangeInUse } from "./player-level";
+import { rangeInUse, saveRangeStatement, savedLevelRange } from "./player-level";
+import { contactPlanTier } from "./player-list-extras";
 import { CONTACT_ID } from "./own-contact";
 
 /**
@@ -59,14 +61,18 @@ async function profileOf(config: GhlConfig, database: D1Database, contactId: str
   if (!profile) throw new EditError("Player not found.", 404, "not_found");
   return profile;
 }
-function prepareWith(profile: PlayerProfile, pick: EditPick): PreparedEdit {
+function prepareWith(profile: Pick<PlayerProfile, "contact" | "fields">, pick: EditPick): PreparedEdit {
   const { specs, changes } = pick(editSpecs(profile.contact, profile.fields)), checked = checkEdit(specs, changes);
   if (!checked.ok) throw new EditError(checked.error, 400, checked.error === NOTHING_CHANGED ? "nothing_changed" : "invalid", checked.errors);
   const { update, contact } = applyEdit(profile.contact, checked.changed);
-  const imported = importContact(contact, matchFieldDefs(profile.fields), profile.fields);
+  return { update, json: copyJson(contact, profile.fields), fields: changedLabels(checked.changed), changed: checked.changed };
+}
+/** The D1 copy of a contact, as an import writes it. A contact too large to copy is a `GhlError` 413. */
+function copyJson(contact: GhlContact, fields: readonly GhlField[]): string {
+  const imported = importContact(contact, matchFieldDefs(fields), fields);
   const json = JSON.stringify([{ ...contactRow(imported), contact: imported.copy }]);
   if (new TextEncoder().encode(json).length > COPY_JSON_LIMIT) throw new GhlError("This player's GHL contact is too large to copy.", 413);
-  return { update, json, fields: changedLabels(checked.changed), changed: checked.changed };
+  return json;
 }
 
 /** The D1 half of a save: the copy and the `player.edited` row in one batch, after GHL took the change. Only a player with a D1 row has a copy to update; one read live keeps being read live. */
@@ -87,9 +93,10 @@ export async function savePlayerEdit(config: GhlConfig, database: D1Database, ac
 }
 
 /**
- * Issue #844: the level save of Set level, Edit player and the Shortlist card (`{ from, to }`, PUT /api/players/<id>/level). From must be at or below To (400 otherwise). GHL first:
- * the upper end goes to the Application Playing Level through the Edit player save, skipped when GHL already holds it; a GHL failure throws `GhlError` and nothing is written.
- * Then one D1 batch: the copy (when GHL changed), the `player.edited` row naming both ends, and the range row. A range equal to the one in use is a 400 `nothing_changed`.
+ * Issue #844: the level save of Set level, Edit player and the Shortlist card (`{ from, to }`, PUT /api/players/<id>/level). From must be at or below To (400 otherwise). The
+ * contact is read live from GHL, never from the D1 copy, which can be older than GHL. GHL first: the upper end goes to the Application Playing Level, skipped only when GHL
+ * already holds it; a GHL failure throws `GhlError` and nothing is written. Then one D1 batch: the copy (as GHL now holds it), the `player.edited` row naming both ends, and
+ * the range row. The range in use (decision 8: the GHL tier, else the plan's) equal to the one sent while GHL holds its upper end is a 400 `nothing_changed`.
  * College or academy may stay an end only where the range in use already has it.
  */
 export async function savePlayerLevel(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, body: unknown): Promise<{ level: string }> {
@@ -98,20 +105,21 @@ export async function savePlayerLevel(config: GhlConfig, database: D1Database, a
   if (!from || !to) throw new EditError(PICK_LEVELS, 400, "invalid");
   const range = levelRange(from, to);
   if (!range) throw new EditError(RANGE_ORDER_PROBLEM, 400, "invalid");
-  const profile = await profileOf(config, database, contactId);
-  const spec = editSpecs(profile.contact, profile.fields).find(entry => entry.key === LEVEL_EDIT_KEY);
+  if (!CONTACT_ID.test(contactId)) throw new EditError("Player not found.", 404, "not_found");
+  const live = await getPlayerContact(config, contactId);
+  if (!live) throw new EditError("Player not found.", 404, "not_found");
+  const spec = editSpecs(live.contact, live.fields).find(entry => entry.key === LEVEL_EDIT_KEY);
   if (!spec) throw new EditError("GHL has no Application Playing Level field.", 409, "no_field");
-  const current = playerRange(withRangeInUse(profile.player, levelTier(profile.player.level), await savedLevelRange(database, contactId)));
-  const kept = new Set([current?.from, current?.to]);
+  const player = mapPlayerDetail(live.contact, live.defs), ghlTier = levelTier(player.level);
+  const [plan, saved] = await Promise.all([contactPlanTier(database, contactId), savedLevelRange(database, contactId)]);
+  const current = rangeInUse(player, plan, saved), kept = new Set([current?.from, current?.to]);
   if ([range.from, range.to].some(end => !tierChoiceOk(end, kept.has(end) ? end : null))) throw new EditError(PICK_LEVELS, 400, "invalid");
-  if (current && current.from === range.from && current.to === range.to) throw new EditError(NOTHING_CHANGED, 400, "nothing_changed");
-  let edit: PreparedEdit | null = null;
-  try { edit = prepareWith(profile, () => ({ specs: [spec], changes: { [spec.key]: range.to } })); }
-  catch (error) { if (!(error instanceof EditError && error.code === "nothing_changed")) throw error; }
+  if (ghlTier === range.to && current?.from === range.from && current.to === range.to) throw new EditError(NOTHING_CHANGED, 400, "nothing_changed");
+  const edit = ghlTier === range.to ? null : prepareWith(live, () => ({ specs: [spec], changes: { [spec.key]: range.to } }));
   if (edit) await updatePlayerContact(config, contactId, edit.update);
   const now = new Date().toISOString(), level = rangeLabel(range);
   await database.batch([
-    ...(edit ? [refreshStatement(database, edit.json, now)] : []),
+    refreshStatement(database, edit?.json ?? copyJson(live.contact, live.fields), now),
     changeStatement(database, actor.id, contactId, "player.edited", now, [`Level set to ${level}`]),
     saveRangeStatement(database, contactId, range, actor.id, now),
   ]);

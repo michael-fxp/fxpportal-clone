@@ -1,4 +1,4 @@
-import { effectiveRange, levelRange } from "@/lib/levels";
+import { effectiveRange, levelRange, levelTier, playerTier } from "@/lib/levels";
 import type { LevelRange, LevelTier } from "@/lib/levels";
 import { playerRange, withLevel } from "@/lib/players";
 import type { Player } from "@/lib/players";
@@ -33,3 +33,16 @@ export const saveRangeStatement = (database: D1Database, contactId: string, rang
  */
 export const withRangeInUse = <T extends Pick<Player, "level" | "levelFrom">>(player: T, tier: LevelTier | null, saved: LevelRange | null): T =>
   withLevel(player, effectiveRange(tier, saved, playerRange(player)));
+
+/** Decision 8: the range in use, its upper end the GHL tier, else the plan's (`playerTier`). What the Players row and the player summary show. Null with no tier. */
+export const rangeInUse = (player: Pick<Player, "level" | "levelFrom">, plan: LevelTier | null, saved: LevelRange | null): LevelRange | null =>
+  playerRange(withRangeInUse(player, playerTier(player.level, plan), saved));
+
+/**
+ * What Edit player and the Shortlist card open with: the range in use, so they show what the summary shows. The plan's level alone is the one exception: it shows as a hint and is
+ * not picked for the admin (#763 decision 5). A saved range that ends at the plan's level is the admin's and opens.
+ */
+export function openingRange(player: Pick<Player, "level" | "levelFrom">, plan: LevelTier | null, saved: LevelRange | null): LevelRange | null {
+  const range = rangeInUse(player, plan, saved);
+  return range && (levelTier(player.level) || saved?.to === range.to) ? range : null;
+}

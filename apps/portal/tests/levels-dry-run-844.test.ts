@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { dryRun, fileRange, fileRows, nameKey, namesCsv, report } from "../scripts/levels-dry-run";
+import { dryRun, fileRange, fileRows, main, nameKey, namesCsv, report } from "../scripts/levels-dry-run";
 import type { StoredPlayer } from "../scripts/levels-dry-run";
+import { PORTAL_DIR, wranglerRunner } from "../scripts/lib/release-target";
+import type { Runner } from "../scripts/lib/release-target";
 import { rangeLabel } from "../src/lib/levels";
 
 /* Issue #844 slice B: the dry run of the marked levels file. Made-up names only. */
@@ -53,4 +58,65 @@ test("the five counts and their overlaps, from a made-up file; names stay out of
 test("columns by header word or by name; a file without them is refused", () => {
   assert.deepEqual(fileRows("Player,Grade\nAda Example,Amateur\n", { name: "player", level: "grade" }), [{ line: 2, name: "Ada Example", level: "Amateur" }]);
   assert.throws(() => fileRows("Player,Grade\nAda Example,Amateur\n"), /name column and a level column/);
+});
+
+test("review: the stored level is the GHL tier, else the plan's, before it is compared (decision 8)", () => {
+  const csv = "Name,Level\nIvy Plan,Mid Semi-Pro\nJo Plan,Low Semi-Pro\nKit None,Amateur\n";
+  const result = dryRun(fileRows(csv), [player("c1", "Ivy Plan", "", { plan: "Semi Pro" }), player("c2", "Jo Plan", "", { plan: "Semi Pro" }), player("c3", "Kit None")]);
+  assert.deepEqual(result.rows.map(row => [row.stored && rangeLabel(row.stored), row.differs]), [["Semi Pro", false], ["Semi Pro", true], [null, false]]);
+  assert.equal(result.counts.noStoredLevel, 1, "only the player with neither a GHL nor a plan level");
+});
+
+/** A wrangler stand-in: the player list, the plan levels and the saved ranges, or a failure whose output names a player. */
+const fakeWrangler = (failWith?: string): Runner => async args => {
+  const sql = args[args.length - 1];
+  if (failWith) return { status: 1, stdout: failWith, stderr: failWith };
+  const results = sql.includes("FROM player_contacts") ? [{ contact_id: "c1", first_name: "Lia", last_name: "Plan", name: "Lia Plan", level: null, level_from: null }]
+    : sql.includes("payment_plans") ? [{ id: "s1", ghl_contact_id: "c1", playing_level: "Semi Pro" }] : [];
+  return { status: 0, stdout: JSON.stringify([{ results }]), stderr: "" };
+};
+async function quietly<T>(run: () => Promise<T>): Promise<{ value: T; printed: string }> {
+  const lines: string[] = [], { log, error } = console;
+  console.log = (...parts: unknown[]) => { lines.push(parts.join(" ")); };
+  console.error = (...parts: unknown[]) => { lines.push(parts.join(" ")); };
+  try { return { value: await run(), printed: lines.join("\n") }; } finally { Object.assign(console, { log, error }); }
+}
+
+test("review: the run prints fixed messages, never wrangler's output, and wrangler writes no log file", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "levels-dry-run-")), csv = join(dir, "levels.csv");
+  try {
+    writeFileSync(csv, "Name,Level\nLia Plan,Mid Semi-Pro\n");
+    const failed = await quietly(() => main([csv, "--out", join(dir, "names.csv"), "--local"], fakeWrangler("Error near Lia Plan, Mid Semi-Pro")));
+    assert.equal(failed.value, 1);
+    assert.ok(!failed.printed.includes("Lia"), failed.printed);
+    assert.equal(existsSync(join(dir, "names.csv")), false);
+    const ran = await quietly(() => main([csv, "--out", join(dir, "names.csv"), "--local"], fakeWrangler()));
+    assert.equal(ran.value, 0);
+    assert.ok(!ran.printed.includes("Lia"), ran.printed);
+    assert.match(ran.printed, /Matched player whose stored level differs \| 0 \|/, "the plan's Semi Pro is the stored level");
+    // The real runner hands wrangler WRANGLER_WRITE_LOGS=false.
+    const bin = join(dir, "env.sh");
+    writeFileSync(bin, "#!/bin/sh\nprintf '%s' \"$WRANGLER_WRITE_LOGS\"\n");
+    chmodSync(bin, 0o755);
+    assert.equal((await wranglerRunner(bin)(["d1"])).stdout, "false");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("review: --out is checked by its real path, created new only, and readable by its owner only", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "levels-dry-run-")), csv = join(dir, "levels.csv"), inRepo = mkdtempSync(join(PORTAL_DIR, ".dry-run-out-"));
+  try {
+    writeFileSync(csv, "Name,Level\nLia Plan,Mid Semi-Pro\n");
+    symlinkSync(inRepo, join(dir, "link"));
+    const linked = await quietly(() => main([csv, "--out", join(dir, "link", "names.csv"), "--local"], fakeWrangler()));
+    assert.equal(linked.value, 1, "a folder that links into the repository is the repository");
+    assert.equal(existsSync(join(inRepo, "names.csv")), false);
+    writeFileSync(join(dir, "taken.csv"), "keep");
+    assert.equal((await quietly(() => main([csv, "--out", join(dir, "taken.csv"), "--local"], fakeWrangler()))).value, 1);
+    assert.equal(readFileSync(join(dir, "taken.csv"), "utf8"), "keep", "an existing file is never overwritten");
+    symlinkSync(join(inRepo, "planted.csv"), join(dir, "planted.csv"));
+    assert.equal((await quietly(() => main([csv, "--out", join(dir, "planted.csv"), "--local"], fakeWrangler()))).value, 1);
+    assert.equal(existsSync(join(inRepo, "planted.csv")), false, "a symlink at the name is not written through");
+    assert.equal((await quietly(() => main([csv, "--out", join(dir, "names.csv"), "--local"], fakeWrangler()))).value, 0);
+    assert.equal(statSync(join(dir, "names.csv")).mode & 0o777, 0o600);
+  } finally { rmSync(dir, { recursive: true, force: true }); rmSync(inRepo, { recursive: true, force: true }); }
 });

@@ -14,6 +14,7 @@ import type { Player } from "../src/lib/players";
 import { parsePlayerQuery, rankOf, sortRows } from "../src/lib/player-query";
 import { PUT as levelRoute } from "../src/app/api/players/[id]/level/route";
 import { ShortlistAdminCard } from "../src/components/shortlist-admin-card";
+import type { PlayerLevels } from "../src/lib/player-detail";
 import { refreshPlayer } from "../src/server/ghl-copy";
 import { clubCard } from "../src/server/player-card";
 import { listPartnerPlayers } from "../src/server/partner-portal";
@@ -55,12 +56,15 @@ test("a GHL text 'X to Y' reads as that range; any other text reads as today (de
   assert.equal(read("Mid Semi-Pro to Low Semi-Pro"), null, "down is not a range");
   assert.equal(read("Semi Pro"), null);
   assert.equal(read("Tokyo to Osaka"), null);
+  assert.equal(read("Amateur looking to turn pro"), null, "review: a side must be a whole level name");
+  assert.equal(read("semi pro to low pro"), "Semi Pro to Entry Pro", "the names before #815, case, spaces and hyphens ignored");
   assert.equal(tierOf("High Semi-Pro"), "High Semi Pro");
   assert.deepEqual(LEVEL_TIERS.slice(3, 6), ["Semi Pro", "High Semi Pro", "Entry Pro"]);
   const fields = [{ id: PLAYING_LEVEL_FIELD_ID, name: "What level are you currently playing?" }];
   const mapped = (value: string) => mapPlayer({ id: "c", customFields: [{ id: PLAYING_LEVEL_FIELD_ID, value }] } as never, matchFieldDefs(fields));
   assert.deepEqual([mapped("Low Semi-Pro to Mid Semi-Pro").level, mapped("Low Semi-Pro to Mid Semi-Pro").levelFrom], ["Semi Pro", "Entry Semi Pro"], "the upper end is the level");
   assert.deepEqual([mapped("Semi Pro").level, mapped("Semi Pro").levelFrom], ["Semi Pro", undefined], "AC 5: a single level as before");
+  assert.deepEqual([mapped("Amateur looking to turn pro").level, mapped("Amateur looking to turn pro").levelFrom], ["Amateur", undefined], "AC 5: GHL prose stays one tier, never a pro range");
 });
 
 test("precedence: the tier is the upper end; a saved range counts while its upper end is the tier, then the GHL text range, else the single tier (decision 8, AC 10, 11)", () => {
@@ -114,7 +118,7 @@ const DATA: AdminShortlist = {
   accountId: "p-1", shortlisted: false, live: true, paymentState: "clear", newFlow: true, locked: false, checked: false, form: null, submissionId: "s-1",
   agreedOn: null, settleOn: null, playerId: null, number: null, youtubeUrl: "",
 };
-const card = (level: Parameters<typeof ShortlistAdminCard>[0]["level"]) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: { refresh: () => undefined } as never },
+const card = (level: PlayerLevels | undefined) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: { refresh: () => undefined } as never },
   createElement(ShortlistAdminCard, { contactId: "c-l", data: DATA, manage: true, level })));
 const chosen = (html: string) => [...html.matchAll(/fxp-dropdown__summary[^>]*>([^<]*)</g)].map(match => match[1]);
 
@@ -225,10 +229,13 @@ test("GHL refuses the save: an error, and neither end changes (AC 12)", async ()
   const w = await world("Semi Pro");
   try {
     assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
-    ghl.fail = 422;
+    ghl.failWrite = 422;
     const refused = await w.save("admin-1", { from: "High Amateur", to: "Entry Pro" });
     assert.equal(refused.status, 503);
     assert.equal(((await refused.json()) as { error: string }).error, "GHL could not be updated, so nothing was saved. Try again.");
+    ghl.failWrite = undefined;
+    ghl.fail = 500;
+    assert.equal((await w.save("admin-1", { from: "High Amateur", to: "Entry Pro" })).status, 503, "GHL cannot be read: nothing is saved either");
     ghl.fail = undefined;
     assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" });
     assert.equal(w.ghlLevel(), "Semi Pro");
@@ -274,4 +281,45 @@ test("a player with no level: saving a range clears Level not set (AC 9); a sing
     assert.deepEqual(detail.levels, { set: "Entry Pro", plan: "Semi Pro", range: { from: "Entry Pro", to: "Entry Pro" } });
     assert.equal(await single.savedRow(), null, "reading writes nothing");
   } finally { await single.proxy.dispose(); }
+});
+
+test("review: a save reads the level from GHL live, so a stale D1 copy never skips the GHL write (AC 3, 12)", async () => {
+  const w = await world("Semi Pro");
+  try {
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    // GHL moves to Entry Pro; the D1 copy still says Semi Pro until the next sync.
+    ghl.contacts[0].customFields = [...ghl.contacts[0].customFields.filter(field => field.id !== PLAYING_LEVEL_FIELD_ID), { id: PLAYING_LEVEL_FIELD_ID, value: "Entry Pro" }];
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200, "not 'nothing changed': GHL no longer holds Semi Pro");
+    assert.equal(w.ghlLevel(), "Semi Pro", "GHL took the upper end");
+    await refreshPlayer(configFor(ghl), w.database, "c-l");
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", "the next sync keeps the range");
+    ghl.contacts[0].customFields = [...ghl.contacts[0].customFields.filter(field => field.id !== PLAYING_LEVEL_FIELD_ID), { id: PLAYING_LEVEL_FIELD_ID, value: "Entry Pro" }];
+    ghl.failWrite = 422;
+    assert.equal((await w.save("admin-1", { from: "Amateur", to: "Semi Pro" })).status, 503, "GHL refuses");
+    ghl.failWrite = undefined;
+    assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" }, "AC 12: nothing written");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("review: with no GHL level the plan's tier is the upper end everywhere; a saved range that ends there opens Edit player and the Shortlist card (decision 8, 10)", async () => {
+  const w = await world();
+  try {
+    const plain = await w.detail();
+    assert.deepEqual(plain.levels, { set: null, plan: "Semi Pro", range: null }, "#763 decision 5: the plan's level alone is a hint, not picked");
+    await w.database.prepare("INSERT INTO player_level_ranges (contact_id, level_from, level_to, updated_at, updated_by) VALUES ('c-l', 'Entry Semi Pro', 'Semi Pro', 't', 'admin-1')").run();
+    const detail = await w.detail();
+    assert.equal(levelLabel(detail.player), "Entry Semi Pro to Semi Pro", "the summary");
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", "the Players row");
+    assert.deepEqual(detail.levels?.range, { from: "Entry Semi Pro", to: "Semi Pro" });
+    assert.equal(detail.edit?.fields.find(field => field.key === LEVEL_RANGE_EDIT_KEY)?.value, "Entry Semi Pro to Semi Pro", "Edit player opens with it");
+    assert.deepEqual(chosen(card(detail.levels)), ["Entry Semi Pro", "Semi Pro"], "the Shortlist card opens with it");
+    // The save's range in use has the same precedence: GHL holds no level yet, so the same range is a save that writes GHL, not "nothing changed".
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    assert.equal(w.ghlLevel(), "Semi Pro");
+  } finally { await w.proxy.dispose(); }
+  const academy = await world();
+  try {
+    await academy.database.prepare("UPDATE payment_plans SET playing_level = 'College or academy'").run();
+    assert.equal((await academy.save("admin-1", { from: "College or academy", to: "Entry Semi Pro" })).status, 200, "the plan's College or academy is an end of the range in use");
+  } finally { await academy.proxy.dispose(); }
 });

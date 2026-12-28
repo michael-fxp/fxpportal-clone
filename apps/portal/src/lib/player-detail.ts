@@ -219,7 +219,7 @@ const NOT_APPROVED_YET: readonly RegistrationStatus[] = ["pending_review", "awai
  */
 export const nextActionLocked = (state: { held: boolean; registration: RegistrationStatus | null | undefined }) => state.held || (!!state.registration && NOT_APPROVED_YET.includes(state.registration));
 
-/** Issue #844: `range` is the admin's range over `set` (a single level is from and to the same tier), null when GHL holds no tier. */
+/** Issue #844: `range` is what Edit player and the Shortlist card open with: the range in use (a single level is from and to the same tier), null with no tier or the plan's level alone. */
 export type PlayerLevels = { set: LevelTier | null; plan: LevelTier | null; range: LevelRange | null };
 /** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
 export type PlayerDetail = {

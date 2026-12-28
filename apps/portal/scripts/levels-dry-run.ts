@@ -7,27 +7,30 @@
  *   pnpm --filter @fxp/portal levels:dry-run <file.csv> --out <names.csv> --env staging|production
  *
  * Matching uses the full name only: case, spaces and accents are ignored; there is no close-match guessing. File names map to portal names by decisions 16 and 17 (Academy is
- * High Amateur, for this file only). Player names go only to the `--out` file, which must be outside the repository; the terminal shows counts only. The database is read
- * with SELECT only. `--name-column` and `--level-column` name the columns when the header has no column with "name" or "level" in it. Exit code 1 on a read failure.
+ * High Amateur, for this file only). The stored level is the portal's (decision 8): the GHL tier, else the newest plan's. Player names go only to the `--out` file, a new
+ * file (never one that exists) in a folder whose real path is outside the repository, readable by its owner only; the terminal shows counts and fixed messages only, never
+ * wrangler's output, and wrangler writes no log file. The database is read with SELECT only. `--name-column` and `--level-column` name the columns when the header has no
+ * column with "name" or "level" in it. Exit code 1 on a read failure.
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import { effectiveRange, levelRange, levelTier, rangeLabel } from "../src/lib/levels";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
+import { effectiveRange, levelNameKey, levelRange, levelTier, playerTier, rangeLabel } from "../src/lib/levels";
 import type { LevelRange, LevelTier } from "../src/lib/levels";
+import { NEWEST, PLAN_LEVELS_SQL, planTiersOf } from "../src/lib/plan-levels";
+import type { PlanLevelRow } from "../src/lib/plan-levels";
 import { releaseEnvOf } from "../src/lib/release-checks";
+import type { ReleaseEnv } from "../src/lib/release-checks";
 import { isEntry, option, runMain } from "./lib/staging-target";
-import { configOf, d1Rows, releaseDatabases, wranglerRunner } from "./lib/release-target";
-import type { Row } from "./lib/release-target";
+import { REPO_ROOT, configOf, d1Rows, releaseDatabases, wranglerRunner } from "./lib/release-target";
+import type { Row, Runner } from "./lib/release-target";
 
 /** Decisions 16 and 17: the file's level names (case, spaces and hyphens ignored) and the portal tier each one is. */
 const FILE_LEVELS: ReadonlyMap<string, LevelTier> = new Map([
   ["lowsemipro", "Entry Semi Pro"], ["midsemipro", "Semi Pro"], ["highsemipro", "High Semi Pro"], ["lowpro", "Entry Pro"], ["amateur", "Amateur"], ["academy", "High Amateur"],
 ]);
-const levelKey = (text: string) => text.toLowerCase().replace(/[\s-]+/g, "");
 /** A file level as a portal range: one name, or "X to Y" with X at or below Y. Null when a name has no portal name or the range goes down. */
 export function fileRange(text: string): LevelRange | null {
-  const sides = text.trim().split(/\s+to\s+/i).map(side => FILE_LEVELS.get(levelKey(side)));
+  const sides = text.trim().split(/\s+to\s+/i).map(side => FILE_LEVELS.get(levelNameKey(side)));
   if (sides.length > 2 || sides.some(side => !side)) return null;
   return levelRange(sides[0], sides[sides.length - 1]);
 }
@@ -35,12 +38,15 @@ export function fileRange(text: string): LevelRange | null {
 /** A name for matching: no accents, no case, no spaces. */
 export const nameKey = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, "");
 
-/** One player as D1 holds them: names, the GHL level copy (`level`, and `level_from` from a GHL text range) and the range an admin saved. */
-export type StoredPlayer = { contact_id: string; first_name: string | null; last_name: string | null; name: string | null; level: string | null; level_from: string | null; saved_from?: string | null; saved_to?: string | null };
-/** The stored level in use, as the portal reads it without the plan (decision 8): the saved range while its upper end is the GHL level, then the GHL text range, else one level. */
+/** One player as D1 holds them: names, the GHL level copy (`level`, and `level_from` from a GHL text range), the newest plan's tier and the range an admin saved. */
+export type StoredPlayer = {
+  contact_id: string; first_name: string | null; last_name: string | null; name: string | null; level: string | null; level_from: string | null;
+  plan?: LevelTier | null; saved_from?: string | null; saved_to?: string | null;
+};
+/** The stored level in use, as the portal reads it (decision 8): the GHL tier, else the plan's, is the upper end; the saved range while it ends there, then the GHL text range, else one level. */
 export function storedRange(player: StoredPlayer): LevelRange | null {
-  const tier = levelTier(player.level);
-  return effectiveRange(tier, levelRange(player.saved_from, player.saved_to), levelRange(player.level_from, tier));
+  const ghl = levelTier(player.level), tier = playerTier(ghl, player.plan);
+  return effectiveRange(tier, levelRange(player.saved_from, player.saved_to), ghl ? levelRange(player.level_from, ghl) : null);
 }
 
 export type Match = "one" | "none" | "many";
@@ -116,30 +122,49 @@ export function namesCsv(result: DryRun): string {
 const PLAYERS_SQL = `SELECT contact_id, first_name, last_name, CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.name') END AS name,
   CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.level') END AS level, CASE WHEN json_valid(list_json) THEN json_extract(list_json, '$.levelFrom') END AS level_from FROM player_contacts`;
 const RANGES_SQL = "SELECT contact_id, level_from AS saved_from, level_to AS saved_to FROM player_level_ranges";
-const REPO = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
 
-if (isEntry(import.meta.url)) runMain(async () => {
-  const args = process.argv.slice(2), valued = new Set(["--out", "--env", "--name-column", "--level-column"]);
-  const csv = args.find((arg, at) => !arg.startsWith("--") && !valued.has(args[at - 1])), out = option(args, "--out"), local = args.includes("--local");
-  if (!csv || !out) { console.error("Give the file and --out <names file>, then --local or --env staging|production."); return 1; }
-  if (`${resolve(out)}${sep}`.startsWith(`${REPO}${sep}`)) { console.error("Write --out outside the repository: it holds player names."); return 1; }
-  const run = wranglerRunner(), failed = (message: string) => console.error(`The database could not be read: ${message}`);
-  const env = local ? null : releaseEnvOf(args);
-  const query = async (sql: string, onError = failed): Promise<Row[] | null> => {
-    if (env) return d1Rows(run, releaseDatabases(env).portal, env, sql, onError);
+/**
+ * A read-only query on the portal database, local or remote. Null when wrangler fails: its output is never passed on, because it can echo the rows it read (player names).
+ */
+export type Query = (sql: string) => Promise<Row[] | null>;
+export function d1Query(run: Runner, env: ReleaseEnv | null): Query {
+  return async sql => {
+    if (env) return d1Rows(run, releaseDatabases(env).portal, env, sql);
     const result = await run(["d1", "execute", "portal-db-local", "--local", "--config", configOf("portal"), "--json", "--command", sql]);
-    if (result.status !== 0) { onError(result.stderr || result.stdout); return null; }
-    return (JSON.parse(result.stdout.replace(/^[^[{]*/, "")) as { results?: Row[] }[])[0]?.results ?? [];
+    if (result.status !== 0) return null;
+    try { return (JSON.parse(result.stdout.replace(/^[^[{]*/, "")) as { results?: Row[] }[])[0]?.results ?? []; } catch { return null; }
   };
-  const file = fileRows(readFileSync(csv, "utf8"), { name: option(args, "--name-column"), level: option(args, "--level-column") });
-  const players = await query(PLAYERS_SQL);
-  if (!players) return 1;
+}
+
+/** The real path `--out` names (its folder's symlinks resolved), or null when that is inside the repository. Throws when the folder does not exist. */
+export function outPath(out: string, repo = REPO_ROOT): string | null {
+  const target = resolve(out), real = join(realpathSync(dirname(target)), basename(target)), root = realpathSync(repo);
+  return `${real}${sep}`.startsWith(`${root}${sep}`) ? null : real;
+}
+
+/** The whole run: answers the exit code. Prints counts and fixed messages only. */
+export async function main(args: readonly string[], run: Runner = wranglerRunner()): Promise<number> {
+  const valued = new Set(["--out", "--env", "--name-column", "--level-column"]), list = [...args];
+  const csv = args.find((arg, at) => !arg.startsWith("--") && !valued.has(args[at - 1])), out = option(list, "--out"), local = args.includes("--local");
+  if (!csv || !out) { console.error("Give the file and --out <names file>, then --local or --env staging|production."); return 1; }
+  let target: string | null;
+  try { target = outPath(out); } catch { console.error("The folder of the --out file does not exist."); return 1; }
+  if (!target) { console.error("Write --out outside the repository: it holds player names."); return 1; }
+  const env = local ? null : releaseEnvOf(list), query = d1Query(run, env);
+  const file = fileRows(readFileSync(csv, "utf8"), { name: option(list, "--name-column"), level: option(list, "--level-column") });
+  const [players, plans] = [await query(PLAYERS_SQL), await query(`${PLAN_LEVELS_SQL} ${NEWEST}`)];
+  if (!players || !plans) { console.error("The database could not be read. Check that wrangler is signed in (or the local database is migrated), then run again."); return 1; }
   // Before migration 0143 there is no saved range anywhere.
-  const ranges = await query(RANGES_SQL, () => console.error("No saved ranges read (the table is not there yet); counting GHL levels only."));
-  const saved = new Map((ranges ?? []).map(row => [String(row.contact_id), row]));
-  const result = dryRun(file, (players as StoredPlayer[]).map(player => ({ ...player, ...saved.get(player.contact_id) })));
-  writeFileSync(out, namesCsv(result), { mode: 0o600 });
+  const ranges = await query(RANGES_SQL);
+  if (!ranges) console.error("No saved ranges read (the table is not there yet); counting GHL and plan levels only.");
+  const saved = new Map((ranges ?? []).map(row => [String(row.contact_id), row])), planTiers = planTiersOf(plans as PlanLevelRow[]).contacts;
+  const result = dryRun(file, (players as StoredPlayer[]).map(player => ({ ...player, plan: planTiers.get(player.contact_id) ?? null, ...saved.get(player.contact_id) })));
+  // `wx`: a new file only, so an existing file (or a symlink planted at the name) is never written through.
+  try { writeFileSync(target, namesCsv(result), { flag: "wx", mode: 0o600 }); }
+  catch { console.error("The --out file could not be written. Give a new file name: an existing file is never overwritten."); return 1; }
   console.log(report(result, env ?? "local").join("\n"));
   console.log(`\nThe names are in the --out file only.`);
   return 0;
-});
+}
+
+if (isEntry(import.meta.url)) runMain(() => main(process.argv.slice(2)));

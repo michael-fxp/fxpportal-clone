@@ -8,7 +8,7 @@ import { playerActivity } from "./activity-log";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus, RegistrationStatus } from "@/lib/player-approvals";
 import { intakeSections } from "@/lib/intake-fields";
-import { matchFieldDefs, playerRange } from "@/lib/players";
+import { matchFieldDefs } from "@/lib/players";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import { fieldsFor } from "@/lib/prefill-sources";
 import { editForm, editSpecs } from "@/lib/player-edit";
@@ -34,7 +34,7 @@ import { loadLedger } from "./payments-ledger";
 import { contactBalance } from "./migrated-access";
 import { contactPlanTier } from "./player-list-extras";
 import { levelTier, playerTier } from "@/lib/levels";
-import { savedLevelRange, withRangeInUse } from "./player-level";
+import { openingRange, savedLevelRange, withRangeInUse } from "./player-level";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
@@ -101,9 +101,9 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const balance = portalOnly ? null : await contactBalance(database, contactId);
   // Issue #635: the summary's Level is `playerTier`, as the Players list and matching read it: the GHL tier first, then the newest linked plan's.
   const planTier = await contactPlanTier(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_tier_failed" })); return null; });
-  // Issue #844: the range in use has that tier as its upper end (`withRangeInUse`); `levels.range` is the admin's range over the GHL tier alone, which Set level opens with.
+  // Issue #844: the range in use has that tier as its upper end (`withRangeInUse`); `levels.range` is what Edit player and the Shortlist card open with (`openingRange`).
   const saved = portalOnly ? null : await savedLevelRange(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_level_range_failed" })); return null; });
-  const set = levelTier(detail.player.level), levels = { set, plan: planTier, range: playerRange(withRangeInUse(detail.player, set, saved)) };
+  const set = levelTier(detail.player.level), levels = { set, plan: planTier, range: openingRange(detail.player, planTier, saved) };
   // Issue #822: a video by any route comes before the "No clips yet" mark.
   const video = await videoSummary(database, contactId, { staff: true }), fewClipsAt = linked && !video && !player.videoUrl ? await staffTooFewClipsAt(database, contactId, linked) : null;
   detail.player = { ...withRangeInUse(detail.player, playerTier(levels.set, levels.plan), saved), balance: balance ?? undefined };
