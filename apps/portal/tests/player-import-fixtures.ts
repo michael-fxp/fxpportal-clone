@@ -25,9 +25,10 @@ export const ACTIVE = ["pro_pathway", "shortlist_completed"], ONBOARDING = ["pro
 export type Call = { method: string; path: string; body?: Record<string, unknown> };
 /**
  * GHL as the import sees it. `contacts` is the location; `pages` may replace what a search page returns (to drop or repeat a contact) and `total` what GHL reports.
- * `fail` answers that status to every request; `failSearch` to the contact search only. `fields` replaces the field list (FIELDS) the location answers (plan 0084).
+ * `fail` answers that status to every request; `failSearch` to the contact search only; `failWrite` to a contact update (PUT) only. `fields` replaces the field list (FIELDS)
+ * the location answers (plan 0084).
  */
-export type FakeGhl = { contacts: FakeContact[]; calls: Call[]; pages?: (page: number, rows: FakeContact[]) => FakeContact[]; total?: number; omitTotal?: boolean; fail?: number; failSearch?: number; fields?: { id: string; name: string; fieldKey?: string; dataType?: string }[] };
+export type FakeGhl = { contacts: FakeContact[]; calls: Call[]; pages?: (page: number, rows: FakeContact[]) => FakeContact[]; total?: number; omitTotal?: boolean; fail?: number; failSearch?: number; failWrite?: number; fields?: { id: string; name: string; fieldKey?: string; dataType?: string }[] };
 export const fakeGhl = (contacts: FakeContact[] = []): FakeGhl => ({ contacts, calls: [] });
 
 export function ghlFetch(state: FakeGhl, base = STUB) {
@@ -56,6 +57,7 @@ export function ghlFetch(state: FakeGhl, base = STUB) {
       return found ? Response.json({ contact: found }) : new Response("unknown", { status: 400 });
     }
     if (method === "PUT" && path.startsWith("/contacts/")) {
+      if (state.failWrite) return new Response("upstream says no", { status: state.failWrite });
       // The Edit player save: standard fields replace, custom fields by id (`field_value`), the others kept.
       const found = state.contacts.find(contact => path === `/contacts/${encodeURIComponent(contact.id)}`);
       if (!found) return new Response("unknown", { status: 400 });

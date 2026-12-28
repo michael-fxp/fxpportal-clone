@@ -2,8 +2,8 @@
 import { findLinks, linkHost } from "@fxp/design-system/links";
 import type { PlayerIssues } from "./player-issues";
 import { getPassportRegion, parsePassportCountries } from "./passport-region";
-import { NO_LEVEL, asTier } from "./levels";
-import type { LevelFilter, LevelTier } from "./levels";
+import { NO_LEVEL, asTier, levelRange, parseLevelRange, rangeIncludes, rangeLabel } from "./levels";
+import type { LevelFilter, LevelRange, LevelTier } from "./levels";
 import { firstMeasure } from "./body-measures";
 import { ghlBalance } from "./ghl-balance";
 import type { GhlBalance } from "./ghl-balance";
@@ -138,6 +138,11 @@ export type Player = {
   primaryPositions?: string[]; secondaryPositions?: string[];
   /** The level tier, "" or unset when unknown. The snapshot keeps GHL's Application Playing Level as a tier; the list lays the newest linked plan's playing level over it. */
   level?: LevelTier | "";
+  /**
+   * Issue #844: the lower end when the level is a range (`level` stays the upper end), unset for a single level. The snapshot keeps the lower end of a GHL text "X to Y"; the
+   * list and Player Detail lay the range in use over it (`effectiveRange`). Staff only.
+   */
+  levelFrom?: LevelTier;
   /** Set by the list for its page only (issue #153 PR B), never stored: the permanent player number (#297), the newest finished video's YouTube link, payment and video. */
   playerNumber?: number | null; youtubeUrl?: string; payment?: PaymentCell; video?: VideoState;
   /** Issue #822: when the player said they have too few clips to send, while they have no video. */
@@ -248,8 +253,8 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     // Window has no GHL field; it lives in the legacy overlay until phase 2.
     window: "Single",
     passportRegion: getPassportRegion(countries), passportCountry: countries, positions, primaryPositions, secondaryPositions,
-    // Issue #502: the Application Playing Level's tier, else the tier GHL's free-text "Level" names; "" when neither names one.
-    level: asTier(Array.isArray(level) ? level.map(String).join(" ") : String(level ?? "")) || asTier(toList(customValue(contact, defs.levelText ?? [])).join(" ")),
+    // Issue #502: the Application Playing Level's tier, else the tier GHL's free-text "Level" names; "" when neither names one. Issue #844: a text "X to Y" is a range.
+    ...ghlLevel(Array.isArray(level) ? level.map(String).join(" ") : String(level ?? ""), toList(customValue(contact, defs.levelText ?? [])).join(" ")),
     partners: text("partnerAccess"), paymentPlan: planFromGhl(customValue(contact, defs.paymentPlan)),
     age: ageFrom(contact.dateOfBirth), preferredCountries: customValues(contact, defs.preferredCountries), club: toList(customValue(contact, defs.currentClub)).join(", "),
     cvUrl: pickLink("cv", customValue(contact, defs.cvUrl)), videoUrl: pickLink("video", customValue(contact, defs.videoUrl)), tmUrl: pickLink("tm", customValue(contact, defs.tmUrl)),
@@ -257,6 +262,28 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     heightCm: firstMeasure("height", [customValue(contact, defs.height)]), weightKg: firstMeasure("weight", [customValue(contact, defs.weight)]),
   };
 }
+
+/** The level fields of the first GHL text that names a tier: a range "X to Y" (issue #844 decision 9) as its upper end and lower end, else one tier as today. */
+function ghlLevel(...texts: string[]): Pick<Player, "level" | "levelFrom"> {
+  for (const text of texts) {
+    const range = parseLevelRange(text), tier = range?.to ?? asTier(text);
+    if (tier) return levelFields(range ?? { from: tier, to: tier });
+  }
+  return { level: "" };
+}
+
+/** Issue #844: the player's level as a range (a single level is from and to the same tier), null with no level. */
+export const playerRange = (player: Pick<Player, "level" | "levelFrom">): LevelRange | null => levelRange(player.levelFrom ?? player.level, player.level) ?? levelRange(player.level, player.level);
+/** `range` as level fields: the upper end in `level`, the lower end in `levelFrom` only for a real range. */
+export const levelFields = (range: LevelRange | null): Pick<Player, "level" | "levelFrom"> => ({ level: range?.to ?? "", ...(range && range.from !== range.to ? { levelFrom: range.from } : {}) });
+/** The player with `range` as its level. */
+export function withLevel<T extends Pick<Player, "level" | "levelFrom">>(player: T, range: LevelRange | null): T {
+  const rest = { ...player };
+  delete rest.levelFrom;
+  return { ...rest, ...levelFields(range) };
+}
+/** The level as staff read it: "Entry Semi Pro to Semi Pro", one name, or "" with none. */
+export const levelLabel = (player: Pick<Player, "level" | "levelFrom">): string => { const range = playerRange(player); return range ? rangeLabel(range) : ""; };
 
 /** Issue #501: the contact's balance fields, parsed. A value that does not parse counts as empty and is logged by event name only (build-note decision 4). */
 function balanceOf(contact: GhlContact, defs: FieldDefs): GhlBalance {
@@ -355,7 +382,8 @@ export function matchesAdvanced(player: Player, filters: AdvancedFilters): boole
   if (filters.partners?.length && !anyPartner(filters.partners, player.partners)) return false;
   if (filters.preferred?.length && !anyMatch(filters.preferred, player.preferredCountries, true)) return false;
   if (filters.positions?.length && !anyMatch(filters.positions, filters.secondary || !player.primaryPositions ? player.positions : player.primaryPositions, false)) return false;
-  if (filters.level && (filters.level === NO_LEVEL ? !!player.level : player.level !== filters.level)) return false;
+  // Issue #844 decision 6: a level finds every player whose range includes it.
+  if (filters.level) { const range = playerRange(player); if (filters.level === NO_LEVEL ? range : !range || !rangeIncludes(range, filters.level)) return false; }
   if (filters.ageMin !== undefined || filters.ageMax !== undefined) {
     if (player.age === null || player.age < (filters.ageMin ?? 0) || player.age > (filters.ageMax ?? 120)) return false;
   }

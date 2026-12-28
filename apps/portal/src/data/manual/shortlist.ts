@@ -82,10 +82,12 @@ export const shortlistManual: Manual = {
     {
       title: "Admin: set the player's level",
       lines: [
-        "On the Shortlist card, choose a level in Level. Click Save level. Only admins have this field.",
-        "The portal saves the level to GHL first, then in the portal, as Set level on Players does. If GHL refuses the change, nothing is saved.",
+        "On the Shortlist card, choose a level in From and in To. Click Save level. Only admins have these fields. Set level on Players and Edit player have the same two fields.",
+        "For one level, choose the same level in From and To. For a range, From must be at or below To, for example Entry Semi Pro to Semi Pro. Save level stays off until it is.",
+        "The portal saves the To level to GHL first, then the range in the portal. If GHL refuses the change, nothing is saved. The change history names both levels and who saved them.",
+        "If someone changes the level in GHL later, the player shows that one level. The range shows again only when GHL holds its To level.",
         "Not set means no admin or GHL level is stored. If the closer's plan has a level, the card shows it as a hint. It is not saved until you choose a level.",
-        "Opportunity matching uses your level. Clubs and partners still see the level on the closer's plan.",
+        "Opportunity matching uses your level, and for a range its To level. Only staff see a range. Players, clubs and partners still see the level on the closer's plan.",
         "Each opportunity has a minimum level. A player at that level or higher can request it. You can also match that player to it. College or academy counts as Entry Semi Pro. With no level, both are refused.",
       ],
     },

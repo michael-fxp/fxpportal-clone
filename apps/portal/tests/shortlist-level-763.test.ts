@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { playerAdminSlots } from "../src/components/player-admin-slots";
 import { ShortlistAdminCard } from "../src/components/shortlist-admin-card";
-import { LEVEL_EDIT_KEY } from "../src/lib/player-edit";
+import { LEVEL_EDIT_KEY, LEVEL_RANGE_EDIT_KEY } from "../src/lib/player-edit";
 import { PLAYING_LEVEL_FIELD_ID } from "../src/lib/players";
 import { parsePlayerQuery } from "../src/lib/player-query";
 import { PATCH as editRoute } from "../src/app/api/players/[id]/route";
@@ -45,26 +45,26 @@ const chosen = (html: string) => /fxp-dropdown__summary[^>]*>([^<]*)</.exec(html
 const saveButton = (html: string) => /<button[^>]*>(?:(?!<\/button>).)*?Save level/.exec(html)?.[0];
 
 test("the card: the dropdown shows the admin's level or Not set, with the hint for each case (AC 2, 6), and Save is off until a pick (AC 4)", () => {
-  const set = card({ level: { set: "Entry Pro", plan: "Semi Pro" } });
+  const set = card({ level: { set: "Entry Pro", plan: "Semi Pro", range: { from: "Entry Pro", to: "Entry Pro" } } });
   assert.equal(chosen(set), "Entry Pro");
   assert.ok(!set.includes("Not set."), "a set level needs no hint");
-  const planOnly = card({ level: { set: null, plan: "Semi Pro" } });
-  assert.equal(chosen(planOnly), "Not set", "the closer's level is not selected for the admin");
+  const planOnly = card({ level: { set: null, plan: "Semi Pro", range: null } });
+  assert.equal(chosen(planOnly), "Choose a level", "the closer's level is not selected for the admin");
   assert.ok(planOnly.includes(PLAN_ONLY), planOnly);
-  const none = card({ level: { set: null, plan: null } });
-  assert.equal(chosen(none), "Not set");
+  const none = card({ level: { set: null, plan: null, range: null } });
+  assert.equal(chosen(none), "Choose a level");
   assert.ok(none.includes(NO_LEVEL), none);
   for (const html of [set, planOnly, none]) assert.match(saveButton(html) ?? "", / disabled=""/, "nothing picked");
 });
 
 test("the card: staff without the manage right get no dropdown (AC 7)", () => {
-  const html = card({ manage: false, level: { set: "Entry Pro", plan: null } });
+  const html = card({ manage: false, level: { set: "Entry Pro", plan: null, range: { from: "Entry Pro", to: "Entry Pro" } } });
   assert.equal(chosen(html), undefined);
   assert.equal(saveButton(html), undefined);
 });
 
 test("the page: only an admin's browser receives the levels; Recruitment and Creatives staff get the card without them (AC 7)", () => {
-  const level = { set: "Entry Pro", plan: "Semi Pro" } as const;
+  const level = { set: "Entry Pro", plan: "Semi Pro", range: { from: "Entry Pro", to: "Entry Pro" } } as const;
   const sent = (user: Parameters<typeof playerAdminSlots>[0]["user"]) => (playerAdminSlots({
     user, contactId: "c-l", playerName: "Lee Level", today: "2026-12-24", stage: { stage: { stage: 1 } } as never, market: null, requests: null, shortlist: DATA, checkins: null, windows: [], managed: null, level,
   }).slots.shortlist as React.ReactElement<Parameters<typeof ShortlistAdminCard>[0]>).props;
@@ -117,7 +117,7 @@ async function world(level = "") {
 test("only the closer's level: it is told apart from an admin's, and reading the page saves nothing (AC 6)", async () => {
   const w = await world();
   try {
-    assert.deepEqual((await w.detail()).levels, { set: null, plan: "Semi Pro" });
+    assert.deepEqual((await w.detail()).levels, { set: null, plan: "Semi Pro", range: null });
     assert.equal(w.writes().length, 0, "no GHL write");
     assert.deepEqual(await w.levelLog(), [], "no log entry");
   } finally { await w.proxy.dispose(); }
@@ -130,9 +130,9 @@ test("an admin's save shows after a new read on the card, the Players list and E
     assert.deepEqual(before, { club: "Semi Pro", player: "Semi Pro", partner: "Semi Pro" });
     assert.equal((await w.save("admin-1", "Entry Pro")).status, 200);
     const detail = await w.detail();
-    assert.deepEqual(detail.levels, { set: "Entry Pro", plan: "Semi Pro" }, "the card");
+    assert.deepEqual(detail.levels, { set: "Entry Pro", plan: "Semi Pro", range: { from: "Entry Pro", to: "Entry Pro" } }, "the card");
     assert.equal(await w.listed(), "Entry Pro", "the Players list");
-    assert.equal(detail.edit?.fields.find(field => field.key === LEVEL_EDIT_KEY)?.value, "Entry Pro", "Edit player");
+    assert.equal(detail.edit?.fields.find(field => field.key === LEVEL_RANGE_EDIT_KEY)?.value, "Entry Pro", "Edit player");
     assert.deepEqual(await w.levelLog(), [["admin-1 name", ["Application Playing Level"]]]);
     assert.deepEqual(await w.elsewhere(), before, "clubs, the player and partners see what they saw");
     const own = await w.own();

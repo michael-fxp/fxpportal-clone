@@ -1,7 +1,8 @@
 import { searchText } from "./search-term";
 import { POSITIONS, REGISTRATION_STATUSES } from "./players";
+import { playerRange } from "./players";
 import type { AdvancedFilters, Player, PlayerTab } from "./players";
-import { NO_LEVEL, levelRank, levelTier } from "./levels";
+import { NO_LEVEL, levelTier, rangeSortKey } from "./levels";
 import type { LevelFilter } from "./levels";
 import { columnsValue, parseColumns } from "./player-columns";
 import type { IssuesFilter } from "./player-issues";
@@ -242,7 +243,7 @@ export const SORT_OPTIONS: { value: `${SortKey}:${SortDir}`; label: string }[] =
 ];
 
 /** A row with what sorting needs beyond the `Player`: when it was added (a contact's `created_at`, a registration's `submitted_at`). */
-export type SortableRow = { player: Player; added: string; firstName: string; lastName: string; /** The level's rank (`levelRank`): 1 to 6 on the pro scale, 0 College or academy, null none. */ level?: number | null };
+export type SortableRow = { player: Player; added: string; firstName: string; lastName: string; /** The level's sort key (`rangeSortKey`): the lower end's rank then the upper end's, 1 to 7 on the pro scale, 0 College or academy; null none. */ level?: readonly [number, number] | null };
 
 /** Status order: the tabs (Active, Paused, Onboarding, Completed); a registration sorts with Onboarding, after the onboarding contacts, in `REGISTRATION_STATUSES` order. */
 function statusRank(player: Player) {
@@ -253,7 +254,7 @@ const fold = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").t
 const byText = (a: string, b: string) => fold(a) < fold(b) ? -1 : fold(a) > fold(b) ? 1 : 0;
 
 /**
- * Sorts the rows by `sort` in `dir`. Blanks (no age, height, weight, level or date) go last in both directions. Level (issue #153 decision 2): the `LEVEL_TIERS` order, with College or
+ * Sorts the rows by `sort` in `dir`. Blanks (no age, height, weight, level or date) go last in both directions. Level (issue #153 decision 2): the `LEVEL_TIERS` order (a range by its lower end, then its upper end), with College or
  * academy outside the pro scale, after it in both directions (then the blanks). Ties fall back to first name, last name and id, as the store's SQL order did.
  */
 export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKey, dir: SortDir): T[] {
@@ -277,8 +278,9 @@ export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKe
       return sign * (critical(a) - critical(b) || gaps(a) - gaps(b)) || byText(a.player.name, b.player.name) || tie(a, b);
     }
     if (sort === "level") {
-      const group = (row: T) => (row.level === null || row.level === undefined ? 2 : row.level === 0 ? 1 : 0);
-      return group(a) - group(b) || sign * ((a.level ?? 0) - (b.level ?? 0)) || tie(a, b);
+      // Issue #844 decision 6: by the lower end, then the upper end; a range from College or academy groups with College or academy.
+      const group = (row: T) => (!row.level ? 2 : row.level[0] === 0 ? 1 : 0);
+      return group(a) - group(b) || sign * ((a.level?.[0] ?? 0) - (b.level?.[0] ?? 0) || (a.level?.[1] ?? 0) - (b.level?.[1] ?? 0)) || tie(a, b);
     }
     const x = value(a), y = value(b);
     if (x === null || y === null) return x === y ? tie(a, b) : x === null ? 1 : -1;
@@ -286,5 +288,5 @@ export function sortRows<T extends SortableRow>(rows: readonly T[], sort: SortKe
   });
 }
 
-/** A row's level rank for the sort. */
-export const rankOf = (player: Pick<Player, "level">) => levelRank(player.level);
+/** A row's level sort key. */
+export const rankOf = (player: Pick<Player, "level" | "levelFrom">) => rangeSortKey(playerRange(player));

@@ -1,6 +1,7 @@
 import { intakeEditSpecs } from "./intake-fields";
 import { PLAYING_LEVEL_FIELD_ID, customValue, customValues, matchFieldDefs, toList } from "./players";
-import { levelTier, tierChoiceOk } from "./levels";
+import { RANGE_ORDER_PROBLEM, levelRange, levelTier, rangeLabel, tierChoiceOk } from "./levels";
+import type { LevelRange, LevelTier } from "./levels";
 import type { FieldKey, GhlContact, GhlField } from "./players";
 import { MAX_PASSPORTS, normalizePassports, normalizePositions, passportsText, positionProblem } from "./field-lists";
 import { PLAYER_PARTNERS_MAX } from "./partners";
@@ -27,7 +28,7 @@ export const GUARDIAN_TAB: EditTab = "overview";
  * Issue #635: `tier` is one of the 7 `LEVEL_TIERS`, picked from a dropdown with no empty option (a level is changed, never cleared).
  * Issue #659: `partners` is the player's partner ids (comma separated, D1 only, saved with PUT /api/players/<id>/partners, never GHL): it is the one kind that is not a GHL contact field.
  */
-export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone" | "positions" | "passports" | "tier" | "partners";
+export type EditKind = "text" | "textarea" | "date" | "link" | "list" | "email" | "phone" | "positions" | "passports" | "tier" | "partners" | "levelRange";
 type Standard = "firstName" | "lastName" | "email" | "phone" | "dateOfBirth";
 
 /** One editable detail as the browser gets it. `key` is `std.<name>` for a standard contact field, `cf.<GHL field id>` for a custom one. */
@@ -74,7 +75,7 @@ const kindOf = (dataType: string | undefined, fallback: EditKind): EditKind =>
 /** Issue #277: the kinds picked from a multi-pick list. */
 export const LIST_KINDS: ReadonlySet<EditKind> = new Set<EditKind>(["positions", "passports"]);
 /** The kinds picked from a fixed list (issue #635: the tier too): an untouched value may be older free text, which is kept and only needs a fix once it is changed. */
-export const PICKED_KINDS: ReadonlySet<EditKind> = new Set<EditKind>([...LIST_KINDS, "tier"]);
+export const PICKED_KINDS: ReadonlySet<EditKind> = new Set<EditKind>([...LIST_KINDS, "tier", "levelRange"]);
 /** Intake fields (lib/intake-fields.ts) that hold positions or passports. */
 const INTAKE_LIST_KINDS: Readonly<Record<string, EditKind>> = { "Primary Position": "positions", "Secondary Position": "positions", "Passports Held": "passports" };
 /** Kinds kept whatever the GHL field type is. */
@@ -119,10 +120,33 @@ export function editSpecs(contact: GhlContact, fields: readonly GhlField[]): Edi
   return out;
 }
 
-/** The form for the browser: the specs without their write instructions, then (issue #659) the player's partners when the caller has read them from D1. */
-export const editForm = (specs: readonly EditSpec[], partners?: readonly PartnerRef[]): EditForm => ({
-  fields: [...specs.map(spec => { const field: EditField & { write?: unknown } = { ...spec }; delete field.write; return field; }), ...(partners ? [partnersField(partners)] : [])],
+/**
+ * Issue #844: the key of the level in the form. The browser gets the Application Playing Level as a range ("From to To", or one name), saved with PUT /api/players/<id>/level
+ * and never with the contact save: GHL takes only the upper end.
+ */
+export const LEVEL_RANGE_EDIT_KEY = "levelRange";
+/** The level field of the form: the tier field with the admin's range (`range`) as its value; the GHL text as it is when it names no tier. */
+const levelRangeField = (field: EditField, range: LevelRange | null): EditField => ({ ...field, key: LEVEL_RANGE_EDIT_KEY, kind: "levelRange", value: range ? rangeLabel(range) : field.value });
+
+/**
+ * The form for the browser: the specs without their write instructions, the level as a range (issue #844, `range` is the admin's), then (issue #659) the player's partners when
+ * the caller has read them from D1.
+ */
+export const editForm = (specs: readonly EditSpec[], partners?: readonly PartnerRef[], range: LevelRange | null = null): EditForm => ({
+  fields: [...specs.map(spec => {
+    const field: EditField & { write?: unknown } = { ...spec };
+    delete field.write;
+    return field.key === LEVEL_EDIT_KEY ? levelRangeField(field, range) : field;
+  }), ...(partners ? [partnersField(partners)] : [])],
 });
+
+/** Issue #844: the two ends a level field's value names ("From to To", or one name for both), each null when it names no tier. */
+export function rangeEnds(value: string): { from: LevelTier | null; to: LevelTier | null } {
+  const sides = value.split(" to ");
+  return sides.length === 2 ? { from: levelTier(sides[0]), to: levelTier(sides[1]) } : { from: levelTier(value), to: levelTier(value) };
+}
+/** The value a pick of two ends gives the level field: one name when they are the same tier. */
+export const rangeValue = (from: string, to: string): string => (from && from === to ? from : `${from} to ${to}`);
 
 /** A value as the server stores it: trimmed, and a list as "a, b" without empty or repeated items. */
 export function normalizeEdit(kind: EditKind, value: string): string {
@@ -135,12 +159,19 @@ export function normalizeEdit(kind: EditKind, value: string): string {
   if (kind === "partners") return [...new Set(toList(text))].sort().join(",");
   // Issue #635: a tier in any case or spacing is written as the tier, so it reads back as the same tier.
   if (kind === "tier") return levelTier(text) ?? text.replace(/\s+/g, " ");
+  // Issue #844: a range by its label, a single level as one name.
+  if (kind === "levelRange") { const { from, to } = rangeEnds(text.replace(/\s+/g, " ")), range = levelRange(from, to); return range ? rangeLabel(range) : text.replace(/\s+/g, " "); }
   return kind === "textarea" ? text.replace(/\r\n/g, "\n") : text.replace(/\s+/g, " ");
 }
 
 /** Why a value cannot be saved, or "" when it can. `today` is YYYY-MM-DD (UTC). */
-export function editProblem(field: Pick<EditField, "kind" | "label" | "required">, value: string, today = new Date().toISOString().slice(0, 10)): string {
+export function editProblem(field: Pick<EditField, "kind" | "label" | "required"> & { value?: string }, value: string, today = new Date().toISOString().slice(0, 10)): string {
   if (field.kind === "tier") return tierChoiceOk(value) ? "" : "Pick a level from the list.";
+  // Issue #844: both ends from the list (College or academy only where the saved range has it), From at or below To.
+  if (field.kind === "levelRange") {
+    const { from, to } = rangeEnds(value), saved = rangeEnds(field.value ?? ""), kept = (end: LevelTier | null) => !!end && tierChoiceOk(end, end === saved.from || end === saved.to ? end : null);
+    return !kept(from) || !kept(to) ? "Pick a From and a To level from the list." : levelRange(from, to) ? "" : RANGE_ORDER_PROBLEM;
+  }
   if (field.kind === "partners") return toList(value).length > PLAYER_PARTNERS_MAX ? `A player can have at most ${PLAYER_PARTNERS_MAX} partners.` : "";
   if (!value) return field.required ? `${field.label} is required.` : "";
   const max = field.kind === "textarea" ? EDIT_LONG_MAX : field.kind === "link" ? 2000 : field.kind === "list" ? 2000 : EDIT_TEXT_MAX;
