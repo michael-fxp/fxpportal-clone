@@ -1,15 +1,15 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, Divider, Dropdown, FormField, Icon, Input, Modal, StatusBadge } from "@fxp/design-system";
+import { Alert, Button, Card, Divider, FormField, Icon, Input, Modal, StatusBadge } from "@fxp/design-system";
 import { PAYMENT_STATE_LABEL, agreedDueLine, paidForShortlist, settleDateLine } from "@/lib/shortlist";
 import { EDIT_AFTER_FUNDS, SHORTLIST_LABEL, dayText, draftMissingLine, draftStatusLine, formStatusLine } from "@/lib/shortlist-form";
 import type { ShortlistField } from "@/lib/shortlist-form";
 import { PLAYER_ID_LABEL, PLAYER_ID_PENDING, sheetRowText } from "@/lib/player-id";
 import { failureMessage } from "@/lib/http";
-import { levelOptions, tierOk } from "@/lib/levels";
 import type { PlayerLevels } from "@/lib/player-detail";
-import { LEVEL_EDIT_KEY } from "@/lib/player-edit";
+import { rangeValue } from "@/lib/player-edit";
+import { LevelRangeFields, pickedRange } from "./player-level-picker";
 import type { AdminShortlist } from "@/server/shortlist";
 import type { AdminShortlistForm } from "@/server/shortlist-form";
 import { ShortlistAnswersSummary, ShortlistForm } from "./shortlist-form";
@@ -47,7 +47,8 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
   const why = notShortlistedWhy(data), [editing, setEditing] = useState(false);
   // A pick holds only while the stored level is the one it was made over: after a save here or in Edit player, the stored level shows again.
   const [picked, setPicked] = useState<{ over: string; value: string } | null>(null);
-  const stored = level?.set ?? "", pick = picked?.over === stored ? picked.value : "", shown = pick || stored;
+  // Issue #844: the pick is the level field's value, "From to To" or one name, opened with the admin's range.
+  const stored = level?.range ? rangeValue(level.range.from, level.range.to) : "", pick = picked?.over === stored ? picked.value : "", shown = pick || stored, range = pickedRange(shown);
   // The refresh after a save takes a moment to bring the new stored level: Save stays off and the hint is hidden meanwhile.
   const justSaved = notice?.at === "level" && notice.tone === "success";
   return (
@@ -66,11 +67,13 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
       {manage && level && <>
         <Divider />
         <div className="fxp-stack">
-          <FormField label="Level" help={stored || justSaved ? undefined : level.plan ? `Not set. Matching uses the plan's level: ${level.plan}. Pick a level to confirm or change it.` : "Not set. Set a level so opportunities can match this player."}>
-            <Dropdown options={levelOptions(shown)} value={shown} onChange={value => { setNotice(null); setPicked({ over: stored, value }); }} placeholder="Not set" disabled={!!busy} />
-          </FormField>
-          <div className="fxp-row"><Button type="button" variant="secondary" loading={busy === "level"} disabled={!!busy || justSaved || !tierOk(shown) || shown === stored}
-            onClick={() => void send("level", "", "PATCH", { changes: { [LEVEL_EDIT_KEY]: shown } }, "Level saved.")}>Save level</Button></div>
+          <fieldset className="ds-edit-group">
+            <legend>Level</legend>
+            {!stored && !justSaved && <p className="muted">{level.plan ? `Not set. Matching uses the plan's level: ${level.plan}. Pick a level to confirm or change it.` : "Not set. Set a level so opportunities can match this player."}</p>}
+            <div className="fxp-row"><LevelRangeFields value={shown} onChange={value => { setNotice(null); setPicked({ over: stored, value }); }} disabled={!!busy} /></div>
+          </fieldset>
+          <div className="fxp-row"><Button type="button" variant="secondary" loading={busy === "level"} disabled={!!busy || justSaved || !range || shown === stored}
+            onClick={() => range && void send("level", "/level", "PUT", { from: range.from, to: range.to }, "Level saved.")}>Save level</Button></div>
           {noticeAt("level")}
         </div>
       </>}

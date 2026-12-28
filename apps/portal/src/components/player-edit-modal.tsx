@@ -1,11 +1,11 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Alert, Button, ChangeLedger, CountryPicker, DatePicker, Dropdown, FormField, Input, Modal, ModalFooter, PositionPicker, Tabs, TextareaField } from "@fxp/design-system";
+import { Alert, Button, ChangeLedger, CountryPicker, DatePicker, FormField, Input, Modal, ModalFooter, PositionPicker, Tabs, TextareaField } from "@fxp/design-system";
 import type { LedgerItem } from "@fxp/design-system";
-import { EDIT_TABS, EDIT_LONG_MAX, GUARDIAN_TAB, LIST_KINDS, PARTNERS_EDIT_KEY, PICKED_KINDS, editPositionsProblem, editProblem, normalizeEdit } from "@/lib/player-edit";
+import { EDIT_TABS, EDIT_LONG_MAX, GUARDIAN_TAB, LEVEL_RANGE_EDIT_KEY, LIST_KINDS, PARTNERS_EDIT_KEY, PICKED_KINDS, editPositionsProblem, editProblem, normalizeEdit, rangeEnds } from "@/lib/player-edit";
 import { toList } from "@/lib/players";
 import { PartnersField } from "./player-partners-field";
-import { levelOptions, levelTier } from "@/lib/levels";
+import { LevelRangeFields, rangePickProblem } from "./player-level-picker";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITION_PICKER_OPTIONS, normalizePassports, normalizePositions, passportsText, positionChoices } from "@/lib/field-lists";
 import type { EditField, EditForm, EditTab } from "@/lib/player-edit";
 import type { GuardianDetails } from "@/lib/guardian";
@@ -39,6 +39,8 @@ export function PlayerEditModal({ playerName, contactId, form, guardian, onClose
     if (positions) found[positions.key] ??= positions.problem;
     return found;
   }, [fields, values, dirty]);
+  // Issue #844 AC 2: Save cannot be pressed while the level's From is above its To.
+  const levelOrderBroken = fields.some(field => field.kind === "levelRange" && !!rangePickProblem(values[field.key] ?? ""));
   const shownError = (field: EditField) => serverErrors[field.key] || ((touched[field.key] || submitted) ? problems[field.key] ?? "" : "");
   const tabs = EDIT_TABS.filter(entry => fields.some(field => field.tab === entry.value) || (entry.value === GUARDIAN_TAB && guardian)).map(entry => {
     const changed = dirty.filter(field => field.tab === entry.value).length, broken = fields.some(field => field.tab === entry.value && shownError(field));
@@ -55,10 +57,11 @@ export function PlayerEditModal({ playerName, contactId, form, guardian, onClose
     const broken = fields.find(field => problems[field.key]);
     if (broken) { setTab(broken.tab); setError("Some details need a fix before they can be saved."); return; }
     if (!dirty.length) { setError("Nothing has changed."); return; }
-    const partners = dirty.find(field => field.key === PARTNERS_EDIT_KEY);
+    const partners = dirty.find(field => field.key === PARTNERS_EDIT_KEY), level = dirty.find(field => field.key === LEVEL_RANGE_EDIT_KEY), range = level && rangeEnds(values[level.key] ?? "");
     setBusy(true);
     try {
-      const { labels } = await sendEdit({ contactId, contact: Object.fromEntries(dirty.filter(field => field.key !== PARTNERS_EDIT_KEY).map(field => [field.key, values[field.key] ?? ""])),
+      const { labels } = await sendEdit({ contactId, contact: Object.fromEntries(dirty.filter(field => field.key !== PARTNERS_EDIT_KEY && field.key !== LEVEL_RANGE_EDIT_KEY).map(field => [field.key, values[field.key] ?? ""])),
+        ...(level && range?.from && range.to ? { level: { key: level.key, label: level.label, from: range.from, to: range.to } } : {}),
         ...(partners ? { partners: { key: partners.key, label: partners.label, ids: toList(values[partners.key] ?? "") } } : {}) });
       onSaved(labels);
     } catch (failure) {
@@ -89,7 +92,7 @@ export function PlayerEditModal({ playerName, contactId, form, guardian, onClose
           <span className="modal__spacer" />
           {leaving
             ? <><Button type="button" variant="secondary" onClick={() => setLeaving(false)}>Keep editing</Button><Button type="button" variant="destructive" onClick={onClose}>Discard changes</Button></>
-            : <><Button type="button" variant="secondary" disabled={busy} onClick={close}>Cancel</Button><Button type="submit" icon="check" loading={busy}>Save changes</Button></>}
+            : <><Button type="button" variant="secondary" disabled={busy} onClick={close}>Cancel</Button><Button type="submit" icon="check" loading={busy} disabled={levelOrderBroken}>Save changes</Button></>}
         </ModalFooter>
         {error && <div className="player-edit__error"><Alert tone="error">{error}</Alert></div>}
       </form>
@@ -114,14 +117,12 @@ export function EditFieldsPanel({ fields, values, errorOf, dirtyKeys, busy, guar
           <legend>{group}</legend>
           <div className="ds-edit-group__fields">
             {fields.filter(field => field.group === group).map(field => field.kind === "partners" && partners ? <PartnersField key={field.key} contactId={partners.contactId} value={values[field.key] ?? ""} error={errorOf(field)} busy={busy} current={partners.saved}
-              onChange={value => { onChange(field.key, value); onBlur(field.key); }} onNames={partners.onNames} /> : LIST_KINDS.has(field.kind) ? <ListField key={field.key} field={field} fields={fields} values={values} error={errorOf(field)} dirty={dirtyKeys.has(field.key)} busy={busy} onChange={onChange} /> : (
+              onChange={value => { onChange(field.key, value); onBlur(field.key); }} onNames={partners.onNames} /> : field.kind === "levelRange" ? <LevelRangeFields key={field.key} label={field.label} help={field.help} value={values[field.key] ?? ""}
+              error={errorOf(field)} disabled={busy} className={dirtyKeys.has(field.key) ? "is-dirty" : undefined} onChange={value => { onChange(field.key, value); onBlur(field.key); }} /> : LIST_KINDS.has(field.kind) ? <ListField key={field.key} field={field} fields={fields} values={values} error={errorOf(field)} dirty={dirtyKeys.has(field.key)} busy={busy} onChange={onChange} /> : (
               <FormField key={field.key} label={field.label} required={field.required} help={field.help ?? (field.kind === "list" ? "Separate entries with commas." : undefined)} error={errorOf(field)}
                 wide={field.kind === "textarea" || field.kind === "list" || field.kind === "link"} className={dirtyKeys.has(field.key) ? "is-dirty" : undefined}>
                 {/* Issue #365: a date shows DD/MM/YYYY in every locale (the design-system date picker); the value stays YYYY-MM-DD. */}
-                {/* Issue #635: the 7 tiers and no empty option; a value that is not a tier shows nothing picked and stays as it is until a tier is picked. */}
-                {field.kind === "tier"
-                  ? <Dropdown name={field.key} options={levelOptions(levelTier(values[field.key]))} value={levelTier(values[field.key]) ?? ""} disabled={busy} placeholder="Choose a level" onChange={value => { onChange(field.key, value); onBlur(field.key); }} />
-                  : field.kind === "date"
+                {field.kind === "date"
                   ? <DatePicker name={field.key} value={values[field.key] ?? ""} disabled={busy} yearMenus={field.key === "std.dateOfBirth"} max={field.key === "std.dateOfBirth" ? todayIso() : undefined} placeholder="Pick a date" onChange={value => { onChange(field.key, value); onBlur(field.key); }} />
                   : field.kind === "textarea"
                   ? <TextareaField name={field.key} rows={4} maxLength={EDIT_LONG_MAX} value={values[field.key] ?? ""} disabled={busy} onChange={event => onChange(field.key, event.target.value)} onBlur={() => onBlur(field.key)} />

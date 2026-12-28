@@ -8,7 +8,7 @@ import { playerActivity } from "./activity-log";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus, RegistrationStatus } from "@/lib/player-approvals";
 import { intakeSections } from "@/lib/intake-fields";
-import { matchFieldDefs } from "@/lib/players";
+import { matchFieldDefs, playerRange } from "@/lib/players";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import { fieldsFor } from "@/lib/prefill-sources";
 import { editForm, editSpecs } from "@/lib/player-edit";
@@ -34,6 +34,7 @@ import { loadLedger } from "./payments-ledger";
 import { contactBalance } from "./migrated-access";
 import { contactPlanTier } from "./player-list-extras";
 import { levelTier, playerTier } from "@/lib/levels";
+import { savedLevelRange, withRangeInUse } from "./player-level";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
@@ -100,12 +101,14 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const balance = portalOnly ? null : await contactBalance(database, contactId);
   // Issue #635: the summary's Level is `playerTier`, as the Players list and matching read it: the GHL tier first, then the newest linked plan's.
   const planTier = await contactPlanTier(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_tier_failed" })); return null; });
-  const levels = { set: levelTier(detail.player.level), plan: planTier };
+  // Issue #844: the range in use has that tier as its upper end (`withRangeInUse`); `levels.range` is the admin's range over the GHL tier alone, which Set level opens with.
+  const saved = portalOnly ? null : await savedLevelRange(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_level_range_failed" })); return null; });
+  const set = levelTier(detail.player.level), levels = { set, plan: planTier, range: playerRange(withRangeInUse(detail.player, set, saved)) };
   // Issue #822: a video by any route comes before the "No clips yet" mark.
   const video = await videoSummary(database, contactId, { staff: true }), fewClipsAt = linked && !video && !player.videoUrl ? await staffTooFewClipsAt(database, contactId, linked) : null;
-  detail.player = { ...detail.player, balance: balance ?? undefined, level: playerTier(levels.set, levels.plan) ?? "" };
+  detail.player = { ...withRangeInUse(detail.player, playerTier(levels.set, levels.plan), saved), balance: balance ?? undefined };
   if (!balance) delete detail.player.balance;
-  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"),
+  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined, levels.range), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"),
     // The guardian a player saved in Settings (plan 0073). Read only here.
     guardian: linked ? await readGuardian(database, linked) : null, video,
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.

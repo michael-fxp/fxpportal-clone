@@ -1,11 +1,14 @@
-import { NOTHING_CHANGED, applyEdit, changedLabels, checkEdit, editSpecs } from "@/lib/player-edit";
+import { LEVEL_EDIT_KEY, NOTHING_CHANGED, applyEdit, changedLabels, checkEdit, editSpecs } from "@/lib/player-edit";
+import { RANGE_ORDER_PROBLEM, levelRange, levelTier, rangeLabel, tierChoiceOk } from "@/lib/levels";
 import type { EditSpec, GhlContactUpdate } from "@/lib/player-edit";
 import type { PlayerChange } from "@/lib/player-detail";
 import { contactRow, importContact } from "@/lib/player-import";
-import { matchFieldDefs } from "@/lib/players";
+import { matchFieldDefs, playerRange } from "@/lib/players";
 import { GhlError, getPlayerContact, updatePlayerContact } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { COPY_JSON_LIMIT, playerProfile, refreshStatement } from "./ghl-copy";
+import type { PlayerProfile } from "./ghl-copy";
+import { saveRangeStatement, savedLevelRange, withRangeInUse } from "./player-level";
 import { CONTACT_ID } from "./own-contact";
 
 /**
@@ -46,10 +49,17 @@ type PreparedEdit = { update: GhlContactUpdate; json: string; fields: string[]; 
  * Checks a save against the player's current form (`pick` names the form fields it is checked against and the changes: `{ "<field key>": "value" }`). 404 for no such player, 400 with
  * per-field errors for a bad value or an unknown key, 400 when nothing changed. A contact too large to copy is a `GhlError` 413. Reads only.
  */
-async function prepareEdit(config: GhlConfig, database: D1Database, contactId: string, pick: (specs: readonly EditSpec[]) => { specs: readonly EditSpec[]; changes: unknown }): Promise<PreparedEdit> {
+async function prepareEdit(config: GhlConfig, database: D1Database, contactId: string, pick: EditPick): Promise<PreparedEdit> {
+  return prepareWith(await profileOf(config, database, contactId), pick);
+}
+type EditPick = (specs: readonly EditSpec[]) => { specs: readonly EditSpec[]; changes: unknown };
+async function profileOf(config: GhlConfig, database: D1Database, contactId: string): Promise<PlayerProfile> {
   if (!CONTACT_ID.test(contactId)) throw new EditError("Player not found.", 404, "not_found");
   const profile = await playerProfile(config, database, contactId);
   if (!profile) throw new EditError("Player not found.", 404, "not_found");
+  return profile;
+}
+function prepareWith(profile: PlayerProfile, pick: EditPick): PreparedEdit {
   const { specs, changes } = pick(editSpecs(profile.contact, profile.fields)), checked = checkEdit(specs, changes);
   if (!checked.ok) throw new EditError(checked.error, 400, checked.error === NOTHING_CHANGED ? "nothing_changed" : "invalid", checked.errors);
   const { update, contact } = applyEdit(profile.contact, checked.changed);
@@ -75,6 +85,39 @@ export async function savePlayerEdit(config: GhlConfig, database: D1Database, ac
   await recordEdit(database, actor, contactId, edit);
   return { fields: edit.fields };
 }
+
+/**
+ * Issue #844: the level save of Set level, Edit player and the Shortlist card (`{ from, to }`, PUT /api/players/<id>/level). From must be at or below To (400 otherwise). GHL first:
+ * the upper end goes to the Application Playing Level through the Edit player save, skipped when GHL already holds it; a GHL failure throws `GhlError` and nothing is written.
+ * Then one D1 batch: the copy (when GHL changed), the `player.edited` row naming both ends, and the range row. A range equal to the one in use is a 400 `nothing_changed`.
+ * College or academy may stay an end only where the range in use already has it.
+ */
+export async function savePlayerLevel(config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, body: unknown): Promise<{ level: string }> {
+  const sent = (body && typeof body === "object" ? body : {}) as { from?: unknown; to?: unknown };
+  const from = typeof sent.from === "string" ? levelTier(sent.from) : null, to = typeof sent.to === "string" ? levelTier(sent.to) : null;
+  if (!from || !to) throw new EditError(PICK_LEVELS, 400, "invalid");
+  const range = levelRange(from, to);
+  if (!range) throw new EditError(RANGE_ORDER_PROBLEM, 400, "invalid");
+  const profile = await profileOf(config, database, contactId);
+  const spec = editSpecs(profile.contact, profile.fields).find(entry => entry.key === LEVEL_EDIT_KEY);
+  if (!spec) throw new EditError("GHL has no Application Playing Level field.", 409, "no_field");
+  const current = playerRange(withRangeInUse(profile.player, levelTier(profile.player.level), await savedLevelRange(database, contactId)));
+  const kept = new Set([current?.from, current?.to]);
+  if ([range.from, range.to].some(end => !tierChoiceOk(end, kept.has(end) ? end : null))) throw new EditError(PICK_LEVELS, 400, "invalid");
+  if (current && current.from === range.from && current.to === range.to) throw new EditError(NOTHING_CHANGED, 400, "nothing_changed");
+  let edit: PreparedEdit | null = null;
+  try { edit = prepareWith(profile, () => ({ specs: [spec], changes: { [spec.key]: range.to } })); }
+  catch (error) { if (!(error instanceof EditError && error.code === "nothing_changed")) throw error; }
+  if (edit) await updatePlayerContact(config, contactId, edit.update);
+  const now = new Date().toISOString(), level = rangeLabel(range);
+  await database.batch([
+    ...(edit ? [refreshStatement(database, edit.json, now)] : []),
+    changeStatement(database, actor.id, contactId, "player.edited", now, [`Level set to ${level}`]),
+    saveRangeStatement(database, contactId, range, actor.id, now),
+  ]);
+  return { level };
+}
+const PICK_LEVELS = "Pick a From and a To level from the list.";
 
 /** The CV Link field of a form, found by its registry key (`cvUrl`) and never by its label. A location with no such field is a 409 `no_field`. */
 const cvLinkSpec = (specs: readonly EditSpec[]): EditSpec => {

@@ -3,7 +3,7 @@ import type { FilmingGuideStatus } from "./filming-guide";
 import { managerTitle } from "./manager-title";
 import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
-import type { LevelTier } from "./levels";
+import type { LevelRange, LevelTier } from "./levels";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
 import { cvAwaitsPlayer, cvNeedsAdmin } from "./cv";
@@ -219,7 +219,8 @@ const NOT_APPROVED_YET: readonly RegistrationStatus[] = ["pending_review", "awai
  */
 export const nextActionLocked = (state: { held: boolean; registration: RegistrationStatus | null | undefined }) => state.held || (!!state.registration && NOT_APPROVED_YET.includes(state.registration));
 
-export type PlayerLevels = { set: LevelTier | null; plan: LevelTier | null };
+/** Issue #844: `range` is the admin's range over `set` (a single level is from and to the same tier), null when GHL holds no tier. */
+export type PlayerLevels = { set: LevelTier | null; plan: LevelTier | null; range: LevelRange | null };
 /** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
 export type PlayerDetail = {
   player: PlayerDetailFields;
@@ -289,7 +290,7 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
 export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
   const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
   return {
-    player: { ...detail.player, partners: [], programStatus: "", balance: undefined, level: undefined },
+    player: { ...detail.player, partners: [], programStatus: "", balance: undefined, level: undefined, levelFrom: undefined },
     submission: null,
     closer: staff && !staff.includes("@") ? { name: staff } : null,
     payment: detail.payment,
