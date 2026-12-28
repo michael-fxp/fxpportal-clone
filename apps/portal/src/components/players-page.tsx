@@ -9,7 +9,8 @@ import type { ActionMenuEntry, ActionMenuItem, ChipTone, DataTableColumn, IssueI
 import { failureMessage } from "@/lib/http";
 import type { ExportBody } from "@/lib/player-export";
 import { APPROVAL_TONE, approvalStatusLabel } from "@/lib/player-approvals";
-import { PAUSE_REASON_MAX, profileText } from "@/lib/players";
+import { PAUSE_REASON_MAX, levelLabel, playerRange, profileText, withLevel } from "@/lib/players";
+import { RETIRED_TIER, rangeLabel } from "@/lib/levels";
 import type { PaymentState, Player, PlayerTab, VideoState, WorkflowAction } from "@/lib/players";
 import { dueText, euroText, ghlBalanceState } from "@/lib/ghl-balance";
 import { NO_CLIPS_YET, noClipsSince } from "@/lib/too-few-clips";
@@ -119,7 +120,8 @@ const passportCell = (row: Player) => row.passportRegion || row.passportCountry.
 const positionsCell = (row: Player) => row.positions.length
   ? <PositionChips primary={row.primaryPositions ?? row.positions} secondary={row.secondaryPositions ?? []} unknown={!row.primaryPositions} names={POSITION_NAMES} />
   : dash;
-const levelCell = (row: Player) => row.level ? <ToneChip tone={row.level === "College or academy" ? "neutral" : "gold"}>{row.level}</ToneChip> : dash;
+// Issue #844: a range shows as "From to To".
+const levelCell = (row: Player) => row.level ? <ToneChip tone={row.level === RETIRED_TIER || row.levelFrom === RETIRED_TIER ? "neutral" : "gold"}>{levelLabel(row)}</ToneChip> : dash;
 /** The plan (Custom included) and its state badge (issue "Payment state rules"). A failed lookup shows GHL's plan with no state. */
 const paymentCell = (row: Player) => {
   const plan = row.payment?.plan, state = row.payment?.state;
@@ -432,11 +434,11 @@ export function PlayersPage({ roleLine = "" }: { roleLine?: ReactNode } = {}) {
         setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...row, manager } : row) }));
         setManagerFor(null); toast(manager ? `Manager set to ${manager.name} for ${name}` : `Manager cleared for ${name}`);
       }} />}
-      {levelFor && <LevelPicker contactId={levelFor.id} playerName={levelFor.name} current={levelFor.level} onClose={() => setLevelFor(null)} onSaved={level => {
+      {levelFor && <LevelPicker contactId={levelFor.id} playerName={levelFor.name} current={playerRange(levelFor)} onClose={() => setLevelFor(null)} onSaved={range => {
         const { id, name } = levelFor;
         // The Issues cell loses "Level not set" with it.
-        setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...row, level, ...(row.issues ? { issues: { ...row.issues, issues: row.issues.issues.filter(issue => issue.code !== "level_missing") } } : {}) } : row) }));
-        setLevelFor(null); toast(`Level set to ${level} for ${name}`);
+        setData(current => ({ ...current, rows: current.rows.map(row => row.id === id ? { ...withLevel(row, range), ...(row.issues ? { issues: { ...row.issues, issues: row.issues.issues.filter(issue => issue.code !== "level_missing") } } : {}) } : row) }));
+        setLevelFor(null); toast(`Level set to ${rangeLabel(range)} for ${name}`);
       }} />}
     </div>
   );

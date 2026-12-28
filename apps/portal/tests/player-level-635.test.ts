@@ -3,7 +3,7 @@ import test from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LEVEL_TIERS, playerTier } from "../src/lib/levels";
-import { LEVEL_EDIT_KEY, applyEdit, checkEdit, editForm, editSpecs } from "../src/lib/player-edit";
+import { LEVEL_EDIT_KEY, LEVEL_RANGE_EDIT_KEY, applyEdit, checkEdit, editForm, editSpecs } from "../src/lib/player-edit";
 import { PLAYING_LEVEL_FIELD_ID, mapPlayer, matchFieldDefs } from "../src/lib/players";
 import type { Player } from "../src/lib/players";
 import { playerMenuItems } from "../src/components/players-page";
@@ -35,11 +35,11 @@ test("playerTier: the GHL tier beats the plan's (AC 4); the plan's fills in when
   assert.equal(playerTier(null, null), null);
 });
 
-test("Edit player: Application Playing Level is a tier field on the Overview tab (where the page shows Level), no longer under GHL Details", () => {
+test("Edit player: Application Playing Level is on the Overview tab (where the page shows Level), no longer under GHL Details; issue #844: as a From/To range field", () => {
   const contact = { id: "c-1", customFields: [{ id: PLAYING_LEVEL_FIELD_ID, value: "Semi Pro" }] };
-  const field = editForm(editSpecs(contact, [...FIELDS, LEVEL_FIELD])).fields.find(entry => entry.key === LEVEL_EDIT_KEY);
+  const field = editForm(editSpecs(contact, [...FIELDS, LEVEL_FIELD])).fields.find(entry => entry.key === LEVEL_RANGE_EDIT_KEY);
   assert.deepEqual(field && { tab: field.tab, group: field.group, kind: field.kind, value: field.value, label: field.label },
-    { tab: "overview", group: "Player Information", kind: "tier", value: "Semi Pro", label: "Application Playing Level" });
+    { tab: "overview", group: "Player Information", kind: "levelRange", value: "Semi Pro", label: "Application Playing Level" });
   assert.equal(editSpecs(contact, [...FIELDS, LEVEL_FIELD]).filter(spec => spec.key === LEVEL_EDIT_KEY).length, 1, "the field once");
 });
 
@@ -64,15 +64,16 @@ test("a level is changed, never cleared (AC 9): empty or free text is refused; a
   assert.ok(!kept.ok && kept.error === "Nothing has changed.", "the untouched option text is no change and no error");
 });
 
-test("the Edit player dropdown has exactly the 7 tiers; a value that is not a tier shows nothing picked", () => {
-  const field = { key: LEVEL_EDIT_KEY, label: "Application Playing Level", tab: "overview" as const, group: "Player Information", kind: "tier" as const, value: "Amateur or youth" };
-  const render = (value: string) => renderToStaticMarkup(React.createElement(EditFieldsPanel, { fields: [field], values: { [LEVEL_EDIT_KEY]: value }, errorOf: () => "", dirtyKeys: new Set(), busy: false, onChange: () => undefined, onBlur: () => undefined }));
+test("the Edit player From and To dropdowns each have exactly the 7 tiers; a value that is not a tier shows nothing picked (issue #844: From and To)", () => {
+  const field = { key: LEVEL_RANGE_EDIT_KEY, label: "Application Playing Level", tab: "overview" as const, group: "Player Information", kind: "levelRange" as const, value: "Amateur or youth" };
+  const render = (value: string) => renderToStaticMarkup(React.createElement(EditFieldsPanel, { fields: [field], values: { [LEVEL_RANGE_EDIT_KEY]: value }, errorOf: () => "", dirtyKeys: new Set(), busy: false, onChange: () => undefined, onBlur: () => undefined }));
   const options = (html: string) => [...html.matchAll(/<option[^>]*value="([^"]*)"/g)].map(match => match[1]).filter(Boolean);
-  // The hidden native mirror's empty value is the design system's placeholder; the list itself has the 7 tiers only.
-  assert.deepEqual(options(render("Entry Pro")), [...LEVEL_TIERS], "the 7 tiers, no empty or No level option");
-  const shown = (html: string) => /fxp-dropdown__summary[^>]*>([^<]*)</.exec(html)?.[1];
-  assert.equal(shown(render("Amateur or youth")), "Choose a level", "not a tier: nothing picked");
-  assert.equal(shown(render("low  pro")), "Entry Pro", "a tier: picked");
+  // The hidden native mirror's empty value is the design system's placeholder; each list has the 7 tiers only.
+  assert.deepEqual(options(render("Entry Pro")), [...LEVEL_TIERS, ...LEVEL_TIERS], "the 7 tiers in each, no empty or No level option");
+  const shown = (html: string) => [...html.matchAll(/fxp-dropdown__summary[^>]*>([^<]*)</g)].map(match => match[1]);
+  assert.deepEqual(shown(render("Amateur or youth")), ["Choose a level", "Choose a level"], "not a tier: nothing picked");
+  assert.deepEqual(shown(render("low  pro")), ["Entry Pro", "Entry Pro"], "a tier: picked in both");
+  assert.deepEqual(shown(render("Entry Semi Pro to Semi Pro")), ["Entry Semi Pro", "Semi Pro"], "a range: its two ends");
 });
 
 test("the Players row menu: Set level… only when the page offers it (admins); never on a registration", () => {
