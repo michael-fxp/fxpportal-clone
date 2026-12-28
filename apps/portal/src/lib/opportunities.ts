@@ -267,6 +267,7 @@ export const REQUEST_COMPLETED_REFUSAL = "This player's membership is completed,
 export const REQUEST_ARCHIVED_REFUSAL = "This opportunity is archived, so the request cannot be sent to the club.";
 export const REQUEST_CHANGED_REFUSAL = "Someone else changed this request. Nothing was saved. Check its status and try again.";
 export const REQUEST_NOTE_REPEATED = "This request is already Not a fit. Your note was not saved.";
+export const REQUEST_NOTE_ANONYMISED = "This player's data was removed, so a note cannot be saved. Clear the note to set Not a fit.";
 /** Issue #862: the longest staff-only note of a Not a fit. The column's CHECK holds the same limit (migration 0144). */
 export const REQUEST_NOTE_MAX = 500;
 /** The player's bell line for a status change. */

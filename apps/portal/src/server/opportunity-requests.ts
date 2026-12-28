@@ -1,6 +1,6 @@
 import { actorIdOf } from "@/lib/portal-context";
 import {
-  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, REQUEST_ARCHIVED_REFUSAL, REQUEST_CHANGED_REFUSAL, REQUEST_CLOSED_REFUSAL, REQUEST_COMPLETED_REFUSAL, REQUEST_NOTE_MAX, REQUEST_NOTE_REPEATED, fitsOpportunity, isAdminRequestStatus, levelHint,
+  AUTO_PAUSE_REASON, CLUB_OUTREACH_UNPAID_REFUSAL, KIND_LABEL, PLAN_NOT_PAID_MESSAGE, PLAN_NOT_PAID_TITLE, PROGRAM_PAUSED_MESSAGE, PROGRAM_PAUSED_TITLE, PROGRAM_PAUSE_DAYS, STAFF_PLAN_NOT_PAID_LINE, STAFF_PROGRAM_PAUSED_LINE, REQUEST_TICK, PAYMENT_HREF, STAFF_LOCK_LINE, overdueLockMessage, MISMATCH_PAUSE_AT, PAUSE_NOTICE_TITLE, REQUEST_NOTICE_TITLE, UNPAUSE_NOTICE_TITLE, REQUEST_ARCHIVED_REFUSAL, REQUEST_CHANGED_REFUSAL, REQUEST_NOTE_ANONYMISED, REQUEST_CLOSED_REFUSAL, REQUEST_COMPLETED_REFUSAL, REQUEST_NOTE_MAX, REQUEST_NOTE_REPEATED, fitsOpportunity, isAdminRequestStatus, levelHint,
   liveOpportunityCard, newFitCount, openOpportunities, positionsText, requestAdminHref, storedPositions,
 } from "@/lib/opportunities";
 import type { AdminRequestStatus, FitPlayer, LiveOpportunityCard, OpportunityPlayer, RequestStatus } from "@/lib/opportunities";
@@ -18,6 +18,7 @@ import { JOURNEY_PLAN_SQL, planProfile } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { accountForContact } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
+import { accountAnonymised, anonymisedAccountSql } from "./anonymised-contact";
 import { requireSameOrigin } from "./security";
 import { instalmentTitle, playerPlan, secondPayment, secondZone } from "./payment-flow";
 import { secondPaymentOverdue } from "@/lib/payment-plan";
@@ -312,12 +313,13 @@ const pauseStatement = (database: D1Database, accountId: string, at: string, by:
 export type ChangeResult = { ok: true; paused: boolean } | { ok: false; status: 400 | 404 | 409; error: string };
 /**
  * Issue #862: the decision row that leads a status change's batch. Its request id is NULL unless the request still has the status staff decided from (and, for Sent to club, may
- * still be sent), and the column refuses NULL, so the whole batch rolls back: a decision that did not happen is never recorded.
+ * still be sent), and the column refuses NULL, so the whole batch rolls back: a decision that did not happen is never recorded. A note is refused the same way once the player is
+ * anonymised: the erasure may land after the confirmation opened, and it clears only the notes it finds.
  */
 const decisionStatement = (database: D1Database, input: { requestId: string; at: string; by: string; from: RequestStatus; to: AdminRequestStatus; note: string | null }) => {
   const sendable = `AND NOT ${completedAccountSql("r.account_id")} AND EXISTS (SELECT 1 FROM opportunities o WHERE o.id = r.opportunity_id AND o.archived_at IS NULL)`;
   return database.prepare(`INSERT INTO opportunity_request_decisions (id, request_id, at, by_id, from_status, status, note)
-    VALUES (?1, (SELECT r.id FROM opportunity_requests r WHERE r.id = ?2 AND r.status = ?5 ${input.to === "sent_to_club" ? sendable : ""}), ?3, ?4, ?5, ?6, ?7)`)
+    VALUES (?1, (SELECT r.id FROM opportunity_requests r WHERE r.id = ?2 AND r.status = ?5 ${input.to === "sent_to_club" ? sendable : ""} AND (?7 IS NULL OR NOT ${anonymisedAccountSql("r.account_id")})), ?3, ?4, ?5, ?6, ?7)`)
     .bind(crypto.randomUUID(), input.requestId, input.at, input.by, input.from, input.to, input.note);
 };
 const decisionOutdated = (error: unknown) => String(error).includes("opportunity_request_decisions.request_id");
@@ -368,7 +370,7 @@ export async function changeRequestStatus(deps: { database: D1Database; now?: ()
       notice(database, row.account_id, REQUEST_NOTICE_TITLE[status], null, at),
     ]);
   } catch (error) {
-    if (decisionOutdated(error)) return { ok: false, status: 409, error: REQUEST_CHANGED_REFUSAL };
+    if (decisionOutdated(error)) return { ok: false, status: 409, error: note && await accountAnonymised(database, row.account_id) ? REQUEST_NOTE_ANONYMISED : REQUEST_CHANGED_REFUSAL };
     log("opportunity_request_status_failed"); throw error;
   }
   // Issue #273: a request sent to the club lifts the player to stage 2 (Actively being presented) if they are below it.

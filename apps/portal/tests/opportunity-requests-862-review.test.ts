@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { REQUEST_NOTE_ANONYMISED } from "../src/lib/opportunities";
+import { dashboardSummary } from "../src/server/dashboard";
+import type { DashboardViewer } from "../src/server/dashboard";
+import { listNotifications, markNotificationsRead } from "../src/server/notifications";
+import { playerDeclineRoute } from "../src/server/opportunity-declines";
+import { matchOpportunity } from "../src/server/opportunity-matches";
+import { requestPreview, requestQueuePage } from "../src/server/opportunity-request-queue";
+import { readQueueFilters } from "../src/lib/opportunity-request-queue";
+import { adminPlayerRequests, changeRequestStatus, requestLock } from "../src/server/opportunity-requests";
+import { playerAnswerRoute } from "../src/server/opportunity-responses";
+import { seedContactId, seedSubmissionId } from "../src/server/payment-flow-seed";
+import { postEntries } from "../src/server/payments-ledger";
+import { anonymisePlayer } from "../src/server/privacy";
+import { countD1Calls } from "./d1-calls";
+import { ADMIN, AT, FIT, HOUR, NOTE, NOW, OWING, PLAYERS, RECRUITER, ZONE, captured, hoursAgo, patch, quietly, withWorld } from "./opportunity-requests-862-world";
+import type { World } from "./opportunity-requests-862-world";
+
+/*
+ * Issue #862, the risk review: what must stay true when a player is anonymised, shares a sibling's contact, or when a write fails half way; who still reads an old alert; that
+ * the preview only reads; that every note is reachable; and that a page costs the same number of reads whatever its rows. All people are made up.
+ */
+const files = { list: async () => ({ objects: [], truncated: false }), delete: async () => undefined } as never;
+async function anonymise(w: World, accountId: string) {
+  await w.run("INSERT INTO deletion_requests(id, account_id, status, requested_at) VALUES (?, ?, 'open', ?)", `del-${accountId}`, accountId, AT);
+  await quietly(() => anonymisePlayer({ database: w.database, files, now: () => NOW }, `del-${accountId}`, ADMIN));
+}
+/** What GHL's copy holds about a player: every field a request can show. */
+const profile = (who: string, level: string) => JSON.stringify({ level, positions: ["GK"], passportCountry: ["France"], dateOfBirth: "2001-01-01", cvUrl: `https://files.example.test/${who}-cv.pdf`, videoUrl: `https://files.example.test/${who}-video`, tmUrl: `https://files.example.test/${who}-tm` });
+const setProfile = (w: World, contactId: string, who: string, level: string) => w.run("UPDATE player_contacts SET list_json = ? WHERE contact_id = ?", profile(who, level), contactId);
+const youtube = async (w: World, contactId: string, who: string) => {
+  await w.run("INSERT INTO player_videos(id,ghl_contact_id,player_name,status,created_at,updated_at) VALUES (?,?,'x','done','t','t')", `v-${who}`, contactId);
+  await w.run("INSERT INTO player_video_youtube(video_id,url,set_at,set_by) VALUES (?,?,'t','admin')", `v-${who}`, `https://youtu.be/${who}`);
+};
+const registration = (w: World, id: string, account: string, contact: string, email: string, at: string) => w.run(`INSERT INTO onboarding_submissions(id,created_at,submitted_at,updated_at,player_email,ghl_contact_id,answers_json,files_json,status,submitted_by_email,player_account_id)
+  VALUES (?1,?2,?2,?2,?3,?4,'{}','[]','approved','closer@example.test',?5)`, id, at, email, contact, account);
+
+/* ---------- 1. A note and an erasure at the same time ---------- */
+
+withWorld("review 1: a player anonymised while the Not a fit confirmation is open gets no note, checked inside the write; without a note the status can still be set", async w => {
+  await w.ask("r1", FIT); await w.ask("r2", "mig");
+  let raced = false;
+  const database = new Proxy(w.database, { get(target, key) {
+    const value = Reflect.get(target, key) as unknown;
+    // The erasure lands between this change's reads and its batch.
+    if (key === "batch") return async (statements: D1PreparedStatement[]) => { if (!raced) { raced = true; await anonymise(w, FIT); } return target.batch(statements); };
+    return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+  } });
+  const { value, lines } = await captured(() => changeRequestStatus({ ...w.deps, database }, ADMIN, "r1", "not_a_fit", NOTE));
+  assert.ok(raced);
+  assert.equal(await w.count("SELECT COUNT(*) n FROM opportunity_request_decisions WHERE note IS NOT NULL"), 0, "no note after the erasure");
+  assert.deepEqual(value, { ok: false, status: 409, error: REQUEST_NOTE_ANONYMISED });
+  assert.deepEqual([await w.statusOf("r1"), await w.decisions("r1")], ["requested", []]);
+  assert.doesNotMatch(lines.join(), /Zebra/);
+  assert.ok((await w.set("r1", "not_a_fit")).ok);
+  assert.deepEqual((await w.decisions("r1")).map(row => row.note), [null]);
+  assert.ok((await w.set("r2", "not_a_fit", NOTE)).ok, "another player is not affected");
+});
