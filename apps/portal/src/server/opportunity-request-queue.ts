@@ -20,6 +20,7 @@ import { ghlBalanceState, storedBalance } from "@/lib/ghl-balance";
 import { ForbiddenError, NotFoundError, UnauthorizedError, runEffectRoute } from "./effect-http";
 import { OPPORTUNITY_COLUMNS, toOpportunity } from "./journey-admin";
 import type { OpportunityRecord } from "./journey-admin";
+import { anonymisedAccountSql, contactAnonymisedSql } from "./anonymised-contact";
 import { completedAccountSql } from "./migrated-access";
 import { onboardStateOf } from "./onboard-by";
 import { ADMIN_REQUEST_COLUMNS, ADMIN_REQUEST_FROM, GUARDIAN_SQL, MATCHED_SQL, STAFF_LOCK_LINES, adminRequest, mismatchCountSql, readDecisions, readPause, requestLock } from "./opportunity-requests";
@@ -46,24 +47,32 @@ export type RequesterFacts = {
   /** Send to club is refused for money: the same rule as `changeRequestStatus`. */ unpaid: boolean;
   /** Why the player cannot send requests, other than the money: the staff lines. */ locked: string[];
   cvUrl: string; videoUrl: string; tmUrl: string; /** The contact the profile was read from. */ contactId: string | null;
+  /** Nothing of the profile is shown. */ anonymised: boolean; /** Anonymised, and no CV file was attached since. */ cvRemoved: boolean;
 };
 type FactsRow = {
-  id: string; contact_id: string | null; list_json: string | null; completed: number; not_fully_paid: number; mismatches: number; paused_at: string | null;
+  id: string; contact_id: string | null; anonymised: number; cv_removed: number; list_json: string | null; completed: number; not_fully_paid: number; mismatches: number; paused_at: string | null;
   submission_id: string | null; submission_status: string | null; playing_level: string | null; profile_json: string | null; offer_zone: string | null; offer_expires_on: string | null; profile_live_at: string | null;
   migrated_status: string | null; migrated_json: string | null; migrated_ledger: number; cv_approved: number; youtube: number;
 };
 /** The contact whose stored copy holds the player's profile, by the rule `accountTier` reads the level with, so the level shown is the level matching uses. */
 const PROFILE_CONTACT = `COALESCE((SELECT cs.ghl_contact_id FROM onboarding_submissions cs WHERE cs.player_account_id = ids.id AND cs.ghl_contact_id IS NOT NULL ORDER BY cs.submitted_at DESC, cs.rowid DESC LIMIT 1),
   (SELECT cl.contact_id FROM player_account_contacts cl WHERE cl.account_id = ids.id))`;
-const FACTS_SQL = `WITH ids AS (SELECT DISTINCT value AS id FROM json_each(?1))
-  SELECT ids.id, c.contact_id, c.list_json, ${completedAccountSql("ids.id")} AS completed, ${accountNotFullyPaidSql("ids.id")} AS not_fully_paid, ${mismatchCountSql("ids.id")} AS mismatches,
+/**
+ * The profile of an anonymised player is not read: anonymising leaves GHL's copy (`list_json`) in place, with their links and details. The rule is Player Detail's (issue #727), and the
+ * account's own erasure. As there, a CV file attached again after it is a real one (`cv_removed`).
+ */
+const FACTS_SQL = `WITH ids AS (SELECT DISTINCT value AS id FROM json_each(?1)),
+    whose AS (SELECT ids.id, ${PROFILE_CONTACT} AS contact_id FROM ids),
+    known AS (SELECT w.id, w.contact_id, ${anonymisedAccountSql("w.id")} OR ${contactAnonymisedSql("w.contact_id", "COALESCE((SELECT lower(pc.email) FROM player_contacts pc WHERE pc.contact_id = w.contact_id), '')")} AS anonymised FROM whose w)
+  SELECT ids.id, ids.contact_id, ids.anonymised, ids.anonymised AND NOT EXISTS (SELECT 1 FROM player_cvs rv WHERE rv.contact_id = ids.contact_id AND rv.file_key IS NOT NULL) AS cv_removed,
+    CASE WHEN NOT ids.anonymised THEN c.list_json END AS list_json, ${completedAccountSql("ids.id")} AS completed, ${accountNotFullyPaidSql("ids.id")} AS not_fully_paid, ${mismatchCountSql("ids.id")} AS mismatches,
     (SELECT z.paused_at FROM opportunity_request_pauses z WHERE z.account_id = ids.id) AS paused_at,
     t.id AS submission_id, t.status AS submission_status, tp.playing_level, tp.profile_json, tp.offer_zone, tp.offer_expires_on, tx.profile_live_at,
     m.status AS migrated_status, m.list_json AS migrated_json,
     EXISTS (SELECT 1 FROM payments pay JOIN onboarding_submissions os ON os.id = pay.submission_id WHERE os.player_account_id = ids.id OR (os.player_account_id IS NULL AND os.ghl_contact_id = m.contact_id)) AS migrated_ledger,
     EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = m.contact_id AND v.status = 'approved') AS cv_approved,
     EXISTS (SELECT 1 FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = m.contact_id) AS youtube
-  FROM ids LEFT JOIN player_contacts c ON c.contact_id = ${PROFILE_CONTACT}
+  FROM known ids LEFT JOIN player_contacts c ON c.contact_id = ids.contact_id
     LEFT JOIN onboarding_submissions t ON t.id = (SELECT n.id FROM onboarding_submissions n JOIN payment_plans np ON np.submission_id = n.id WHERE n.player_account_id = ids.id AND n.flow_version = 2
       ORDER BY n.submitted_at DESC, n.rowid DESC LIMIT 1)
     LEFT JOIN payment_plans tp ON tp.submission_id = t.id LEFT JOIN payment_plan_extras tx ON tx.submission_id = t.id
@@ -80,7 +89,7 @@ export async function requesterFacts(deps: ReadDeps, accountIds: readonly string
   const nowMs = (deps.now ?? Date.now)(), zone = deps.zone ?? DEFAULT_ZONE;
   const { results } = await deps.database.prepare(FACTS_SQL).bind(JSON.stringify(accountIds)).all<FactsRow>();
   return new Map(await Promise.all(results.map(async (row): Promise<[string, RequesterFacts]> => {
-    const lead = planProfile(row.profile_json), copy = row.contact_id ? snapshot(row.contact_id, row.list_json, nowMs) : null;
+    const gone = row.anonymised === 1, lead = planProfile(gone ? null : row.profile_json), copy = row.contact_id && !gone ? snapshot(row.contact_id, row.list_json, nowMs) : null;
     const passports = copy?.passportCountry.length ? copy.passportCountry : lead.passports, age = ageOn(lead.dateOfBirth, todayIn(row.offer_zone || zone, nowMs)) ?? copy?.age ?? null;
     const migrated = row.migrated_status !== null, ghl = migrated ? balanceOf(row.migrated_json) : null;
     // A migrated player with no GHL balance owes what the old ledger says: rare, so it is read on its own.
@@ -89,11 +98,11 @@ export async function requesterFacts(deps: ReadDeps, accountIds: readonly string
       levelKnown: playerTier(storedLevel(row.migrated_json), row.playing_level) !== null }).filter(reason => reason !== "membership_completed") : [];
     const late = !!row.submission_id && onboardStateOf({ id: row.submission_id, status: row.submission_status ?? "", offer_expires_on: row.offer_expires_on, offer_zone: row.offer_zone, profile_live_at: row.profile_live_at }, zone, nowMs).overdue;
     return [row.id, {
-      player: { positions: copy?.positions.length ? copy.positions : lead.positions, passport: getPassportRegion(passports), tier: playerTier(copy?.level, row.playing_level), age },
+      player: { positions: copy?.positions.length ? copy.positions : lead.positions, passport: getPassportRegion(passports), tier: gone ? null : playerTier(copy?.level, row.playing_level), age },
       mismatches: row.mismatches, paused: !!row.paused_at, unpaid: row.not_fully_paid === 1 || owes,
       locked: [...(row.completed === 1 ? [MIGRATED_LOCKS.membership_completed.staff] : []), ...missing.map(reason => MIGRATED_LOCKS[reason].staff), ...(late ? [STAFF_ONBOARDING_LOCK_LINE] : []),
         ...(row.paused_at ? ["Requests paused by the team or after 3 Not a fit"] : [])],
-      cvUrl: safeUrl(copy?.cvUrl), videoUrl: safeUrl(copy?.videoUrl), tmUrl: safeUrl(copy?.tmUrl), contactId: row.contact_id,
+      cvUrl: safeUrl(copy?.cvUrl), videoUrl: safeUrl(copy?.videoUrl), tmUrl: safeUrl(copy?.tmUrl), contactId: row.contact_id, anonymised: gone, cvRemoved: row.cv_removed === 1,
     }];
   })));
 }
@@ -166,8 +175,8 @@ export async function requestPreview(deps: PreviewDeps, requestId: string): Prom
   ]);
   const request = adminRequest(row, responses, nowMs), contactId = facts.contactId ?? request.contactId;
   const [hosted, youtube, history] = await Promise.all([
-    contactId ? deps.hostedCv(contactId).catch(() => { console.error(JSON.stringify({ event: "opportunity_preview_cv_failed" })); return false; }) : false,
-    contactId ? youtubeLinksFor(database, [contactId]) : {} as Record<string, string>, requestHistory(database, request),
+    contactId && !facts.cvRemoved ? deps.hostedCv(contactId).catch(() => { console.error(JSON.stringify({ event: "opportunity_preview_cv_failed" })); return false; }) : false,
+    contactId && !facts.anonymised ? youtubeLinksFor(database, [contactId]) : {} as Record<string, string>, requestHistory(database, request),
   ]);
   return {
     request, role, fit: requestFit(role, facts.player), positions: [...facts.player.positions], mismatches: facts.mismatches, pause, unpaid: facts.unpaid,

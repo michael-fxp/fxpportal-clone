@@ -56,3 +56,26 @@ withWorld("review 1: a player anonymised while the Not a fit confirmation is ope
   assert.deepEqual((await w.decisions("r1")).map(row => row.note), [null]);
   assert.ok((await w.set("r2", "not_a_fit", NOTE)).ok, "another player is not affected");
 });
+
+/* ---------- 2. What an anonymised player's copy still holds ---------- */
+
+withWorld("review 2: the list and the preview of an anonymised player show nothing the contact copy kept: no CV, video or Transfermarkt link, level, age, passport or position", async w => {
+  await w.ask("r1", "mig"); await setProfile(w, "c-mig", "mika", "Semi Pro"); await youtube(w, "c-mig", "mika");
+  await w.run("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,created_at,updated_at) VALUES ('c-mig','mig','Mika','own','approved','cv/c-mig/a.pdf','t','t')");
+  const before = (await w.preview("r1"))!;
+  assert.deepEqual([before.cvHref, before.videoHref, before.transfermarktHref, before.fit.level], ["https://files.example.test/mika-cv.pdf", "https://youtu.be/mika", "https://files.example.test/mika-tm", "Semi Pro"]);
+  await anonymise(w, "mig");
+  assert.match((await w.database.prepare("SELECT list_json FROM player_contacts WHERE contact_id = 'c-mig'").first<{ list_json: string }>())!.list_json, /mika-cv/, "the copy keeps its links");
+  for (const hosted of [false, true]) {
+    const after = (await w.preview("r1", hosted))!;
+    assert.deepEqual([after.cvHref, after.videoHref, after.transfermarktHref, after.positions], [null, null, null, []], `hosted: ${hosted}`);
+    assert.deepEqual([after.fit.level, after.fit.age, after.fit.passport], [null, null, null]);
+    assert.doesNotMatch(JSON.stringify(after), /mika/i);
+  }
+  const row = (await w.list()).rows[0];
+  assert.deepEqual([row.fit.level, row.fit.age, row.fit.passport], [null, null, null]);
+  assert.doesNotMatch(JSON.stringify(row), /mika/i);
+  // As on Player Detail: a file attached again after the erasure is a real one.
+  await w.run("UPDATE player_cvs SET file_key = 'cv/c-mig/b.pdf' WHERE contact_id = 'c-mig'");
+  assert.equal((await w.preview("r1", true))!.cvHref, "/cv/c-mig");
+});
