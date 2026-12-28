@@ -45,6 +45,7 @@
     "release:preflight": "tsx scripts/release-preflight.ts",
     "invited:count": "tsx scripts/invited-count.ts",
     "levels:count": "tsx scripts/levels-count.ts",
+    "levels:dry-run": "tsx scripts/levels-dry-run.ts",
     "release:backup": "tsx scripts/release-backup.ts",
     "release:smoke": "tsx scripts/release-smoke.ts",
     "release:rehearse": "tsx scripts/release-rehearse.ts",
