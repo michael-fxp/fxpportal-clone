@@ -408,7 +408,7 @@ test("review 3: read-only GHL (staging) and no D1 row: the save is refused and w
   try {
     await w.database.prepare("DELETE FROM player_contacts WHERE contact_id = 'c-l'").run();
     await assert.rejects(savePlayerLevel({ ...configFor(ghl), readOnly: true }, w.database, { id: "admin-1" }, "c-l", { from: "Entry Semi Pro", to: "Semi Pro" }),
-      (error: Error & { status?: number; code?: string }) => error.status === 409 && error.code === "read_only" && /read-only/.test(error.message));
+      (error: Error & { status?: number; code?: string }) => error.status === 409 && error.code === "read_only" && /read-only/.test(error.message) && /Import by email/.test(error.message));
     assert.equal(await w.savedRow(), null, "no range row");
     assert.deepEqual(await w.levelLog(), [], "no history row");
     assert.equal(ghl.calls.filter(call => call.method === "PUT").length, 0);
@@ -416,5 +416,64 @@ test("review 3: read-only GHL (staging) and no D1 row: the save is refused and w
     assert.equal(w.ghlLevel(), "Semi Pro");
     assert.deepEqual(await w.savedRow(), { level_from: "Entry Semi Pro", level_to: "Semi Pro", updated_by: "admin-1" });
     assert.equal((await w.levelLog()).length, 1);
+  } finally { await w.proxy.dispose(); }
+});
+
+/** Review 4: rewrites c-l's D1 row (`contact_json` and `list_json`) as an older or broken record has it, leaving `contact_copied_at` set. */
+const setRow = (database: D1Database, column: "contact_json" | "list_json", value: string) => database.prepare(`UPDATE player_contacts SET ${column} = ? WHERE contact_id = 'c-l'`).bind(value).run();
+const storedCopy = async (database: D1Database) => JSON.parse((await database.prepare("SELECT contact_json FROM player_contacts WHERE contact_id = 'c-l'").first<{ contact_json: string }>())!.contact_json) as { id?: string; custom: Record<string, unknown> };
+
+test("review 4: a copy that keys the Application Playing Level by its older field ID: Player Detail and the Players list show the new range", async () => {
+  const w = await world("Amateur");
+  try {
+    const { [LEVEL_FIELD.fieldKey]: level, ...custom } = (await storedCopy(w.database)).custom;
+    await setRow(w.database, "contact_json", JSON.stringify({ ...(await storedCopy(w.database)), custom: { ...custom, [PLAYING_LEVEL_FIELD_ID]: level } }));
+    assert.equal(levelLabel((await w.detail()).player), "Amateur", "the older key reads as the level");
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    const detail = await w.detail();
+    assert.equal(levelLabel(detail.player), "Entry Semi Pro to Semi Pro", "Player Detail");
+    assert.equal(detail.levels?.set, "Semi Pro");
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", "the Players list");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("review 4: a malformed list_json on a row the Players list still shows: the save succeeds and the row is repaired", async () => {
+  const w = await world("Semi Pro");
+  try {
+    await setRow(w.database, "list_json", "{broken");
+    assert.equal((await w.listed()).name, "Lee Level", "listed by name");
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    assert.deepEqual(await w.database.prepare("SELECT json_valid(list_json) AS valid, json_extract(list_json, '$.level') AS level FROM player_contacts WHERE contact_id = 'c-l'").first(), { valid: 1, level: "Semi Pro" });
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro");
+    assert.equal(levelLabel((await w.detail()).player), "Entry Semi Pro to Semi Pro");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("review 4: a malformed copied contact_json: the save succeeds after GHL accepts, and the copy is repaired from GHL", async () => {
+  const w = await world("Amateur");
+  try {
+    await setRow(w.database, "contact_json", "{broken");
+    assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200, "no 500 after GHL changed");
+    assert.equal(w.ghlLevel(), "Semi Pro");
+    const copy = await storedCopy(w.database);
+    assert.equal(copy.id, "c-l", "the copy is whole again");
+    assert.equal(copy.custom[LEVEL_FIELD.fieldKey], "Semi Pro");
+    assert.equal(levelLabel((await w.detail()).player), "Entry Semi Pro to Semi Pro", "Player Detail");
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", "the Players list");
+  } finally { await w.proxy.dispose(); }
+});
+
+test("review 4: read-only GHL (staging) and a copied '{}' contact_json: the copy is rebuilt from GHL with the new level, so Player Detail is not stale", async () => {
+  const w = await world("Amateur");
+  try {
+    await setRow(w.database, "contact_json", "{}");
+    assert.deepEqual(await savePlayerLevel({ ...configFor(ghl), readOnly: true }, w.database, { id: "admin-1" }, "c-l", { from: "Entry Semi Pro", to: "Semi Pro" }), { level: "Entry Semi Pro to Semi Pro" });
+    assert.equal(ghl.calls.filter(call => call.method === "PUT").length, 0, "GHL is never written in read-only mode");
+    assert.equal(w.ghlLevel(), "Amateur");
+    assert.equal(levelLabel((await w.detail()).player), "Entry Semi Pro to Semi Pro", "Player Detail");
+    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", "the Players list");
+    const copy = await storedCopy(w.database);
+    assert.equal(copy.id, "c-l");
+    assert.equal(copy.custom[LEVEL_FIELD.fieldKey], "Semi Pro");
   } finally { await w.proxy.dispose(); }
 });
