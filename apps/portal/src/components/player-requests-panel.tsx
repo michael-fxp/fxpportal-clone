@@ -5,14 +5,15 @@ import type { ActionMenuEntry, DataTableColumn } from "@fxp/design-system";
 import { shortDate } from "@/lib/dates";
 import { failureMessage } from "@/lib/http";
 import { MISMATCH_PAUSE_AT } from "@/lib/opportunities";
-import { QUEUE_SIZES, REQUEST_SOURCES, SOURCE_LABEL, STAGE_OPTIONS, playerLevelLabel, queueParams, waitingLate, waitingText } from "@/lib/opportunity-request-queue";
+import { QUEUE_SIZES, REQUEST_SOURCES, SOURCE_LABEL, STAGE_OPTIONS, playerLevelLabel, playerRequestsHref, queueParams, waitingLate, waitingText } from "@/lib/opportunity-request-queue";
 import type { QueueFilters, QueueView, RequestSource } from "@/lib/opportunity-request-queue";
+import { STAGE_LABEL } from "@/lib/opportunity-responses";
 import { countryName } from "@/lib/payment-plan";
 import { useRouter } from "@/lib/router";
 import { SEARCH_CAP } from "@/lib/search-term";
 import type { QueueRow, RequestQueuePage } from "@/server/opportunity-request-queue";
 import { MATCHED_CHIP, OpportunityStateBadge } from "./opportunity-request-parts";
-import { ACTION_LABEL, actionsFor, requestBadgeText, requestTone, useRequestActions } from "./opportunity-request-actions";
+import { ACTION_LABEL, actionsFor, answerBy, requestTone, useRequestActions } from "./opportunity-request-actions";
 
 const VIEWS = [{ value: "action", label: "Needs action" }, { value: "all", label: "All" }] as const satisfies readonly { value: QueueView; label: string }[];
 const EMPTY: RequestQueuePage = { rows: [], total: 0, page: 1, pages: 1, size: QUEUE_SIZES[0], countries: [], now: "" };
@@ -28,9 +29,9 @@ export const requestColumns = (now: string): DataTableColumn<QueueRow>[] => [
   { key: "opportunity", header: "Opportunity", render: row => <span className="fxp-stack request-cell"><span className="fxp-row"><span>{row.title}</span>{row.matched && MATCHED_CHIP}<OpportunityStateBadge state={row.opportunityState} /></span><small className="muted">{row.detail}</small></span> },
   { key: "fit", header: "Fit", render: ({ fit, mismatches }) => <span className="fxp-row">
     <ToneChip tone={fit.levelState === "ok" ? "success" : fit.levelState === "off" ? "danger" : "warning"} title={`Minimum level: ${fit.minimum}`}>{`${playerLevelLabel(fit)}${fit.levelState === "off" ? ", below minimum" : ""}`}</ToneChip>
-    <ToneChip tone={fit.passportState === "ok" ? "success" : fit.passportState === "off" ? "danger" : "warning"}>{`${fit.passport ?? "No"} passport${fit.passportState === "off" ? ", does not fit" : ""}`}</ToneChip>
+    <ToneChip tone={fit.passportState === "off" ? "danger" : fit.passportState === "unknown" ? "warning" : fit.passport ? "success" : "neutral"}>{fit.passport ? `${fit.passport} passport${fit.passportState === "off" ? ", does not fit" : ""}` : "Passport not known"}</ToneChip>
     <ToneChip tone={mismatches >= MISMATCH_PAUSE_AT - 1 ? "danger" : mismatches ? "warning" : "neutral"} title="Not a fit since the last unpause">{`${mismatches} of ${MISMATCH_PAUSE_AT} mismatches`}</ToneChip></span> },
-  { key: "stage", header: "Stage", render: row => <StatusBadge tone={requestTone(row.stage)}>{requestBadgeText(row)}</StatusBadge> },
+  { key: "stage", header: "Stage", render: row => <span className="fxp-stack request-cell"><StatusBadge tone={requestTone(row.stage)}>{STAGE_LABEL[row.stage]}</StatusBadge>{answerBy(row) && <small className="muted">{answerBy(row)}</small>}</span> },
   { key: "waiting", header: "Waiting / Date", render: row => row.status !== "requested" ? <time dateTime={row.statusAt}>{shortDate(row.statusAt.slice(0, 10))}</time>
     : waitingLate(row.createdAt, Date.parse(now)) ? <ToneChip tone="danger" title="Unanswered for 48 hours or more">{`Waiting ${waitingText(row.createdAt, Date.parse(now))}`}</ToneChip> : <span>{`Waiting ${waitingText(row.createdAt, Date.parse(now))}`}</span> },
 ];
@@ -47,30 +48,29 @@ export function PlayerRequestsPanel({ initial, filters, version, onAddress, onOp
   const [data, setData] = useState(initial ?? EMPTY), [loading, setLoading] = useState(!initial), [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const { busy, notice, begin, dialogs } = useRequestActions((_, text) => { toast(text); onChanged(); });
   const query = new URLSearchParams(Object.entries(queueParams(filters)).filter(([, value]) => value)).toString();
-  const shown = useRef(initial ? query : null), typed = useRef(filters.q), latest = useRef(0), seen = useRef(version + retry);
+  const shown = useRef(initial ? query : null), typed = useRef(filters.q), seen = useRef(version + retry);
   useEffect(() => {
     if (shown.current === query && seen.current === version + retry) return;
-    const id = ++latest.current, wait = typed.current === filters.q ? 0 : SEARCH_DELAY_MS;
+    const stop = new AbortController(), wait = typed.current === filters.q ? 0 : SEARCH_DELAY_MS;
     shown.current = query; typed.current = filters.q; seen.current = version + retry;
     setLoading(true); setError("");
     const timer = setTimeout(() => void (async () => {
       try {
-        const response = await fetch(`/api/opportunity-requests${query ? `?${query}` : ""}`, { cache: "no-store" });
-        if (id !== latest.current) return;
-        if (!response.ok) { setError(await failureMessage(response, "The requests could not be loaded. Try again.")); return; }
+        const response = await fetch(`/api/opportunity-requests${query ? `?${query}` : ""}`, { cache: "no-store", signal: stop.signal });
+        if (!response.ok) { const message = await failureMessage(response, "The requests could not be loaded. Try again."); if (!stop.signal.aborted) setError(message); return; }
         const next = await response.json() as RequestQueuePage;
-        if (id === latest.current) setData(next);
-      } catch { if (id === latest.current) setError("We could not reach the server. Try again."); }
-      finally { if (id === latest.current) setLoading(false); }
+        if (!stop.signal.aborted) setData(next);
+      } catch { if (!stop.signal.aborted) setError("We could not reach the server. Try again."); }
+      finally { if (!stop.signal.aborted) setLoading(false); }
     })(), wait);
     // Unread again after a cleanup (React runs effects twice in development), so the next run reads the list.
-    return () => { clearTimeout(timer); shown.current = null; };
+    return () => { clearTimeout(timer); stop.abort(); shown.current = null; };
   }, [query, filters.q, version, retry]);
   const change = (patch: Partial<QueueFilters>) => onAddress(queueParams({ ...filters, page: 1, ...patch }));
   const filtered = !!(filters.q || filters.source || filters.country || filters.stages.length);
   const menu = (row: QueueRow): ActionMenuEntry[] => [
     ...actionsFor(row).map(action => ({ label: ACTION_LABEL[action], disabled: !!busy, tone: action === "not_a_fit" ? "danger" as const : undefined, onSelect: () => begin(row, action, row) })),
-    ...(row.contactId ? [{ label: "Open player page", onSelect: () => router.push(`/players/${encodeURIComponent(row.contactId!)}?tab=opportunities`) }] : []),
+    ...(row.contactId ? [{ label: "Open player page", onSelect: () => router.push(playerRequestsHref(row.contactId!)) }] : []),
   ];
   return (
     <div className="fxp-stack">
@@ -86,10 +86,10 @@ export function PlayerRequestsPanel({ initial, filters, version, onAddress, onOp
         page={data.page} pages={data.pages} total={data.total} onPageChange={page => change({ page })} pageSize={filters.size} pageSizeOptions={QUEUE_SIZES} onPageSizeChange={size => change({ size })}
         emptyMessage={filtered ? "No requests match. Clear the search or the filters." : filters.view === "action" ? "No request waits for an answer." : "No requests yet."}
         columns={requestColumns(data.now)} onRowClick={row => onOpen(row.id)} rowLabel={row => `Open the request of ${row.playerName} for ${row.title}`}
-        rowActions={row => <>
+        rowActions={row => <span className="request-actions">
           <Button type="button" size="small" onClick={() => onOpen(row.id)}>Review</Button>
           <ActionMenu label={`More actions for ${row.playerName}, ${row.title}`} items={menu(row)} />
-        </>}
+        </span>}
         renderSubRow={row => notice?.id === row.id && notice.tone === "error" ? <Alert tone="error">{notice.text}</Alert> : null} />
       {dialogs}
     </div>

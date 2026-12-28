@@ -69,12 +69,18 @@ test("AC18, AC19, AC23: the row says Unpaid, Guardian, Matched and the opportuni
   assert.doesNotMatch(cell("opportunity", row()), /Matched|Archived|Closed/);
 });
 
+test("AC2: the stage cell uses the filter's short names, with the reply deadline under it, so the row's actions stay in view", () => {
+  const html = cell("stage", row({ stage: "club_responded", stageLabel: "Matched, waiting for the player", deadlineAt: NOW }));
+  assert.match(html, />Club responded</); assert.match(html, /answer by 25 Nov, 10:00 UTC/); assert.doesNotMatch(html, /waiting for the player/);
+  assert.doesNotMatch(cell("stage", row()), /answer by/);
+});
+
 test("AC24: an unanswered request is highlighted from 48 hours, not before; an answered one shows its date", () => {
   const waiting = (hours: number) => cell("waiting", row({ createdAt: new Date(nowMs - hours * HOUR).toISOString() }));
   assert.match(waiting(48), /danger[^>]*>Waiting 2 d</); assert.match(waiting(75), /danger[^>]*>Waiting 3 d 3 h</);
   assert.doesNotMatch(waiting(47.9), /danger/); assert.match(waiting(47.9), /Waiting 1 d 23 h/);
   assert.match(cell("waiting", row({ status: "sent_to_club", stage: "sent_to_club", statusAt: "2026-11-02T09:00:00.000Z" })), /<time dateTime="2026-11-02T09:00:00\.000Z">2 Nov/);
-  assert.deepEqual([waitingText(NOW, nowMs), waitingLate(NOW, nowMs)], ["Under 1 h", false]);
+  assert.deepEqual([waitingText(NOW, nowMs), waitingLate(NOW, nowMs)], ["under 1 h", false]);
 });
 
 test("the fit is judged fact by fact, and an unknown fact is not a mismatch", () => {
@@ -111,7 +117,7 @@ test("AC3, AC14, AC19, AC20: the preview shows the fit, the links and the histor
   const html = body(preview({}, { guardianName: "Gwen Guardian", source: "guardian" }));
   for (const text of ["Level vs minimum", "Below minimum", "Minimum: Semi Pro", "Passport fit", "Age range", "1 of 3", "Too slow for this club", "Rae Recruit", "Sent by guardian: Gwen Guardian", "Gwen Guardian (guardian)"]) assert.ok(html.includes(text), text);
   assert.match(html, /href="\/cv\/c-1" target="_blank" rel="noopener noreferrer"/); assert.match(html, /href="https:\/\/youtu\.be\/abc"/); assert.doesNotMatch(html, /api\/cv-review/);
-  assert.match(html, /href="\/players\/c-1\?tab=opportunities"/);
+  assert.match(html, /href="\/players\/c-1\?open=requests#opportunity-requests"/);
   assert.match(body(preview({ cvHref: null, videoHref: null })), /No CV to show\..*No video link\./);
 });
 
@@ -129,6 +135,6 @@ test("AC4, AC14: the player's page has the same actions, the marks and the notes
     mismatches: 1, notes: [{ id: "d1", requestId: "r1", at: NOW, from: "requested", status: "not_a_fit", note: "Too slow for this club", by: "Rae Recruit" }], locked: null, lockReason: null, lockReasons: [],
     record: { guarantee: { status: "active", changedAt: null, reason: null }, presentations: [], declines: [], matchable: [] } } as unknown as AdminPlayerRequests;
   const html = inApp(createElement(OpportunityRequestsAdminCard, { contactId: "c-1", data })), [first, second] = html.split("Norway");
-  assert.match(first, />Matched</); assert.match(first, /Send to club/); assert.match(first, /Not a fit: internal note/); assert.match(first, /Too slow for this club/); assert.match(first, /Rae Recruit/);
+  assert.match(first, />Matched</); assert.match(first, /Send to club/); assert.match(first, />Close request</); assert.match(html, /id="opportunity-requests"/); assert.match(first, /Not a fit: internal note/); assert.match(first, /Too slow for this club/); assert.match(first, /Rae Recruit/);
   assert.doesNotMatch(second.split("</ul>")[0], /Send to club|internal note|<button/, "a closed request is read-only");
 });

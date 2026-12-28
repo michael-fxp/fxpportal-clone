@@ -9,7 +9,7 @@ import type { AdminRequest } from "@/server/opportunity-requests";
 
 /** Issue #267: what staff can set on a request, with "Club responded" (a request Sent to club with no response yet: it starts the player's reply window). */
 export type RequestAction = AdminRequestStatus | "club_responded";
-export const ACTION_LABEL: Record<RequestAction, string> = { club_responded: "Club responded", sent_to_club: "Send to club", not_a_fit: "Not a fit", closed: "Close" };
+export const ACTION_LABEL: Record<RequestAction, string> = { club_responded: "Club responded", sent_to_club: "Send to club", not_a_fit: "Not a fit", closed: "Close request" };
 export const ACTION_DONE: Record<RequestAction, string> = {
   sent_to_club: "Marked Sent to club. The player was notified.", not_a_fit: "Marked Not a fit. The player was notified.", closed: "Marked Closed. The player was notified.",
   club_responded: "Marked Club responded. The player was notified and has the reply window to answer (48 hours by default).",
@@ -21,9 +21,11 @@ export const actionsFor = (request: Pick<AdminRequest, "status" | "stage">): Req
 /** The badge tone of a request's combined status (issue #267): waiting on someone is a warning, No response is danger, a yes or Sent to club is success. */
 export const requestTone = (stage: AdminRequest["stage"]) =>
   stage === "requested" || stage === "club_responded" ? "warning" : stage === "no_response" ? "danger" : stage === "sent_to_club" || stage === "interested" ? "success" : undefined;
-/** "Club responded · answer by 26 Nov, 10:00 UTC": the badge's text with the deadline while it is open (UTC, so the server and the browser render the same text). */
-export const requestBadgeText = (request: AdminRequest) =>
-  request.stage === "club_responded" && request.deadlineAt ? `${request.stageLabel} · answer by ${new Date(request.deadlineAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC` : request.stageLabel;
+/** "answer by 26 Nov, 10:00 UTC" while the player's reply window is open, else "" (UTC, so the server and the browser render the same text). */
+export const answerBy = (request: AdminRequest) =>
+  request.stage === "club_responded" && request.deadlineAt ? `answer by ${new Date(request.deadlineAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC` : "";
+/** The badge's text with the deadline: "Club responded · answer by 26 Nov, 10:00 UTC". */
+export const requestBadgeText = (request: AdminRequest) => [request.stageLabel, answerBy(request)].filter(Boolean).join(" · ");
 
 /** Issue #231: the status actions of one request as buttons. The caller shows the notice under them. */
 export function RequestActions({ request, busy, onSet }: { request: AdminRequest; busy: boolean; onSet: (action: RequestAction) => void }) {

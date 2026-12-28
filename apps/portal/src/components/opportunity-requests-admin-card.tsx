@@ -31,7 +31,7 @@ export function OpportunityRequestsAdminCard({ contactId, data, canDecide = fals
   const actions = useRequestActions(() => router.refresh()), pause = data.pause;
   return (
     <>
-    <Card>
+    <Card id="opportunity-requests">
       <h2 className="section-title">Opportunity requests</h2>
       {/* Issue #502: one line per reason that holds, the same reasons the player sees. */}
       {(data.lockReasons.length ? data.lockReasons : data.locked && data.lockReason ? [{ reason: data.lockReason, line: data.locked }] : []).map(item => (

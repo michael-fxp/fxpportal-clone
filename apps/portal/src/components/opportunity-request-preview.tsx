@@ -1,9 +1,9 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { Alert, Button, DecisionHistory, FactStrip, Icon, Modal, PropertyList, PropertyRow, Skeleton, StatusBadge, ToneChip } from "@fxp/design-system";
+import { useEffect, useState } from "react";
+import { Alert, Button, DecisionHistory, FactStrip, Icon, Modal, ModalActions, PropertyList, PropertyRow, Skeleton, StatusBadge, ToneChip } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { KIND_LABEL, MISMATCH_PAUSE_AT } from "@/lib/opportunities";
-import { SOURCE_LABEL, passportNeed, playerLevelLabel, waitingLate, waitingText } from "@/lib/opportunity-request-queue";
+import { SOURCE_LABEL, passportNeed, playerLevelLabel, playerRequestsHref, waitingLate, waitingText } from "@/lib/opportunity-request-queue";
 import type { FactState, RequestHistoryItem } from "@/lib/opportunity-request-queue";
 import { countryName } from "@/lib/payment-plan";
 import { positionName } from "@/lib/player-detail";
@@ -37,13 +37,13 @@ export function RequestPreviewBody({ preview }: { preview: RequestPreview }) {
         <OpportunityStateBadge state={request.opportunityState} />
         {request.status === "requested" && <ToneChip tone={waitingLate(request.createdAt, Date.parse(preview.now)) ? "danger" : "neutral"}>{`Waiting ${waitingText(request.createdAt, Date.parse(preview.now))}`}</ToneChip>}
       </div>
-      {request.contactId && <p><a className="link" href={`/players/${encodeURIComponent(request.contactId)}?tab=opportunities`}>Open full player profile</a></p>}
+      {request.contactId && <p><a className="link" href={playerRequestsHref(request.contactId)}>Open full player profile</a></p>}
       {locks.map(lock => <Alert key={lock.reason} tone="error" title={lock.line}>{staffLockBody(lock.reason)}</Alert>)}
       {preview.unpaid && !locks.length && <Alert tone="error" title="Balance not paid in full">Send to club is refused until it is.</Alert>}
       {pause.paused && <Alert tone="warning" title={pause.automatic ? "Requests paused automatically" : "Requests paused by the team"}>{pause.reason ?? "No reason given."}</Alert>}
       {request.status !== "closed" && archived && <Alert tone="warning" title="This opportunity is archived">The request cannot be sent to the club.</Alert>}
       {request.status !== "closed" && request.opportunityState === "closed" && <Alert tone="warning" title="This opportunity is closed">You can still send the request to the club, after a confirmation.</Alert>}
-      <FactStrip aria-label="Player fit" facts={[
+      <FactStrip className="request-facts" aria-label="Player fit" facts={[
         { label: "Level vs minimum", value: <Verdict state={fit.levelState} value={playerLevelLabel(fit)} need={`Minimum: ${fit.minimum}`} words={{ ok: "At or above", off: "Below minimum", unknown: "Not set" }} /> },
         { label: "Passport fit", value: <Verdict state={fit.passportState} value={fit.passport ?? "Unknown"} need={`Role: ${passportNeed(role.passport)}`} words={{ ok: "Fits", off: "Does not fit", unknown: "Not known" }} /> },
         { label: "Age range", value: <Verdict state={fit.ageState} value={fit.age === null ? "Unknown" : `${fit.age} years`} need={`Role: ${fit.ageRange ?? "any age"}`} words={{ ok: "Fits", off: "Outside the range", unknown: "Not known" }} /> },
@@ -54,7 +54,7 @@ export function RequestPreviewBody({ preview }: { preview: RequestPreview }) {
         <PropertyRow label="Country">{countryName(role.country)}</PropertyRow>
         {role.division && <PropertyRow label="League or division">{role.division}</PropertyRow>}
         <PropertyRow label="Positions wanted">{role.positions.map(positionName).join(", ")}</PropertyRow>
-        <PropertyRow label="Player's positions">{preview.positions.join(", ") || "Not known"}</PropertyRow>
+        <PropertyRow label="Player's positions">{preview.positions.map(positionName).join(", ") || "Not known"}</PropertyRow>
         <PropertyRow label="Trial or signing">{KIND_LABEL[role.kind]}</PropertyRow>
         {role.timing && <PropertyRow label="Timing">{role.timing}</PropertyRow>}
         {role.salary && <PropertyRow label="Salary">{role.salary}</PropertyRow>}
@@ -79,32 +79,30 @@ export function RequestPreviewBody({ preview }: { preview: RequestPreview }) {
  * `onChanged` runs after a status was saved.
  */
 export function RequestPreviewModal({ requestId, onClose, onChanged }: { requestId: string; onClose: () => void; onChanged: () => void }) {
-  const [preview, setPreview] = useState<RequestPreview | null>(null), [error, setError] = useState(""), [version, setVersion] = useState(0), latest = useRef(0);
+  const [preview, setPreview] = useState<RequestPreview | null>(null), [error, setError] = useState(""), [version, setVersion] = useState(0);
   const { busy, notice, begin, dialogs } = useRequestActions(() => { setVersion(value => value + 1); onChanged(); });
   useEffect(() => {
-    const id = ++latest.current;
+    const stop = new AbortController();
     (async () => {
       try {
-        const response = await fetch(`/api/opportunity-requests/${encodeURIComponent(requestId)}`, { cache: "no-store" });
-        if (id !== latest.current) return;
-        if (!response.ok) { setError(await failureMessage(response, "The request could not be loaded. Try again.")); return; }
+        const response = await fetch(`/api/opportunity-requests/${encodeURIComponent(requestId)}`, { cache: "no-store", signal: stop.signal });
+        if (!response.ok) { const message = await failureMessage(response, "The request could not be loaded. Try again."); if (!stop.signal.aborted) setError(message); return; }
         const found = await response.json() as RequestPreview;
-        if (id === latest.current) { setPreview(found); setError(""); }
-      } catch { if (id === latest.current) setError("We could not reach the server. Try again."); }
+        if (!stop.signal.aborted) { setPreview(found); setError(""); }
+      } catch { if (!stop.signal.aborted) setError("We could not reach the server. Try again."); }
     })();
-    return () => { latest.current++; };
+    return () => stop.abort();
   }, [requestId, version]);
   const request = preview?.request;
   return (
-    <Modal open size="lg" onClose={onClose} title={request ? request.playerName : "Player request"} description={request ? `${request.title} · ${request.detail}` : undefined}>
+    <Modal open size="lg" layout="panel" onClose={onClose} title={request ? request.playerName : "Player request"} description={request ? `${request.title} · ${request.detail}` : undefined} footerAlign="end"
+      footer={!error && preview && request && (request.status === "closed" ? <p className="muted">This request is closed. Its status cannot change.</p> : <>
+        <ModalActions><div className="fxp-row" role="group" aria-label="Request actions"><RequestActions request={request} busy={!!busy} onSet={action => begin(request, action, { mismatches: preview.mismatches, paused: preview.pause.paused })} /></div></ModalActions>
+        {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      </>)}>
       {error ? <Alert tone="error" title="The request could not be shown">{error} <Button type="button" variant="clear" size="small" onClick={() => setVersion(value => value + 1)}>Try again</Button></Alert>
         : !preview || !request ? <Skeleton variant="block" height={320} label="Loading the request" />
-        : <div className="fxp-stack">
-          <RequestPreviewBody preview={preview} />
-          {request.status === "closed" ? <p className="muted">This request is closed. Its status cannot change.</p>
-            : <div className="fxp-row" role="group" aria-label="Request actions"><RequestActions request={request} busy={!!busy} onSet={action => begin(request, action, { mismatches: preview.mismatches, paused: preview.pause.paused })} /></div>}
-          {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
-        </div>}
+        : <RequestPreviewBody preview={preview} />}
       {dialogs}
     </Modal>
   );

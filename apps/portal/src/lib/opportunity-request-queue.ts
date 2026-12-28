@@ -82,10 +82,13 @@ export const passportNeed = (passport: LiveOpportunity["passport"]) => PASSPORT_
 /** An unanswered request is late from here: the Waiting column marks it and the Dashboard makes it High priority. */
 export const WAITING_LATE_HOURS = 48;
 export const waitingLate = (createdAt: string, nowMs: number) => nowMs - Date.parse(createdAt) >= WAITING_LATE_HOURS * HOUR_MS;
-/** "Under 1 h", "5 h", "2 d", "2 d 3 h". Whole hours, rounded down. */
+/** The player's page with their opportunity requests in view: Market & Opportunities starts closed for an admin. */
+export const playerRequestsHref = (contactId: string) => `/players/${encodeURIComponent(contactId)}?open=requests#opportunity-requests`;
+
+/** "under 1 h", "5 h", "2 d", "2 d 3 h". Whole hours, rounded down. */
 export function waitingText(createdAt: string, nowMs: number): string {
   const hours = Math.floor(Math.max(0, nowMs - Date.parse(createdAt)) / HOUR_MS), days = Math.floor(hours / 24), rest = hours % 24;
-  if (!hours) return "Under 1 h";
+  if (!hours) return "under 1 h";
   return days ? `${days} d${rest ? ` ${rest} h` : ""}` : `${hours} h`;
 }
 
