@@ -193,19 +193,22 @@ export async function closeResponseStatements(database: D1Database, input: { req
   ];
 }
 
+/** SQL: this answer is the one saved (request, answer, time), for the statements after its update in the same batch. */
+const ANSWER_SAVED_SQL = "EXISTS (SELECT 1 FROM opportunity_responses WHERE request_id = ? AND answer = ? AND answered_at = ?)";
 /**
  * The team's bell for a player's answer, one per person and request (fixed ids): active admins and Recruitment staff (issue #862). It opens the request on the Player requests tab.
- * A decline of a matched opportunity sends it too (server/opportunity-declines.ts), never with the player's reason: that is in the funds reviewers' flag.
+ * A decline of a matched opportunity sends it too (server/opportunity-declines.ts), never with the player's reason: that is in the funds reviewers' flag. It goes in the batch that saves
+ * the answer, after it: a bell that cannot be written takes the answer back with it (the player tries again), and an answer that lost to another one rings nobody.
  */
 export const answerNotice = (database: D1Database, input: { requestId: string; name: string; answer: ResponseAnswer; at: string }) =>
   database.prepare(`INSERT OR IGNORE INTO notifications (id, account_id, kind, title, body, href, created_at)
-    SELECT 'opportunity-answer:' || ? || ':' || r.id, r.id, '${ANSWER_NOTICE_KIND}', ?, NULL, ?, ? FROM (${OPPORTUNITY_RECIPIENTS}) r`)
-    .bind(input.requestId, `${input.name} answered the club: ${ANSWER_LABEL[input.answer]}`, requestAdminHref(input.requestId), input.at);
+    SELECT 'opportunity-answer:' || ? || ':' || r.id, r.id, '${ANSWER_NOTICE_KIND}', ?, NULL, ?, ? FROM (${OPPORTUNITY_RECIPIENTS}) r WHERE ${ANSWER_SAVED_SQL}`)
+    .bind(input.requestId, `${input.name} answered the club: ${ANSWER_LABEL[input.answer]}`, requestAdminHref(input.requestId), input.at, input.requestId, input.answer, input.at);
 
 export type AnswerResult = { ok: true; answer: ResponseAnswer } | { ok: false; status: 400 | 404 | 409; error: string };
 /**
  * The player answers the club, once, before the deadline: their own request only (another account's request is 404), Sent to club with a response not closed. The answer and the
- * `opportunity_response_answered` event are one batch; the team gets a notice so they can act (`answerNotice`).
+ * `opportunity_response_answered` event and the team's notice (`answerNotice`) are one batch. The event has a fixed id: a request is answered once.
  */
 /** `actorId` (issue #605): who answered, the guardian's own account when a guardian answers for the player (`accountId`); the player by default. */
 export async function answerResponse(deps: { database: D1Database; now?: () => number }, accountId: string, requestId: string, body: unknown, actorId: string = accountId): Promise<AnswerResult> {
@@ -222,17 +225,14 @@ export async function answerResponse(deps: { database: D1Database; now?: () => n
   if (nowMs >= Date.parse(row.deadline_at)) return { ok: false, status: 409, error: RESPONSE_MESSAGES.late };
   // Issue #593 (spec 7.2): declining a matched opportunity goes through the decline step (it ends the guarantee or goes to the team), never through this plain answer.
   if (answer === "not_interested" && await isMatched(database, accountId, row.opportunity_id)) return { ok: false, status: 409, error: DECLINE_ERRORS.useDeclineStep };
-  const saved = await database.prepare("UPDATE opportunity_responses SET answer = ?, answered_at = ? WHERE request_id = ? AND answer IS NULL AND closed_at IS NULL AND deadline_at > ?")
-    .bind(answer, at, requestId, at).run();
-  if (saved.meta.changes !== 1) return { ok: false, status: 409, error: RESPONSE_MESSAGES.answered };
-  const submission = await newestSubmission(database, accountId), name = row.name?.trim() || "A player";
-  try {
-    await database.batch([
-      ...(submission ? [planEvent(database, submission, at, "opportunity_response_answered", actorId, { requestId, opportunityId: row.opportunity_id, answer })] : []),
-      answerNotice(database, { requestId, name, answer, at }),
-    ]);
-  } catch { log("opportunity_answer_log_failed"); }
-  return { ok: true, answer };
+  const submission = await newestSubmission(database, accountId);
+  const [saved] = await database.batch([
+    database.prepare("UPDATE opportunity_responses SET answer = ?, answered_at = ? WHERE request_id = ? AND answer IS NULL AND closed_at IS NULL AND deadline_at > ?").bind(answer, at, requestId, at),
+    ...(submission ? [database.prepare(`INSERT OR IGNORE INTO plan_events (id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'opportunity_response_answered',?,? WHERE ${ANSWER_SAVED_SQL}`)
+      .bind(`opportunity-answered:${requestId}`, submission, at, actorId, JSON.stringify({ requestId, opportunityId: row.opportunity_id, answer }), requestId, answer, at)] : []),
+    answerNotice(database, { requestId, name: row.name?.trim() || "A player", answer, at }),
+  ]);
+  return saved!.meta.changes === 1 ? { ok: true, answer } : { ok: false, status: 409, error: RESPONSE_MESSAGES.answered };
 }
 
 /* ---------- The 15-minute cron ---------- */

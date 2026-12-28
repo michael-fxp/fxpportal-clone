@@ -196,3 +196,36 @@ withWorld("review 7: a page of players who owe by the old ledger costs as many r
     assert.deepEqual([sent.ok, sent.ok ? "" : sent.status], owes ? [false, 409] : [true, ""], kind);
   }
 });
+
+/* ---------- 8. An answer and its bell ---------- */
+
+const STOP_BELL = "CREATE TRIGGER stop_bell BEFORE INSERT ON notifications WHEN NEW.kind = 'opportunity_answer' BEGIN SELECT RAISE(ABORT, 'bell down'); END";
+const player = { id: FIT, role: "player", status: "active" };
+const answered = (w: World, id: string) => w.database.prepare("SELECT answer FROM opportunity_responses WHERE request_id = ?").bind(id).first<{ answer: string | null }>().then(row => row!.answer);
+const events = (w: World) => w.count("SELECT COUNT(*) n FROM plan_events WHERE kind = 'opportunity_response_answered'");
+
+withWorld("review 8: a decline whose bell cannot be written is not saved, so trying again saves it and rings", async w => {
+  assert.ok((await quietly(() => matchOpportunity(w.flow, ADMIN, seedContactId(PLAYERS.fit), { opportunityId: "se-open" }))).ok);
+  const id = (await w.database.prepare("SELECT id FROM opportunity_requests WHERE account_id = ?").bind(FIT).first<{ id: string }>())!.id;
+  const decline = () => quietly(() => playerDeclineRoute(patch({ action: "decline_anyway" }), w.flow, player, id));
+  await w.run(STOP_BELL);
+  assert.equal((await decline()).status, 500);
+  assert.deepEqual([await answered(w, id), await events(w), await w.count("SELECT COUNT(*) n FROM opportunity_declines"), await w.count("SELECT COUNT(*) n FROM player_guarantee WHERE status <> 'active'"), await w.count("SELECT COUNT(*) n FROM admin_flags")], [null, 0, 0, 0, 0]);
+  await w.run("DROP TRIGGER stop_bell");
+  assert.equal((await decline()).status, 200);
+  assert.deepEqual((await w.notices("opportunity_answer")).map(row => row.account_id), ["admin-1", "recruit-1"]);
+});
+
+withWorld("review 8: an answer whose bell cannot be written is not saved either; two answers at the same moment save one, with one event and one bell each", async w => {
+  await w.ask("r1", FIT, { status: "sent_to_club" });
+  await w.run("INSERT INTO opportunity_responses(request_id, responded_at, responded_by, deadline_at) VALUES ('r1',?,'admin-1',?)", hoursAgo(1), new Date(NOW + 47 * HOUR).toISOString());
+  const answer = (value = "interested") => quietly(() => playerAnswerRoute(patch({ answer: value }), w.deps, player, "r1"));
+  await w.run(STOP_BELL);
+  assert.equal((await answer()).status, 500);
+  assert.deepEqual([await answered(w, "r1"), await events(w)], [null, 0]);
+  await w.run("DROP TRIGGER stop_bell");
+  const both = await Promise.all([answer(), answer()]);
+  assert.deepEqual(both.map(response => response.status).sort(), [200, 409]);
+  assert.deepEqual([await answered(w, "r1"), await events(w)], ["interested", 1]);
+  assert.deepEqual((await w.notices("opportunity_answer")).map(row => row.account_id), ["admin-1", "recruit-1"]);
+});
