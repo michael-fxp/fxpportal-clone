@@ -6,6 +6,7 @@ Admins and Recruitment staff answer the players' opportunity requests on the Pla
 
 - `req-tabs` the tablist "Opportunities sections" with Opportunities log, Player requests and From partners, each with a live count. The tab, the filters and the open request are in the address.
 - `req-table` the list opens on Needs action (status Requested), the longest wait first. Stage chips, Source, Country, search and pages of 25, 50 or 100. A wait of 48 hours or more is red.
+- `req-level` the Fit column and the preview show a level range (#844) as "Entry Semi Pro to Semi Pro". The verdict is for its upper end.
 - `req-preview` a click on a row, or `?request=<id>`, opens the request: fit facts, locks, CV and video links, and the history with the internal notes.
 - `req-not-a-fit` Not a fit always asks first. The question shows the strike count, has an optional internal note, and puts the first focus on Cancel. The third strike is a red warning.
 - `req-refusals` Send to club is refused for an unpaid player, a completed player and an archived opportunity. A closed opportunity asks first. A closed request has no action.
@@ -21,7 +22,7 @@ Admins and Recruitment staff answer the players' opportunity requests on the Pla
 
 Preconditions: a server from `launch.mjs`. The walk adds its own data by SQL (prefix `verify862`) and removes it.
 
-- **All sub-features.** Run `walks/player-requests.mjs`. It takes about 1 minute on a warm server and prints one PASS or FAIL line for each expectation, with the criterion's number.
+- **All sub-features.** Run `walks/player-requests.mjs`. It takes about 1 minute on a warm server and prints one PASS or FAIL line for each expectation, with the criterion's number. `--only=start,previews` runs only those parts (start, table, previews, dashboard, phone, decide, refusals, bells).
 - **By hand.** `getByRole("tab", { name: /^Player requests/ })`, then `getByRole("button", { name: /^More actions for/ })` in a row and `getByRole("menuitem", { name: "Not a fit" })`. The question is an `alertdialog` with the field "Internal note".
 - **Second view.** `SELECT status FROM opportunity_requests` and `SELECT status, note FROM opportunity_request_decisions`.
 

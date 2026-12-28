@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Player requests on Opportunities (#862), on the local server: the tabs, the table, the preview, Not a fit with its internal note, the refusals, the bells, the Dashboard and the sidebar count.
 //   mise exec node@22.13.0 -- node .agent/skills/verify/scripts/launch.mjs --port 3147
-//   mise exec node@22.13.0 -- node .agent/skills/verify/walks/player-requests.mjs
+//   mise exec node@22.13.0 -- node .agent/skills/verify/walks/player-requests.mjs [--only=start,previews]
 // Local only. By SQL it adds staff, players, a guardian, a partner, opportunities and requests (all made up, prefix verify862), puts one small PDF in the local file store, makes
 // pay-funds-received@example.test live and pay-funds-received-split@example.test ask for a role, and removes its rows again. The next launch writes the seed players' plans back.
 import { execFile } from "node:child_process";
@@ -25,7 +25,7 @@ const CLEAN = `DELETE FROM opportunity_responses WHERE request_id IN (SELECT id 
   DELETE FROM opportunity_requests WHERE opportunity_id LIKE 'verify862%'; DELETE FROM opportunity_presentations WHERE opportunity_id LIKE 'verify862%'; DELETE FROM opportunities WHERE id LIKE 'verify862%';
   DELETE FROM opportunity_request_pauses WHERE account_id LIKE 'verify862%'; DELETE FROM partner_opportunities WHERE partner_id LIKE 'verify862%'; DELETE FROM partners WHERE id LIKE 'verify862%';
   DELETE FROM notifications WHERE account_id LIKE 'verify862%' OR href LIKE '%verify862%' OR kind IN ('opportunity_request_new', 'opportunity_answer', 'partner_opportunity');
-  DELETE FROM player_video_youtube WHERE video_id LIKE 'verify862%'; DELETE FROM player_videos WHERE id LIKE 'verify862%'; DELETE FROM player_cvs WHERE contact_id LIKE '%verify862%'; DELETE FROM player_cv_answers WHERE contact_id LIKE '%verify862%'; DELETE FROM player_account_contacts WHERE account_id LIKE 'verify862%'; DELETE FROM player_contacts WHERE contact_id LIKE '%verify862%';
+  DELETE FROM player_video_youtube WHERE video_id LIKE 'verify862%'; DELETE FROM player_videos WHERE id LIKE 'verify862%'; DELETE FROM player_cvs WHERE contact_id LIKE '%verify862%'; DELETE FROM player_cv_answers WHERE contact_id LIKE '%verify862%'; DELETE FROM player_level_ranges WHERE contact_id LIKE '%verify862%'; DELETE FROM player_account_contacts WHERE account_id LIKE 'verify862%'; DELETE FROM player_contacts WHERE contact_id LIKE '%verify862%';
   DELETE FROM plan_events WHERE submission_id LIKE 'verify862%'; DELETE FROM onboarding_submissions WHERE id LIKE 'verify862%'; DELETE FROM user_hub_access WHERE user_id LIKE 'verify862%'; DELETE FROM session WHERE userId LIKE 'verify862%'; DELETE FROM credential WHERE userId LIKE 'verify862%';
   DELETE FROM audit_events WHERE actor_user_id LIKE 'verify862%' OR affected_user_id LIKE 'verify862%'; DELETE FROM account WHERE id LIKE 'verify862%'`;
 const account = (id, name, kind, status = "active") => `INSERT INTO account(id, name, email, role, status, emailVerified, password_reset_required, must_change_password) VALUES ('${id}','${name}','${id}@example.test','${kind}','${status}',1,0,0)`;
@@ -46,8 +46,9 @@ await sql(`${CLEAN}; UPDATE payment_plans SET playing_level = 'Semi Pro', profil
   INSERT INTO user_hub_access(user_id, hub) VALUES ('verify862-recruit','recruitment'), ('verify862-creative','creatives');
   ${account("verify862-guardian", "Gwen Guardian", "parent")}; ${account("verify862-partner", "Pat Partner", "partner")}; ${login("verify862-partner")};
   INSERT INTO partners(id, name, account_id, created_at, created_by, updated_at, updated_by) VALUES ('verify862-partner','Verify Placement','verify862-partner','${ago(90)}','x','${ago(90)}','x');
-  ${migrated("verify862-late", "Vera Late", "active")}; ${migrated("verify862-child", "Gil Child", "active", { cvUrl: "https://files.example.test/gil.pdf", level: "Amateur" }, "skipped-verify862-child")};
+  ${migrated("verify862-late", "Vera Late", "active")}; ${migrated("verify862-child", "Gil Child", "active", { cvUrl: "https://files.example.test/gil.pdf", level: "Entry Semi Pro", levelFrom: "Amateur" }, "skipped-verify862-child")};
   INSERT INTO onboarding_submissions(id, status, files_json, answers_json, player_email, submitted_at, ghl_contact_id, player_account_id, flow_version) VALUES ('verify862-child','approved','[]','{"firstName":"Gil","lastName":"Child"}','verify862-child@example.test','${ago(900)}','skipped-verify862-child','verify862-child',1);
+  INSERT INTO player_level_ranges(contact_id, level_from, level_to, updated_at, updated_by) VALUES ('verify862-late','Entry Semi Pro','Semi Pro','${ago(200)}','x');
   ${migrated("verify862-done", "Dan Done", "completed")}; ${migrated("verify862-strike", "Sid Strikes")}; ${migrated("verify862-match", "Mia Matched")};
   INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,file_key,file_name,created_at,updated_at) VALUES ('verify862-late','verify862-late','Vera Late','own','approved','${CV_KEY}','cv.pdf','${ago(200)}','${ago(200)}');
   INSERT INTO player_cv_answers(contact_id,answers,portal_flow,updated_at) VALUES ('verify862-late','{}',1,'${ago(200)}');
@@ -107,6 +108,10 @@ async function start(session, admin) {
   expect("AC24 waiting 48 hours or more is highlighted, a newer one is not", await late("Vera Late") === 1 && await late("Gil Child") === 0, `${await cell("Vera Late").innerText()} / ${await cell("Gil Child").innerText()}`);
   expect("AC19 the Guardian tag is in the table", await row("Gil Child").getByText("Guardian", { exact: true }).count() === 1);
   expect("AC18 the Unpaid mark shows before any click", await row(unpaidName).getByText("Unpaid", { exact: true }).count() === 1);
+  const level = async name => (await row(name).locator("td").nth(2).locator(".ds-tone-chip").first().innerText()).trim(), levels = [await level("Vera Late"), await level("Gil Child"), await level("Sid Strikes")];
+  expect("AC2, #844 the Fit column shows a saved range, a range from GHL and a single level, judged by the upper end", same(levels, ["Entry Semi Pro to Semi Pro", "Amateur to Entry Semi Pro, below minimum", "Semi Pro"]), levels.join(" | "));
+  const cut = await page.locator(".ds-table-scroll").first().evaluate(box => box.scrollWidth - box.clientWidth);
+  expect("AC2, #844 the table fits its frame beside a range, so no row action is cut off", cut <= 0, `${cut} px outside`);
   expect("AC2 one primary action and a menu on each row", await row("Vera Late").getByRole("button").count() === 2);
 }
 
@@ -132,6 +137,7 @@ async function previews(session) {
   const { page, dialog, visit, shot, query, names, row, close, chosen } = on(session);
   await visit("/opportunities?tab=requests"); await row("Vera Late", "Division 2").locator("td").nth(1).click(); await dialog.getByRole("heading", { name: "History" }).waitFor(); await settle(page);
   expect("AC3 a click on the row opens the preview, with the actions in view", query().get("request") === "verify862-late" && await dialog.getByText("Level vs minimum").count() === 1 && (await dialog.getByRole("button", { name: "Not a fit" }).boundingBox()).y < 900); await shot("4-preview");
+  const fact = dialog.getByLabel("Player fit"); expect("AC3, #844 the preview shows the range against the minimum", await fact.getByText("Entry Semi Pro to Semi Pro", { exact: true }).count() === 1 && await fact.getByText("At or above", { exact: true }).count() === 1 && await fact.getByText("Minimum: Semi Pro", { exact: true }).count() === 1);
   const cv = dialog.getByRole("link", { name: "Open CV" }); expect("AC20 the CV link is the hosted page", await cv.getAttribute("href") === "/cv/verify862-late");
   await dialog.getByRole("heading", { name: "History" }).scrollIntoViewIfNeeded(); await shot("4b-preview-below");
   const [opened] = await Promise.all([page.waitForEvent("popup"), cv.click()]); await opened.waitForLoadState("domcontentloaded"); const answer = await session.context.request.get(opened.url());
@@ -235,7 +241,8 @@ async function phone(session) {
 /** Opens once the sidebar count was compared: until then no other part changes a request. */
 let compared; const counted = new Promise(done => { compared = done; });
 /** One part of the walk. A part that stops fails, and the others go on. */
-const part = async (name, work, session) => { try { await work(); } catch (error) { expect(`${name} ran to its end`, false, String(error.message).slice(0, 400)); await capture(session, join(out, `x-${name}`)).catch(() => undefined); } };
+const only = process.argv.find(arg => arg.startsWith("--only="))?.slice(7).split(",");
+const part = async (name, work, session) => { if (only && !only.includes(name)) return; try { await work(); } catch (error) { expect(`${name} ran to its end`, false, String(error.message).slice(0, 400)); await capture(session, join(out, `x-${name}`)).catch(() => undefined); } };
 try {
   const [first, admin] = await Promise.all([as("verify862-recruit"), as("admin")]); await part("start", () => start(first, admin), first);
   const [two, three, four, five, desk, hand] = await Promise.all([...Array.from({ length: 4 }, () => as("verify862-recruit")), as("admin"), as("verify862-recruit", 390)]);
