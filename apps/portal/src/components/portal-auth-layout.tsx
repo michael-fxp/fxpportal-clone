@@ -8,8 +8,8 @@ import type { AuthFeature, AuthMedia } from "@fxp/design-system";
  * gets new names (tests/static-headers.test.ts fails on a name that does not match its bytes and prints the right one).
  */
 export const AUTH_HERO_FILES = {
-  avif: { 480: "auth-hero-480.d0f523bd.avif", 768: "auth-hero-768.e6c5606b.avif", 1024: "auth-hero-1024.7e98ebec.avif" },
-  webp: { 480: "auth-hero-480.ec048c81.webp", 768: "auth-hero-768.d26fab38.webp", 1024: "auth-hero-1024.f79ead4d.webp" },
+  avif: { 480: "auth-hero-480.83cb2116.avif", 768: "auth-hero-768.7d4d058c.avif", 1024: "auth-hero-1024.304b7f0f.avif" },
+  webp: { 480: "auth-hero-480.79353aec.webp", 768: "auth-hero-768.702e95eb.webp", 1024: "auth-hero-1024.62d8d388.webp" },
 } as const;
 const widths = [480, 768, 1024] as const;
 const set = (extension: keyof typeof AUTH_HERO_FILES) => widths.map(width => `/${AUTH_HERO_FILES[extension][width]} ${width}w`).join(", ");
