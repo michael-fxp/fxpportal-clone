@@ -67,7 +67,7 @@ export function LevelPicker({ contactId, playerName, current, onClose, onSaved }
   return (
     <ConfirmModal open title="Set level" description={`Which level does ${playerName} play at? Pick the same level in both for one level. Opportunity matching uses the To level, before the level on their plan.`}
       confirmLabel="Save level" busy={busy} confirmDisabled={!range || (!!current && rangeLabel(range) === rangeLabel(current))} error={error} onConfirm={() => void save()} onClose={onClose}>
-      <div className="fxp-row"><LevelRangeFields value={value} onChange={next => { setError(""); setValue(next); }} disabled={busy} /></div>
+      <div className="ds-edit-group__fields"><LevelRangeFields value={value} onChange={next => { setError(""); setValue(next); }} disabled={busy} /></div>
     </ConfirmModal>
   );
 }

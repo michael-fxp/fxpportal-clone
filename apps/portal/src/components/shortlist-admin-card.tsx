@@ -70,7 +70,7 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
           <fieldset className="ds-edit-group">
             <legend>Level</legend>
             {!stored && !justSaved && <p className="muted">{level.plan ? `Not set. Matching uses the plan's level: ${level.plan}. Pick a level to confirm or change it.` : "Not set. Set a level so opportunities can match this player."}</p>}
-            <div className="fxp-row"><LevelRangeFields value={shown} onChange={value => { setNotice(null); setPicked({ over: stored, value }); }} disabled={!!busy} /></div>
+            <div className="ds-edit-group__fields"><LevelRangeFields value={shown} onChange={value => { setNotice(null); setPicked({ over: stored, value }); }} disabled={!!busy} /></div>
           </fieldset>
           <div className="fxp-row"><Button type="button" variant="secondary" loading={busy === "level"} disabled={!!busy || justSaved || !range || shown === stored}
             onClick={() => range && void send("level", "/level", "PUT", { from: range.from, to: range.to }, "Level saved.")}>Save level</Button></div>
