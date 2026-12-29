@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The length of each YouTube clip, read by YouTube's embed player (#877), on the local server, players at 390 px.
 //   mise exec node@22.13.0 -- node .agent/skills/verify/scripts/launch.mjs --port 3123
-//   mise exec node@22.13.0 -- node .agent/skills/verify/walks/youtube-length.mjs            (the embed player is a stub: AC1a to AC18, about 1 minute)
+//   mise exec node@22.13.0 -- node .agent/skills/verify/walks/youtube-length.mjs            (YouTube's frame is a stub: AC1a to AC18, about 1 minute)
 //   mise exec node@22.13.0 -- node .agent/skills/verify/walks/youtube-length.mjs --real     (the real YouTube: AC1b, AC6b, AC15b and AC18, and AC13 with REAL_IDS=<80 ids>; sends nothing. Ids below go stale: replace a live stream that ended)
 // Local only. By SQL it sets what is not in question here: an 80-clip video with missing files (AC13), and a live player with a done video, who may send new footage (AC9). It removes the videos at the start and the end.
 import { execFileSync } from "node:child_process";
@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PORTAL, capture, evidenceDir, open, readState, settle } from "../scripts/lib.mjs";
-import { answer, stubYoutube } from "../scripts/youtube-stub.mjs";
+import { stubYoutube } from "../scripts/youtube-stub.mjs";
 
 const real = process.argv.includes("--real");
 /** Public videos of other people, only read. `seconds`: the length YouTube shows. */
@@ -40,10 +40,14 @@ const player = async who => {
   // Home polls, so its network is never quiet: `settle` waits 3 s for that at most.
   page.setDefaultTimeout(15_000); page.setDefaultNavigationTimeout(3_000);
   // AC17 and AC18: every request to YouTube, and each script and frame that the portal's own page loads from another site.
-  session.youtube = []; session.outside = new Set();
+  session.youtube = []; session.outside = new Set(); session.embeds = []; session.told = [];
   page.on("request", request => {
     const url = new URL(request.url()), type = request.resourceType();
-    if (/(^|\.)(youtube(-nocookie)?\.com|ytimg\.com|googlevideo\.com|youtu\.be)$/.test(url.hostname)) session.youtube.push(`${type} ${url.hostname}`);
+    if (/(^|\.)(youtube(-nocookie)?\.com|ytimg\.com|googlevideo\.com|youtu\.be)$/.test(url.hostname)) {
+      session.youtube.push(`${type} ${url.hostname}`);
+      // What YouTube is told: each address and its referrer, and the embed requests by themselves.
+      session.told.push(request.allHeaders().then(headers => { const line = `${url.href} referer: ${headers.referer ?? "none"}`; if (url.pathname.startsWith("/embed/")) session.embeds.push(line); return line; }, () => url.href));
+    }
     const frame = request.frame(), own = type === "script" ? frame === page.mainFrame() : type === "document" && frame.parentFrame() === page.mainFrame();
     if (own && url.origin !== base && url.protocol.startsWith("http")) session.outside.add(`${type} ${url.origin}`);
   });
@@ -95,11 +99,23 @@ async function stubbed() {
   const [sender, live, many] = await Promise.all([player(SENDER), player(LIVE), player(MANY)]);
   await Promise.all([form(sender, live), newFootage(live), eightyClips(many)]);
   const outside = new Set([sender, live, many].flatMap(session => [...session.outside]));
-  expect("AC18 the page's own scripts and frames from other sites (stub)", [...outside].join() === "script https://www.youtube.com", [...outside].join(", "));
+  expect("AC18 the page's own scripts and frames from other sites (stub)", [...outside].join() === "document https://www.youtube-nocookie.com", [...outside].join(", "));
+  const said = new Set([sender, live, many].flatMap(session => [...session.asked.said]));
+  expect("risk review 5: no frame is told to play", [...said].every(name => ["listening", "cueVideoById"].includes(name)) && said.has("listening"), [...said].join(", "));
+  await privacy([sender, live, many]);
+}
+/** Risk review 1: YouTube gets the video's id and the portal's origin, never the page's path or query. The page has a marker in its query. */
+async function privacy(all) {
+  const told = (await Promise.all(all.flatMap(session => session.told))), embeds = all.flatMap(session => session.embeds), base = all[0].base;
+  const clean = embeds.every(line => line.replace(/embed\/[\w-]{11}\?/, "embed/ID?") === `https://www.youtube-nocookie.com/embed/ID?enablejsapi=1&origin=${encodeURIComponent(base)} referer: ${base}/`);
+  writeFileSync(join(out, "told-youtube.json"), JSON.stringify({ embeds, told }, null, 2));
+  expect("risk review 1: the embed request carries the video's id and the portal's origin only", embeds.length > 0 && clean, `${embeds.length} requests, such as ${embeds[0]}`);
+  const leaks = told.filter(line => /review_marker|step(=|%3D)|player(\/|%2F)(home|profile)/i.test(line));
+  expect("risk review 1: no request to YouTube carries the page's path or query", leaks.length === 0, `${told.length} requests${leaks.length ? `, such as ${leaks[0].slice(0, 300)}` : ""}`);
 }
 async function form(sender, live) {
   const { page } = sender, { part, next, total } = parts(page);
-  await sender.go("/player/home?step=video"); await toClips(page);
+  await sender.go("/player/home?step=video&review_marker=example"); await toClips(page);
   await box(part, 1).locator('input[type="file"]').setInputFiles(file); await page.getByRole("button", { name: "Remove clip 1" }).first().waitFor();
   expect("AC14 an uploaded file counts its full length", (await total()).includes("0:20 of 2:00 minimum"));
   await part.getByRole("button", { name: "Add another clip" }).click(); await box(part, 2).getByRole("button", { name: "or paste a link" }).click(); await page.waitForTimeout(500);
@@ -113,13 +129,13 @@ async function form(sender, live) {
   await paste(part, 3, link(id("one")).replace("youtu.be/", "www.youtube.com/watch?v=")); await kind(part, 3, "Single clip"); await says(part, 3, "Length 1:20");
   expect("AC4 the same video twice counts once and is read once", (await total()).includes("1:40 of 2:00 minimum") && (await total()).includes("adds no time") && sender.asked.length === 1, sender.asked.join(", "));
 
-  for (const [name, video, text] of [["removed or private (error 100)", "gone", "We could not find this YouTube video."], ["a live stream", "live", "This is a live stream"], ["embedding off (error 150)", "closed", "Embedding is turned off"], ["a player error", "broken", "Check your connection and try again."]]) {
+  for (const [name, video, text] of [["removed or private (error 100)", "gone", "We could not find this YouTube video."], ["a live stream", "live", "A live stream has none until it ends"], ["embedding off (error 150)", "closed", "Embedding is turned off"], ["a player error", "broken", "Check your connection and try again."]]) {
     await paste(part, 3, link(id(video)));
     const ok = await says(part, 3, text), sum = await total(); await next.click();
     expect(`${video === "closed" ? "AC15a" : video === "broken" ? "AC16" : "AC6a"} ${name}: a message, no time, and Next stays`, ok && sum.includes("1:40 of 2:00") && await part.getByRole("heading", { name: "Clips", exact: true }).isVisible() && await length(part, 3).getByRole("button").evaluate(node => node === document.activeElement), (await length(part, 3).locator("p").innerText()));
     await box(part, 3).scrollIntoViewIfNeeded(); await capture(sender, join(out, `2-${video}`));
   }
-  await answer(page, id("broken"), { seconds: 10 }); await length(part, 3).getByRole("button", { name: "Try again to read the length of clip 3" }).click();
+  ANSWERS[id("broken")] = { seconds: 10 }; await length(part, 3).getByRole("button", { name: "Try again to read the length of clip 3" }).click();
   expect("AC16 Try again reads it without a reload", await says(part, 3, "Length 0:10") && (await total()).includes("1:50 of 2:00"));
   await paste(part, 3, "https://youtu.be/abc");
   expect("AC6a a link to no video", await says(part, 3, "We could not find this YouTube video.") && !sender.asked.includes("abc"));
@@ -168,8 +184,10 @@ async function newFootage(live) {
 }
 async function eightyClips(session) {
   const { page } = session, { next } = parts(page), run = await readEighty(session), last = page.waitForResponse(response => response.url().endsWith("/api/player/video") && response.request().method() === "POST");
+  // React's development mode mounts twice: the first 4 frames are closed and opened again.
+  const read = new Set(session.asked).size;
   await capture(session, join(out, "21-80-clips-read")); await next.click(); const eightieth = (await last).status();
-  expect("AC13 80 clips: Send waits, the form is usable meanwhile, every length is read and the send is taken", run.busy && run.usable && session.asked.length === 80 && eightieth === 200, `${session.asked.length} read in ${run.seconds} s with the stub, HTTP ${eightieth}`);
+  expect("AC13 80 clips: Send waits, the form is usable meanwhile, every length is read and the send is taken", run.busy && run.usable && read === 80 && session.asked.length <= 84 && eightieth === 200, `${read} read in ${run.seconds} s with the stub, HTTP ${eightieth}`);
 }
 
 async function onYoutube() {
@@ -185,7 +203,7 @@ async function realEighty(count) {
 }
 async function realForm() {
   const session = await player(SENDER), { page } = session, { part, next, total } = parts(page);
-  await session.go("/player/home?step=video"); await toClips(page);
+  await session.go("/player/home?step=video&review_marker=example"); await toClips(page);
   expect("AC17 no request to YouTube before a link", session.youtube.length === 0);
   await paste(part, 1, `https://www.youtube.com/watch?v=${REAL.public.id}`);
   expect(`AC1b a real Public video, ${REAL.public.id}`, await says(part, 1, `Length ${REAL.public.length}`) && (await total()).includes(`${REAL.public.length} of 2:00`), await length(part, 1).innerText());
@@ -193,13 +211,16 @@ async function realForm() {
   expect(`AC1b a real Unlisted video, ${REAL.unlisted.id}`, await says(part, 2, `Length ${REAL.unlisted.length}`), `${await length(part, 2).innerText()}; ${(await total()).split("\n")[0]}`);
   await capture(session, join(out, "10-public-and-unlisted"), { fullPage: true });
   const before = (await total()).split("\n")[0];
-  for (const [row, name, video, text] of [["AC6b", "a real private video", REAL.private, "private or deleted"], ["AC6b", "a real deleted video", REAL.deleted, "private or deleted"], ["AC6b", "a real live stream", REAL.live, "This is a live stream"], ["AC15b", "a real video with embedding turned off", REAL.noEmbed, "Embedding is turned off"]]) {
+  for (const [row, name, video, text] of [["AC6b", "a real private video", REAL.private, "private or deleted"], ["AC6b", "a real deleted video", REAL.deleted, "private or deleted"], ["AC6b", "a real live stream", REAL.live, "A live stream has none until it ends"], ["AC15b", "a real video with embedding turned off", REAL.noEmbed, "Embedding is turned off"]]) {
     await paste(part, 3, link(video));
     const ok = await says(part, 3, text); await next.click();
     expect(`${row} ${name}, ${video}`, ok && (await total()).split("\n")[0] === before && await part.getByRole("heading", { name: "Clips", exact: true }).isVisible(), (await length(part, 3).innerText()).split("\n")[0]);
     await box(part, 3).scrollIntoViewIfNeeded(); await capture(session, join(out, `11-${video}`));
   }
-  expect("AC18 the page's own scripts and frames from other sites", [...session.outside].every(item => ["script https://www.youtube.com", "document https://www.youtube-nocookie.com"].includes(item)) && session.outside.size === 2, [...session.outside].join(", "));
+  expect("AC18 the page's own scripts and frames from other sites", [...session.outside].join() === "document https://www.youtube-nocookie.com", [...session.outside].join(", "));
+  const media = session.youtube.filter(item => /googlevideo/.test(item));
+  expect("risk review 5: nothing plays, so no video data is fetched", media.length === 0, `${media.length} requests to googlevideo.com`);
+  await privacy([session]);
 }
 
 try { await (real ? onYoutube() : stubbed()); } catch (error) {

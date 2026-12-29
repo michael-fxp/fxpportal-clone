@@ -1,97 +1,86 @@
 import { taskLane } from "./task-lane";
 
 /**
- * Issue #877: the length of a YouTube video, read in the browser with YouTube's embed player (IFrame Player API). There is no API key and no server lookup (owner decision).
- * Nothing here runs, and YouTube is not contacted, until a caller asks for a video. YouTube gets the video's id and the page's origin, nothing about the player.
+ * Issue #877: the length of a YouTube video, read in the browser from YouTube's embed player. There is no API key and no server lookup (owner decision).
+ * Nothing here runs, and YouTube is not contacted, until a caller asks for a video.
  *
- * What the player really answers (measured 30 Dec 2026):
- * - a finished video has its length as soon as the player is ready, so nothing plays;
- * - a live stream answers 0 then, and the time streamed so far once it plays. `isLive` in `getVideoData()` is already true at that moment. That field is not in YouTube's reference,
- *   so a length that came only after playing is taken only while the field says the video is not live;
+ * The player is a plain frame, without YouTube's widget script: that script puts the page's full address and the previous page's in the frame's request, and takes a message from any
+ * frame that knows the widget's number. Here YouTube gets the video's id and the portal's origin, and only the clip's own frame can answer. No player method that starts playback is used.
+ *
+ * What the frame really answers, with nothing played (measured 30 Dec 2026):
+ * - it answers only with a referrer: with `no-referrer` every video gives error 153, so the frame sends the origin alone;
+ * - a finished video has its length in the first message;
+ * - a live or upcoming stream says 0 seconds, also after a cue, and `isLive: false`: YouTube sets that flag only once a stream plays. So a loaded video that stays at 0 is taken for one;
  * - a private, a deleted and a non-embeddable video all give error 150 with the same data, so one message has to cover the three.
  */
-const API_URL = "https://www.youtube.com/iframe_api", EMBED_HOST = "https://www.youtube-nocookie.com";
-/** Players open at once: a form takes 80 links, and a phone cannot run 80 players. */
-const PLAYERS_AT_ONCE = 4;
-const GIVE_UP_MS = 15_000, LOOK_AGAIN_MS = 250;
+const EMBED_HOST = "https://www.youtube-nocookie.com";
+/** Frames open at once: a form takes 80 links, and a phone cannot run 80 players. */
+const FRAMES_AT_ONCE = 4;
+const GIVE_UP_MS = 15_000, GREET_AGAIN_MS = 250, STILL_NO_LENGTH_MS = 4_000;
 const VIDEO_ID = /^[\w-]{11}$/;
+/** The player's state once a video's data is loaded and nothing plays. */
+const CUED = 5;
 
-/** Why a length could not be read. `unavailable`: no such public video. `closed`: YouTube does not open it here. `unread`: no answer, or an error that may pass. */
+/** Why a length could not be read. `unavailable`: no such public video. `closed`: YouTube does not open it here. `live`: a stream, which has no length yet. `unread`: no answer, or an error that may pass. */
 export type LengthProblem = "unavailable" | "closed" | "live" | "unread";
+/** `seconds` is what YouTube says, with its part seconds: only a total is rounded (`footageSeconds`). */
 export type VideoLength = { state: "reading" } | { state: "read"; seconds: number } | { state: "failed"; problem: LengthProblem };
 export const READING: VideoLength = { state: "reading" };
 const failed = (problem: LengthProblem): VideoLength => ({ state: "failed", problem });
 /** YouTube's error codes: 2 a bad id, 100 removed or private, 101 and 150 not allowed in an embed. Any other (5, 153) may pass. */
 const PROBLEM_OF_ERROR: Record<number, LengthProblem> = { 2: "unavailable", 100: "unavailable", 101: "closed", 150: "closed" };
 
-type EmbedPlayer = { getDuration(): number; getVideoData?(): { isLive?: boolean }; mute(): void; playVideo(): void; destroy(): void };
-type EmbedApi = { Player: new (slot: HTMLElement, options: {
-  host: string; width: number; height: number; videoId: string; playerVars: Record<string, string | number>;
-  events: { onReady: (event: { target: EmbedPlayer }) => void; onError: (event: { data: number }) => void };
-}) => EmbedPlayer };
-declare global { interface Window { YT?: Partial<EmbedApi>; onYouTubeIframeAPIReady?: () => void } }
-
-let api: Promise<EmbedApi> | null = null;
-/** YouTube's script, added to the page once. A load that fails is forgotten, so the next read tries again. */
-function embedApi(): Promise<EmbedApi> {
-  if (window.YT?.Player) return Promise.resolve(window.YT as EmbedApi);
-  api ??= new Promise<EmbedApi>((resolve, reject) => {
-    const script = document.createElement("script");
-    const giveUp = () => { clearTimeout(timer); script.remove(); api = null; window.YT = undefined; reject(new Error("The YouTube player did not load.")); };
-    const timer = setTimeout(giveUp, GIVE_UP_MS);
-    window.onYouTubeIframeAPIReady = () => { clearTimeout(timer); resolve(window.YT as EmbedApi); };
-    script.src = API_URL; script.async = true; script.onerror = giveUp;
-    document.head.appendChild(script);
-  });
-  return api;
+const fields = (value: unknown): Record<string, unknown> => (value && typeof value === "object" ? value as Record<string, unknown> : {});
+/** A message of the player, or nothing for any other text. */
+function messageOf(data: unknown): Record<string, unknown> {
+  try { return fields(JSON.parse(String(data))); } catch { return {}; }
 }
 
-/** One hidden player for one video, gone as soon as it answered. */
-function askPlayer(youtube: EmbedApi, videoId: string, signal: AbortSignal): Promise<VideoLength> {
+/** One hidden frame for one video, gone as soon as it answered. */
+function askFrame(videoId: string, signal: AbortSignal): Promise<VideoLength> {
   return new Promise(resolve => {
-    const box = document.createElement("div"), slot = document.createElement("div");
-    box.inert = true; box.setAttribute("aria-hidden", "true");
-    box.style.cssText = "position:fixed;top:0;left:-9999px;width:200px;height:200px";
-    box.appendChild(slot); document.body.appendChild(box);
-    let player: EmbedPlayer | null = null, again: ReturnType<typeof setInterval> | undefined, settled = false;
+    const frame = document.createElement("iframe");
+    frame.src = `${EMBED_HOST}/embed/${videoId}?enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`;
+    frame.referrerPolicy = "origin"; frame.inert = true; frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;top:0;left:-9999px;width:200px;height:200px;border:0";
+    let greeting: ReturnType<typeof setInterval> | undefined, noLength: ReturnType<typeof setTimeout> | undefined;
+    const post = (message: object) => frame.contentWindow?.postMessage(JSON.stringify({ ...message, id: videoId, channel: "widget" }), EMBED_HOST);
+    const greet = () => post({ event: "listening" });
     const finish = (answer: VideoLength) => {
-      if (settled) return;
-      settled = true; clearTimeout(timer); clearInterval(again); signal.removeEventListener("abort", stop);
-      try { player?.destroy(); } catch { /* the player never started */ }
-      box.remove(); resolve(answer);
+      clearTimeout(giveUp); clearTimeout(noLength); clearInterval(greeting);
+      window.removeEventListener("message", hear); signal.removeEventListener("abort", stop);
+      frame.remove(); resolve(answer);
     };
-    const stop = () => finish(failed("unread")), timer = setTimeout(stop, GIVE_UP_MS);
-    signal.addEventListener("abort", stop);
-    /** `played`: the video had no length until it played, as a live stream has none. */
-    const look = (target: EmbedPlayer, played: boolean) => {
-      const seconds = Math.floor(target.getDuration()), live = target.getVideoData?.().isLive;
-      if (live) finish(failed("live"));
-      else if (seconds > 0 && Number.isFinite(seconds) && (!played || live === false)) finish({ state: "read", seconds });
-    };
-    player = new youtube.Player(slot, {
-      host: EMBED_HOST, width: 200, height: 200, videoId, playerVars: { playsinline: 1, controls: 0, disablekb: 1, origin: window.location.origin },
-      events: {
-        onReady: ({ target }) => {
-          if (settled) return;
-          look(target, false);
-          if (settled) return;
-          target.mute(); target.playVideo();
-          again = setInterval(() => look(target, true), LOOK_AGAIN_MS);
-        },
-        onError: ({ data }) => finish(failed(PROBLEM_OF_ERROR[data] ?? "unread")),
-      },
-    });
-    // An answer that came while the player was still being made.
-    if (settled) try { player.destroy(); } catch { /* already gone */ }
+    const stop = () => finish(failed("unread")), giveUp = setTimeout(stop, GIVE_UP_MS);
+    /** What the player said so far: a later message can hold only what changed. */
+    let duration = 0, state: unknown, live: unknown;
+    function hear(event: MessageEvent) {
+      if (event.origin !== EMBED_HOST || event.source !== frame.contentWindow) return;
+      const message = messageOf(event.data);
+      if (!message.event) return;
+      clearInterval(greeting);
+      if (message.event === "onError") return finish(failed(PROBLEM_OF_ERROR[Number(message.info)] ?? "unread"));
+      const info = fields(message.info), video = fields(info.videoData);
+      if (video.video_id !== undefined && video.video_id !== videoId) return;
+      if (typeof info.duration === "number") duration = info.duration;
+      if (info.playerState !== undefined) state = info.playerState;
+      if (typeof video.isLive === "boolean") live = video.isLive;
+      if (live === true) return finish(failed("live"));
+      if (live !== false || state !== CUED) return;
+      if (duration > 0) return finish({ state: "read", seconds: duration });
+      if (noLength) return;
+      noLength = setTimeout(() => finish(failed("live")), STILL_NO_LENGTH_MS);
+      post({ event: "command", func: "cueVideoById", args: [videoId] });
+    }
+    window.addEventListener("message", hear); signal.addEventListener("abort", stop);
+    frame.addEventListener("load", () => { greet(); greeting = setInterval(greet, GREET_AGAIN_MS); });
+    document.body.appendChild(frame);
   });
 }
 
-const lane = taskLane(PLAYERS_AT_ONCE);
-/** The video's length in whole seconds, or why there is none. Never throws. A read that is aborted while it waits opens no player. */
+const lane = taskLane(FRAMES_AT_ONCE);
+/** The video's length, or why there is none. Never throws. A read that is aborted while it waits opens no frame. */
 export async function readYoutubeLength(videoId: string, signal: AbortSignal): Promise<VideoLength> {
   if (!VIDEO_ID.test(videoId)) return failed("unavailable");
-  try {
-    const youtube = await embedApi();
-    return await lane(async () => (signal.aborted ? failed("unread") : askPlayer(youtube, videoId, signal)));
-  } catch { return failed("unread"); }
+  return lane(async () => (signal.aborted ? failed("unread") : askFrame(videoId, signal)));
 }

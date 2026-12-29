@@ -30,6 +30,9 @@ test("clipSeconds and footageSeconds: an upload counts its full length, a full v
   assert.equal(clipSeconds({ url: "", durationSeconds: 75.9, timestamps: "0:05 - 0:10", linkKind: null }), 75, "an upload's own length, whole seconds");
   assert.equal(clipSeconds({ url: "", durationSeconds: null, timestamps: "0:00 - 0:45", linkKind: null }), 45);
   assert.equal(clipSeconds({ url: "https://youtu.be/abc", durationSeconds: 60, timestamps: "0:00 - 0:45", linkKind: "full" }), 45);
+  const linked = (id: string, durationSeconds: number) => ({ url: `https://youtu.be/${id}`, durationSeconds, timestamps: "", linkKind: "single" as const });
+  assert.equal(footageSeconds([linked("a", 59.7), linked("b", 60.4)]), 120, "links are rounded once, on the total (#877)");
+  assert.equal(footageSeconds([linked("a", 39.9), linked("b", 40.05), linked("c", 40.05)]), 120, "exactly 2:00, whatever binary fractions make of it");
   assert.equal(footageSeconds([{ url: "", durationSeconds: 90, timestamps: "", linkKind: null }, { url: "https://youtu.be/abc", durationSeconds: 60, timestamps: "0:00 - 0:29", linkKind: "full" }]), 119);
   assert.equal(FOOTAGE_MIN_SECONDS, 120);
   assert.deepEqual([minutesSeconds(84), minutesSeconds(120), minutesSeconds(5), footageTotalText(84)], ["1:24", "2:00", "0:05", "1:24 of 2:00 minimum"]);

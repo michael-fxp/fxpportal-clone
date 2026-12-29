@@ -253,8 +253,16 @@ test("issue #877: both routes with the 2:00 minimum count the length sent with e
     assert.equal((await routes[1]([single("a", 65), single("b", 65)])).status, 403);
     assert.equal((await routes[0]([single("a", 65), single("b", 65.9)])).status, 200, "two clips of 1:05");
     assert.deepEqual((await database.prepare("SELECT duration_seconds AS s FROM player_video_files WHERE kind = 'clip' ORDER BY rowid").all<{ s: number }>()).results.map(row => row.s), [65, 65]);
-    await database.prepare("DELETE FROM player_video_files").run(); await database.prepare("UPDATE player_videos SET status = 'files_missing'").run();
+    const again = async () => { await database.prepare("DELETE FROM player_video_files").run(); await database.prepare("UPDATE player_videos SET status = 'files_missing'").run(); };
+    await again();
     assert.equal((await routes[0]([single("a", 135)])).status, 200, "one clip of 2:15, sent again after files missing");
+    // Risk review 3: the total is rounded once. 59.7 and 60.4 are 120.1 seconds; 59.7 and 60.2 are 119.9.
+    await again();
+    const near = await routes[0]([single("a", 59.7), single("b", 60.2)]);
+    assert.deepEqual([near.status, /add up to 1:59\./.test(await errorOf(near))], [400, true]);
+    assert.equal((await routes[1]([single("a", 59.7), single("b", 60.4)])).status, 403, "past the footage rules, as above");
+    assert.equal((await routes[0]([single("a", 59.7), single("b", 60.4)])).status, 200);
+    assert.deepEqual((await database.prepare("SELECT duration_seconds AS s, typeof(duration_seconds) AS t FROM player_video_files WHERE kind = 'clip' ORDER BY rowid").all<{ s: number; t: string }>()).results, [{ s: 59, t: "integer" }, { s: 60, t: "integer" }], "stored in whole seconds");
   });
 });
 

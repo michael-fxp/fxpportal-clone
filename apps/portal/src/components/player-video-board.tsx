@@ -103,7 +103,7 @@ export const LINK_TIMES_NEEDED = "Add start and end times, such as 0:10 - 0:40. 
 export const LENGTH_PROBLEM: Record<LengthProblem, string> = {
   unavailable: "We could not find this YouTube video. It may be private or deleted. Set it to Public or Unlisted and try again, or paste another link.",
   closed: "We could not check this video's length. Embedding is turned off, or the video is private or deleted. In YouTube, allow embedding and set the video to Public or Unlisted, then try again. Or upload the file instead.",
-  live: "This is a live stream, so it has no set length. Paste a link to a finished video, or upload the file.",
+  live: "YouTube gives no length for this video. A live stream has none until it ends. Paste a link to a finished video, or upload the file.",
   unread: "We could not read this video's length. Check your connection and try again.",
 };
 /** What a link's length line says. */

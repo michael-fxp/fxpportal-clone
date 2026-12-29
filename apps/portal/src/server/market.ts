@@ -4,7 +4,7 @@ import { EXTRA_CLIPS_MAX, FEEDBACK_ACTION_LABEL, FEEDBACK_KIND_LABEL, MARKET_LEV
 import type { FeedbackAction, FeedbackKind, FeedbackRow, MarketRow, TimelineItem } from "@/lib/market";
 import { STAGE_UNPAID_LINE, stageName } from "@/lib/player-stage";
 import type { ClubFeedback } from "@/lib/player-stage";
-import { clipProblem, footageClipSchema } from "@/lib/video";
+import { clipProblem, footageClipSchema, wholeSeconds } from "@/lib/video";
 import type { LinkKind } from "@/lib/video";
 import { footageOpenSql } from "./held-players";
 import { accountCompleted } from "./migrated-access";
@@ -204,7 +204,7 @@ export async function submitExtraClips(deps: { database: D1Database; files: Pick
   const submission = await newestSubmission(database, own.accountId);
   await database.batch([
     ...clips.map(clip => database.prepare(`INSERT INTO player_extra_clips(id, account_id, contact_id, feedback_id, url, file_key, title, timestamps, duration_seconds, link_kind, status, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,'pending_review',?)`).bind(crypto.randomUUID(), own.accountId, own.contactId, input.feedbackId, clip.url, clip.fileKey, clip.title, clip.timestamps, clip.durationSeconds, clip.linkKind, at)),
+      VALUES (?,?,?,?,?,?,?,?,?,?,'pending_review',?)`).bind(crypto.randomUUID(), own.accountId, own.contactId, input.feedbackId, clip.url, clip.fileKey, clip.title, clip.timestamps, wholeSeconds(clip.durationSeconds), clip.linkKind, at)),
     ...(input.feedbackId ? [database.prepare("UPDATE club_feedback SET action_done_at = ? WHERE id = ? AND action = 'upload_extra_clips' AND action_done_at IS NULL").bind(at, input.feedbackId)] : []),
     ...(submission ? [event(database, submission.id, at, "extra_clips_sent", own.actorId ?? own.accountId, { count: clips.length, feedbackId: input.feedbackId })] : []),
   ]);

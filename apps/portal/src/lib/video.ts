@@ -91,8 +91,8 @@ export const LINK_KINDS = ["single", "full"] as const;
 export type LinkKind = typeof LINK_KINDS[number];
 export const LINK_KIND_LABEL: Record<LinkKind, string> = { single: "Single clip", full: "Full video" };
 /**
- * One clip of a submission (issue #88): a link or an uploaded file's portal link, its title and timestamps, and the length in whole seconds the browser read: from the uploaded file, or
- * (issue #877) from YouTube's embed player for a link. Null when it is not known: always for a link in a revision request or extra clips, and for a link sent before issue #877.
+ * One clip of a submission (issue #88): a link or an uploaded file's portal link, its title and timestamps, and the length in seconds the browser read: from the uploaded file (whole seconds),
+ * or (issue #877) from YouTube's embed player for a link (with its part seconds; stored in whole seconds). Null when it is not known: always for a link in a revision request or extra clips, and for a link sent before issue #877.
  * `linkKind` is null for a file, and for a link sent before issue #823.
  */
 export type VideoClip = { url: string; title: string; timestamps: string; durationSeconds: number | null; linkKind: LinkKind | null };
@@ -329,9 +329,9 @@ const clipObject = z.strictObject({
 /** A clip as a plain link (the form before issue #88) is still read, as a link with no title, so the rule below names what is missing. */
 export const footageClipSchema = z.preprocess(value => (typeof value === "string" ? { url: value } : value), clipObject)
   .transform((value): VideoClip => {
-    const file = Boolean(footageIdOf(value.url)), linkKind = file ? null : value.linkKind ?? null, length = value.durationSeconds == null ? null : Math.floor(value.durationSeconds);
+    const file = Boolean(footageIdOf(value.url)), linkKind = file ? null : value.linkKind ?? null, length = value.durationSeconds ?? null;
     // A single clip has no title and no timestamps: any sent with it are dropped. A YouTube video is never 0 seconds long, so a 0 is a length that was not read.
-    return { url: value.url, title: linkKind === "single" ? "" : value.title, timestamps: linkKind === "single" ? "" : value.timestamps, durationSeconds: file ? length : length || null, linkKind };
+    return { url: value.url, title: linkKind === "single" ? "" : value.title, timestamps: linkKind === "single" ? "" : value.timestamps, durationSeconds: file ? length && Math.floor(length) : length || null, linkKind };
   });
 
 /** A clip that is a link to a video, not an uploaded file. A clip with no URL is a file still on its way up. */
@@ -366,6 +366,8 @@ export function clipProblem(clip: VideoClip, number: number): string {
 export const FOOTAGE_MIN_SECONDS = 120;
 /** A length in whole seconds as m:ss ("1:24", "2:00", "0:05"). */
 export const minutesSeconds = (seconds: number) => { const whole = Math.max(0, Math.floor(seconds)); return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`; };
+/** A clip's length as the database keeps it. */
+export const wholeSeconds = (seconds: number | null | undefined) => (seconds == null ? null : Math.floor(seconds));
 /** "1:24 of 2:00 minimum": the running total under the clips. */
 export const footageTotalText = (seconds: number) => `${minutesSeconds(seconds)} of ${minutesSeconds(FOOTAGE_MIN_SECONDS)} minimum`;
 /** A time in a timestamp, "m:ss" or "h:mm:ss", in seconds; NaN when it is not one. */
@@ -400,7 +402,7 @@ type CountedClip = Pick<VideoClip, "url" | "timestamps" | "durationSeconds" | "l
 export function clipSeconds(clip: CountedClip): number {
   if (!isLinkedClip(clip)) return clip.durationSeconds != null ? Math.max(0, Math.floor(clip.durationSeconds)) : timestampSeconds(clip.timestamps);
   if (!clip.durationSeconds) return 0;
-  return clip.linkKind === "full" ? timestampSeconds(clip.timestamps, clip.durationSeconds) : Math.floor(clip.durationSeconds);
+  return clip.linkKind === "full" ? timestampSeconds(clip.timestamps, clip.durationSeconds) : clip.durationSeconds;
 }
 /** Issue #877: a full video's timestamps go past the end of the video. */
 export const pastEnd = (clip: CountedClip) => clip.linkKind === "full" && Boolean(clip.durationSeconds) && timeRanges(clip.timestamps).some(([, end]) => end > clip.durationSeconds!);
@@ -420,8 +422,11 @@ export function repeatedClips(clips: readonly CountedClip[]): boolean[] {
   const counted = new Set(clips.filter(clip => clip.linkKind === "full" && clipSeconds(clip) > 0).map(video));
   return clips.map(clip => { if (clip.linkKind === "full" || !isLinkedClip(clip)) return false; const id = video(clip), repeated = counted.has(id); counted.add(id); return repeated; });
 }
-/** The footage total of a submission's clips, in seconds. */
-export const footageSeconds = (clips: readonly CountedClip[]) => { const repeated = repeatedClips(clips); return clips.reduce((total, clip, index) => total + (repeated[index] ? 0 : clipSeconds(clip)), 0); };
+/** The footage total of a submission's clips, in whole seconds. Rounded down once, here, so part seconds add up; to a thousandth first, so a sum of 119.99999999999999 is 120. */
+export function footageSeconds(clips: readonly CountedClip[]): number {
+  const repeated = repeatedClips(clips), total = clips.reduce((sum, clip, index) => sum + (repeated[index] ? 0 : clipSeconds(clip)), 0);
+  return Math.floor(Math.round(total * 1000) / 1000);
+}
 /** The server's refusal under 2:00, naming the total it counted. `repeated`: a single-clip link in it added no time. */
 export const footageShortMessage = (seconds: number, repeated = false) => `Your clips add up to ${minutesSeconds(seconds)}. Send at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} of footage in total: add clips, or start and end times to your full videos.${repeated ? " A video linked more than once as a single clip counts once." : ""}`;
 
