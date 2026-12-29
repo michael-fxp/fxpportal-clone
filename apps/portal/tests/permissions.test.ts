@@ -81,6 +81,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "users.manage": ADMINS,
   "activity.view": ADMINS,
   "flags.manage": ADMINS,
+  "apiDocs.view": ADMINS,
   "privacy.requests": ADMINS,
   "manual.view": ADMINS,
   "search.admin": ADMINS,
