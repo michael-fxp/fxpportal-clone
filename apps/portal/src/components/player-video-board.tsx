@@ -799,14 +799,15 @@ export function CompletedVideo({ video, oldLink }: { video: PlayerVideo | null; 
 
 /** The modal's body for the card: a portal video at its status, or a GHL video link (`complete`). Only what the server sent: no ID, editor or staff note exists here; the editor's files only from Player Review on (issue #699). */
 export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: PlayerVideoCardData; onDone: () => void; /** On Home: the footage form keeps its part in `?part=`. */ partInUrl?: boolean }) {
-  if (card.state === "complete") return <div className="video-player-card"><p>Your highlight video is complete.</p><OpenLink href={card.videoUrl} label="Open video" /></div>;
+  // Issues #819 and #875: once the footage is sent, or GHL has the video, and `shortlist_v1` is on, the Shortlist form is the next step; the approved video's YouTube upload and link are part of it.
+  const next = "shortlist" in card && card.shortlist && <ShortlistFormCard {...card.shortlist} nextStep />;
+  if (card.state === "complete") return <div className="video-player-card"><p>Your highlight video is complete.</p>{next}<OpenLink href={card.videoUrl} label="Open video" /></div>;
   if (card.state !== "video") return null;
   const { video, support } = card, text = STATUS_TEXT[video.status], editable = PLAYER_EDITABLE.includes(video.status), used = MAX_REVISIONS - video.revisionsLeft;
   return (
     <div className="video-player-card">
       {text && <p>{text}</p>}
-      {/* Issue #819: once the footage is sent and `shortlist_v1` is on, the Shortlist form is the next step; the approved video's YouTube upload and link are part of it. */}
-      {card.shortlist && <ShortlistFormCard {...card.shortlist} />}
+      {next}
       {(video.finalUrl || (video.status !== "done" && used > 0) || (!editable && (video.onScreenLabel || video.labelSuggestion || video.clipNote))) && (
         <dl className="player-info">
           {video.finalUrl && <FinalVideo url={video.finalUrl} />}
@@ -910,8 +911,14 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
   // Footage is in (sent here or in another tab): a kept draft of the form has nothing left to restore.
   useEffect(() => { if (card.state === "video" || card.state === "complete") clearFootageDraft(); }, [card.state]);
   const status = playerBoardStatus(card), cvUrl = "cvUrl" in card ? card.cvUrl : "";
+  // Issue #875: a send replaces the long form with the video and its next step. The page would stay down where Send was, so the step comes back into view, with the focus.
+  const step = useRef<HTMLElement>(null), form = card.state === "form" || (card.state === "video" && PLAYER_EDITABLE.includes(card.video.status)), hadForm = useRef(form);
+  useEffect(() => {
+    if (hadForm.current && !form) { step.current?.focus({ preventScroll: true }); step.current?.scrollIntoView({ block: "start" }); }
+    hadForm.current = form;
+  }, [form]);
   return (
-    <section className="video-player-card player-video-step" aria-labelledby="player-video-step-title">
+    <section ref={step} tabIndex={-1} className="video-player-card player-video-step" aria-labelledby="player-video-step-title">
       <h2 id="player-video-step-title" className="sr-only">Your video</h2>
       {card.state === "not_ready" && <p className="muted">Your profile is being set up. You can send your footage here once it is ready.</p>}
       {status && <p><StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge></p>}
@@ -919,7 +926,7 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
         ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>
         : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
       {card.state === "form" && <TooFewClips markedAt={card.tooFewClipsAt} onDone={onChanged} />}
-      {card.state === "form" && card.shortlist && <ShortlistFormCard {...card.shortlist} />}
+      {card.state === "form" && card.shortlist && <ShortlistFormCard {...card.shortlist} nextStep />}
       {card.state === "form" && <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} partInUrl onDone={() => void onChanged()} />}
       {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} partInUrl onDone={() => void onChanged()} />}
     </section>
