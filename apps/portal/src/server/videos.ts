@@ -8,7 +8,7 @@ import { editKey, editTooLarge, footageIdOf, maxEditBytes } from "@/lib/video-fi
 import type { EditKind } from "@/lib/video-files";
 import { DELIVERABLE_ITEMS, PLAYER_DELIVERABLE_ITEMS, deliverableFileName, deliverableLabel, deliverablesOf, isPlayerItem, missingMessage } from "@/lib/video-deliverables";
 import type { DeliverableItem } from "@/lib/video-deliverables";
-import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, CV_NOT_APPROVED, CV_TEAM_APPROVED, ITEM_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
+import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, CV_NOT_APPROVED, CV_TEAM_APPROVED, ITEM_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId, wholeSeconds } from "@/lib/video";
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
 import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, LinkKind, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
@@ -249,7 +249,7 @@ type SqlGuard = { sql: string; values: unknown[] } | undefined;
 const andGuard = (guard: SqlGuard) => (guard ? ` AND ${guard.sql}` : "");
 const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}, owner?: string | null, fileId: string = crypto.randomUUID(), guard?: SqlGuard) =>
   database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, link_kind, file_key, file_name, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}${andGuard(guard)}`)
-    .bind(fileId, kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.linkKind ?? null, details.fileKey ?? null, details.fileName || null, now, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
+    .bind(fileId, kind, url, details.title || null, details.timestamps || null, wholeSeconds(details.durationSeconds), details.linkKind ?? null, details.fileKey ?? null, details.fileName || null, now, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
 
 async function finish(database: D1Database, statements: D1PreparedStatement[]) {
   const results = await database.batch(statements);

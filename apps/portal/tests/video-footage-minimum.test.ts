@@ -26,10 +26,15 @@ test("timestampSeconds: ranges in any text are added up; overlaps count once; te
   for (const none of ["", "goal at 0:15", "the whole first half", "15-20"]) assert.equal(timestampSeconds(none), 0, none);
 });
 
-test("clipSeconds and footageSeconds: an upload counts its full length, a link (or an upload of unknown length) its ranges", () => {
-  assert.equal(clipSeconds({ durationSeconds: 75.9, timestamps: "0:05 - 0:10", linkKind: null }), 75, "an upload's own length, whole seconds");
-  assert.equal(clipSeconds({ durationSeconds: null, timestamps: "0:00 - 0:45", linkKind: "full" }), 45);
-  assert.equal(footageSeconds([{ url: "", durationSeconds: 90, timestamps: "", linkKind: null }, { url: "https://youtu.be/abc", durationSeconds: null, timestamps: "0:00 - 0:29", linkKind: "full" }]), 119);
+test("clipSeconds and footageSeconds: an upload counts its full length, a full video (or an upload of unknown length) its ranges", () => {
+  assert.equal(clipSeconds({ url: "", durationSeconds: 75.9, timestamps: "0:05 - 0:10", linkKind: null }), 75, "an upload's own length, whole seconds");
+  assert.equal(clipSeconds({ url: "", durationSeconds: null, timestamps: "0:00 - 0:45", linkKind: null }), 45);
+  assert.equal(clipSeconds({ url: "https://youtu.be/abc", durationSeconds: 60, timestamps: "0:00 - 0:45", linkKind: "full" }), 45);
+  const linked = (id: string, durationSeconds: number) => ({ url: `https://youtu.be/${id}`, durationSeconds, timestamps: "", linkKind: "single" as const });
+  assert.equal(footageSeconds([linked("a", 59.7), linked("b", 60.4)]), 120.1, "part seconds of links add up (#877)");
+  assert.equal(footageSeconds([linked("a", 119.9996)]), 119.9996, "never rounded up to the minimum");
+  assert.equal(footageSeconds([linked("a", 39.9), linked("b", 40.05), linked("c", 40.05)]), 120, "exactly 2:00, whatever binary fractions make of it");
+  assert.equal(footageSeconds([{ url: "", durationSeconds: 90, timestamps: "", linkKind: null }, { url: "https://youtu.be/abc", durationSeconds: 60, timestamps: "0:00 - 0:29", linkKind: "full" }]), 119);
   assert.equal(FOOTAGE_MIN_SECONDS, 120);
   assert.deepEqual([minutesSeconds(84), minutesSeconds(120), minutesSeconds(5), footageTotalText(84)], ["1:24", "2:00", "0:05", "1:24 of 2:00 minimum"]);
 });
@@ -37,7 +42,7 @@ test("clipSeconds and footageSeconds: an upload counts its full length, a link (
 test("submissionSchema: 1:59 is refused and 2:00 accepted, for uploads, for links and for a mix", () => {
   const photos = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], file = (n: string) => `/api/player/video/files/${n.repeat(32)}.mp4`;
   const upload = (n: string, durationSeconds: number) => ({ url: file(n), title: "Match", timestamps: "0:05 - 0:10", durationSeconds });
-  const link = (timestamps: string) => ({ url: "https://youtu.be/abc", title: "Match", timestamps, linkKind: "full" });
+  const link = (timestamps: string) => ({ url: "https://youtu.be/abc", title: "Match", timestamps, linkKind: "full", durationSeconds: 5400 });
   const cases: [string, unknown[], boolean][] = [
     ["uploads 1:59", [upload("a", 60), upload("b", 59)], false], ["uploads 2:00", [upload("a", 60), upload("b", 60)], true],
     ["links 1:59", [link("0:00 - 1:59")], false], ["links 2:00", [link("0:00 - 1:00, 1:30 - 2:30")], true],
@@ -49,8 +54,6 @@ test("submissionSchema: 1:59 is refused and 2:00 accepted, for uploads, for link
     assert.equal(parsed.success, ok, name);
     if (!ok && !parsed.success) assert.match(parsed.error.issues[0].message, /^Your clips add up to 1:59\. Send at least 2:00/, name);
   }
-  const lengthFromALink = submissionSchema.safeParse({ photos, clips: [{ ...link("0:00 - 0:10"), durationSeconds: 500 }] });
-  assert.equal(lengthFromALink.success, false, "a length sent with a link is never trusted: only an uploaded file has one");
 });
 
 test("cvLabel: name · primary position · year of birth from the CV; a missing part is left out, never blank dots", () => {
@@ -80,10 +83,10 @@ test("the form: the running total under the clips and on the review, Send off un
   assert.match(body, /<input[^>]*readOnly=""[^>]*value="Alex Cruz · ST · 2007"|<input[^>]*value="Alex Cruz · ST · 2007"[^>]*readOnly=""/, "the label is read only");
   assert.ok(body.includes("Suggest a change") && !body.includes("Suggested label"), "the suggestion field opens on request");
   // Footage sent before (files missing) opens on the review: Send is off at 1:59 and on at 2:00.
-  const sent = (timestamps: string): PlayerVideo => ({ status: "files_missing", onScreenLabel: "", clipNote: "", missingFilesNote: "Add more", revisionsLeft: 3, photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/abc", title: "Match", timestamps, durationSeconds: null, linkKind: "full" }], finalUrl: "", revisions: [] });
-  const sendButton = (timestamps: string) => /<button[^>]*>Send for review<\/button>/.exec(renderToStaticMarkup(createElement(PlayerVideoDetail, { card: { state: "video", cvUrl: "", video: sent(timestamps), label: "Alex" }, onDone: () => undefined })))?.[0] ?? "";
-  assert.match(sendButton("0:00 - 1:59"), /disabled=""/, "1:59: Send is off");
-  assert.ok(sendButton("0:00 - 2:00") && !sendButton("0:00 - 2:00").includes('disabled=""'), "2:00: Send is on");
+  const sent = (seconds: number): PlayerVideo => ({ status: "files_missing", onScreenLabel: "", clipNote: "", missingFilesNote: "Add more", revisionsLeft: 3, photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: `/api/player/video/files/${"a".repeat(32)}.mp4`, title: "Match", timestamps: "0:05 - 0:10", durationSeconds: seconds, linkKind: null }], finalUrl: "", revisions: [] });
+  const sendButton = (seconds: number) => /<button[^>]*>Send for review<\/button>/.exec(renderToStaticMarkup(createElement(PlayerVideoDetail, { card: { state: "video", cvUrl: "", video: sent(seconds), label: "Alex" }, onDone: () => undefined })))?.[0] ?? "";
+  assert.match(sendButton(119), /disabled=""/, "1:59: Send is off");
+  assert.ok(sendButton(120) && !sendButton(120).includes('disabled=""'), "2:00: Send is on");
   const total = renderToStaticMarkup(createElement(FootageTotal, { seconds: 84 }));
   assert.ok(total.includes("1:24 of 2:00 minimum") && total.includes("footage-total--short") && total.includes('aria-live="polite"'));
   assert.ok(!renderToStaticMarkup(createElement(FootageTotal, { seconds: 120 })).includes("footage-total--short"));
@@ -93,7 +96,7 @@ test("the form: the running total under the clips and on the review, Send off un
 
 test("footageTotal: files in or measured while uploading, and good links by their times; a link with no times asks for them", () => {
   const row = (extra: Partial<Row>): Row => ({ key: "k" + Math.random(), source: "upload", url: "/api/player/video/files/" + "a".repeat(32) + ".mp4", title: "", timestamps: "", durationSeconds: null, linkKind: null, ...extra });
-  assert.equal(footageTotal([row({ durationSeconds: 70 }), row({ source: "link", url: "https://youtu.be/abc", timestamps: "0:00 - 0:30", linkKind: "full" }), row({ source: "link", url: "not a link", timestamps: "0:00 - 5:00" })]), 100, "a bad link counts nothing");
+  assert.equal(footageTotal([row({ durationSeconds: 70 }), row({ source: "link", url: "https://youtu.be/abc", timestamps: "0:00 - 0:30", linkKind: "full", length: { state: "read", seconds: 60 } }), row({ source: "link", url: "not a link", timestamps: "0:00 - 5:00" })]), 100, "a bad link counts nothing");
   assert.equal(footageTotal([row({ url: "", durationSeconds: 50, upload: { id: 1, name: "c.mp4", progress: 20, problem: "", measured: true } })]), 50, "measured while it uploads");
   assert.equal(footageTotal([row({ url: "", durationSeconds: null, upload: { id: 2, name: "c.mp4", progress: 20, problem: "" } })]), 0, "still being measured");
   assert.equal(linkTimesHelp(""), LINK_TIMES_NEEDED);

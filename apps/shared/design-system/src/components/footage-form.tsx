@@ -193,16 +193,33 @@ export function FootageRow({ title, optional = false, onRemove, removeLabel, dis
 }
 
 /**
+ * The length of a linked video under its row's heading (issue #877): being read, read ("Length 1:20"), or why it could not be read with a button to try again.
+ * The button is the row's problem for `focusFirstProblem`. Pressing it moves focus to this line, since the button goes while the length is read again.
+ */
+export function FootageLength({ label, state, children, onRetry, disabled = false }: {
+  /** The item it belongs to, such as "Clip 1". Names the button. */
+  label: string; state: "reading" | "read" | "failed"; children: ReactNode; onRetry?: () => void; disabled?: boolean;
+}) {
+  const line = useRef<HTMLDivElement>(null);
+  return (
+    <div ref={line} tabIndex={-1} className={`ds-footage-length is-${state}`}>
+      <p className="ds-footage-length__text" role="status"><Icon name={state === "read" ? "check-circle" : state === "failed" ? "warning-circle" : "clock"} size={16} /><span>{children}</span></p>
+      {state === "failed" && onRetry && <Button type="button" size="small" variant="secondary" icon="refresh" disabled={disabled} data-problem aria-label={`Try again to read the length of ${label.toLowerCase()}`} onClick={() => { line.current?.focus(); onRetry(); }}>Try again</Button>}
+    </div>
+  );
+}
+
+/**
  * An item of a long list on one line (issue #820): its number, what is in it and how it stands, with Edit to open the whole row. 80 clips then stay a list a phone can scroll.
  * `state` picks the mark in front; `note` says it in words.
  */
 export function FootageSummaryRow({ title, name, note, state, onEdit, onRemove, disabled = false }: {
-  title: string; name: string; note: string; state: "done" | "uploading" | "needed"; onEdit: () => void; onRemove?: () => void; disabled?: boolean;
+  title: string; name: string; note: string; state: "done" | "uploading" | "reading" | "needed"; onEdit: () => void; onRemove?: () => void; disabled?: boolean;
 }) {
   const id = "row-" + useId().replaceAll(":", ""), item = title.toLowerCase();
   return (
     <div className="ds-footage-row ds-footage-row--summary" role="group" aria-labelledby={id}>
-      <Icon name={state === "done" ? "check-circle" : state === "needed" ? "warning-circle" : "upload"} size={18} className={`ds-footage-row__mark is-${state}`} />
+      <Icon name={state === "done" ? "check-circle" : state === "needed" ? "warning-circle" : state === "reading" ? "clock" : "upload"} size={18} className={`ds-footage-row__mark is-${state}`} />
       <div className="ds-footage-row__summary">
         <h4 id={id} className="ds-footage-row__title" tabIndex={-1}>{title}</h4>
         <p className="ds-footage-row__name" title={name}>{name}</p>

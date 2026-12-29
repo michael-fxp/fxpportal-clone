@@ -46,7 +46,7 @@ const STATE = "proof_uploaded" as const, CONTACT = seedContactId(STATE), ACCOUNT
 const SPLIT = "seed-pay-funds_received_split", SPLIT_CONTACT = seedContactId("funds_received_split"), LORE = { id: "lore", role: "admin", status: "active", isFundsReviewer: true };
 const BEA_SUBMISSION = "sub-bea", GHL_CONTACT = "ghlContact822", HIGHLIGHT = "https://www.youtube.com/watch?v=eeeeeeeeeee";
 const AT = "2026-11-18T10:00:00.000Z", CONFIG = { token: "", locationId: "", contactType: "", readOnly: true } as GhlConfig;
-const VALID = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:10", linkKind: "full" }], clipNote: "Jersey 9" };
+const VALID = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:10", linkKind: "full", durationSeconds: 5400 }], clipNote: "Jersey 9" };
 const FORM = {
   freeAgent: true, currentClub: "", contractExpiry: "", passports: ["IT"], noVisa: true, visasHeld: "", visaExpiry: "", positions: ["ST"],
   availableDate: "2027-01-15", countryPreferences: ["ES"], videoHighlight: "", fullMatch: "", transfermarkt: "",

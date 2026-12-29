@@ -1,6 +1,7 @@
 import { playerDate } from "@/lib/dates";
 import { todayIn } from "@/lib/payment-plan";
-import { MAX_REVISIONS } from "@/lib/video";
+import { MAX_REVISIONS, footageSeconds, wholeSeconds } from "@/lib/video";
+import type { VideoClip } from "@/lib/video";
 import { footageReceivedMail, videoReadyMail } from "@/lib/video-mail";
 import { recipients, sendOnce } from "./mail-once";
 import { deliverPlayerMail, playerAccountsOfContact } from "./player-event-mail";
@@ -14,10 +15,9 @@ import type { PlayerMailDeps } from "./player-event-mail";
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 const nowOf = (deps: PlayerMailDeps) => (deps.now ?? Date.now)();
 
-/** The whole footage length when the portal has every clip's length, else null (the email then leaves the row out). */
-export function totalFootageSeconds(clips: readonly { durationSeconds?: number | null }[]): number | null {
-  if (!clips.length || clips.some(clip => !clip.durationSeconds || clip.durationSeconds <= 0)) return null;
-  return clips.reduce((sum, clip) => sum + (clip.durationSeconds ?? 0), 0);
+/** The footage total when the portal has every clip's length, else null (the email then leaves the row out). Counted as the form counts it, so a full video adds its timestamps only. */
+export function totalFootageSeconds(clips: readonly VideoClip[]): number | null {
+  return !clips.length || clips.some(clip => !clip.durationSeconds) ? null : wholeSeconds(footageSeconds(clips));
 }
 
 /**
@@ -25,7 +25,7 @@ export function totalFootageSeconds(clips: readonly { durationSeconds?: number |
  * calendar day in the business time zone (Senior Developer decision 8), so a second submission that day sends nothing. The guard re-checks that the video is still there, so a
  * submission withdrawn before the send gets nothing. Goes to the submitting player's login. Answers how many were claimed.
  */
-export async function footageReceivedMails(database: D1Database, deps: PlayerMailDeps | undefined, input: { contactId: string; accountId: string; videoId: string; clips: readonly { durationSeconds?: number | null }[] }): Promise<number> {
+export async function footageReceivedMails(database: D1Database, deps: PlayerMailDeps | undefined, input: { contactId: string; accountId: string; videoId: string; clips: readonly VideoClip[] }): Promise<number> {
   if (!deps) return 0;
   try {
     const now = nowOf(deps), day = todayIn(deps.zone, now), at = new Date(now).toISOString();
