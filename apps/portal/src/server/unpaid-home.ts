@@ -79,7 +79,7 @@ export const homeRegions = (saved: readonly string[], targetRegion: Region | nul
 export const spotHeldOf = (offer: UnpaidOffer | null, nowMs: number): SpotHeld | null =>
   offer && !offer.expired ? { deadlineMs: offer.deadlineMs ?? null, expiresText: offer.expiresText, timed: !!offer.timed, nowMs } : null;
 /**
- * Issue #362: the "Your pathway" card from the plan's pathway (`plan_pathway`), in the letter's words (`windowSteps`, the same function the letter uses), with the letter's
+ * Issue #362: the "Your pathway" card from the plan's pathway (`plan_pathway`), in the words of `windowSteps` (the letter adds its own to them, issue #816), with the letter's
  * "Window(s)" line. Null without a pathway (a plan saved before #223).
  */
 export function homePathway(row: PlanPathwayRow | null, plan: Pick<JourneyPlan, "playing_level" | "windows" | "package" | "offer_expires_on"> | null): HomePathway | null {

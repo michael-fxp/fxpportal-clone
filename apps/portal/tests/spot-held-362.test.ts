@@ -112,18 +112,28 @@ test("admin Results: the video link, route and level tag are optional; https onl
   assert.equal(error({ levelTag: "Top flight" }).length > 0, true);
 });
 
-test("Your pathway shows the letter's Window 1 and Window 2 steps, word for word", () => {
+test("Your pathway shows the plan's Window 1 and Window 2 steps; the letter adds TARGET to the window 2 level (issue #816)", () => {
   const row: PlanPathwayRow = { commitment: "undecided", proven_spender: 0, window1: "2027-01", window1_level: "Semi Pro", window1_why: "game_time", window2_level: "Entry Pro",
     window2_why: "half_season", letter_version: "full", one_window_minor: 250000, two_window_minor: 400000 };
   const plan = { playing_level: "Amateur", windows: "Early 2027 (Jan to Mar) and window 2", package: "two_window", offer_expires_on: "2026-11-30" };
   const home = homePathway(row, plan)!;
-  const letter = pathwaySection(pathwaySnapshot(row, plan.playing_level, plan.offer_expires_on), "Ana", "")!;
-  assert.deepEqual(home.steps, letter.steps.slice(1), "the same steps as the letter's section 3, without Now");
+  const letter = pathwaySection(pathwaySnapshot(row, plan.playing_level, plan.offer_expires_on), "Ana", [], [])!;
+  assert.deepEqual([home.steps[0], { ...home.steps[1], level: "TARGET: ENTRY PRO" }], letter.steps.slice(1), "the steps of the letter's section 3, without Now");
   assert.deepEqual(home.steps.map(step => [step.label, step.level]), [["Window 1 · Early 2027 (Jan to Mar)", "SEMI PRO"], ["Window 2", "ENTRY PRO"]]);
   assert.deepEqual(windowSteps(pathwaySnapshot(row, "", "")), home.steps);
   assert.equal(home.label, "Two Window Pathway");
   assert.equal(home.windows, plan.windows, "the letter's Window(s) line");
   assert.equal(homePathway(null, plan), null, "a plan without a pathway: none");
+});
+
+test("issue #816: the card of an Amateur with window 1 Amateur keeps its words; the letter's new ones are not on it", () => {
+  const row: PlanPathwayRow = { commitment: "undecided", proven_spender: 0, window1: "2027-01", window1_level: "Amateur", window1_why: "mens_minutes", window2_level: "Entry Semi Pro",
+    window2_why: "half_season", letter_version: "full", one_window_minor: 160000, two_window_minor: 250000 };
+  assert.deepEqual(homePathway(row, { playing_level: "Amateur", windows: "", package: "two_window", offer_expires_on: "2026-11-30" })!.steps, [
+    { label: "Window 1 · Early 2027 (Jan to Mar)", level: "AMATEUR", why: "Clubs higher up sign players with men's minutes and stats. This window gets you them." },
+    { label: "Window 2", level: "ENTRY SEMI PRO", why: "Half a season of men's minutes and new footage is enough to take to clubs in the next window.",
+      target: "Your next target: Entry Semi Pro. This is what we'll be working towards with you." },
+  ]);
 });
 
 async function world() {
