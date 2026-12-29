@@ -3,7 +3,7 @@ import { contactRow, importContact, statusLabels } from "@/lib/player-import";
 import type { PlayerStatus } from "@/lib/player-import";
 import { findContactByEmail, getFieldDefs, getPlayerContact, searchPlayersByEmail } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { COPY_JSON_LIMIT, fieldStatements, ghlWrite, ghlWriteStatement, heldPlayers } from "./ghl-copy";
+import { COPY_JSON_LIMIT, WRITE_TRIES, copyWriteStatement, fieldStatements, ghlWrite, heldPlayers, whileRowIs } from "./ghl-copy";
 import { accountsAfterImport } from "./player-accounts";
 import type { AccountDeps, AccountReport } from "./player-accounts";
 import { deniedAs503, ImportError, seedState } from "./player-import";
@@ -56,6 +56,16 @@ export type EmailApplyResult = { contactId: string; name: string; outcome: "adde
  */
 export async function applyEmailImport(config: GhlConfig, database: D1Database, actor: { id: string }, input: { contactId: string; status?: PlayerStatus }, accounts?: AccountDeps): Promise<EmailApplyResult> {
   await afterSeed(database);
+  for (let tries = 0; tries < WRITE_TRIES; tries++) {
+    const done = await applyOnce(config, database, actor, input);
+    if (!done) continue;
+    // Plan 0097, issue #486: a contact this call added gets a password-less invited account, and no email.
+    return { ...done, ...(accounts && done.outcome === "added" ? await accountsAfterImport(accounts, actor, [done.contactId]) : {}) };
+  }
+  throw new ImportError(CHANGED_MEANWHILE, 409);
+}
+/** One try of `applyEmailImport`: undefined, with nothing written of the player, when the row is newer than the read of GHL or changed since it was read. */
+async function applyOnce(config: GhlConfig, database: D1Database, actor: { id: string }, input: { contactId: string; status?: PlayerStatus }): Promise<EmailApplyResult | undefined> {
   const found = await ghlCall(() => getPlayerContact(config, input.contactId));
   if (!found) throw new ImportError("This contact is no longer a player-type contact in GHL, so nothing was written. Find the email again.", 409);
   const contact = importContact(found.contact, found.defs, found.fields), row = contactRow(contact);
@@ -63,47 +73,46 @@ export async function applyEmailImport(config: GhlConfig, database: D1Database, 
   if (new TextEncoder().encode(copy).length > COPY_JSON_LIMIT) { console.error(JSON.stringify({ event: "player_copy_too_large", from: "player_import_email", count: 1 })); copy = null; }
   const held = (await heldPlayers(database, [contact.contactId], found.defs, found.fields)).get(contact.contactId);
   if (!held && !input.status) throw new ImportError("Choose a status for the new player.", 400);
+  const item = held && ghlWrite(found, held, true);
+  if (item === "newer") return undefined;
   const applyId = crypto.randomUUID(), now = new Date().toISOString(), id = contact.contactId;
   const ours = "SELECT contact_id FROM player_contacts WHERE contact_id = ? AND added_by = ?";
-  const fieldWrites = fieldStatements(database, found.fields, now);
+  const same = held && whileRowIs(id, held.row);
+  const write = item
+    ? copyWriteStatement(database, JSON.stringify([{ ...item.write, ...(copy ? {} : { contact: undefined }) }]), now)
+    // Issue #487, widened by #502: a contact added with any status (no new-flow registration) is a migrated live player (`migratedLiveSql` binds the contact twice, #516). `ghl_status` is GHL's own status (#502).
+    : database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at, migrated_live_at, ghl_status, ghl_read_at)
+        VALUES (?, ?, ?, ?, ?, ?, coalesce(?, '{}'), ?, ?, ?, ?, ${migratedLiveSql("?", "?")}, ?, ?) ON CONFLICT (contact_id) DO NOTHING`)
+      .bind(id, row.first, row.last, row.email, input.status!, row.list, copy, copy && now, applyId, now, now, input.status!, id, id, now, contact.ghlStatus, found.readAt);
   const statements = [
-    ...fieldWrites,
-    held
-      ? ghlWriteStatement(database, JSON.stringify([{ ...ghlWrite(found, held, true).write, ...(copy ? {} : { contact: undefined }) }]), now)
-      // Issue #487, widened by #502: a contact added with any status (no new-flow registration) is a migrated live player (`migratedLiveSql` binds the contact twice, #516). `ghl_status` is GHL's own status (#502).
-      : database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at, migrated_live_at, ghl_status, ghl_read_at)
-          VALUES (?, ?, ?, ?, ?, ?, coalesce(?, '{}'), ?, ?, ?, ?, ${migratedLiveSql("?", "?")}, ?, ?) ON CONFLICT (contact_id) DO NOTHING`)
-        .bind(id, row.first, row.last, row.email, input.status!, row.list, copy, copy && now, applyId, now, now, input.status!, id, id, now, contact.ghlStatus, found.readAt),
+    ...fieldStatements(database, found.fields, now),
+    ...(same ? [database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) SELECT ?, ?, 'players.import_email', ?, json_object('contactId', ?,
+      'status', (SELECT status FROM player_contacts WHERE contact_id = ?), 'outcome', 'refreshed') WHERE ${same.sql}`).bind(crypto.randomUUID(), actor.id, actor.id, id, id, ...same.binds)] : []),
+    write,
     database.prepare(`INSERT INTO player_pause (id, contact_id, reason, started_at, actor_user_id) SELECT lower(hex(randomblob(16))), contact_id, 'Imported (email)', ?, ? FROM player_contacts
       WHERE contact_id = ? AND added_by = ? AND status = 'paused' ON CONFLICT (contact_id) WHERE resumed_at IS NULL DO NOTHING`).bind(now, actor.id, id, applyId),
     database.prepare(`UPDATE player_pause SET resumed_at = ?, resumed_by_user_id = ? WHERE resumed_at IS NULL AND contact_id IN (${ours} AND status <> 'paused')`).bind(now, actor.id, id, applyId),
-    database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) SELECT ?1, ?2, 'players.import_email', ?2, json_object('contactId', ?3,
-      'status', (SELECT status FROM player_contacts WHERE contact_id = ?3), 'outcome', CASE WHEN ?4 THEN 'refreshed' WHEN EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ?3 AND added_by = ?5) THEN 'added' ELSE 'already_added' END)
-      WHERE NOT ?4 OR EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ?3 AND updated_at = ?6)`)
-      .bind(crypto.randomUUID(), actor.id, id, held ? 1 : 0, applyId, now),
+    ...(held ? [] : [database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json) SELECT ?1, ?2, 'players.import_email', ?2, json_object('contactId', ?3,
+      'status', (SELECT status FROM player_contacts WHERE contact_id = ?3), 'outcome', CASE WHEN EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ?3 AND added_by = ?4) THEN 'added' ELSE 'already_added' END)`)
+      .bind(crypto.randomUUID(), actor.id, id, applyId)]),
     // Issue #297: a contact added Active, Paused or Completed gets its permanent player number.
     assignMissingNumbers(database, actor.id, now),
     database.prepare("SELECT status, added_by FROM player_contacts WHERE contact_id = ?").bind(id),
   ];
   let after: { status: PlayerStatus; added_by: string } | undefined;
-  let written = false;
   try {
     const results = await database.batch(statements);
-    written = !!results[fieldWrites.length].meta.changes;
+    if (held && !results[statements.indexOf(write)].results.length) return undefined;
     after = (results.at(-1)?.results as { status: PlayerStatus; added_by: string }[])[0];
   }
   catch {
     console.error(JSON.stringify({ event: "player_import_email_failed" }));
     throw new ImportError("The player could not be written, so nothing was changed. Try again.", 500);
   }
-  // The row changed while GHL answered, so it is newer than this read (`ghlWriteStatement`).
-  if (held && !written) throw new ImportError(CHANGED_MEANWHILE, 409);
   const status = after?.status ?? input.status!, label = statusLabels[status];
   const outcome: EmailApplyResult["outcome"] = held ? "refreshed" : after?.added_by === applyId ? "added" : "already_added";
   const message = outcome === "added" ? `${contact.name} was added to ${label}.`
     : outcome === "already_added" ? `${contact.name} was already added by someone else just now. Status kept as ${label}.`
     : input.status ? `Already a player: refreshed, status kept as ${label}.` : `${contact.name} was refreshed. Status kept as ${label}.`;
-  // Plan 0097, issue #486: a contact this call added gets a password-less invited account, and no email.
-  const accountReport = accounts && outcome === "added" ? await accountsAfterImport(accounts, actor, [id]) : {};
-  return { contactId: id, name: contact.name, outcome, status, message, ...accountReport };
+  return { contactId: id, name: contact.name, outcome, status, message };
 }

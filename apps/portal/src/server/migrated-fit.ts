@@ -6,20 +6,27 @@ import { migratedContactSql } from "@/lib/player-stage";
 
 /** The column as JSON, `{}` when it is empty or broken: `json_extract` fails the whole query on one bad row. */
 const safe = (column: string) => `CASE WHEN json_valid(${column}) THEN ${column} ELSE '{}' END`;
-const custom = (c: string, key: string) => `json_extract(${safe(`${c}.contact_json`)}, '$.custom."contact.${key}"')`;
+/**
+ * A part of the contact copy for `copyField` (lib/migrated-fit.ts), as one JSON column: the fields of GHL's list whose name or key has `word` in it, and the copy's values stored
+ * under the key or the id of one of them (`toCopy` uses the id when GHL's list did not have the field). JavaScript picks the field and its value, as Player Detail does.
+ */
+const copyPartSql = (c: string, word: string) => {
+  const fields = `(SELECT id, name, field_key FROM ghl_fields WHERE name LIKE '%${word}%' OR field_key LIKE '%${word}%' ORDER BY id)`;
+  return `json_object('fields', json((SELECT json_group_array(json_object('id', f.id, 'field_key', f.field_key, 'name', f.name, 'data_type', '')) FROM ${fields} f)),
+    'custom', json((SELECT json_group_object(e.key, CASE WHEN e.type IN ('array', 'object') THEN json(e.value) ELSE e.value END) FROM json_each(${safe(`${c}.contact_json`)}, '$.custom') e
+      WHERE EXISTS (SELECT 1 FROM ${fields} f WHERE e.key = f.id OR e.key = f.field_key))))`;
+};
 const answer = (column: "submitted_answers" | "answers", path: string) => `json_extract(${safe(`x.${column}`)}, '$.${path}')`;
 /** What `migratedFit` falls back to, as one JSON column: never the whole contact copy or the whole CV answers, and nothing a player typed in a draft but the date of birth. */
 export const migratedFitSql = (c: string) => `json_object('dateOfBirth', json_extract(${safe(`${c}.contact_json`)}, '$.dateOfBirth'),
-    'primary', ${custom(c, "primary_position")}, 'secondary', ${custom(c, "secondary_position")}, 'listed', ${custom(c, "positions")},
+    'copy', json(${copyPartSql(c, "position")}),
     'submitted', json((SELECT json_object('position', ${answer("submitted_answers", "position")}, 'dateOfBirth', ${answer("submitted_answers", "personal.dob")}) FROM player_cv_answers x WHERE x.contact_id = ${c}.contact_id)),
     'draft', json((SELECT json_object('dateOfBirth', ${answer("answers", "personal.dob")}) FROM player_cv_answers x WHERE x.contact_id = ${c}.contact_id)))`;
 
 /** A CV approved in the portal: with `hasGhlCvLink`, THE CV rule of a migrated player's Apply lock (`migratedCvApproved`). */
 export const portalCvSql = (c: string) => `EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = ${c}.contact_id AND v.status = 'approved')`;
 /** The contact's fields named like a CV, with their values, as one JSON column for `hasGhlCvLink`. Every label of `FIELD_LABELS.cvUrl` has "CV" in it; JavaScript picks the field. */
-export const ghlCvFieldsSql = (c: string) => `(SELECT json_group_array(json_object('id', f.id, 'name', f.name, 'fieldKey', f.field_key,
-    'value', json_extract(${safe(`${c}.contact_json`)}, '$.custom."' || CASE WHEN f.field_key <> '' THEN f.field_key ELSE f.id END || '"')))
-  FROM (SELECT id, name, field_key FROM ghl_fields WHERE (name LIKE '%cv%' OR field_key LIKE '%cv%') AND instr(field_key, '"') = 0 ORDER BY id) f)`;
+export const ghlCvFieldsSql = (c: string) => copyPartSql(c, "cv");
 export const migratedCvApproved = (row: { portal_cv: number; ghl_cv_fields: string | null }) => row.portal_cv === 1 || hasGhlCvLink(row.ghl_cv_fields);
 
 /** The row of a migrated player's own contact, by their login link (issue #722: the link proves whose contact it is); null for any other account. */

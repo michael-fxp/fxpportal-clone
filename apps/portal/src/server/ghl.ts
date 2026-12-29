@@ -96,6 +96,16 @@ async function ghl(config: GhlConfig, path: string, init: RequestInit = {}, fail
   }
 }
 
+/**
+ * Issue #876: `config` with a clock of its requests. `askedAt()` is the time (ISO) just before the newest HTTP attempt, so after an answer it is that of the attempt that succeeded,
+ * never of one GHL refused before (`ghl` waits between its tries, and GHL can change meanwhile).
+ */
+function timed(config: GhlConfig): { config: GhlConfig; askedAt: () => string } {
+  const call = config.fetchImpl ?? fetch;
+  let asked = "";
+  return { config: { ...config, fetchImpl: (input, init) => { asked = new Date().toISOString(); return call(input, init); } }, askedAt: () => asked };
+}
+
 let fieldCache: { at: number; fields: GhlField[] } | undefined;
 /**
  * Issue #510: a field read in flight, per config. `ghlConfig()` builds a new config for each request, so the dedupe stays inside one request: a request never awaits
@@ -147,17 +157,17 @@ export class GhlIncompleteError extends GhlError { constructor() { super(INCOMPL
 /**
  * Every contact the search returns, read in pages of 100 with a stable sort and deduplicated by id (plan 0083, decision 10). Refuses the whole read (503)
  * when the distinct ids are fewer than GHL's total: a page that slipped, or more than 10 pages. Never a partial answer. `readAt` gets, by contact id, the time just before
- * the page that contact came on was asked for.
+ * GHL was asked for the page that contact came on (`timed`).
  */
 async function searchComplete(config: GhlConfig, filters: GhlFilter[], q?: string, readAt = new Map<string, string>()): Promise<GhlContact[]> {
-  const found = new Map<string, GhlContact>();
+  const found = new Map<string, GhlContact>(), clock = timed(config);
   let read = 0, total = 0;
   for (let page = 1; page <= ALL_MAX_PAGES; page++) {
-    const asked = new Date().toISOString(), result = await searchPage(config, filters, page, ALL_PAGE_SIZE, q, STABLE_SORT);
+    const result = await searchPage(clock.config, filters, page, ALL_PAGE_SIZE, q, STABLE_SORT);
     // A page without a usable total can't prove the read is complete (it would stop after page 1), so the whole read is refused.
     if (!result.totalKnown) { console.error(JSON.stringify({ event: "ghl_read_no_total", page })); throw new GhlIncompleteError(); }
     total = result.total; read += result.contacts.length;
-    for (const contact of result.contacts) if (contact?.id && !found.has(contact.id)) { found.set(contact.id, contact); readAt.set(contact.id, asked); }
+    for (const contact of result.contacts) if (contact?.id && !found.has(contact.id)) { found.set(contact.id, contact); readAt.set(contact.id, clock.askedAt()); }
     if (result.contacts.length < ALL_PAGE_SIZE || read >= total) break;
   }
   if (found.size < total) {
@@ -187,7 +197,7 @@ export async function searchPlayersByEmail(config: GhlConfig, email: string): Pr
 
 const WRITE_FAILED = "The player could not be updated. Try again.";
 
-/** One contact as GHL answered it. `readAt`: the time just before GHL was asked (ISO), so nothing GHL got later can be taken for part of it. */
+/** One contact as GHL answered it. `readAt`: the time just before GHL was asked (`timed`), so nothing GHL got later can be taken for part of it. */
 export type GhlRead = { contact: GhlContact; defs: FieldDefs; fields: GhlField[]; readAt: string };
 
 /**
@@ -195,13 +205,13 @@ export type GhlRead = { contact: GhlContact; defs: FieldDefs; fields: GhlField[]
  * `badRequestIsMissing`: GHL answers 400 (not 404) for a contact ID it does not know; the detail read treats that as not found too.
  */
 async function playerContact(config: GhlConfig, contactId: string, badRequestIsMissing = false): Promise<GhlRead | undefined> {
-  const defs = await getFieldDefs(config), fields = await getContactFields(config), readAt = new Date().toISOString();
+  const defs = await getFieldDefs(config), fields = await getContactFields(config), clock = timed(config);
   let data: { contact?: GhlContact };
-  try { data = await ghl(config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The player could not be loaded.") as { contact?: GhlContact }; }
+  try { data = await ghl(clock.config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The player could not be loaded.") as { contact?: GhlContact }; }
   catch (error) { if (error instanceof GhlError && (error.status === 404 || (badRequestIsMissing && error.upstream === 400))) return undefined; throw error; }
   const contact = data.contact;
   if (!contact || (contact.type ?? "").toLowerCase() !== config.contactType) return undefined;
-  return { contact, defs, fields, readAt };
+  return { contact, defs, fields, readAt: clock.askedAt() };
 }
 
 /** One contact of the player type as GHL returns it, with the matched fields and the field list; undefined when missing or of another type (GHL's 400 counts as missing). Read only. */

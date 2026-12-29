@@ -3,13 +3,13 @@ import { RANGE_ORDER_PROBLEM, levelRange, levelTier, rangeLabel, tierChoiceOk } 
 import type { EditSpec, GhlContactUpdate } from "@/lib/player-edit";
 import type { PlayerChange } from "@/lib/player-detail";
 import { contactRow, importContact } from "@/lib/player-import";
-import { levelPositionsOf, unchangedFrom, withLevelPositions } from "@/lib/level-positions";
+import { levelPositionFields, levelPositionsOf, unchangedFrom, withLevelPositions } from "@/lib/level-positions";
 import { mapPlayer, matchFieldDefs } from "@/lib/players";
 import { GhlError, getPlayerContact, updatePlayerContact } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { contactAnonymisedSql } from "./anonymised-contact";
-import { COPY_JSON_LIMIT, copyStatement, playerProfile, refreshStatement, storedProfile } from "./ghl-copy";
-import type { PlayerProfile } from "./ghl-copy";
+import { COPY_JSON_LIMIT, WRITE_TRIES, copyWriteStatement, playerProfile, rowState, whileRowIs } from "./ghl-copy";
+import type { CopyWrite, PlayerProfile, RowGuard } from "./ghl-copy";
 import { rangeInUse, saveRangeStatement, savedLevelRange } from "./player-level";
 import { contactPlanTier } from "./player-list-extras";
 import { CONTACT_ID } from "./own-contact";
@@ -20,10 +20,12 @@ import { CONTACT_ID } from "./own-contact";
  * skipped and logged, so only the copy changes there until the next sync or Sync with GHL.
  */
 
+/** No condition: a save of a player with no D1 row has only its history to write. */
+const ALWAYS: RowGuard = { sql: "1", binds: [] };
 /** An audit row for a player (audit_events is keyed by account, so the admin is actor and affected account, and the contact goes in the metadata, as player-workflow.ts does). */
-export const changeStatement = (database: D1Database, actorId: string, contactId: string, action: "player.edited" | "player.synced", now: string, fields: readonly string[] = []) =>
-  database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .bind(crypto.randomUUID(), actorId, action, actorId, JSON.stringify({ contactId, ...(action === "player.edited" ? { fields } : {}) }), now);
+export const changeStatement = (database: D1Database, actorId: string, contactId: string, action: "player.edited" | "player.synced", now: string, fields: readonly string[] = [], guard: RowGuard = ALWAYS) =>
+  database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) SELECT ?, ?, ?, ?, ?, ? WHERE ${guard.sql}`)
+    .bind(crypto.randomUUID(), actorId, action, actorId, JSON.stringify({ contactId, ...(action === "player.edited" ? { fields } : {}) }), now, ...guard.binds);
 
 /** The player's edits and syncs, newest first, with the actor's name (or email). */
 export async function playerChanges(database: D1Database, contactId: string): Promise<PlayerChange[]> {
@@ -48,8 +50,8 @@ export async function playerChanges(database: D1Database, contactId: string): Pr
 export type EditErrorCode = "not_found" | "invalid" | "nothing_changed" | "no_field" | "changed_in_ghl" | "read_only" | "anonymised" | "unfinished";
 export class EditError extends Error { constructor(message: string, readonly status: number, readonly code: EditErrorCode, readonly errors: Record<string, string> = {}) { super(message); } }
 
-/** A save worked out and checked, nothing written yet: what GHL gets, the player it was checked against, and the labels of the changed fields. */
-type PreparedEdit = { update: GhlContactUpdate; profile: PlayerProfile; fields: string[]; changed: { spec: EditSpec; value: string }[] };
+/** A save worked out and checked, nothing written yet: what GHL gets, and the labels of the changed fields. */
+type PreparedEdit = { update: GhlContactUpdate; fields: string[]; changed: { spec: EditSpec; value: string }[] };
 
 /**
  * Checks a save against the player's current form (`pick` names the form fields it is checked against and the changes: `{ "<field key>": "value" }`). 404 for no such player, 400 with
@@ -60,8 +62,8 @@ async function prepareEdit(config: GhlConfig, database: D1Database, contactId: s
   const { specs, changes } = pick(editSpecs(profile.contact, profile.fields)), checked = checkEdit(specs, changes);
   if (!checked.ok) throw new EditError(checked.error, 400, checked.error === NOTHING_CHANGED ? "nothing_changed" : "invalid", checked.errors);
   // The copy is worked out before GHL too, so a contact too large to copy is refused (413) before GHL changes.
-  copyJson(profile, checked.changed);
-  return { update: applyEdit(profile.contact, checked.changed).update, profile, fields: changedLabels(checked.changed), changed: checked.changed };
+  copiesOf(profile, checked.changed);
+  return { update: applyEdit(profile.contact, checked.changed).update, fields: changedLabels(checked.changed), changed: checked.changed };
 }
 /** The player as a save reads them: the D1 copy, else GHL live. 404 for no such player. */
 async function profileOf(config: GhlConfig, database: D1Database, contactId: string): Promise<PlayerProfile> {
@@ -74,21 +76,41 @@ async function profileOf(config: GhlConfig, database: D1Database, contactId: str
  * The D1 copies of a player with changes applied, as an import writes them. Issue #876: the level and the positions stay what the Players list shows (`profile.player`) unless the
  * changes set them, whatever GHL's field list has a field for. A contact too large to copy is a `GhlError` 413.
  */
-function copyJson(profile: PlayerProfile, changed: PreparedEdit["changed"]): string {
+function copiesOf(profile: PlayerProfile, changed: PreparedEdit["changed"]): Omit<CopyWrite, "seen" | "version"> {
   const { contact } = applyEdit(profile.contact, changed), defs = matchFieldDefs(profile.fields), imported = importContact(contact, defs, profile.fields);
   const was = levelPositionsOf(mapPlayer(profile.contact, defs)), now = levelPositionsOf(mapPlayer(contact, defs));
   const list = withLevelPositions(JSON.parse(imported.listJson) as object, unchangedFrom(levelPositionsOf(profile.player), was, now));
-  const json = JSON.stringify([{ ...contactRow(imported), list: JSON.stringify(list), contact: imported.copy }]);
-  if (new TextEncoder().encode(json).length > COPY_JSON_LIMIT) throw new GhlError("This player's GHL contact is too large to copy.", 413);
-  return json;
+  const copies = { ...contactRow(imported), list: JSON.stringify(list), contact: imported.copy };
+  if (new TextEncoder().encode(JSON.stringify([copies])).length > COPY_JSON_LIMIT) throw new GhlError("This player's GHL contact is too large to copy.", 413);
+  return copies;
+}
+/** Whether a save sets the level or a position. Only then is it as new as a GHL read of them (`CopyWrite.version`). */
+function setsLevelOrPositions(profile: PlayerProfile, changed: PreparedEdit["changed"]): boolean {
+  const ids = levelPositionFields(matchFieldDefs(profile.fields));
+  return changed.some(({ spec }) => "id" in spec.write && [spec.write.id, ...spec.write.clear].some(id => ids.includes(id)));
 }
 
-/** The D1 half of a save: the copy and the `player.edited` row in one batch, after GHL took the change. Only a player with a D1 row has a copy to update; one read live keeps being read live. */
-const recordEdit = async (config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, edit: PreparedEdit) => {
-  // Read again, so what a sync or another save wrote while GHL answered stays (issue #876), as the level save does.
-  const profile = await storedProfile(config, database, contactId) ?? edit.profile, now = new Date().toISOString();
-  return database.batch([refreshStatement(database, copyJson(profile, edit.changed), now), changeStatement(database, actor.id, contactId, "player.edited", now, edit.fields)]);
-};
+/**
+ * The D1 half of a save, after GHL took the change: the copies with the changes applied and what goes with them (`records`: the history row, the level range), in one batch. The
+ * player is read again for it, so what a sync or another save wrote meanwhile stays, and the write is a compare-and-set (`copyWriteStatement`), worked out again when the row changed
+ * since. A 503 `unfinished` when it never landed: saving again is safe. `names` false leaves the names and email. Only a player with a D1 row has a copy to update; one read live
+ * keeps being read live.
+ */
+async function saveCopies(config: GhlConfig, database: D1Database, contactId: string, changed: PreparedEdit["changed"], names: boolean, records: (now: string, guard: RowGuard) => D1PreparedStatement[]): Promise<void> {
+  for (let tries = 0; tries < WRITE_TRIES; tries++) {
+    const seen = await rowState(database, contactId);
+    if (!seen) { await database.batch(records(new Date().toISOString(), ALWAYS)); return; }
+    const profile = await profileOf(config, database, contactId), copies = copiesOf(profile, changed), now = new Date().toISOString();
+    const write: CopyWrite = { ...copies, ...(names ? {} : { first: undefined, last: undefined, email: undefined }), seen, version: setsLevelOrPositions(profile, changed) ? now : null };
+    const results = await database.batch([...records(now, whileRowIs(contactId, seen)), copyWriteStatement(database, JSON.stringify([write]), now)]);
+    if (results.at(-1)!.results.length) return;
+  }
+  console.error(JSON.stringify({ event: "player_save_unfinished_after_ghl" }));
+  throw new EditError(UNFINISHED_EDIT, 503, "unfinished");
+}
+const UNFINISHED_EDIT = "GHL took the change, but the portal did not finish saving it. Press Save again.";
+const recordEdit = (config: GhlConfig, database: D1Database, actor: { id: string }, contactId: string, edit: PreparedEdit) =>
+  saveCopies(config, database, contactId, edit.changed, true, (now, guard) => [changeStatement(database, actor.id, contactId, "player.edited", now, edit.fields, guard)]);
 
 /**
  * The Edit player modal's save (`{ "<field key>": "value" }`) against the player's whole form: GHL first, then the copy. A GHL failure throws `GhlError` before D1 is written.
@@ -126,15 +148,13 @@ export async function savePlayerLevel(config: GhlConfig, database: D1Database, a
   if (config.readOnly && !(await database.prepare("SELECT 1 AS found FROM player_contacts WHERE contact_id = ?").bind(contactId).first())) throw new EditError(READ_ONLY_NO_ROW, 409, "read_only");
   // The copy is worked out before GHL too, so a contact too large to copy is refused (413) before GHL changes.
   const changed = [{ spec, value: range.to }];
-  copyJson(profile, changed);
+  copiesOf(profile, changed);
   await updatePlayerContact(config, contactId, applyEdit(profile.contact, changed).update);
   const level = rangeLabel(range);
   try {
-    const json = copyJson(await profileOf(config, database, contactId), changed), now = new Date().toISOString();
-    await database.batch([
-      copyStatement(database, json, now),
-      changeStatement(database, actor.id, contactId, "player.edited", now, [`Level set to ${level}`]),
-      saveRangeStatement(database, contactId, range, actor.id, now),
+    await saveCopies(config, database, contactId, changed, false, (now, guard) => [
+      changeStatement(database, actor.id, contactId, "player.edited", now, [`Level set to ${level}`], guard),
+      saveRangeStatement(database, contactId, range, actor.id, now, guard),
     ]);
   } catch (error) {
     if (config.readOnly) throw error;

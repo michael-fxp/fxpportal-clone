@@ -4,7 +4,7 @@ import { syncRunOf } from "@/lib/player-sync";
 import type { SyncError, SyncRun, SyncRunRow, SyncTrigger } from "@/lib/player-sync";
 import { GhlError, GhlIncompleteError, ghlConfig, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { ghlReadStatement, ghlWrite, ghlWriteStatement, heldPlayers, saveFields, writeChunks } from "./ghl-copy";
+import { WRITE_TRIES, copyWriteStatement, ghlWrite, heldPlayers, readTimeStatement, saveFields, writeChunks } from "./ghl-copy";
 import { envValue } from "./runtime-env";
 import { ghlStatusStatements } from "./player-workflow";
 import type { PlayerTab } from "@/lib/players";
@@ -47,7 +47,8 @@ function readError(error: unknown): SyncError {
  * any GHL error or an incomplete read), a read of which of those contacts D1 already has, then:
  * 1. `ghl_fields` (plan 0084);
  * 2. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): the names and email of every D1 player GHL returned, and the level and positions merged into the copies of the migrated ones (`ghlWrite`). Each player is
- *    written only when their copies are older than the read of their page of contacts, whichever run or refresh it was; the read time is kept for the players with nothing new too.
+ *    written only when their copies are older than the read of their page of contacts, whichever run or refresh it was; the read time is kept for the players with nothing new too. A row
+ *    that another writer changed meanwhile is worked out again; one that still changes after 3 tries ends the run as `failed` (`write_failed`), never as done.
  *    Issue #532 (decision 6): any other profile data changes only in the portal after the seed. A level range set in the portal stays (issue #876). A failed chunk ends the run as `failed` (`write_failed`); earlier chunks
  *    stay, and the next run redoes them (they are idempotent);
  * 3. the GHL status changes (issue #502, `syncGhlStatuses`); a failed write ends the run as `failed` (`write_failed`), and the next run redoes it;
@@ -70,20 +71,35 @@ export async function runSync(database: D1Database, trigger: SyncTrigger, config
   };
 
   const now = new Date().toISOString();
-  let players: Awaited<ReturnType<typeof heldPlayers>>;
-  try {
-    await saveFields(database, read.fields, now);
-    players = await heldPlayers(database, contacts.map(contact => contact.contactId), read.defs, read.fields);
-  } catch { return writeFailed({ seen: contacts.length, skipped: 0 }); }
-  const known = contacts.filter(contact => players.has(contact.contactId)), counts = { seen: contacts.length, skipped: contacts.length - known.length };
-  const items = read.contacts.filter(contact => players.has(contact.id)).map(contact => ghlWrite({ contact, defs: read.defs, fields: read.fields, readAt: read.readAt.get(contact.id)! }, players.get(contact.id)!, false));
-  const refresh = await writeChunks(database, items.filter(item => item.changed).map(item => item.write), json => ghlWriteStatement(database, json, now), "player_sync_refresh");
-  if (refresh.failed) return writeFailed(counts, refresh.written);
-  const same = await writeChunks(database, items.filter(item => !item.changed).map(item => item.write), json => ghlReadStatement(database, json), "player_sync_read");
-  if (same.failed) return writeFailed(counts, refresh.written);
+  try { await saveFields(database, read.fields, now); } catch { return writeFailed({ seen: contacts.length, skipped: 0 }); }
+  let players: ReadonlySet<string> = new Set(), refreshed = 0;
+  const contactCounts = () => ({ seen: contacts.length, skipped: contacts.filter(contact => !players.has(contact.contactId)).length });
+  // A player whose row changed between the read of D1 and the write is worked out again from the row as it is now, up to `WRITE_TRIES` times.
+  let waiting = read.contacts;
+  for (let tries = 0; waiting.length; tries++) {
+    if (tries === WRITE_TRIES) return writeFailed(contactCounts(), refreshed);
+    let held: Awaited<ReturnType<typeof heldPlayers>>;
+    try { held = await heldPlayers(database, waiting.map(contact => contact.id), read.defs, read.fields); }
+    catch { return writeFailed(tries ? contactCounts() : { seen: contacts.length, skipped: 0 }, refreshed); }
+    if (!tries) players = new Set(held.keys());
+    const items = waiting.flatMap(contact => {
+      const row = held.get(contact.id), item = row && ghlWrite({ contact, defs: read.defs, fields: read.fields, readAt: read.readAt.get(contact.id)! }, row, false);
+      return item && item !== "newer" ? [item] : [];
+    });
+    const done = new Set<string>();
+    for (const changed of [true, false]) {
+      const wrote = await writeChunks(database, items.filter(item => item.changed === changed).map(item => item.write), json => (changed ? copyWriteStatement(database, json, now) : readTimeStatement(database, json)), changed ? "player_sync_refresh" : "player_sync_read");
+      if (changed) refreshed += wrote.landed.length;
+      if (wrote.failed) return writeFailed(contactCounts(), refreshed);
+      for (const id of [...wrote.landed, ...wrote.tooLarge]) done.add(id);
+    }
+    const left = new Set(items.map(item => item.write.id).filter(id => !done.has(id)));
+    waiting = waiting.filter(contact => left.has(contact.id));
+  }
+  const known = contacts.filter(contact => players.has(contact.contactId)), counts = contactCounts();
   try { await syncGhlStatuses(database, known.map(contact => ({ contactId: contact.contactId, ghl: contact.ghlStatus })), now); }
-  catch { return writeFailed(counts, refresh.written); }
-  return finish(database, { ...base, ...counts, status: "done", error: null }, refresh.written);
+  catch { return writeFailed(counts, refreshed); }
+  return finish(database, { ...base, ...counts, status: "done", error: null }, refreshed);
 }
 
 export type GhlStatusPlan = { contactId: string; from: PlayerTab; seen: PlayerTab | null; ghl: PlayerTab | null; change: boolean };

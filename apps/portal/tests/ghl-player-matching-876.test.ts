@@ -16,11 +16,12 @@ import { requestPreview, requesterFacts } from "../src/server/opportunity-reques
 import { adminPlayerRequests, fitContext, playerOpportunities, playerRequestRoute } from "../src/server/opportunity-requests";
 import { paidHome } from "../src/server/paid-home";
 import { getPlayerDetail } from "../src/server/player-detail";
-import { savePlayerEdit } from "../src/server/player-edit";
+import { applyEmailImport } from "../src/server/player-import-email";
+import { savePlayerEdit, savePlayerLevel } from "../src/server/player-edit";
 import { playerIsLive } from "../src/server/player-stage";
 import { runSync } from "../src/server/player-sync";
 import { queryPlayers } from "../src/server/players-store";
-import { ACTIVE, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, person, routeRequest, seedPlayers, withBindings } from "./player-import-fixtures";
+import { ACTIVE, configFor, cookieFor, count, fakeGhl, ghlFetch, importWorld, person, routeRequest, seedPlayers, withBindings } from "./player-import-fixtures";
 import type { FakeGhl } from "./player-import-fixtures";
 
 Object.assign(globalThis, { React });
@@ -596,6 +597,202 @@ withWorld("the page-open refresh brings the other fields once the full copy is 1
   await tick();
   assert.equal(await opened(copied + age + 1), 1, "nor newer");
   assert.equal((await w.listed()).club, "New FC");
+});
+
+/* ---------- Every write is a compare-and-set (review 3 of PR #881) ---------- */
+
+const AMATEUR_RW: Values = { pp: "RW", [PLAYING_LEVEL_FIELD_ID]: "Amateur" };
+/** A database that runs `before` ahead of every batch that writes a player's row, once the row was read for it. */
+function beforeWrite(database: D1Database, before: () => Promise<unknown>): D1Database {
+  let writes = false;
+  return new Proxy(database, { get: (target, key) => {
+    if (key === "prepare") return (sql: string) => { if (/UPDATE player_contacts SET/.test(sql)) writes = true; return target.prepare(sql); };
+    if (key === "batch") return async (statements: D1PreparedStatement[]) => { if (writes) { writes = false; await before(); } return target.batch(statements); };
+    const value = Reflect.get(target, key) as unknown;
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+}
+/** The same, only ahead of the first such batch. */
+const heldWrite = (database: D1Database, hold: ReturnType<typeof gate>) => { let first = true; return beforeWrite(database, async () => { if (first) { first = false; await hold.wait(); } }); };
+const seen = async (w: World) => { const listed = await w.listed(), player = await w.player(), { player: detail } = await w.detail(); return [listed.positions, listed.level, player.positions, player.tier, detail.positions, detail.level]; };
+const RW_AMATEUR = [["RW"], "Amateur", ["RW"], "Amateur", ["RW"], "Amateur"];
+
+withWorld("a read that GHL first refused with 429 has the time of the try that succeeded: a sync between the two tries does not make it older", {}, async w => {
+  const config = configFor(ghl), real = config.fetchImpl!;
+  let refused = false;
+  const cron = await runSync(w.database, "cron", async () => ({ ...config, fetchImpl: (async (input: unknown, init?: RequestInit) => {
+    if (refused || !String(input).includes("/contacts/search")) return real(input as string, init);
+    refused = true;
+    await tick();
+    w.set(ENTRY_PRO);
+    assert.equal((await runSync(w.database, "manual", async () => configFor(ghl))).status, "done");
+    assert.equal((await w.listed()).level, "Entry Pro");
+    await tick();
+    w.set(AMATEUR_RW);
+    return new Response("slow down", { status: 429 });
+  }) as typeof fetch }));
+  assert.deepEqual([refused, cron.status, await seen(w)], [true, "done", RW_AMATEUR]);
+});
+
+for (const last of ["the later read", "the earlier read"] as const) withWorld(`two syncs that read the same row and write one after the other: the later read of GHL stands when ${last} is written last`, {}, async w => {
+  const holds = [gate(), gate()], runs: Promise<{ status: string }>[] = [];
+  for (const [index, values] of [ENTRY_PRO, AMATEUR_RW].entries()) {
+    w.set(values);
+    runs.push(runSync(heldWrite(w.database, holds[index]), index ? "manual" : "cron", async () => configFor(ghl)));
+    await holds[index].reached;
+    await tick();
+  }
+  for (const index of last === "the later read" ? [0, 1] : [1, 0]) { holds[index].open(); assert.equal((await runs[index]).status, "done"); }
+  assert.deepEqual(await seen(w), RW_AMATEUR);
+});
+
+for (const row of ["from the seed", "that a sync has read"] as const) withWorld(`a phone-only save while a sync's write waits: both land, for a player ${row}`, { values: ENTRY_PRO }, async w => {
+  if (row === "that a sync has read") { await tick(); await w.refreshes.sync(); await tick(); }
+  const version = () => w.database.prepare("SELECT coalesce(ghl_read_at, contact_copied_at) AS version FROM player_contacts").first<string>("version"), before = await version();
+  const save = gate(), saving = savePlayerEdit(heldAnswer("/contacts/c-1", save), w.database, { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+  await save.reached;
+  await tick();
+  w.set(AMATEUR_RW);
+  const write = gate(), sync = runSync(heldWrite(w.database, write), "cron", async () => configFor(ghl));
+  await write.reached;
+  await tick();
+  save.open();
+  await saving;
+  assert.equal(await version(), before, "a save of another field says nothing about the level and positions");
+  write.open();
+  assert.equal((await sync).status, "done");
+  assert.deepEqual([await seen(w), (await w.copies()).contact.phone], [RW_AMATEUR, "+639170000000"]);
+  assert.deepEqual(await w.fits(), []);
+});
+withWorld("a name and email saved in the portal while a sync's write waits stay, and the sync's level lands", {}, async w => {
+  await tick();
+  w.set(AMATEUR_RW);
+  const write = gate(), sync = runSync(heldWrite(w.database, write), "cron", async () => configFor(ghl));
+  await write.reached;
+  await tick();
+  await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "std.firstName": "Newname", "std.email": "newname@example.test" });
+  write.open();
+  assert.equal((await sync).status, "done");
+  const row = await w.database.prepare("SELECT first_name, email FROM player_contacts").first<{ first_name: string; email: string }>();
+  assert.deepEqual([row, await seen(w)], [{ first_name: "Newname", email: "newname@example.test" }, RW_AMATEUR]);
+});
+withWorld("two saves of different fields at once, neither a level or position: both stay in the copy", {}, async w => {
+  // A sync has read the player, so neither save changes `ghl_read_at`.
+  await tick();
+  await w.refreshes.sync();
+  const hold = gate(), first = savePlayerEdit(configFor(ghl), heldWrite(w.database, hold), { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+  await hold.reached;
+  await tick();
+  await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "std.firstName": "Newname" });
+  hold.open();
+  await first;
+  const { contact } = await w.copies();
+  assert.deepEqual([contact.phone, contact.firstName, await count(w.database, "audit_events WHERE action = 'player.edited'")], ["+639170000000", "Newname", 2]);
+});
+withWorld("an import by email whose write waits while a phone save lands reads GHL again: the new phone stays, with one entry in the history", {}, async w => {
+  await tick();
+  w.set(AMATEUR_RW);
+  const hold = gate(), importing = applyEmailImport(configFor(ghl), heldWrite(w.database, hold), { id: "admin-1" }, { contactId: "c-1" });
+  await hold.reached;
+  await tick();
+  await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+  await tick();
+  hold.open();
+  assert.equal((await importing).outcome, "refreshed");
+  assert.deepEqual([await seen(w), (await w.copies()).contact.phone, await count(w.database, "audit_events WHERE action = 'players.import_email'")], [RW_AMATEUR, "+639170000000", 1]);
+});
+withWorld("a phone-only save whose write waits while a sync lands keeps the sync's level and positions, with one entry in the history", {}, async w => {
+  const hold = gate(), saving = savePlayerEdit(configFor(ghl), heldWrite(w.database, hold), { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+  await hold.reached;
+  await tick();
+  w.set(AMATEUR_RW);
+  await w.refreshes.sync();
+  hold.open();
+  assert.deepEqual((await saving).fields, ["Phone"]);
+  assert.deepEqual([await seen(w), (await w.copies()).contact.phone, await count(w.database, "audit_events WHERE action = 'player.edited'")], [RW_AMATEUR, "+639170000000", 1]);
+});
+withWorld("a full refresh that read GHL before a phone save landed reads again: the new phone stays in the copy", {}, async w => {
+  const hold = gate(), refresh = refreshPlayer(heldAnswer("/contacts/c-1", hold), w.database, "c-1");
+  await hold.reached;
+  await tick();
+  await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+  await tick();
+  hold.open();
+  assert.notEqual(await refresh, "missing");
+  assert.equal((await w.copies()).contact.phone, "+639170000000");
+});
+withWorld("a write that never lands is never reported as done: the sync fails, a refresh and a save say to try again, and nothing is on record", {}, async w => {
+  let at = Date.now() + 3_600_000;
+  const busy = () => beforeWrite(w.database, () => w.run("UPDATE player_contacts SET ghl_read_at = ?", new Date(at++).toISOString()));
+  const free = () => w.run("UPDATE player_contacts SET ghl_read_at = NULL"), before = await w.copies();
+  w.set(AMATEUR_RW);
+  // Each try finds the row changed. The sync skips it once it is newer than its read, so its own test keeps the version old.
+  let old = 0;
+  const run = await runSync(beforeWrite(w.database, () => w.run("UPDATE player_contacts SET ghl_read_at = ?", `2000-01-01T00:00:00.00${old++}Z`)), "cron", async () => configFor(ghl));
+  assert.deepEqual([run.status, run.error, run.refreshed], ["failed", "write_failed", 0]);
+  await free();
+  await assert.rejects(refreshPlayer(configFor(ghl), busy(), "c-1", { id: "admin-1" }), (error: { status?: number }) => error.status === 503);
+  await free();
+  await assert.rejects(savePlayerEdit(configFor(ghl), busy(), { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" }), (error: { status?: number; code?: string }) => error.status === 503 && error.code === "unfinished");
+  await free();
+  await assert.rejects(savePlayerLevel(configFor(ghl), busy(), { id: "admin-1" }, "c-1", { from: "Entry Pro", to: "Entry Pro" }), (error: { status?: number; code?: string }) => error.status === 503 && error.code === "unfinished");
+  assert.deepEqual([await w.copies(), await count(w.database, "audit_events WHERE action IN ('player.synced', 'player.edited')"), await count(w.database, "player_level_ranges")], [before, 0, 0]);
+});
+
+/* ---------- GHL's level as a whole, unsplit positions, the CV field (review 3 of PR #881) ---------- */
+
+for (const how of ["sync", "background", "staff"] as const) {
+  for (const gone of ["", null, [" "]]) withWorld(`GHL's level is the one it maps to now: Application Playing Level cleared (${JSON.stringify(gone)}) and Level set to Amateur is Amateur in both copies (${how})`, {}, async w => {
+    w.set({ [PLAYING_LEVEL_FIELD_ID]: gone, lt: "Amateur" });
+    await w.refreshes[how]();
+    assert.deepEqual([(await w.listed()).level, (await w.player()).tier, (await w.detail()).player.level, (await w.copies()).list.level], Array(4).fill("Amateur"));
+    assert.equal(JSON.stringify((await w.copies()).contact).includes("Semi Pro"), false);
+    assert.equal((await w.ask("de")).status, 409);
+    // GHL maps to no level: the saved one stays.
+    w.set({ lt: "to be checked" });
+    await tick();
+    await w.refreshes[how]();
+    assert.deepEqual([(await w.listed()).level, (await w.player()).tier, (await w.detail()).player.level], Array(3).fill("Amateur"));
+  });
+  withWorld(`a snapshot with no split gives no secondary position: Primary ST becomes RW (${how})`, {}, async w => {
+    await w.run("UPDATE player_contacts SET list_json = json_remove(list_json, '$.primaryPositions', '$.secondaryPositions')");
+    w.set({ pp: "RW", sp: "" });
+    await w.refreshes[how]();
+    const { list, contact: copy } = await w.copies();
+    assert.deepEqual([list.positions, list.primaryPositions, list.secondaryPositions, copy.custom["contact.primary_position"], copy.custom["contact.secondary_position"] || ""], [["RW"], ["RW"], [], "RW", ""]);
+    assert.deepEqual([(await w.player()).positions, (await w.detail()).player.positions, await w.fits()], [["RW"], ["RW"], []]);
+    assert.equal((await w.ask("de")).status, 409);
+  });
+  withWorld(`a snapshot with no split keeps the secondary position that was saved as one (${how})`, { values: { ...COMPLETE, sp: "LW" } }, async w => {
+    await w.run("UPDATE player_contacts SET list_json = json_remove(list_json, '$.primaryPositions', '$.secondaryPositions')");
+    w.set({ pp: "RW", sp: "" });
+    await w.refreshes[how]();
+    assert.deepEqual([(await w.listed()).positions, (await w.player()).positions, (await w.detail()).player.positions], Array(3).fill(["RW", "LW"]));
+  });
+}
+withWorld("a snapshot with no split and nothing named in GHL stays as it is", { values: without("pp") }, async w => {
+  await w.run("UPDATE player_contacts SET list_json = json_set(json_remove(list_json, '$.primaryPositions', '$.secondaryPositions'), '$.positions', json('[\"ST\",\"LW\"]'))");
+  await tick();
+  await w.refreshes.sync();
+  const { list } = await w.copies();
+  assert.deepEqual([list.positions, list.primaryPositions, list.secondaryPositions, (await w.player()).positions], [["ST", "LW"], undefined, undefined, ["ST", "LW"]]);
+});
+
+withWorld("the CV lock finds the CV Link as Player Detail does: stored under its field id while GHL's field list had no such field, read once the list has it again", {}, async w => {
+  ghl.fields = FIELDS.filter(entry => entry.id !== "cv");
+  resetFieldCache();
+  await w.refreshes.staff();
+  assert.equal((await w.copies()).contact.custom.cv, COMPLETE.cv, "stored under its id");
+  ghl.fields = FIELDS; resetFieldCache();
+  await tick();
+  await w.refreshes.sync();
+  assert.equal((await w.detail()).player.cvUrl, COMPLETE.cv);
+  assert.deepEqual([(await w.staff()).locked, (await w.home()).unlock ?? []], [[], []]);
+  assert.equal((await w.ask("de")).status, 200);
+});
+withWorld("matching finds Position/s as Player Detail does, also stored under its field id, for a snapshot that has none", { values: { ...without("pp"), po: "ST" } }, async w => {
+  await w.run("UPDATE player_contacts SET list_json = json_remove(list_json, '$.listedPositions'), contact_json = json_set(json_remove(contact_json, '$.custom.\"contact.positions\"'), '$.custom.po', 'ST')");
+  assert.deepEqual([(await w.detail()).player.positions, (await w.player()).positions, (await w.fits()).sort()], [["ST"], ["ST"], ["de", "th"]]);
 });
 
 /* ---------- Player Detail (AC 13) ---------- */

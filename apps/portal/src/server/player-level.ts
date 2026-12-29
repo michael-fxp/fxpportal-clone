@@ -2,6 +2,7 @@ import { effectiveRange, levelRange, levelTier, playerTier } from "@/lib/levels"
 import type { LevelRange, LevelTier } from "@/lib/levels";
 import { playerRange, withLevel } from "@/lib/players";
 import type { Player } from "@/lib/players";
+import type { RowGuard } from "./ghl-copy";
 
 /**
  * Issue #844: the level ranges admins saved (`player_level_ranges`, migration 0143). The upper end of each is also the GHL level, so the range counts only while it is still the
@@ -22,11 +23,11 @@ export async function savedLevelRange(database: D1Database, contactId: string): 
   return rangeOf(await database.prepare("SELECT contact_id, level_from, level_to FROM player_level_ranges WHERE contact_id = ?").bind(contactId).first<RangeRow>());
 }
 
-/** The row an admin's save writes, replacing the contact's earlier range. */
-export const saveRangeStatement = (database: D1Database, contactId: string, range: LevelRange, actorId: string, now: string) =>
-  database.prepare(`INSERT INTO player_level_ranges (contact_id, level_from, level_to, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5)
+/** The row an admin's save writes, replacing the contact's earlier range. `guard`: it lands only with the save's copies. */
+export const saveRangeStatement = (database: D1Database, contactId: string, range: LevelRange, actorId: string, now: string, guard: RowGuard) =>
+  database.prepare(`INSERT INTO player_level_ranges (contact_id, level_from, level_to, updated_at, updated_by) SELECT ?, ?, ?, ?, ? WHERE ${guard.sql}
       ON CONFLICT(contact_id) DO UPDATE SET level_from = excluded.level_from, level_to = excluded.level_to, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
-    .bind(contactId, range.from, range.to, now, actorId);
+    .bind(contactId, range.from, range.to, now, actorId, ...guard.binds);
 
 /**
  * The player with the range in use as its level (decision 8): `tier` is the upper end (`playerTier`), then the saved range, then the range of the GHL text the snapshot read

@@ -91,7 +91,8 @@ const better = (ghl: unknown, held: unknown, names: (value: unknown) => boolean)
 /**
  * Issue #876 (owner decisions, 29 Dec 2026): THE rule for what a GHL read does to a player's level and positions. Answers the contact and the matching snapshot values, so both copies
  * are written from one result.
- * - Each GHL field counts on its own. One that is absent, blank or a list of blanks, or that names no level or position, keeps what D1 has.
+ * - The level is the one GHL maps to, from its fields in their order. Only when GHL maps to none does the saved level stay, with its fields.
+ * - Each position field counts on its own. One that is absent, blank or a list of blanks, or that names no position, keeps what D1 has.
  * - Of `Position/s` only positions on the list count.
  * - A level range set in the portal is the level, whatever GHL has and whichever field it is in.
  * - A new-flow player's level and positions are GHL's as they are, as before #876 (blank included): their plan stands behind them. Only the range rule is the same.
@@ -99,20 +100,24 @@ const better = (ghl: unknown, held: unknown, names: (value: unknown) => boolean)
 export function mergeGhl(ghl: GhlContact, held: HeldProfile, defs: FieldDefs): { contact: GhlContact; next: LevelPositions } {
   const values = valuesOf(ghl), before = levelPositionsOf(held.snapshot);
   if (!held.newFlow) {
-    const namesLevel = (value: unknown) => mapPlayer(withValues(ghl, new Map([[PLAYING_LEVEL_FIELD_ID, value]])), defs).level !== "";
-    const keep = (ids: readonly string[], names: (value: unknown) => boolean) => { for (const id of ids) { const value = better(values.get(id), held.fields.get(id), names); if (value !== undefined) values.set(id, value); } };
-    keep(levelFieldsOf(defs), namesLevel);
-    keep(positionFieldsOf(defs), namesPosition);
+    const keep = (id: string, value: unknown) => { if (value !== undefined) values.set(id, value); };
+    if (!mapPlayer(ghl, defs).level) for (const id of levelFieldsOf(defs)) keep(id, held.fields.get(id));
+    for (const id of positionFieldsOf(defs)) keep(id, better(values.get(id), held.fields.get(id), namesPosition));
   }
   const contact = withValues(ghl, values), read = levelPositionsOf(mapPlayer(contact, defs));
   const level: LevelPositions = held.range ? { level: held.range.to, positions: [] } : read.level || held.newFlow ? read : before;
   const next = joined(level, held.newFlow ? read : mergedPositions(read, before));
   return { contact: withFields(contact, next, defs), next };
 }
-/** The halves GHL names, each other half as held. A snapshot from before #153 has no split, and then its positions stand for the half GHL does not name. */
+/**
+ * The halves GHL or the contact copy names (`read`), each other half as the snapshot has it. A snapshot from before #153 has no split: its positions stay as they are when `read` names
+ * none, stand for the primary ones when only the secondary are named, and are never taken for secondary ones.
+ */
 function mergedPositions(read: LevelPositions, before: LevelPositions): LevelPositions {
-  const half = (split: "primaryPositions" | "secondaryPositions") => better(read[split], before[split] ?? before.positions, namesPosition) as string[];
-  const primaryPositions = half("primaryPositions"), secondaryPositions = half("secondaryPositions").filter(code => !primaryPositions.includes(code)), positions = [...primaryPositions, ...secondaryPositions];
+  const half = (split: "primaryPositions" | "secondaryPositions", held: string[]) => better(read[split], held, namesPosition) as string[];
+  if (!before.primaryPositions && namesPosition(before.positions) && !namesPosition(read.positions)) return before;
+  const primaryPositions = half("primaryPositions", before.primaryPositions ?? before.positions.filter(code => !read.secondaryPositions?.includes(code)));
+  const secondaryPositions = half("secondaryPositions", before.secondaryPositions ?? []).filter(code => !primaryPositions.includes(code)), positions = [...primaryPositions, ...secondaryPositions];
   const listed = namesPosition(positions) ? undefined : read.listedPositions ?? before.listedPositions;
   return { level: "", positions, primaryPositions, secondaryPositions, ...(listed ? { listedPositions: listed } : {}) };
 }

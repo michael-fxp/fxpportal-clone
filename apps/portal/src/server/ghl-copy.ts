@@ -41,30 +41,36 @@ export async function saveFields(database: D1Database, fields: readonly GhlField
 }
 
 const field = (name: string) => `json_extract(j.value, '$.${name}')`;
-/** A portal save's write (`copyJson` in player-edit.ts): names, email and both copies. `ghl_read_at` is the time of the save, so a GHL read from before it is older. Never `status`, `last_write_id`, `added_by` or a pause. */
-export const refreshStatement = (database: D1Database, json: string, now: string) =>
-  database.prepare(`UPDATE player_contacts SET first_name = ${field("first")}, last_name = ${field("last")}, email = ${field("email")}, list_json = ${field("list")},
-    contact_json = ${field("contact")}, contact_copied_at = ?1, ghl_read_at = ?1, updated_at = ?1 FROM json_each(?2) AS j WHERE player_contacts.contact_id = ${field("id")}`).bind(now, json);
-/** Issue #844 (review 5): `refreshStatement` without the names and email, for the level save, so it never rolls back what Sync now wrote to them (`ghlWriteStatement`). */
-export const copyStatement = (database: D1Database, json: string, now: string) =>
-  database.prepare(`UPDATE player_contacts SET list_json = ${field("list")}, contact_json = ${field("contact")}, contact_copied_at = ?1, ghl_read_at = ?1, updated_at = ?1
-    FROM json_each(?2) AS j WHERE player_contacts.contact_id = ${field("id")}`).bind(now, json);
+/**
+ * The state of a player's row that a write was worked out from (issue #876). Every write of the copies is a compare-and-set on it: `ghl_read_at` changes with each level or position
+ * written and `contact_copied_at` with each full copy, so a row that another writer changed meanwhile is never written over. `versionOf` is how new its level and positions are:
+ * `ghl_read_at`, or the time of the full copy while that is NULL (the seed, and rows from before migration 0145).
+ */
+export type RowState = { readAt: string | null; copiedAt: string | null };
+const versionOf = (row: RowState) => row.readAt ?? row.copiedAt;
+/** The row as it is now, null when D1 has no such player. */
+export const rowState = (database: D1Database, contactId: string) =>
+  database.prepare("SELECT ghl_read_at AS readAt, contact_copied_at AS copiedAt FROM player_contacts WHERE contact_id = ?").bind(contactId).first<RowState>();
+/** The condition of the statements that go with a write (its history row, the level range), each placed BEFORE it in the batch: they land exactly when the write does. */
+export type RowGuard = { sql: string; binds: (string | null)[] };
+export const whileRowIs = (contactId: string, seen: RowState): RowGuard =>
+  ({ sql: "EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ? AND ghl_read_at IS ? AND contact_copied_at IS ?)", binds: [contactId, seen.readAt, seen.copiedAt] });
 
-/** What D1 holds of a player when a GHL read arrives (`mergeGhl`), with the names and email. `readAt`: `ghl_read_at`. */
-type HeldPlayer = HeldProfile & { readAt: string | null; first: string; last: string; email: string; custom: Record<string, unknown> };
+/** What D1 holds of a player when a GHL read arrives (`mergeGhl`), with the names, the email and the state of the row. */
+export type HeldPlayer = HeldProfile & { row: RowState; first: string; last: string; email: string; custom: Record<string, unknown> };
 /** The keys a field can have in the contact copy: its GHL key, and its id from a time when GHL's field list did not have it (`toCopy`). */
 const copyKeysOf = (id: string, fields: readonly GhlField[]) => [...new Set([fields.find(field => field.id === id)?.fieldKey || id, id])];
 
 /** The players of a GHL read that D1 already has, by contact ID. Of the contact copy only the level and position fields are read. */
 export async function heldPlayers(database: D1Database, contactIds: readonly string[], defs: FieldDefs, fields: readonly GhlField[]): Promise<Map<string, HeldPlayer>> {
   const ids = levelPositionFields(defs), keys = ids.flatMap(id => copyKeysOf(id, fields)).filter(key => !key.includes('"'));
-  const { results } = await database.prepare(`SELECT c.contact_id, c.first_name, c.last_name, c.email, c.ghl_read_at, c.list_json, ${newFlowContactSql("c.contact_id")} AS new_flow, r.level_from, r.level_to,
+  const { results } = await database.prepare(`SELECT c.contact_id, c.first_name, c.last_name, c.email, c.ghl_read_at, c.contact_copied_at, c.list_json, ${newFlowContactSql("c.contact_id")} AS new_flow, r.level_from, r.level_to,
       CASE WHEN json_valid(c.contact_json) THEN (SELECT json_group_object(k.value, json_extract(c.contact_json, '$.custom."' || k.value || '"')) FROM json_each(?2) k) ELSE '{}' END AS custom
     FROM player_contacts c LEFT JOIN player_level_ranges r ON r.contact_id = c.contact_id WHERE c.contact_id IN (SELECT value FROM json_each(?1))`)
-    .bind(JSON.stringify(contactIds), JSON.stringify(keys)).all<{ contact_id: string; first_name: string; last_name: string; email: string; ghl_read_at: string | null; list_json: string; new_flow: number; level_from: string | null; level_to: string | null; custom: string }>();
+    .bind(JSON.stringify(contactIds), JSON.stringify(keys)).all<{ contact_id: string; first_name: string; last_name: string; email: string; ghl_read_at: string | null; contact_copied_at: string | null; list_json: string; new_flow: number; level_from: string | null; level_to: string | null; custom: string }>();
   return new Map(results.map(row => {
     const custom = JSON.parse(row.custom) as Record<string, unknown>, valueOf = (id: string) => copyKeysOf(id, fields).map(key => custom[key]).find(value => value !== null && value !== undefined);
-    return [row.contact_id, { newFlow: row.new_flow === 1, range: levelRange(row.level_from, row.level_to), snapshot: snapshotOf(row.list_json), custom, readAt: row.ghl_read_at,
+    return [row.contact_id, { newFlow: row.new_flow === 1, range: levelRange(row.level_from, row.level_to), snapshot: snapshotOf(row.list_json), custom, row: { readAt: row.ghl_read_at, copiedAt: row.contact_copied_at },
       fields: new Map(ids.map(id => [id, valueOf(id)] as const).filter(([, value]) => value !== undefined)), first: row.first_name, last: row.last_name, email: row.email }];
   }));
 }
@@ -72,19 +78,24 @@ export async function heldPlayers(database: D1Database, contactIds: readonly str
 const snapshotOf = (json: string): Partial<PlayerSnapshot> => { try { const value: unknown = JSON.parse(json); return value && typeof value === "object" && !Array.isArray(value) ? value : {}; } catch { return {}; } };
 
 /**
- * One player of a write from GHL. `seen` is the `ghl_read_at` the write was worked out from, `readAt` when GHL was asked. `list` and `contact` replace the copies; `custom`
- * patches the contact copy's fields (`null` removes one). What is absent stays.
+ * One player's write. `seen`: the row it was worked out from. `version`: the new `ghl_read_at` (when GHL was asked, or the time of a portal save that set the level or a position);
+ * null when the write says nothing about the level and positions. `list` and `contact` replace the copies; `custom` patches the contact copy's fields (`null` removes one). What is
+ * absent stays.
  */
-export type GhlWrite = { id: string; seen: string | null; readAt: string; first: string; last: string; email: string; list?: string; contact?: ContactCopy; custom?: Record<string, unknown> };
+export type CopyWrite = { id: string; seen: RowState; version: string | null; first?: string; last?: string; email?: string; list?: string; contact?: ContactCopy; custom?: Record<string, unknown> };
 
 /**
  * Issue #876: THE write of a GHL read, worked out for one player. Every GHL writer uses it: the sync (`whole` false: the names, email, level and positions, #532 decision 6) and the
  * refreshes, the import by email and the new-flow copy (`whole` true: the whole contact). The level and positions come from one rule (`mergeGhl`) and go to both copies. A new-flow
- * player gets the names and email only from the sync, as before: the copy's level and positions come before their plan's in matching. `changed`: whether the sync has anything new.
+ * player gets the names and email only from the sync, as before: the copy's level and positions come before their plan's in matching. `changed`: whether the sync has anything new. "newer": the row's level and
+ * positions are as new as this read or newer, so it is not written (at equal times the first write wins); for the whole contact its full copy counts too. The sync leaves the names and
+ * email of a row whose full copy (a portal save, a refresh) is newer than its read.
  */
-export function ghlWrite(read: GhlRead, held: HeldPlayer, whole: boolean): { write: GhlWrite; changed: boolean } {
+export function ghlWrite(read: GhlRead, held: HeldPlayer, whole: boolean): { write: CopyWrite; changed: boolean } | "newer" {
+  if ([versionOf(held.row), ...(whole ? [held.row.copiedAt] : [])].some(time => time !== null && time >= read.readAt)) return "newer";
   const { contact, next } = mergeGhl(read.contact, held, read.defs), row = importContact(contact, read.defs, read.fields);
-  const names = { id: row.contactId, seen: held.readAt, readAt: read.readAt, first: row.firstName, last: row.lastName, email: row.email };
+  const current = held.row.copiedAt !== null && held.row.copiedAt >= read.readAt ? held : { first: row.firstName, last: row.lastName, email: row.email };
+  const names = { id: row.contactId, seen: held.row, version: read.readAt, first: current.first, last: current.last, email: current.email };
   const renamed = names.first !== held.first || names.last !== held.last || names.email !== held.email;
   if (held.newFlow && !whole) return { write: names, changed: renamed };
   const values = valuesOf(contact), custom: Record<string, unknown> = {};
@@ -99,42 +110,42 @@ export function ghlWrite(read: GhlRead, held: HeldPlayer, whole: boolean): { wri
 }
 
 const HAS_COPY = "CASE WHEN json_valid(player_contacts.contact_json) THEN json_type(player_contacts.contact_json, '$.custom') = 'object' ELSE 0 END";
+/** `player_contacts` rows still as `CopyWrite.seen` has them. */
+const AS_SEEN = `player_contacts.contact_id = ${field("id")} AND player_contacts.ghl_read_at IS ${field("seen.readAt")} AND player_contacts.contact_copied_at IS ${field("seen.copiedAt")}`;
+/** The `ghl_read_at` of a player with no copy whose first one comes from a save that sets no level or position: older than any read of GHL. */
+const NEVER_READ = "1970-01-01T00:00:00.000Z";
 /**
- * Writes `GhlWrite`s (one chunk) in one UPDATE: the names, email and both copies. Per row, and only when the row's copies are older than this read: not when another read or a portal
- * save has the same time or a later one (the first write wins), nor when one landed since `seen` was read. `ghl_read_at` becomes the time of the read; `contact_copied_at` only
- * changes with a full copy. D1's `changes` is the number of rows written.
+ * THE write of the copies (`CopyWrite`s, one chunk), for GHL reads and portal saves: the names, email and both copies in one UPDATE, each row only while it is as the write saw it.
+ * Returns the contact ids written, so the caller works the others out again. Never `status`, `last_write_id`, `added_by` or a pause.
  */
-export const ghlWriteStatement = (database: D1Database, json: string, now: string) =>
-  database.prepare(`UPDATE player_contacts SET first_name = ${field("first")}, last_name = ${field("last")}, email = ${field("email")}, list_json = coalesce(${field("list")}, list_json),
+export const copyWriteStatement = (database: D1Database, writes: string, now: string) =>
+  database.prepare(`UPDATE player_contacts SET first_name = coalesce(${field("first")}, first_name), last_name = coalesce(${field("last")}, last_name), email = coalesce(${field("email")}, email), list_json = coalesce(${field("list")}, list_json),
       contact_json = CASE WHEN ${field("contact")} IS NOT NULL THEN ${field("contact")} WHEN ${field("custom")} IS NOT NULL AND ${HAS_COPY} THEN json_patch(contact_json, json_object('custom', json(${field("custom")}))) ELSE contact_json END,
-      contact_copied_at = CASE WHEN ${field("contact")} IS NOT NULL THEN ?1 ELSE contact_copied_at END, ghl_read_at = ${field("readAt")}, updated_at = ?1
-    FROM json_each(?2) AS j WHERE player_contacts.contact_id = ${field("id")} AND ${NEWER_READ}`).bind(now, json);
-/** With no `ghl_read_at` yet (a player from the seed, or from before migration 0145) the time of the full copy stands in, so a read from before that copy is older too. */
-const HELD_AT = "coalesce(player_contacts.ghl_read_at, player_contacts.contact_copied_at)";
-const NEWER_READ = `player_contacts.ghl_read_at IS ${field("seen")} AND (${HELD_AT} IS NULL OR ${HELD_AT} < ${field("readAt")})`;
+      contact_copied_at = CASE WHEN ${field("contact")} IS NOT NULL THEN ?1 ELSE contact_copied_at END, ghl_read_at = coalesce(${field("version")}, ghl_read_at, contact_copied_at, '${NEVER_READ}'), updated_at = ?1
+    FROM json_each(?2) AS j WHERE ${AS_SEEN} RETURNING contact_id`).bind(now, writes);
 /** The sync's players with nothing new: only the time of the read, so an older read that is still on its way cannot put older values in their place. */
-export const ghlReadStatement = (database: D1Database, json: string) =>
-  database.prepare(`UPDATE player_contacts SET ghl_read_at = ${field("readAt")} FROM json_each(?1) AS j WHERE player_contacts.contact_id = ${field("id")} AND ${NEWER_READ}`).bind(json);
+export const readTimeStatement = (database: D1Database, writes: string) =>
+  database.prepare(`UPDATE player_contacts SET ghl_read_at = ${field("version")} FROM json_each(?1) AS j WHERE ${AS_SEEN} RETURNING contact_id`).bind(writes);
 
-/** How often a write from GHL is worked out again when the row changed while GHL answered. */
-const READ_TRIES = 3;
-/** Every try found the row newer than what GHL answered. Nothing was written. */
+/** How often a write is worked out again when the row changed since it was read. */
+export const WRITE_TRIES = 3;
+/** Every try found the row changed. Nothing was written. */
 const changedMeanwhile = () => new GhlError("This player was changed while GHL was being read. Try again.", 503);
-export type ChunkedWrite = { written: number; total: number; tooLarge: number; failed: boolean };
+/** `landed`: the ids written. `tooLarge`: the ids left out for their size. */
+export type ChunkedWrite = { landed: string[]; tooLarge: string[]; failed: boolean };
 
 /**
  * Writes items in byte-bounded chunks, one batch each, in order (decisions 6 and 7). Chunks are idempotent, so a failed one stops the write and keeps the earlier ones:
  * the next run repairs them. An item that alone passes the limit is skipped with a logged event and counted, never failing the write.
  */
-export async function writeChunks<T>(database: D1Database, items: readonly T[], statement: (json: string) => D1PreparedStatement, event: string): Promise<ChunkedWrite> {
-  const { chunks, tooLarge } = chunkByBytes(items, COPY_JSON_LIMIT);
+export async function writeChunks(database: D1Database, items: readonly CopyWrite[], statement: (json: string) => D1PreparedStatement, event: string): Promise<ChunkedWrite> {
+  const { chunks, tooLarge: large } = chunkByBytes(items, COPY_JSON_LIMIT), tooLarge = large.map(item => item.id), landed: string[] = [];
   if (tooLarge.length) console.error(JSON.stringify({ event: "player_copy_too_large", from: event, count: tooLarge.length }));
-  let written = 0;
   for (const chunk of chunks) {
-    try { const [result] = await database.batch([statement(JSON.stringify(chunk))]); written += result.meta.changes ?? 0; }
-    catch { console.error(JSON.stringify({ event: `${event}_chunk_failed` })); return { written, total: items.length, tooLarge: tooLarge.length, failed: true }; }
+    try { const [result] = await database.batch<{ contact_id: string }>([statement(JSON.stringify(chunk))]); landed.push(...result.results.map(row => row.contact_id)); }
+    catch { console.error(JSON.stringify({ event: `${event}_chunk_failed` })); return { landed, tooLarge, failed: true }; }
   }
-  return { written, total: items.length, tooLarge: tooLarge.length, failed: false };
+  return { landed, tooLarge, failed: false };
 }
 
 /** The contact as the D1 copy has it (`player_contacts.contact_json`, with `ghl_fields`), or undefined without a copy. D1 only, never GHL. */
@@ -205,19 +216,21 @@ export async function playerProfile(config: GhlConfig, database: D1Database, con
  */
 export async function refreshPlayer(config: GhlConfig, database: D1Database, contactId: string, actor?: { id: string }): Promise<{ copiedAt: string } | "missing"> {
   if (!(await database.prepare("SELECT 1 AS found FROM player_contacts WHERE contact_id = ?").bind(contactId).first())) return "missing";
-  for (let tries = 0; tries < READ_TRIES; tries++) {
+  for (let tries = 0; tries < WRITE_TRIES; tries++) {
     const found = await getPlayerContact(config, contactId);
     if (!found) return "missing";
     const held = (await heldPlayers(database, [contactId], found.defs, found.fields)).get(contactId);
     if (!held) return "missing";
-    const json = JSON.stringify([ghlWrite(found, held, true).write]), now = new Date().toISOString();
+    const item = ghlWrite(found, held, true);
+    if (item === "newer") continue;
+    const json = JSON.stringify([item.write]), now = new Date().toISOString();
     if (new TextEncoder().encode(json).length > COPY_JSON_LIMIT) throw new GhlError("This player's GHL contact is too large to copy.", 413);
-    // Sync with GHL by an admin also records a `player.synced` audit row for the player's activity; it only lands when the row was rewritten.
-    const audit = actor ? [database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) SELECT ?, ?, 'player.synced', ?, ?, ? WHERE EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ? AND contact_copied_at = ?)")
-      .bind(crypto.randomUUID(), actor.id, actor.id, JSON.stringify({ contactId }), now, contactId, now)] : [];
-    const before = fieldStatements(database, found.fields, now);
-    const results = await database.batch([...before, ghlWriteStatement(database, json, now), ...audit]);
-    if (results[before.length].meta.changes) return { copiedAt: now };
+    // Sync with GHL by an admin also records a `player.synced` audit row for the player's activity; it only lands when the row is rewritten.
+    const same = whileRowIs(contactId, held.row);
+    const audit = actor ? [database.prepare(`INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) SELECT ?, ?, 'player.synced', ?, ?, ? WHERE ${same.sql}`)
+      .bind(crypto.randomUUID(), actor.id, actor.id, JSON.stringify({ contactId }), now, ...same.binds)] : [];
+    const results = await database.batch([...fieldStatements(database, found.fields, now), ...audit, copyWriteStatement(database, json, now)]);
+    if (results.at(-1)!.results.length) return { copiedAt: now };
   }
   throw changedMeanwhile();
 }
@@ -306,7 +319,7 @@ export const NEW_FLOW_COPY_SOURCE = "portal-new-flow";
  * written). GHL or D1 failures throw; the caller logs them and leaves the copy to the nightly sync.
  */
 export async function copyNewFlowContact(config: GhlConfig, database: D1Database, contactId: string, now = new Date().toISOString()): Promise<GhlContact | undefined> {
-  for (let tries = 0; tries < READ_TRIES; tries++) {
+  for (let tries = 0; tries < WRITE_TRIES; tries++) {
     const found = await getPlayerContact(config, contactId);
     if (!found) return undefined;
     const held = (await heldPlayers(database, [contactId], found.defs, found.fields)).get(contactId);
@@ -314,12 +327,14 @@ export async function copyNewFlowContact(config: GhlConfig, database: D1Database
     const fits = new TextEncoder().encode(JSON.stringify(contact.copy)).length <= COPY_JSON_LIMIT, copy = fits ? JSON.stringify(contact.copy) : null;
     if (!fits) console.error(JSON.stringify({ event: "player_copy_too_large", from: "new_flow_copy", count: 1 }));
     // The status: `newContactStatusSql` with the contact ID bound twice (its two registration checks), then GHL's status for a contact that is not new-flow.
-    const write = held ? ghlWriteStatement(database, JSON.stringify([{ ...ghlWrite(found, held, true).write, ...(fits ? {} : { contact: undefined }) }]), now)
+    const item = held && ghlWrite(found, held, true);
+    if (item === "newer") continue;
+    const write = item ? copyWriteStatement(database, JSON.stringify([{ ...item.write, ...(fits ? {} : { contact: undefined }) }]), now)
       : database.prepare(`INSERT INTO player_contacts (contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at, migrated_live_at, ghl_status, ghl_read_at)
-          VALUES (?, ?, ?, ?, ${newContactStatusSql("?", "?")}, ?, coalesce(?, '{}'), ?, ?, ?, ?, NULL, ?, ?) ON CONFLICT (contact_id) DO NOTHING`)
+          VALUES (?, ?, ?, ?, ${newContactStatusSql("?", "?")}, ?, coalesce(?, '{}'), ?, ?, ?, ?, NULL, ?, ?) ON CONFLICT (contact_id) DO NOTHING RETURNING contact_id`)
         .bind(contact.contactId, row.first, row.last, row.email, contact.contactId, contact.contactId, contact.ghlStatus ?? "onboarding", row.list, copy, copy && now, NEW_FLOW_COPY_SOURCE, now, now, contact.ghlStatus, found.readAt);
     const results = await database.batch([...fieldStatements(database, found.fields, now), write]);
-    if (results.at(-1)!.meta.changes) return found.contact;
+    if (results.at(-1)!.results.length) return found.contact;
   }
   throw changedMeanwhile();
 }

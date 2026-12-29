@@ -1,4 +1,6 @@
 import { normalizePositions, prefillPositions } from "./field-lists";
+import { fieldOfRow, fromCopy } from "./ghl-contact";
+import type { GhlFieldRow } from "./ghl-contact";
 import { levelPositionsOf } from "./level-positions";
 import { levelTier } from "./levels";
 import type { FitPlayer } from "./opportunities";
@@ -6,7 +8,7 @@ import { getPassportRegion } from "./passport-region";
 import { playerIssues } from "./player-issues";
 import type { Issue } from "./player-issues";
 import { FIELD_LABELS, birthDate, customValue, cvLinkIsHttps, matchLabels, shownPositions } from "./players";
-import type { GhlField } from "./players";
+import type { FieldKey } from "./players";
 import { preferredRegions } from "./player-goals";
 import type { Region, RegionMapping } from "./regions";
 import { ageOn } from "./registration";
@@ -18,8 +20,15 @@ import { ageOn } from "./registration";
 export type MigratedFitRow = { /** `player_contacts.list_json`. */ list_json: string | null; /** `migratedFitSql`: what the fallbacks read. */ fit_json: string | null };
 export type MigratedFit = { player: FitPlayer; preferredCountries: string[] };
 
+/** `copyPartSql`: some of GHL's fields and what the contact copy holds for them. */
+type CopyPart = { fields?: GhlFieldRow[]; custom?: Record<string, unknown> };
+/** The value of one of those fields, by the same steps as Player Detail (`fromCopy`, `matchLabels`, `customValue`): stored under its key or its id, found by its label. */
+function copyField(part: CopyPart | null | undefined, key: FieldKey): unknown {
+  const fields = (part?.fields ?? []).map(fieldOfRow);
+  return customValue(fromCopy({ id: "", custom: part?.custom ?? {} }, fields), matchLabels(fields, { [key]: FIELD_LABELS[key] })[key]);
+}
 type Answers = { /** The sent answers only. */ position?: unknown; dateOfBirth?: unknown } | null;
-type Fallbacks = { dateOfBirth?: string | number | null; primary?: unknown; secondary?: unknown; listed?: unknown; submitted?: Answers; draft?: Answers };
+type Fallbacks = { dateOfBirth?: string | number | null; copy?: CopyPart | null; submitted?: Answers; draft?: Answers };
 type Snapshot = { positions?: unknown; listedPositions?: unknown; passportCountry?: unknown; preferredCountries?: unknown; level?: unknown; dateOfBirth?: unknown };
 
 const parsed = <T extends object>(json: string | null): Partial<T> => { try { const value: unknown = JSON.parse(json ?? "{}"); return value && typeof value === "object" ? value as Partial<T> : {}; } catch { return {}; } };
@@ -42,10 +51,10 @@ function ageFromFirst(sources: readonly unknown[], today: string): number | null
  * #876 has no `Position/s`), else the CV answers the player sent, never a draft. Date of birth: the contact, else the CV answers (sent, then draft). Level and passport: the contact.
  */
 export function migratedFit(row: MigratedFitRow, today: string): MigratedFit {
-  const snapshot = parsed<Snapshot>(row.list_json), own = levelPositionsOf(snapshot), { dateOfBirth, primary, secondary, listed, submitted, draft } = parsed<Fallbacks>(row.fit_json);
+  const snapshot = parsed<Snapshot>(row.list_json), own = levelPositionsOf(snapshot), { dateOfBirth, copy, submitted, draft } = parsed<Fallbacks>(row.fit_json);
   return {
     player: {
-      positions: positionsFrom(shownPositions(own), [[primary, secondary].flat(), listed, submitted?.position]),
+      positions: positionsFrom(shownPositions(own), [[copyField(copy, "primaryPosition"), copyField(copy, "secondaryPosition")].flat(), copyField(copy, "positions"), submitted?.position]),
       passport: getPassportRegion(list(snapshot.passportCountry)), tier: levelTier(own.level),
       age: ageFromFirst([dateOfBirth, snapshot.dateOfBirth, submitted?.dateOfBirth, draft?.dateOfBirth], today),
     },
@@ -62,10 +71,6 @@ export const matchGaps = (contactId: string, { player }: MigratedFit): Issue[] =
 
 /**
  * Owner decision, 29 Dec 2026: an `https://` link in the CV Link field of a migrated player's own GHL contact counts as an approved CV. The link is read, never opened. `json` is
- * `ghlCvFieldsSql`: the contact's fields named like a CV, from which the field is chosen as everywhere else (`FIELD_LABELS.cvUrl`), so a link in any other field never counts.
+ * `ghlCvFieldsSql`: the contact's fields named like a CV, from which the field is chosen as everywhere else (`copyField`), so a link in any other field never counts.
  */
-export function hasGhlCvLink(json: string | null): boolean {
-  const fields = Object.values(parsed<Record<string, GhlField & { value: unknown }>>(json)).filter(field => field !== undefined);
-  const { cvUrl } = matchLabels(fields, { cvUrl: FIELD_LABELS.cvUrl });
-  return cvLinkIsHttps(customValue({ id: "", customFields: fields }, cvUrl));
-}
+export const hasGhlCvLink = (json: string | null): boolean => cvLinkIsHttps(copyField(parsed<CopyPart>(json), "cvUrl"));
