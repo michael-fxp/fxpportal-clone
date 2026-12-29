@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { AUTH_HERO_FILES, AUTH_WALL_FILES } from "../src/components/portal-auth-layout";
+import { AUTH_HERO_FILES } from "../src/components/portal-auth-layout";
 
 // Issue #660, slice 3: public/_headers, read by Workers static assets, makes content-hashed files immutable for a year and nothing else.
 
@@ -26,7 +26,7 @@ const rules = parseHeaders(readFileSync(join(PUBLIC, "_headers"), "utf8"));
 const matches = (pattern: string, path: string) => new RegExp(`^${pattern.split("*").map(part => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(path);
 const cacheControl = (path: string) => rules.filter(rule => matches(rule.pattern, path)).map(rule => rule.headers["cache-control"]).at(-1) ?? null;
 
-test("the rules: /_next/static/* and the hero files (photo and wall), each immutable for a year, with no placeholders or other headers", () => {
+test("the rules: /_next/static/* and the hero photo files, each immutable for a year, with no placeholders or other headers", () => {
   assert.deepEqual(rules, [{ pattern: "/_next/static/*", headers: { "cache-control": IMMUTABLE } }, { pattern: "/auth-hero-*", headers: { "cache-control": IMMUTABLE } }]);
   for (const { pattern } of rules) assert.ok(!pattern.includes(":"), `${pattern}: no :placeholder (the matcher above does not model it)`);
 });
@@ -47,6 +47,6 @@ test("every file in public/ that a rule makes immutable has its content hash in 
     const expected = path.replace(/^(.*?)(?:\.[0-9a-f]{8})?(\.[^.]+)$/, `$1.${hash}$2`);
     assert.equal(path, expected, `${path} changed: rename it to ${expected} (and update its users)`);
   }
-  assert.deepEqual(immutable.sort(), [...Object.values(AUTH_HERO_FILES).flatMap(Object.values), ...Object.values(AUTH_WALL_FILES)].map(name => `/${name}`).sort(), "the immutable files are the hero photo and the wall behind it, all of them in use");
+  assert.deepEqual(immutable.sort(), Object.values(AUTH_HERO_FILES).flatMap(Object.values).map(name => `/${name}`).sort(), "the immutable files are the hero photo, all of them in use");
   for (const path of ["/favicon.ico", "/login-bg.jpg"]) assert.ok(files.includes(path) && cacheControl(path) === null, path);
 });
