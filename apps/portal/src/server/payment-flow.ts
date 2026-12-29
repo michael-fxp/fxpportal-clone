@@ -875,12 +875,12 @@ async function letterSources(deps: FlowDeps, plan: PlanRow, issuedOn: string, no
     currency, perEur, ratesOn: Number.isFinite(ms) ? todayIn(deps.zone, ms) : null, fixed: fixedQuotesOf(plan),
   };
 }
-/** Issue #224: the letter's section 2 rows (the Line library rows of the struggles), the target regions and the passports, read now and frozen in the snapshot. */
+/** Issue #224: the letter's section 2 rows (the Line library rows of the struggles), the ticked struggles, the target regions and the passports, read now and frozen in the snapshot. */
 async function snapshotSources(database: D1Database, plan: PlanRow) {
   const struggles = savedStruggles(plan.goal_struggles_json);
   let passports: string[] = [];
   try { passports = parsePassportCountries((JSON.parse(plan.profile_json ?? "null") as { passports?: unknown } | null)?.passports ?? ""); } catch { passports = []; }
-  return { lines: struggles.length ? await linesFor(database, struggles) : [], regions: savedRegions(plan.goal_regions_json), passports };
+  return { lines: struggles.length ? await linesFor(database, struggles) : [], struggles, regions: savedRegions(plan.goal_regions_json), passports };
 }
 /**
  * The letter PDF for one recipient from the snapshot: the Worker's personalised letter, or the plain letter for a legacy plan (Fallbacks). When the Worker fails, production answers

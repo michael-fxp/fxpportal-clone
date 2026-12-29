@@ -22,8 +22,8 @@ const ANSWERS = JSON.stringify({ firstName: "Christian", lastName: "Pecson", par
 const PROFILE = JSON.stringify({ dateOfBirth: "2005-03-14", positions: ["ST"], passports: ["Portugal"] });
 const FAKE_EUR = { accountName: "Example Payee Ltd", bankName: "Example Bank EU", accountNumber: "XX00 TEST 0000 0000 0000 00", routing: "TESTXX00", address: "1 Example Street" };
 const LINES = [
-  { problemLine: "Your current clips do not show your full level", fixLine: "We rebuild your highlight video around your best actions, edited and labelled the way scouts watch them." },
-  { problemLine: "No direct contacts with clubs abroad", fixLine: "Your profile goes to clubs and scouts across our network, with curated shortlists for your level." },
+  { key: "weak_video", problemLine: "Your current clips do not show your full level", fixLine: "We rebuild your highlight video around your best actions, edited and labelled the way scouts watch them." },
+  { key: "no_network", problemLine: "No direct contacts with clubs abroad", fixLine: "Your profile goes to clubs and scouts across our network, with curated shortlists for your level." },
 ];
 
 const baseRow: LetterPlanRow = {

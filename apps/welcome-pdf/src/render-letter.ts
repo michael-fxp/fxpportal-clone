@@ -289,8 +289,14 @@ function twoColumns(w: Writer, head: readonly [string, string], rows: readonly (
   }
 }
 
-/** Issue #224, section 3: the staircase heights (Now, window 1) and the price sizes. Window 2 is as tall as the whole staircase. */
+/** Issue #224, section 3: the least staircase heights (Now, window 1) and the price sizes. Window 2 is as tall as the whole staircase. Issue #816: a box grows when its text needs more. */
 const STEP = { now: 46, one: 96, two: 150 } as const;
+/** The text in a staircase box: the label, then the level, with the padding above and below. */
+const BOX = { padX: 8, padY: 7, gap: 2, label: { size: 6.5, leading: 9 }, level: { size: 10.5, leading: 13 } } as const;
+const boxLabel = (step: LetterStep): Seg[] => [{ text: step.label.toUpperCase(), font: "regular" }];
+const boxLevel = (step: LetterStep): Seg[] => [{ text: step.level.toUpperCase(), font: "bold" }];
+const boxHeight = (w: Writer, step: LetterStep, width: number) => BOX.padY + w.height(boxLabel(step), BOX.label.size, width, BOX.label.leading)
+  + (step.level ? BOX.gap + w.height(boxLevel(step), BOX.level.size, width, BOX.level.leading) : 0) + BOX.padY;
 const PRICE = 20, ANCHOR = 10, TAG = 7.5;
 const priceSegs = (text: string, font: "bold" | "regular" = "bold"): Seg[] => [{ text, font }];
 /** The crossed-out anchor next to a price whose line has just been drawn (y is under it). */
@@ -301,7 +307,7 @@ function anchorAfter(w: Writer, card: LetterPriceCard, x: number, lineTop: numbe
   const baseline = w.y + (small - ANCHOR) / 2, width = w.width(priceSegs(card.anchor, "regular"), ANCHOR);
   w.page.drawLine({ start: { x, y: baseline + ANCHOR * 0.32 }, end: { x: x + width, y: baseline + ANCHOR * 0.32 }, thickness: 0.9, color: C.muted });
 }
-/** The "YOU KEEP €700" tag: an ink box with gold capitals, its top left corner at (x, top). Returns its width. */
+/** The "YOU SAVE €700" tag: an ink box with gold capitals, its top left corner at (x, top). Returns its width. */
 function keepTag(w: Writer, text: string, x: number, top: number) {
   const segs: Seg[] = [{ text: text.toUpperCase(), font: "bold", color: C.gold }], width = w.width(segs, TAG) + 12, height = 15;
   w.page.drawRectangle({ x, y: top - height, width, height, color: C.ink });
@@ -363,7 +369,8 @@ function pathwaySection(w: Writer, p: LetterPathway) {
   const headSize = 18, headLead = 21, headWidth = colW * 2 - 14;
   const head: Seg[] = [{ text: p.headline, font: "bold" }], intro: Seg[] = [{ text: p.intro, font: "regular" }];
   const headHeight = w.height(head, headSize, headWidth, headLead) + (p.intro ? 2 + w.height(intro, 9, headWidth) : 0);
-  const stair = Math.max(STEP.two, headHeight + 10 + STEP.one);
+  const boxWidth = colW - BOX.padX * 2, [nowBox, oneBox, twoBox] = p.steps.map(step => boxHeight(w, step, boxWidth));
+  const now = Math.max(STEP.now, nowBox), one = Math.max(STEP.one, oneBox, now), stair = Math.max(STEP.two, twoBox, headHeight + 10 + one);
   const whySize = 8.5, whyLead = 12, whyWidth = colW - 14;
   // Issue #789: the lines under a step: the window 2 target sentence in bold, then the why line.
   const under = (step: LetterStep): Seg[][] => [...(step.target ? [[{ text: step.target, font: "bold" } as Seg]] : []), ...(step.why ? [[{ text: step.why, font: "regular" } as Seg]] : [])];
@@ -376,15 +383,15 @@ function pathwaySection(w: Writer, p: LetterPathway) {
   const top = w.y, base = top - stair;
   w.text(head, { size: headSize, leading: headLead, width: headWidth, keep: false });
   if (p.intro) { w.y -= 2; w.text(intro, { size: 9, width: headWidth, color: C.muted, keep: false }); }
-  const fills = [C.stepNow, two ? C.goldLight : C.ink, C.gold], heights = [STEP.now, STEP.one, stair];
+  const fills = [C.stepNow, two ? C.goldLight : C.ink, C.gold], heights = [now, one, stair];
   p.steps.forEach((step, index) => {
     const x = M.x + colW * index, dark = fills[index] === C.ink;
     w.page.drawRectangle({ x, y: base, width: colW, height: heights[index], color: fills[index] });
-    w.y = base + heights[index] - 7;
-    w.text([{ text: step.label.toUpperCase(), font: "regular" }], { size: 6.5, leading: 9, x: x + 8, width: colW - 16, color: dark ? C.onInk : C.bandText, keep: false });
+    w.y = base + heights[index] - BOX.padY;
+    w.text(boxLabel(step), { ...BOX.label, x: x + BOX.padX, width: boxWidth, color: dark ? C.onInk : C.bandText, keep: false });
     if (!step.level) return;
-    w.y -= 2;
-    w.text([{ text: step.level.toUpperCase(), font: "bold" }], { size: 10.5, leading: 13, x: x + 8, width: colW - 16, color: dark ? C.white : C.ink, keep: false });
+    w.y -= BOX.gap;
+    w.text(boxLevel(step), { ...BOX.level, x: x + BOX.padX, width: boxWidth, color: dark ? C.white : C.ink, keep: false });
   });
   p.steps.forEach((step, index) => {
     w.y = base - 6;

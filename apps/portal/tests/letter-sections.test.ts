@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildSnapshot } from "../src/lib/letter-fields";
 import type { LetterPlanRow } from "../src/lib/letter-fields";
-import { PASSPORT_LINE, focusParagraphs, pathwaySection } from "../src/lib/letter-sections";
+import { AMATEUR_PATHWAY, PASSPORT_LINE, PATHWAY_INTRO, focusParagraphs, pathwaySection } from "../src/lib/letter-sections";
+import type { LetterLine } from "../src/lib/letter-sections";
 import { letterLines } from "../src/lib/line-library";
 import { letterOpening } from "../src/lib/letter-opening";
 import type { StruggleLine } from "../src/lib/line-library";
 import { STRUGGLES } from "../src/lib/struggles";
+import { WINDOW1_WHY, WINDOW2_WHY, targetSentence, whyText } from "../src/lib/pathway";
 import type { PathwaySnapshot } from "../src/lib/pathway";
 
 /* Issue #224: the letter's sections 2 to 6 as the portal words them for the welcome-pdf Worker. */
@@ -16,40 +18,91 @@ const PATH: PathwaySnapshot = {
   window2: { level: "Entry Pro", why: "A full season of minutes, stats and footage makes you a proven player, not a prospect." },
   oneWindowMinor: 160000, twoWindowMinor: 250000, onboardBy: "2026-11-30",
 };
+const MENS: LetterLine = { key: "no_mens_minutes", problemLine: "No men's minutes on your CV yet", fixLine: "Fix." }, VIDEO: LetterLine = { key: "weak_video", problemLine: "Your clips do not show your level", fixLine: "Fix." };
+/** The section with these library rows, and every ticked key (the rows' own unless given). */
+const sectionOf = (path: PathwaySnapshot, lines: LetterLine[] = [], struggles = lines.map(line => line.key)) => pathwaySection(path, "Jordan", lines, struggles);
 const NOT_MOVE = /\bmoves?\b/i;
 
-test("issue #224: the Full version, the pack's example prices: both cards, anchor, YOU KEEP and the upgrade line from priceMaths", () => {
-  const section = pathwaySection(PATH, "Jordan", "No men's minutes on your CV yet")!;
+test("issue #224: the Full version, the pack's example prices: both cards, anchor, YOU SAVE and the upgrade line from priceMaths", () => {
+  const section = sectionOf(PATH, [MENS])!;
   assert.equal(section.headline, "JORDAN, THIS IS YOUR PATHWAY.");
-  assert.deepEqual(section.steps.map(step => [step.label, step.level]), [["Now", "COLLEGE OR ACADEMY"], ["Window 1 · January 2027", "SEMI PRO"], ["Window 2", "ENTRY PRO"]]);
+  assert.deepEqual(section.steps.map(step => [step.label, step.level]), [["Now", "COLLEGE OR ACADEMY"], ["Window 1 · January 2027", "SEMI PRO"], ["Window 2", "TARGET: ENTRY PRO"]]);
   assert.equal(section.steps[0].why, "No men's minutes on your CV yet", "the Now step: the top struggle's What we found line");
-  assert.deepEqual(section.coverage.map(line => line.label), ["One Window", "Two Window"]);
+  assert.deepEqual(section.coverage, [{ label: "One Window", text: "window 1" }, { label: "Two Window", text: "Windows 1 and 2, with a guaranteed opportunity in each" }]);
   assert.deepEqual(section.cards, [
     { label: "One Window", price: "€1,600", anchor: "", keep: "", note: "Everything you need for window 1, with a guaranteed opportunity." },
-    { label: "Two Window", price: "€2,500", anchor: "€3,200", keep: "You keep €700", note: "Both windows for €1,250 each. Only €900 more than One Window, when chosen before you pay." },
+    { label: "Two Window", price: "€2,500", anchor: "€3,200", keep: "You save €700", note: "Both windows for €1,250 each. Only €900 more than One Window, when chosen before you pay." },
   ]);
   assert.ok(!NOT_MOVE.test(JSON.stringify(section)), "window, never move");
 });
 
 test("issue #224: the 15% rule on the letter text: a saving under 15% of the anchor hides the tag and the anchor; exactly 15% shows them; no One Window price hides the maths", () => {
-  const under = pathwaySection({ ...PATH, twoWindowMinor: 300000 }, "Jordan", "")!.cards[1];
+  const under = sectionOf({ ...PATH, twoWindowMinor: 300000 })!.cards[1];
   assert.deepEqual([under.anchor, under.keep], ["", ""]);
   assert.equal(under.note, "Both windows for €1,500 each. Only €1,400 more than One Window, when chosen before you pay.");
-  const exact = pathwaySection({ ...PATH, oneWindowMinor: 100000, twoWindowMinor: 170000 }, "Jordan", "")!.cards[1];
-  assert.deepEqual([exact.anchor, exact.keep], ["€2,000", "You keep €300"]);
-  const none = pathwaySection({ ...PATH, oneWindowMinor: null }, "Jordan", "")!;
+  const exact = sectionOf({ ...PATH, oneWindowMinor: 100000, twoWindowMinor: 170000 })!.cards[1];
+  assert.deepEqual([exact.anchor, exact.keep], ["€2,000", "You save €300"]);
+  const none = sectionOf({ ...PATH, oneWindowMinor: null })!;
   assert.deepEqual(none.cards, [{ label: "Two Window", price: "€2,500", anchor: "", keep: "", note: "Both windows for €1,250 each." }]);
-  assert.equal(pathwaySection({ ...PATH, twoWindowMinor: null }, "Jordan", ""), null);
-  assert.ok(pathwaySection({ ...PATH, twoWindowMinor: 249999 }, "Jordan", "")!.cards[1].note.startsWith("Both windows for €1,249.99 each."), "per window rounds down to the cent");
+  assert.equal(sectionOf({ ...PATH, twoWindowMinor: null }), null);
+  assert.ok(sectionOf({ ...PATH, twoWindowMinor: 249999 })!.cards[1].note.startsWith("Both windows for €1,249.99 each."), "per window rounds down to the cent");
 });
 
 test("issue #224: Two Window only: all-gold headline, one investment card with the saving as confirmation, the extras, no One Window card or line", () => {
-  const section = pathwaySection({ ...PATH, version: "two_only" }, "Jordan", "")!;
+  const section = sectionOf({ ...PATH, version: "two_only" })!;
   assert.equal(section.headline, "JORDAN, BOTH WINDOWS ARE LOCKED IN.");
-  assert.deepEqual(section.cards, [{ label: "Your investment", price: "€2,500", anchor: "€3,200", keep: "You keep €700", note: "€1,250 a window" }]);
+  assert.deepEqual(section.cards, [{ label: "Your investment", price: "€2,500", anchor: "€3,200", keep: "You save €700", note: "€1,250 a window" }]);
   assert.deepEqual(section.coverage, [{ label: "Your Two Window pathway", text: "a guaranteed opportunity in each window" }]);
   assert.equal(section.extras.length, 3);
   assert.ok(!JSON.stringify(section).includes("One Window") && !NOT_MOVE.test(JSON.stringify(section)));
+});
+
+/* Issue #816: Now and Window 1 both Amateur read as a change; every other player keeps the words. */
+const AMATEUR: PathwaySnapshot = {
+  ...PATH, nowLevel: "Amateur", window1: { ...PATH.window1, level: "Amateur", why: whyText(WINDOW1_WHY, "mens_minutes") }, window2: { level: "Entry Semi Pro", why: whyText(WINDOW2_WHY, "half_season") },
+};
+const stepsOf = (path: PathwaySnapshot, lines?: LetterLine[], struggles?: string[]) => { const section = sectionOf(path, lines, struggles)!; return { intro: section.intro, steps: section.steps.map(step => [step.level, step.why]) }; };
+
+test("issue #816: an Amateur with window 1 Amateur, no men's minutes and a higher window 2 reads what window 1 changes, on both letter versions", () => {
+  for (const version of ["full", "two_only"] as const) {
+    assert.deepEqual(stepsOf({ ...AMATEUR, version }, [MENS, VIDEO]), {
+      intro: "Window 1 gets you men's football. Window 2 uses it to move you up.",
+      steps: [
+        ["AMATEUR, NO MEN'S MINUTES", "Clubs have no senior football to judge you on yet."],
+        ["AMATEUR MEN'S FOOTBALL", "The goal is a men's team where you can build minutes, stats and footage."],
+        ["TARGET: ENTRY SEMI PRO", "With half a season of minutes and new footage, we take you to clubs at the next level."],
+      ],
+    });
+  }
+  assert.equal(sectionOf(AMATEUR, [MENS])!.steps[2].target, targetSentence("Entry Semi Pro"), "the target sentence stays");
+});
+
+test("issue #816: each new line replaces only the line it stands for; NO MEN'S MINUTES needs the struggle, ticked but not printed first counts for the box only", () => {
+  const without = stepsOf(AMATEUR, [VIDEO]);
+  assert.deepEqual(without.steps[0], ["AMATEUR", VIDEO.problemLine]);
+  assert.deepEqual(stepsOf(AMATEUR).steps[0], ["AMATEUR", ""]);
+  assert.deepEqual(stepsOf(AMATEUR, [VIDEO], ["weak_video", "no_mens_minutes"]).steps[0], ["AMATEUR, NO MEN'S MINUTES", VIDEO.problemLine]);
+  for (const { value, label } of WINDOW1_WHY) {
+    const [level, why] = stepsOf({ ...AMATEUR, window1: { ...AMATEUR.window1, why: label } }, [MENS]).steps[1];
+    assert.deepEqual([level, why], ["AMATEUR MEN'S FOOTBALL", value === "mens_minutes" ? AMATEUR_PATHWAY.window1Why : label]);
+  }
+  for (const { value, label } of WINDOW2_WHY) assert.equal(stepsOf({ ...AMATEUR, window2: { ...AMATEUR.window2, why: label } }, [MENS]).steps[2][1], value === "half_season" ? AMATEUR_PATHWAY.window2Why : label);
+});
+
+test("issue #816: an Amateur with window 2 at the same level or without one keeps the subheading and the half-season line", () => {
+  for (const [level, box] of [["Amateur", "TARGET: AMATEUR"], ["", ""]]) {
+    const { intro, steps } = stepsOf({ ...AMATEUR, window2: { ...AMATEUR.window2, level } }, [MENS]);
+    assert.equal(intro, PATHWAY_INTRO);
+    assert.deepEqual(steps[2], [box, AMATEUR.window2.why]);
+  }
+});
+
+test("issue #816: any other pair of levels keeps the words, apart from TARGET", () => {
+  for (const [now, one, two] of [["Semi Pro", "Semi Pro", "Entry Pro"], ["Amateur", "High Amateur", "Entry Semi Pro"], ["High Amateur", "Amateur", "Entry Semi Pro"], ["High Amateur", "High Amateur", "High Semi Pro"], ["Entry Pro", "Entry Pro", "Mid-Level Pro"]]) {
+    assert.deepEqual(stepsOf({ ...AMATEUR, nowLevel: now, window1: { ...AMATEUR.window1, level: one }, window2: { ...AMATEUR.window2, level: two } }, [MENS]), {
+      intro: PATHWAY_INTRO, steps: [[now.toUpperCase(), MENS.problemLine], [one.toUpperCase(), AMATEUR.window1.why], [`TARGET: ${two.toUpperCase()}`, AMATEUR.window2.why]],
+    });
+  }
 });
 
 test("issue #224: section 4: the regions in pack order as a natural list; the passport line only for a non EU passport", () => {

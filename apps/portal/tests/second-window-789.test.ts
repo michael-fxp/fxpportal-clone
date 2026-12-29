@@ -109,6 +109,20 @@ test("the save refuses a lower level and the higher tier line without a higher l
   } finally { await w.proxy.dispose(); }
 });
 
+test("issue #816: the struggles the closer ticked reach the letter: an Amateur's saved plan prints the new words, one without the struggle does not", async () => {
+  const w = await world();
+  try {
+    const amateur = { playingLevel: "Amateur", window1Level: "Amateur", window1Why: "mens_minutes", window2Level: "Entry Semi Pro", window2Why: "half_season" };
+    for (const [email, struggles] of [["fay@example.test", "no_mens_minutes,weak_video"], ["gil@example.test", "weak_video"]] as const) {
+      const saved = await w.save(email, { ...amateur, struggles });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    }
+    const [ticked, without] = [await letterText(w.rendered[0]), await letterText(w.rendered[1])];
+    for (const part of ["Window 1 gets you men's football. Window 2 uses it to move you up.", "AMATEUR MEN'S FOOTBALL", "TARGET: ENTRY SEMI PRO", "we take you to clubs at the next level."]) assert.ok(ticked.includes(part) && without.includes(part), part);
+    for (const part of ["AMATEUR, NO MEN'S MINUTES", "Clubs have no senior football to judge you on yet."]) { assert.ok(ticked.includes(part), part); assert.ok(!without.includes(part), part); }
+  } finally { await w.proxy.dispose(); }
+});
+
 test("the opening the portal writes names no window timing; a closer's own words are printed as they typed them", async () => {
   const w = await world();
   try {
@@ -137,7 +151,7 @@ for (const months of [6, 12]) {
       const old = await letterText({ ...w.rendered[0], pathwaySection: frozen.personalised!.pathwaySection, windows });
       assert.ok(old.includes(`WINDOW 2 · ${months} MONTHS LATER ENTRY PRO`), "a sent letter is not rewritten");
       const rebuilt = buildSnapshot((await loadPlan(w.database, id))!, { firstName: "Daniel", issuedOn: "2026-11-18", businessZone: "UTC", priceLine: "", baseUrl: ORIGIN }).personalised!;
-      assert.deepEqual(rebuilt.pathwaySection!.steps[2], { label: "Window 2", level: "ENTRY PRO", why: steps[2].why, target: targetSentence("Entry Pro") });
+      assert.deepEqual(rebuilt.pathwaySection!.steps[2], { label: "Window 2", level: "TARGET: ENTRY PRO", why: steps[2].why, target: targetSentence("Entry Pro") });
       assert.match((await loadPathwayView(w.database, id))!.window2, /^Ideal level: Entry Pro\. /);
       const home = await w.home(id);
       assert.deepEqual([home.windows, home.steps[1].target], [windows, targetSentence("Entry Pro")]);

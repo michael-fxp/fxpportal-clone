@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PDFPage } from "pdf-lib";
 import worker from "../src/index";
 import { composeLetter, letterPageTexts, renderLetterPdf, withMoney } from "../src/render-letter";
 import type { Env, LetterValues } from "../src/types";
@@ -188,9 +189,9 @@ export const FULL: LetterValues = {
   ...SAMPLE, ...SECTIONS,
   pathwaySection: {
     version: "full", headline: "DANIEL, THIS IS YOUR PATHWAY.", intro: "Window 1 gets you in. Window 2 builds on it.", steps: STEPS,
-    coverage: [{ label: "One Window", text: "window 1" }, { label: "Two Window", text: "windows 1 and 2, a guaranteed opportunity in each" }],
+    coverage: [{ label: "One Window", text: "window 1" }, { label: "Two Window", text: "Windows 1 and 2, with a guaranteed opportunity in each" }],
     cards: [{ label: "One Window", price: "€1,600", anchor: "", keep: "", note: "Everything you need for window 1, with a guaranteed opportunity." },
-      { label: "Two Window", price: "€2,500", anchor: "€3,200", keep: "You keep €700", note: "Both windows for €1,250 each. Only €900 more than One Window, when chosen before you pay." }],
+      { label: "Two Window", price: "€2,500", anchor: "€3,200", keep: "You save €700", note: "Both windows for €1,250 each. Only €900 more than One Window, when chosen before you pay." }],
     extras: [], quote: "“Window 1 gets you in the door.”", quoteBy: "Jay · Founder, FUTXPERFORM",
   },
 };
@@ -199,7 +200,7 @@ export const TWO_ONLY: LetterValues = {
   pathwaySection: {
     version: "two_only", headline: "DANIEL, BOTH WINDOWS ARE LOCKED IN.", intro: "Window 1 gets you in. Window 2 builds on it.", steps: STEPS,
     coverage: [{ label: "Your Two Window pathway", text: "a guaranteed opportunity in each window" }],
-    cards: [{ label: "Your investment", price: "€2,500", anchor: "€3,200", keep: "You keep €700", note: "€1,250 a window" }],
+    cards: [{ label: "Your investment", price: "€2,500", anchor: "€3,200", keep: "You save €700", note: "€1,250 a window" }],
     extras: ["CV and highlights refreshed between windows"], quote: "“You have chosen the full pathway.”", quoteBy: "Jay · Founder, FUTXPERFORM",
   },
 };
@@ -221,7 +222,7 @@ test("issue #224: Full and Two Window only render sections 1 to 6 in order; the 
     assert.ok(pages <= 4, `pages ${pages}`);
   }
   const full = (await textOf(FULL)).replace(/\s+/g, " "), two = (await textOf(TWO_ONLY)).replace(/\s+/g, " ");
-  for (const part of ["DANIEL, THIS IS YOUR PATHWAY.", "ONE WINDOW", "window 1", "€1,600", "YOU KEEP €700", "€3,200", "Both windows for €1,250 each. Only €900 more than One Window", "5.1 Every pathway", "5.2 Added with Two Window", "One Window: you receive", "Two Window: you receive"])
+  for (const part of ["DANIEL, THIS IS YOUR PATHWAY.", "ONE WINDOW", "window 1", "€1,600", "YOU SAVE €700", "€3,200", "Both windows for €1,250 each. Only €900 more than One Window", "5.1 Every pathway", "5.2 Added with Two Window", "One Window: you receive", "Two Window: you receive"])
     assert.ok(full.includes(part), part);
   for (const part of ["DANIEL, BOTH WINDOWS ARE LOCKED IN.", "YOUR TWO WINDOW PATHWAY", "YOUR INVESTMENT", "€1,250 a window", "CV and highlights refreshed between windows", "Two Window: you receive"]) assert.ok(two.includes(part), part);
   assert.ok(!two.includes("ONE WINDOW") && !two.includes("One Window: you receive") && !two.includes("Only €900"), "no One Window card or guarantee on Two Window only");
@@ -241,6 +242,36 @@ test("issue #789: window 2 prints its target sentence above its why line; withou
   assert.ok(old.includes("WINDOW 2 · 6 MONTHS LATER LOW PRO") && old.includes(STEPS[2].why), "frozen snapshots are not rewritten");
   const steps = (index: number) => STEPS.map((step, at) => (at === index ? { ...step, level: "" } : step));
   for (const index of [0, 1]) assert.throws(() => parseLetterValues({ ...FULL, pathwaySection: { ...FULL.pathwaySection, steps: steps(index) } }), ValidationError, "only window 2 may have no level");
+});
+
+/** What pdf-lib is told to draw while `work` runs: every filled box and every piece of text with its place. */
+async function placed(work: () => Promise<unknown>) {
+  const { drawText, drawRectangle } = PDFPage.prototype, texts: { page: PDFPage; text: string; x: number; y: number; right: number }[] = [], boxes: { page: PDFPage; x: number; y: number; width: number; height: number }[] = [];
+  PDFPage.prototype.drawText = function (text, options) { texts.push({ page: this, text, x: options!.x!, y: options!.y!, right: options!.x! + options!.font!.widthOfTextAtSize(text, options!.size!) }); return drawText.call(this, text, options); };
+  PDFPage.prototype.drawRectangle = function (options) { boxes.push({ page: this, x: options!.x!, y: options!.y!, width: options!.width!, height: options!.height! }); return drawRectangle.call(this, options); };
+  try { await work(); } finally { Object.assign(PDFPage.prototype, { drawText, drawRectangle }); }
+  return { texts, boxes };
+}
+test("issue #816: every word of the staircase stays inside its box, with room under it, for the longest levels; a one-line level keeps the box heights of a letter sent before", async () => {
+  const staircase = async (values: LetterValues, levels: string[]) => {
+    const steps = STEPS.map((step, index) => ({ ...step, level: levels[index] })), { texts, boxes } = await placed(() => composeLetter(parseLetterValues({ ...values, pathwaySection: { ...values.pathwaySection!, steps } })));
+    // The staircase: three boxes side by side on one base line.
+    const first = boxes.findIndex((box, index) => boxes[index + 2]?.y === box.y && Math.abs(boxes[index + 1].x - box.x - box.width) < 0.01);
+    const stairs = boxes.slice(first, first + 3), base = stairs[0].y;
+    stairs.forEach((box, index) => {
+      const words = levels[index].split(" ").filter(Boolean), drawn = texts.filter(item => item.page === box.page && item.x >= box.x && item.x < box.x + box.width && item.y < box.y + box.height && words.includes(item.text));
+      assert.equal(drawn.length, words.length, `${levels[index]}: every word`);
+      for (const item of drawn) assert.ok(item.y >= box.y + 6 && item.right <= box.x + box.width, `${item.text} in ${levels[index]}`);
+      assert.equal(box.y, base);
+    });
+    return stairs.map(box => Math.round(box.height));
+  };
+  for (const values of [FULL, TWO_ONLY]) {
+    assert.deepEqual((await staircase(values, ["COLLEGE OR ACADEMY", "SEMI PRO", "ENTRY PRO"])).slice(0, 2), [46, 96]);
+    await staircase(values, ["AMATEUR, NO MEN'S MINUTES", "AMATEUR MEN'S FOOTBALL", "TARGET: ENTRY SEMI PRO"]);
+    const tall = await staircase(values, [`${"COLLEGE FOOTBALL ".repeat(11)}USA`, "AMATEUR MEN'S FOOTBALL", "TARGET: HIGH SEMI PRO"]);
+    assert.ok(tall[0] <= tall[1] && tall[1] < tall[2], `the steps still climb: ${tall}`);
+  }
 });
 
 test("issue #224: section 2 draws at most 3 rows in the order sent; section 2 and 4 are left out without data; an old payload keeps the #200 layout", async () => {
