@@ -1,7 +1,7 @@
 import { playerGate } from "@/lib/payment-plan";
 import { withDefaults, whatsappNumber } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
-import { registrationRow } from "@/lib/players";
+import { customValue, matchFieldDefs, registrationRow } from "@/lib/players";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import type { GhlConfig } from "./ghl";
 import { parseCopy } from "@/lib/ghl-contact";
@@ -123,10 +123,17 @@ export async function ownContactId(database: D1Database, accountId: string): Pro
   return stored?.contact_id ?? null;
 }
 
-/** The highlight video link of the player's profile, as the player's Home reads it (the portal-only profile, else the D1 contact copy). D1 only: no copy counts as none. */
-export async function profileHasVideo(database: D1Database, contactId: string): Promise<boolean> {
-  if (isPortalOnly(contactId)) return !!(await portalProfile(database, contactId))?.player.videoUrl;
-  if (!(await database.prepare("SELECT 1 FROM ghl_fields LIMIT 1").first())) return false;
+/** Where the D1 contact copy holds the player's highlight link: the keys its field can have in `custom`, and the value as GHL gave it. A write that relies on the link checks it again. */
+export type CopiedVideoLink = { keys: [string, string]; value: unknown };
+/** The highlight video link in the D1 contact copy, or null: no link, no copy, or a portal-only profile (it has none). D1 only. */
+export async function copiedVideoLink(database: D1Database, contactId: string): Promise<CopiedVideoLink | null> {
+  if (isPortalOnly(contactId)) return null;
+  if (!(await database.prepare("SELECT 1 FROM ghl_fields LIMIT 1").first())) return null;
   const stored = await storedProfile({ token: "", locationId: "", contactType: "", readOnly: true } satisfies GhlConfig, database, contactId);
-  return !!stored?.player.videoUrl;
+  if (!stored?.player.videoUrl) return null;
+  // `videoUrl` is the first of these fields with a value (`mapPlayer`).
+  const field = matchFieldDefs(stored.fields).videoUrl.find(entry => customValue(stored.contact, [entry]) !== "")!;
+  return { keys: [field.fieldKey || field.id, field.id], value: customValue(stored.contact, [field]) };
 }
+/** The highlight video link of the player's profile, as the player's Home reads it. D1 only: no copy counts as none. */
+export const profileHasVideo = async (database: D1Database, contactId: string): Promise<boolean> => !!(await copiedVideoLink(database, contactId));

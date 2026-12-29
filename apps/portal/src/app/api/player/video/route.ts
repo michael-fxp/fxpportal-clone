@@ -26,10 +26,10 @@ export async function GET(request: Request) {
     // Issue #367: the label the CV gives now, read only in the footage form (a send stores it).
     const label = await cvLabelFor(database, own.contactId, own.player.name);
     // Issue #819: the Shortlist form's card from the moment the footage is sent, or (issue #822) the player said they have too few clips, or (issue #875) GHL has their video, while
-    // `shortlist_v1` is on and the form is open to them. A failed read hides it.
+    // `shortlist_v1` is on and the form is open to them. `ghlVideo`: the link this page shows, so an older player's too-few-clips mark does not open the form past their balance (`fewClips`). A failed read hides it.
     const shortlistOf = async () => {
       const zone = (await envValue("BUSINESS_TIME_ZONE").catch(() => undefined)) || undefined;
-      return shortlistCard({ database, zone }, actor.id, own.contactId).catch(() => { console.error(JSON.stringify({ event: "video_shortlist_card_failed" })); return null; });
+      return shortlistCard({ database, zone }, actor.id, own.contactId, { ghlVideo: !!own.player.videoUrl }).catch(() => { console.error(JSON.stringify({ event: "video_shortlist_card_failed" })); return null; });
     };
     if (video) {
       const support = video.revisionsLeft === 0 && video.status === "player_review" ? await envValue("SUPPORT_CONTACT").catch(() => undefined) : undefined;

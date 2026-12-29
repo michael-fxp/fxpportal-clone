@@ -13,8 +13,9 @@ import { PUT as saveDraft } from "../src/app/api/player/shortlist/draft/route";
 import { GET as readShortlist, PUT as saveShortlist } from "../src/app/api/player/shortlist/route";
 import { postEntries } from "../src/server/payments-ledger";
 import { seedContactId, seedPlayerSql, seedSettingsSql } from "../src/server/payment-flow-seed";
-import { VIDEO_FIRST, ownShortlistCard } from "../src/server/shortlist-form";
-import { cookieFor, routeRequest, withBindings } from "./player-import-fixtures";
+import { resetFieldCache } from "../src/server/ghl";
+import { VIDEO_CHANGED, VIDEO_FIRST, ownShortlistCard } from "../src/server/shortlist-form";
+import { cookieFor, fakeGhl, ghlFetch, person, routeRequest, withBindings } from "./player-import-fixtures";
 import { openPortalDb } from "./portal-db";
 
 /*
@@ -44,6 +45,25 @@ function step(card: PlayerVideoCardData) {
   return { html, button, small: /btn-(small|sm)/.test(classes), text: inner.replace(/<[^>]+>/g, "") };
 }
 
+/** GHL answers live with `link` on the older player's contact while `work` runs. Read only: the calls it got come back. */
+async function withLiveGhl<T>(link: string, work: () => Promise<T>) {
+  const state = { ...fakeGhl([{ ...person(OLD_CONTACT, "Made", "Up", { email: "old@example.test" }), customFields: [{ id: "f-video", value: link }] }]), fields: [{ id: "f-video", name: "Video Highlight", fieldKey: "contact.video_highlight", dataType: "TEXT" }] };
+  const off = globalThis.fetch;
+  resetFieldCache();
+  globalThis.fetch = ghlFetch(state);
+  try { return { result: await work(), calls: state.calls }; } finally { globalThis.fetch = off; resetFieldCache(); }
+}
+/** D1 as the route sees it when `change` lands after the access check and just before the batch that writes the form or the draft. */
+function changeBeforeWrite(database: D1Database, change: () => Promise<unknown>): D1Database {
+  let armed = false, fired = false;
+  const seen: Partial<D1Database> = {
+    prepare: sql => { if (/INSERT INTO shortlist_(forms|drafts) /.test(sql)) armed = true; return database.prepare(sql); },
+    batch: async statements => { if (armed && !fired) { fired = true; await change(); } return database.batch(statements); },
+    exec: sql => database.exec(sql),
+  };
+  return seen as D1Database;
+}
+
 /** A new-flow player who waits for funds and an older player with a price in the ledger (`oldPaid`: all of it is in). Each has a GHL contact with its D1 copy; `link` is its highlight video. */
 async function world({ link = "", oldPaid = true, flag = true } = {}) {
   const opened = await openPortalDb(), { database, files } = opened;
@@ -66,24 +86,25 @@ async function world({ link = "", oldPaid = true, flag = true } = {}) {
   await database.prepare("INSERT INTO ghl_fields(id, field_key, name, data_type, updated_at) VALUES ('f-video', 'contact.video_highlight', 'Video Highlight', 'TEXT', ?) ON CONFLICT DO NOTHING").bind(AT).run();
   if (flag) await database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', 'on', ?) ON CONFLICT(key) DO UPDATE SET value = 'on'").bind(AT).run();
   /** The highlight link of both contacts, as the GHL sync writes it. */
-  const syncGhl = async (value: string) => {
+  const syncGhl = async (value: unknown, more: object = {}) => {
     for (const [id, email] of [[GHL_CONTACT, "pay-proof-uploaded@example.test"], [OLD_CONTACT, "old@example.test"]]) {
-      const copy = JSON.stringify({ id, firstName: "Made", lastName: "Up", email, custom: { "contact.video_highlight": value } });
+      const copy = JSON.stringify({ id, firstName: "Made", lastName: "Up", email, ...more, custom: { "contact.video_highlight": value } });
       await database.prepare(`INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at) VALUES (?1, 'Made', 'Up', ?2, 'onboarding', ?3, ?4, ?5, 'sync', ?5, ?5)
         ON CONFLICT(contact_id) DO UPDATE SET list_json = excluded.list_json, contact_json = excluded.contact_json, contact_copied_at = excluded.contact_copied_at`)
-        .bind(id, email, JSON.stringify({ name: "Made Up", email, videoUrl: value }), copy, new Date().toISOString()).run();
+        .bind(id, email, JSON.stringify({ name: "Made Up", email, videoUrl: String(value) }), copy, new Date().toISOString()).run();
     }
   };
   await syncGhl(link);
   const cookies: Record<string, string> = {};
-  const call = async (route: (request: Request) => Promise<Response>, path: string, who: string, method: string, body?: unknown) => {
-    const request = routeRequest(path, body, cookies[who] ??= await cookieFor(database, who), method), response = await quietly(() => withBindings(database, files, () => route(request)));
+  const call = async (route: (request: Request) => Promise<Response>, path: string, who: string, method: string, body?: unknown, bound = database) => {
+    const request = routeRequest(path, body, cookies[who] ??= await cookieFor(database, who), method), response = await quietly(() => withBindings(bound, files, () => route(request)));
     return { status: response.status, body: await response.json().catch(() => ({})) as Record<string, unknown> };
   };
   const card = async (who: string) => (await call(videoCard, "/api/player/video", who, "GET")).body as unknown as PlayerVideoCardData;
   const read = async (who: string) => { const { status, body } = await call(readShortlist, "/api/player/shortlist", who, "GET"); return { status, body, view: body.view as ShortlistView }; };
-  const save = async (who: string, answers: object = FORM) => call(saveShortlist, "/api/player/shortlist", who, "PUT", { ...answers, formKey: (await read(who)).view?.formKey ?? "none" });
-  return { ...opened, database, syncGhl, call, card, read, save, footage: () => call(sendFootage, "/api/player/video", NEW, "POST", FOOTAGE) };
+  const save = async (who: string, answers: object = FORM, bound = database) => call(saveShortlist, "/api/player/shortlist", who, "PUT", { ...answers, formKey: (await read(who)).view?.formKey ?? "none" }, bound);
+  const draft = async (who: string, seq: number, bound = database) => call(saveDraft, "/api/player/shortlist/draft", who, "PUT", { formKey: (await read(who)).view.formKey, writer: "tab1", seq, answers: FORM }, bound);
+  return { ...opened, database, syncGhl, call, card, read, save, draft, footage: () => call(sendFootage, "/api/player/video", NEW, "POST", FOOTAGE) };
 }
 
 test("AC1, AC2, AC7: the send turns the footage form into the video with one prominent button to the form, from the card the step loads next", async () => {
@@ -155,6 +176,49 @@ test("AC9: an older player with a GHL highlight link and a balance keeps the set
     const card = await paid.card(OLD);
     assert.deepEqual([card.state, step(card).button, (await paid.read(OLD)).body.open], ["complete", "primary", true]);
   } finally { await paid.proxy.dispose(); }
+});
+
+test("AC9: an older player who owes, said they have too few clips, and whose link only GHL live has (no D1 copy), has no button; a paid one has it and the form", async () => {
+  for (const oldPaid of [false, true]) {
+    const s = await world({ oldPaid });
+    try {
+      await s.database.prepare("INSERT INTO player_few_clips(id, account_id, marked_at, marked_by) VALUES ('mark-old', ?1, ?2, ?1)").bind(OLD, AT).run();
+      await s.database.prepare("UPDATE player_contacts SET contact_json = '{}', contact_copied_at = NULL WHERE contact_id = ?").bind(OLD_CONTACT).run();
+      const { result: card, calls } = await withLiveGhl(HIGHLIGHT, () => s.card(OLD));
+      assert.ok(calls.some(call => call.path === `/contacts/${OLD_CONTACT}`), "the profile came from GHL live");
+      assert.deepEqual([card.state, step(card).button], ["complete", oldPaid ? "primary" : null], oldPaid ? "paid" : "owes");
+      if (oldPaid) assert.equal((await withLiveGhl(HIGHLIGHT, () => s.read(OLD))).result.body.open, true);
+    } finally { await s.proxy.dispose(); }
+  }
+});
+
+test("AC11: a save and an automatic save that passed the access check write nothing when the GHL link, their only right to the form, is gone before the write", async () => {
+  const s = await world({ link: HIGHLIGHT });
+  const rows = async () => Promise.all(["shortlist_forms", "shortlist_form_events", "shortlist_drafts", `notifications WHERE kind = 'shortlist_submitted'`]
+    .map(async table => (await s.database.prepare(`SELECT COUNT(*) n FROM ${table}`).first<{ n: number }>())!.n));
+  try {
+    const gone: [string, () => Promise<unknown>][] = [
+      ["the link was taken out", () => s.syncGhl("")],
+      ["the copy was blanked", () => s.database.prepare("UPDATE player_contacts SET contact_json = '{}' WHERE contact_id = ?").bind(GHL_CONTACT).run()],
+      ["another link came", () => s.syncGhl("https://www.youtube.com/watch?v=fffffffffff")],
+    ];
+    for (const [why, change] of gone) {
+      for (const [what, write] of [["save", (db: D1Database) => s.save(NEW, FORM, db)], ["draft", (db: D1Database) => s.draft(NEW, 1, db)]] as const) {
+        await s.syncGhl(HIGHLIGHT);
+        const { status, body } = await write(changeBeforeWrite(s.database, change));
+        assert.deepEqual([status, body.error, await rows()], [409, VIDEO_CHANGED, [0, 0, 0, 0]], `${what}: ${why}`);
+      }
+    }
+    // A refresh from GHL that keeps the link changes nothing for the player, whatever shape GHL gives the value in.
+    for (const [seq, value] of [HIGHLIGHT, [HIGHLIGHT, "https://example.com/2"], `Goals "2026" é: ${HIGHLIGHT}`].entries()) {
+      await s.syncGhl(value);
+      const refresh = () => s.syncGhl(value, { dateUpdated: "2026-11-19T00:00:00Z", city: `Town ${seq}` });
+      assert.equal((await s.draft(NEW, seq + 1, changeBeforeWrite(s.database, refresh))).status, 200, `draft: ${JSON.stringify(value)}`);
+    }
+    assert.equal((await rows())[2], 1);
+    assert.equal((await s.save(NEW, FORM, changeBeforeWrite(s.database, () => s.syncGhl(`Goals "2026" é: ${HIGHLIGHT}`, { city: "Town" })))).status, 200);
+    assert.deepEqual((await rows()).slice(0, 3), [1, 1, 0], "the form and one event, and the draft is gone");
+  } finally { await s.proxy.dispose(); }
 });
 
 test("AC6: with shortlist_v1 off the video step has no button, for a GHL link and for a portal video", async () => {
