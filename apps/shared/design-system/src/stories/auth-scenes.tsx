@@ -1,23 +1,23 @@
 // The signed-out screens of the portal, built from the design-system parts with the portal's own wording, one scene for each screen and state. Stories only: the portal's forms hold the real logic.
-// The hero photo is the portal's file (apps/portal/public), imported so Storybook serves it.
+// The hero image is the portal's file (apps/portal/public), imported so Storybook serves it.
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { AuthAction, AuthCard, AuthDivider, AuthForm, AuthFormLinks, AuthLayout, AuthNotice, Button, FormField, Input, OtpInput, PasswordField } from "@fxp/design-system";
 import type { AuthNoticeTone } from "@fxp/design-system";
-import avif400 from "../../../../portal/public/auth-hero-400.fc107922.avif";
-import avif600 from "../../../../portal/public/auth-hero-600.514ed36d.avif";
-import avif798 from "../../../../portal/public/auth-hero-798.276362cd.avif";
-import webp400 from "../../../../portal/public/auth-hero-400.53cf4be4.webp";
-import webp600 from "../../../../portal/public/auth-hero-600.20745467.webp";
-import webp798 from "../../../../portal/public/auth-hero-798.043db13b.webp";
+import avif480 from "../../../../portal/public/auth-hero-480.83cb2116.avif";
+import avif768 from "../../../../portal/public/auth-hero-768.7d4d058c.avif";
+import avif1024 from "../../../../portal/public/auth-hero-1024.304b7f0f.avif";
+import webp480 from "../../../../portal/public/auth-hero-480.79353aec.webp";
+import webp768 from "../../../../portal/public/auth-hero-768.702e95eb.webp";
+import webp1024 from "../../../../portal/public/auth-hero-1024.62d8d388.webp";
 
 export type Device = "desktop" | "mobile";
 export type SceneState = "idle" | "busy" | "fieldError" | "serverError" | "rateLimited" | "linkSent" | "opensSoon" | "offline";
 export type ScreenKey = "signIn" | "forgot" | "reset" | "invite" | "change" | "launchEmail" | "launchCode" | "launchPassword" | "expired";
 
 export const DEVICE_WIDTH: Record<Device, number> = { desktop: 1280, mobile: 390 };
-const set = (type: "image/avif" | "image/webp", files: [string, string, string]) => ({ type, srcSet: `${files[0]} 400w, ${files[1]} 600w, ${files[2]} 798w` });
-const media = { sources: [set("image/avif", [avif400, avif600, avif798]), set("image/webp", [webp400, webp600, webp798])], src: webp798, width: 798, height: 813, sizes: "(min-width: 1000px) 58vw, 100vw", alt: "Two football players competing on the pitch" };
+const set = (type: "image/avif" | "image/webp", files: [string, string, string]) => ({ type, srcSet: `${files[0]} 480w, ${files[1]} 768w, ${files[2]} 1024w` });
+const media = { sources: [set("image/avif", [avif480, avif768, avif1024]), set("image/webp", [webp480, webp768, webp1024])], src: webp1024, width: 1024, height: 1024, sizes: "(min-width: 1000px) 58vw, 100vw", alt: "A football player running with the ball beside the FUTXPERFORM pathway: player positioning, direct introductions, trials and opportunities, review and recalibrate" };
 const features = [
   { icon: "video-camera", title: "Match Reels", description: "Edited for scouts" },
   { icon: "shield", title: "Club Opportunities", description: "Researched openings" },
