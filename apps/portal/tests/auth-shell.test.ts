@@ -93,10 +93,10 @@ test("the hero loads first and costs no layout shift: AVIF then WebP at 480, 768
   assert.ok(!html.includes("login-player"));
 });
 
-test("the wall of signed players sits behind the shell: hidden from screen readers, a CSS background (AVIF, WebP behind it), never preloaded", () => {
+test("the shell has no picture behind it: the right side is the plain shell colour (the wall of signed players was removed)", () => {
   const html = renderToStaticMarkup(h(PortalAuthLayout, { page: "Sign in" }, null));
-  assert.ok(html.includes('<div class="auth-shell ds-player-theme" data-theme="dark"><div class="auth-shell__wall" aria-hidden="true" style="--auth-wall-avif:url(&quot;/auth-hero-wall-1800.670a0d8a.avif&quot;);--auth-wall-webp:url(&quot;/auth-hero-wall-1800.4eaef25e.webp&quot;)"></div>'), html.slice(0, 400));
-  assert.ok(!/<link[^>]*auth-hero-wall/.test(html), "the wall is never preloaded");
+  assert.ok(html.includes('<div class="auth-shell ds-player-theme" data-theme="dark"><div class="auth-shell__grain" aria-hidden="true"></div>'), html.slice(0, 400));
+  assert.ok(!html.includes("auth-shell__wall") && !html.includes("auth-hero-wall"), "no wall element and no wall file");
 });
 
 test("the fields have names a screen reader reads: labelled inputs, the show button, the forgot link in the label's row", async () => {
