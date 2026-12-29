@@ -1,6 +1,7 @@
 import { migratedContactSql } from "@/lib/player-stage";
 import { MIGRATED_LOCKS, isReadOnlyMembership, migratedLockReasons, readOnlyLine } from "@/lib/migrated-access";
 import type { MigratedLockReason, ReadOnlyMembership } from "@/lib/migrated-access";
+import { migratedCvSql } from "./migrated-fit";
 import { profileHasVideo } from "./own-contact";
 import { playerTier } from "@/lib/levels";
 import { storedBalance } from "@/lib/ghl-balance";
@@ -19,7 +20,7 @@ async function migratedFacts(database: D1Database, accountId: string): Promise<{
   const row = await database.prepare(`SELECT c.contact_id, c.status, ${LEVEL_SQL} AS level,
       (SELECT p.playing_level FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = l.account_id AND s.flow_version = 2
         ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1) AS plan_level,
-      EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = c.contact_id AND v.status = 'approved') AS cv_approved,
+      ${migratedCvSql("c")} AS cv_approved,
       EXISTS (SELECT 1 FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = c.contact_id) AS youtube
     FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
     WHERE l.account_id = ? AND ${migratedContactSql("c")}`).bind(accountId).first<MigratedRow>();

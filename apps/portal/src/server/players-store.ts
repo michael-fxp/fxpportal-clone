@@ -1,6 +1,6 @@
 import { BODY_MEASURE_KEYS, resolveMeasure } from "@/lib/body-measures";
 import type { BodyMeasure, MeasureSources } from "@/lib/body-measures";
-import { ageFrom, facetsOf, hasAdvanced, levelFields, matchesAdvanced, playerRange, PLAYER_TABS } from "@/lib/players";
+import { ageFrom, facetsOf, hasAdvanced, levelFields, matchesAdvanced, playerRange, PLAYER_TABS, withListedPositions } from "@/lib/players";
 import type { PaymentCell, Player, PlayerFacets, PlayerTab } from "@/lib/players";
 import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
 import { matchesIssues, playerIssues } from "@/lib/player-issues";
@@ -42,13 +42,14 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
   try { const parsed = JSON.parse(row.list_json) as unknown; if (parsed && typeof parsed === "object") snapshot = parsed as Partial<PlayerSnapshot>; } catch { /* listed by name below */ }
   const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
   const text = (value: unknown) => (typeof value === "string" ? value : "");
-  return {
+  return withListedPositions({
     id: row.contact_id,
     name: text(snapshot.name) || `${row.first_name} ${row.last_name}`.trim() || "Unnamed player",
     window: snapshot.window === "Double" || snapshot.window === "" ? snapshot.window : "Single",
     passportRegion: text(snapshot.passportRegion), passportCountry: list(snapshot.passportCountry), positions: list(snapshot.positions), partners: list(snapshot.partners),
     // Issue #153 PR B: an older snapshot has no split (unknown until the next sync or import rewrites it) and no level.
     ...(Array.isArray(snapshot.primaryPositions) && Array.isArray(snapshot.secondaryPositions) ? { primaryPositions: list(snapshot.primaryPositions), secondaryPositions: list(snapshot.secondaryPositions) } : {}),
+    ...(Array.isArray(snapshot.listedPositions) ? { listedPositions: list(snapshot.listedPositions) } : {}),
     // Issue #844: the lower end of a GHL text range is kept only while it reads as a range with the level.
     ...levelFields(playerRange({ level: levelTier(text(snapshot.level)) ?? "", levelFrom: levelTier(text(snapshot.levelFrom)) ?? undefined })),
     cvUrl: text(snapshot.cvUrl), videoUrl: text(snapshot.videoUrl), tmUrl: text(snapshot.tmUrl),
@@ -58,7 +59,7 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
     ...(row.migrated === 1 ? { balance: storedBalance(snapshot.balance) } : {}),
     // Issue #622: the player's CV answers (submitted, then draft), else GHL: the snapshot's copy, else the contact's own `contact_json` (a snapshot that predates the change).
     heightCm: resolveMeasure("height", { ...row.body?.height, snapshot: snapshot.heightCm }), weightKg: resolveMeasure("weight", { ...row.body?.weight, snapshot: snapshot.weightKg }),
-  };
+  });
 }
 
 /** The players with their partners' names from D1 (issue #140), replacing the snapshot's GHL copy. */

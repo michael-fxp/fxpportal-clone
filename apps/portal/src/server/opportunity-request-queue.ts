@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { effectiveRange, levelRange, levelTier, playerTier } from "@/lib/levels";
 import type { LevelRange, LevelTier } from "@/lib/levels";
 import { MIGRATED_LOCKS, migratedLockReasons } from "@/lib/migrated-access";
+import { migratedFit } from "@/lib/migrated-fit";
 import { STAFF_ONBOARDING_LOCK_LINE } from "@/lib/onboard-by";
 import { REQUEST_STATUS_LABEL } from "@/lib/opportunities";
 import type { FitPlayer, LiveOpportunity } from "@/lib/opportunities";
@@ -23,6 +24,7 @@ import type { OpportunityRecord } from "./journey-admin";
 import { anonymisedAccountSql, contactAnonymisedSql } from "./anonymised-contact";
 import { ownContactSql } from "./contact-ownership";
 import { completedAccountSql } from "./migrated-access";
+import { migratedCvSql, migratedFitSql } from "./migrated-fit";
 import { onboardStateOf } from "./onboard-by";
 import { ADMIN_REQUEST_COLUMNS, ADMIN_REQUEST_FROM, GUARDIAN_SQL, MATCHED_SQL, STAFF_LOCK_LINES, adminRequest, mismatchCountSql, readDecisions, readPause, readRequestLock } from "./opportunity-requests";
 import type { AdminRequest, AdminRequestDb, LockReason, RequestPause } from "./opportunity-requests";
@@ -53,7 +55,7 @@ export type RequesterFacts = {
 type FactsRow = {
   id: string; contact_id: string | null; anonymised: number; cv_removed: number; list_json: string | null; level_from: string | null; level_to: string | null; completed: number; not_fully_paid: number; mismatches: number; paused_at: string | null;
   submission_id: string | null; submission_status: string | null; playing_level: string | null; profile_json: string | null; offer_zone: string | null; offer_expires_on: string | null; profile_live_at: string | null;
-  migrated_status: string | null; migrated_json: string | null; migrated_ledger: number; cv_approved: number; youtube: number;
+  migrated_status: string | null; migrated_json: string | null; migrated_fit: string | null; migrated_ledger: number; cv_approved: number; youtube: number;
 };
 /**
  * The contact whose stored copy is the player's profile: their login link's, else the newest registration's that is provably their own (issue #722: a match by guardian details can point
@@ -73,9 +75,9 @@ const FACTS_SQL = `WITH ids AS (SELECT DISTINCT value AS id FROM json_each(?1)),
     CASE WHEN NOT ids.anonymised THEN c.list_json END AS list_json, lr.level_from, lr.level_to, ${completedAccountSql("ids.id")} AS completed, ${accountNotFullyPaidSql("ids.id")} AS not_fully_paid, ${mismatchCountSql("ids.id")} AS mismatches,
     (SELECT z.paused_at FROM opportunity_request_pauses z WHERE z.account_id = ids.id) AS paused_at,
     t.id AS submission_id, t.status AS submission_status, tp.playing_level, tp.profile_json, tp.offer_zone, tp.offer_expires_on, tx.profile_live_at,
-    m.status AS migrated_status, m.list_json AS migrated_json,
+    m.status AS migrated_status, m.list_json AS migrated_json, CASE WHEN m.contact_id IS NOT NULL THEN ${migratedFitSql("m")} END AS migrated_fit,
     EXISTS (SELECT 1 FROM payments pay JOIN onboarding_submissions os ON os.id = pay.submission_id WHERE os.player_account_id = ids.id OR (os.player_account_id IS NULL AND os.ghl_contact_id = m.contact_id)) AS migrated_ledger,
-    EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = m.contact_id AND v.status = 'approved') AS cv_approved,
+    ${migratedCvSql("m")} AS cv_approved,
     EXISTS (SELECT 1 FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = m.contact_id) AS youtube
   FROM known ids LEFT JOIN player_contacts c ON c.contact_id = ids.contact_id LEFT JOIN player_level_ranges lr ON lr.contact_id = ids.contact_id AND NOT ids.anonymised
     LEFT JOIN onboarding_submissions t ON t.id = (SELECT n.id FROM onboarding_submissions n JOIN payment_plans np ON np.submission_id = n.id WHERE n.player_account_id = ids.id AND n.flow_version = 2
@@ -98,14 +100,17 @@ export async function requesterFacts(deps: ReadDeps, accountIds: readonly string
   const owing = await ledgerOwing(deps.database, results.filter(row => row.migrated_status !== null && !balances.get(row.id) && row.migrated_ledger === 1).map(row => row.id));
   return new Map(results.map((row): [string, RequesterFacts] => {
     const gone = row.anonymised === 1, lead = planProfile(gone ? null : row.profile_json), copy = row.contact_id && !gone ? snapshot(row.contact_id, row.list_json, nowMs) : null;
-    const passports = copy?.passportCountry.length ? copy.passportCountry : lead.passports, age = ageOn(lead.dateOfBirth, todayIn(row.offer_zone || zone, nowMs)) ?? copy?.age ?? null;
+    const passports = copy?.passportCountry.length ? copy.passportCountry : lead.passports, today = todayIn(row.offer_zone || zone, nowMs);
     const migrated = row.migrated_status !== null, owes = (balances.get(row.id)?.owingMinor ?? 0) > 0 || owing.has(row.id);
     const missing = migrated ? migratedLockReasons({ status: row.migrated_status!, cvApproved: row.cv_approved === 1, videoLinked: row.youtube === 1 || !!snapshot("", row.migrated_json, nowMs).videoUrl,
       levelKnown: playerTier(storedLevel(row.migrated_json), row.playing_level) !== null }).filter(reason => reason !== "membership_completed") : [];
     const late = !!row.submission_id && onboardStateOf({ id: row.submission_id, status: row.submission_status ?? "", offer_expires_on: row.offer_expires_on, offer_zone: row.offer_zone, profile_live_at: row.profile_live_at }, zone, nowMs).overdue;
-    const tier = gone ? null : playerTier(copy?.level, row.playing_level);
+    // `Position/s` alone counts for a migrated player only (issue #876); anyone else keeps the plan's positions.
+    const main = copy && !copy.listedPositions ? copy.positions : [];
+    const player: FitPlayer = migrated && !gone ? migratedFit({ list_json: row.migrated_json, fit_json: row.migrated_fit }, today).player
+      : { positions: main.length ? main : lead.positions, passport: getPassportRegion(passports), tier: gone ? null : playerTier(copy?.level, row.playing_level), age: ageOn(lead.dateOfBirth, today) ?? copy?.age ?? null };
     return [row.id, {
-      player: { positions: copy?.positions.length ? copy.positions : lead.positions, passport: getPassportRegion(passports), tier, age }, range: effectiveRange(tier, levelRange(row.level_from, row.level_to), copy && playerRange(copy)),
+      player, range: effectiveRange(player.tier, levelRange(row.level_from, row.level_to), copy && playerRange(copy)),
       mismatches: row.mismatches, paused: !!row.paused_at, unpaid: row.not_fully_paid === 1 || owes,
       locked: [...(row.completed === 1 ? [MIGRATED_LOCKS.membership_completed.staff] : []), ...missing.map(reason => MIGRATED_LOCKS[reason].staff), ...(late ? [STAFF_ONBOARDING_LOCK_LINE] : []),
         ...(row.paused_at ? ["Requests paused by the team or after 3 Not a fit"] : [])],

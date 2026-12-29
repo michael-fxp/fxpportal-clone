@@ -79,7 +79,7 @@ test("import by email writes the copy and ghl_fields in its one batch, for a new
   } finally { await proxy.dispose(); }
 });
 
-test("sync: ghl_fields follows GHL (keys and types upserted, a field GHL dropped is deleted); issue #532: the copies and list columns stay as the seed wrote them", async () => {
+test("sync: ghl_fields follows GHL (keys and types upserted, a field GHL dropped is deleted); issues #532 and #876: of the copies and list columns only the position follows GHL", async () => {
   const { proxy, database } = await importWorld();
   try {
     const state = keyedGhl([withNotes(person("c0", "Zero", "Seed", { tags: ACTIVE }), 10)]);
@@ -90,9 +90,11 @@ test("sync: ghl_fields follows GHL (keys and types upserted, a field GHL dropped
     state.fields = KEYED.filter(field => field.id !== "cv").map(field => (field.id === "pp" ? { ...field, name: "Main Position", dataType: "SINGLE_OPTIONS" } : field));
     resetFieldCache();
     const run = await runSync(database, "cron", async () => configFor(state));
-    assert.deepEqual([run.status, run.added, run.refreshed, run.skipped], ["done", 0, 0, 5]);
-    const after = await row(database, "c0");
-    for (const column of ["contact_json", "list_json", "contact_copied_at"]) assert.equal(after?.[column], before?.[column], `${column} unchanged (AC 9)`);
+    assert.deepEqual([run.status, run.added, run.refreshed, run.skipped], ["done", 0, 1, 5]);
+    const after = await row(database, "c0"), json = (from: typeof before, column: string) => JSON.parse(String(from?.[column])) as Record<string, unknown>;
+    assert.equal(after?.contact_copied_at, before?.contact_copied_at, "a sync is not a new copy");
+    assert.deepEqual(json(after, "list_json"), { ...json(before, "list_json"), positions: ["GK"], primaryPositions: ["GK"] });
+    assert.deepEqual(json(after, "contact_json"), { ...json(before, "contact_json"), custom: { ...json(before, "contact_json").custom as object, "contact.primary_position": "GK" } }, "the longer notes are not copied");
     const fields = (await database.prepare("SELECT id, name, data_type FROM ghl_fields ORDER BY id").all<{ id: string; name: string; data_type: string }>()).results;
     assert.deepEqual(fields.map(field => [field.id, field.name, field.data_type]), [["notes", "Closer Meeting Notes", "LARGE_TEXT"], ["pp", "Main Position", "SINGLE_OPTIONS"], ["ps", "Program Status", "MULTIPLE_OPTIONS"]]);
     assert.deepEqual(writes(state), []);

@@ -10,6 +10,7 @@ A live player opens Opportunities to see the clubs' roles that fit them, request
 - `opps-requested-card` on the Requested tab the card title and the badge "Waiting for your answer" wrap inside the card at 390 px (#628 item 2).
 - `opps-respond` the Respond card has a countdown and the buttons `Interested` and `Not interested`.
 - `opps-guide` the region "Check before you request" above the roles on Fits me and All, with the team's video when an admin has set its link in Settings, "Opportunity video" (#825). The video is a button "Play video: How to request an opportunity": before the press there is no `video` element and no request to its host. Watching gates nothing.
+- `opps-migrated` an active migrated GHL player (no portal registration) is matched from their own GHL contact and CV answers, and can request with a GHL CV link (#876). Player Detail lists what matching lacks.
 - `opps-decline-step` Not interested on a matched opportunity opens the region "Decline a matched opportunity": "Tell us why" (a reason radio group and a required note) or "Decline anyway".
 
 ## How to get to it (user POV)
@@ -30,9 +31,10 @@ Preconditions:
 - **Requested card (opps-requested-card).** Click `getByRole("tab", { name: "Requested" })`. In `getByRole("group", { name: "Requested" })`, the card `getByRole("article", { name: <title> })` shows "Waiting for your answer". Check with `evaluate` that the badge's `getBoundingClientRect().right` is at most the card's right edge, and that `document.documentElement.scrollWidth` is 390 (no horizontal scroll). Capture it.
 - **Decline step (opps-decline-step).** Click `Not interested`. The region `Decline a matched opportunity` opens. Choose a reason radio button, fill the note, and submit. A confirmation (`DECLINE_DONE`) replaces it. Then the staff `/players/<id>` record card lists the decline.
 - **Guidance and video (opps-guide).** Run `walks/opportunity-guide.mjs`. It makes a seed player live by SQL, so it needs no staff setup, and covers the text, the link in Settings (refused, saved, a file that does not load, removed), who may change it, a request without watching, and playback. Needs `ffmpeg`.
+- **Migrated GHL players (opps-migrated).** Launch with a loopback GHL stub address, `GHL_STUB_BASE=http://127.0.0.1:4987 mise exec node@22.13.0 -- node $S/launch.mjs --port 3176`, then run `walks/ghl-player-matching.mjs`. The walk serves the stub itself, seeds `verify876` accounts, opportunities and CV answers by SQL, and deletes them at the end (`--keep` leaves them). It covers Home, Fits me, the request, the locks, the staff request page, the sync, the refresh and Player Detail. A request to any other GHL address is not possible in no-key mode.
 - **Proof.** Capture each step at 390 px at 2x. On staging, blur staff tables.
 
-Status: `opps-guide` proven locally on 2026-12-27 with its walk. The rest is unproven: the handles come from `player-opportunities.tsx` and the design-system `opportunities.tsx`.
+Status: `opps-guide` proven locally on 2026-12-27 and `opps-migrated` on 2026-12-29, each with its walk. The rest is unproven: the handles come from `player-opportunities.tsx` and the design-system `opportunities.tsx`.
 
 ## Gotchas
 

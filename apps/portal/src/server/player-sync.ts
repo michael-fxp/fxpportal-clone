@@ -4,15 +4,15 @@ import { syncRunOf } from "@/lib/player-sync";
 import type { SyncError, SyncRun, SyncRunRow, SyncTrigger } from "@/lib/player-sync";
 import { GhlError, GhlIncompleteError, ghlConfig, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { identityStatement, saveFields, writeChunks } from "./ghl-copy";
+import { saveFields, syncItem, syncStatement, writeChunks } from "./ghl-copy";
 import { envValue } from "./runtime-env";
 import { ghlStatusStatements } from "./player-workflow";
 import type { PlayerTab } from "@/lib/players";
 
 /**
  * The GHL contact sync (plan 0083, PR C; plan 0084): run every 15 minutes in production (issue #502; nightly before) by the ghl-contact-sync cron Worker through
- * POST /api/players/sync/cron, or by an admin's "Sync now". It REFRESHES the names and email of every D1 player GHL returns. Issue #532: it never adds a player
- * and never rewrites `contact_json` or `list_json` (decisions 2 and 6). It never changes `added_by`.
+ * POST /api/players/sync/cron, or by an admin's "Sync now". It REFRESHES the names, email, level and positions of every D1 player GHL returns. Issue #532: it never adds
+ * a player (decision 2) and changes no other profile field of `contact_json` or `list_json` (decision 6, narrowed by issue #876). It never changes `added_by`.
  * Issue #502 (owner decision 2, 9 Dec 2026, on epic #500, replacing plan 0083 decision 7 for status): it copies a status that CHANGED IN GHL since the last sync
  * (`syncGhlStatuses`), so a status set in the portal stands until GHL changes again. Contacts with a new-flow registration never take part.
  * Every run ends with one `ghl_sync_runs` row; a run that crashes leaves none, and the next one retries.
@@ -46,8 +46,8 @@ function readError(error: unknown): SyncError {
  * One run. Order: the seed check (a skipped run until the seed exists), the full GHL read with the dateAdded sort and the distinct-id check (a failed run on
  * any GHL error or an incomplete read), a read of which of those contacts D1 already has, then:
  * 1. `ghl_fields` (plan 0084);
- * 2. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): names and email of every D1 player GHL returned. Issue #532 (decision 6): never
- *    `contact_json` or `list_json`; profile data changes only in the portal after the seed. A failed chunk ends the run as `failed` (`write_failed`); earlier chunks
+ * 2. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): the names, email, level and positions of every D1 player GHL returned (`syncStatement`).
+ *    Issue #532 (decision 6): any other profile data changes only in the portal after the seed. A level range set in the portal stays (issue #876). A failed chunk ends the run as `failed` (`write_failed`); earlier chunks
  *    stay, and the next run redoes them (they are idempotent);
  * 3. the GHL status changes (issue #502, `syncGhlStatuses`); a failed write ends the run as `failed` (`write_failed`), and the next run redoes it;
  * 4. the run row.
@@ -76,8 +76,8 @@ export async function runSync(database: D1Database, trigger: SyncTrigger, config
       .bind(JSON.stringify(contacts.map(contact => contact.contactId))).all<{ contact_id: string }>()).results.map(row => row.contact_id));
   } catch { return writeFailed({ seen: contacts.length, skipped: 0 }); }
   const known = contacts.filter(contact => players.has(contact.contactId)), counts = { seen: contacts.length, skipped: contacts.length - known.length };
-  const items = known.map(contact => ({ id: contact.contactId, first: contact.firstName, last: contact.lastName, email: contact.email }));
-  const refresh = await writeChunks(database, items, json => identityStatement(database, json, now), "player_sync_refresh");
+  const items = known.map(contact => syncItem(contact, read.defs, read.fields));
+  const refresh = await writeChunks(database, items, json => syncStatement(database, json, now, base.startedAt), "player_sync_refresh");
   if (refresh.failed) return writeFailed(counts, refresh.written);
   try { await syncGhlStatuses(database, known.map(contact => ({ contactId: contact.contactId, ghl: contact.ghlStatus })), now); }
   catch { return writeFailed(counts, refresh.written); }

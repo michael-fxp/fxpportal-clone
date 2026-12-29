@@ -40,9 +40,11 @@ import { STAFF_BALANCE_LOCK_LINE } from "@/lib/shortlist";
 import { balanceLock, migratedOwing, settleCard } from "./shortlist";
 import { clubOutreachRefusal } from "@/lib/ghl-balance";
 import { accountNotFullyPaid, submissionNotFullyPaid } from "./plan-paid";
+import { migratedFit, migratedRegions } from "@/lib/migrated-fit";
 import { MIGRATED_LOCKS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import { accountCompleted, completedAccountSql, migratedLocks } from "./migrated-access";
+import { accountFitRow } from "./migrated-fit";
 import { accountTier } from "./player-tier";
 import { LEVEL_BLOCK_MESSAGE } from "@/lib/levels";
 import type { SettleCard } from "./shortlist";
@@ -57,14 +59,18 @@ const log = (event: string) => console.error(JSON.stringify({ event }));
 const NO_STORE = { "cache-control": "no-store" };
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
-/** The player's side of the fit and the ranking: positions, passport and tier as #179, the age from the registration date of birth, the target regions. */
+/**
+ * The player's side of the fit and the ranking: positions, passport and tier as #179, the age from the registration date of birth, the target regions. Issue #876: a migrated
+ * player has no registration, so all of it comes from their own GHL contact (`migratedFit`), never from `profile`.
+ */
 export type FitContext = { player: FitPlayer; regions: string[]; mapping: RegionMapping };
 export async function fitContext(database: D1Database, accountId: string, profile: { positions: readonly string[]; passports: readonly string[] }, zone: string,
   nowMs: number): Promise<FitContext> {
-  const plan = await database.prepare(JOURNEY_PLAN_SQL).bind(accountId).first<JourneyPlan>();
+  const [plan, own] = await Promise.all([database.prepare(JOURNEY_PLAN_SQL).bind(accountId).first<JourneyPlan>(), accountFitRow(database, accountId)]);
   const today = todayIn(plan?.offer_zone || zone, nowMs), lead = planProfile(plan?.profile_json);
-  const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   const mapping = await countryRegions(database).catch(() => { log("opportunity_regions_failed"); return regionOf; });
+  if (own) { const fit = migratedFit(own, today); return { player: fit.player, regions: migratedRegions(fit, mapping), mapping }; }
+  const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
   return {
     // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
     player: { positions, passport: getPassportRegion(passports), tier: await accountTier(database, accountId, plan?.playing_level), age: ageOn(lead.dateOfBirth, today) ?? null },

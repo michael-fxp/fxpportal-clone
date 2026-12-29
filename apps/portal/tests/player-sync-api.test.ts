@@ -38,9 +38,9 @@ test("before the seed a run is recorded as skipped, writes nothing and does not 
   } finally { await proxy.dispose(); }
 });
 
-// Plan 0084 decision 1, issue #502 and issue #532 rewrote this test: the sync adds nobody (AC 8) and refreshes only names and email (AC 9); a status changed in GHL
+// Plan 0084 decision 1, issue #502, issue #532 and issue #876 rewrote this test: the sync adds nobody (AC 8) and refreshes only names, email, level and positions; a status changed in GHL
 // since the last sync (Active at the seed, Completed now) is still copied, closing the pause ("Changed in GHL" path).
-test("after the seed: adds nobody (AC 8); refreshes only names and email, never contact_json or list_json (AC 9); copies a status changed in GHL (#502)", async () => {
+test("after the seed: adds nobody (AC 8); refreshes only names, email, level and positions (#876), no other field of the copies; copies a status changed in GHL (#502)", async () => {
   const { proxy, database } = await importWorld();
   try {
     const state = fakeGhl([person("c-old", "Old", "Player", { tags: ACTIVE })]);
@@ -55,7 +55,10 @@ test("after the seed: adds nobody (AC 8); refreshes only names and email, never 
     assert.deepEqual([run.status, run.seen, run.added, run.refreshed, run.skipped, run.error], ["done", 5, 0, 1, 4, null], "skipped: the four contacts that are not players");
     assert.deepEqual(await statuses(database), { "c-old": "completed" }, "GHL moved Active to Completed since the seed: copied; nobody added");
     const after = await database.prepare("SELECT * FROM player_contacts WHERE contact_id = 'c-old'").first<Record<string, unknown>>();
-    for (const column of ["added_by", "created_at", "contact_json", "list_json", "contact_copied_at"]) assert.equal(after?.[column], before?.[column], `${column} never changes`);
+    for (const column of ["added_by", "created_at", "contact_copied_at"]) assert.equal(after?.[column], before?.[column], `${column} never changes`);
+    const json = (row: typeof before, column: string) => JSON.parse(String(row?.[column])) as Record<string, unknown>;
+    assert.deepEqual(json(after, "list_json"), { ...json(before, "list_json"), positions: ["GK"], primaryPositions: ["GK"] }, "the list columns: the position alone");
+    assert.deepEqual(json(after, "contact_json"), { ...json(before, "contact_json"), custom: { ...json(before, "contact_json").custom as object, pp: "GK" } }, "the copy: the position alone, not the name, email or tags");
     assert.deepEqual([after?.first_name, after?.last_name, after?.email], ["Old", "Renamed", "renamed@example.test"], "names and email refreshed");
     assert.deepEqual([after?.ghl_status, after?.last_write_id === before?.last_write_id], ["completed", false], "the status write is stamped and the GHL status recorded");
     assert.deepEqual(await openPauses(database), {}, "the seed opened the pause and the copied Completed closed it");

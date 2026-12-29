@@ -5,7 +5,7 @@ import { LEVEL_BLOCK_MESSAGE } from "./levels";
 /**
  * Issue #502 PR A (epic #500): what a migrated player (imported from GHL, no new-flow registration) needs before Apply, pure and client-safe. The player pages, Home's
  * "To unlock Apply" card, the requests API's 409 and the staff lines share these words.
- * - Decision 3: Apply is locked until the player has an approved CV (`player_cvs.status = 'approved'`) and a linked video (a `player_video_youtube.url`, or a GHL highlight
+ * - Decision 3: Apply is locked until the player has an approved CV (`player_cvs.status = 'approved'`, or since issue #876 an `https://` CV link on their GHL contact) and a linked video (a `player_video_youtube.url`, or a GHL highlight
  *   video link in the contact copy, #502 build-note decision 1). Home lists only what is missing, each with a link.
  * - Decision 4: a Paused or Completed membership (`player_contacts.status`) keeps the live tabs read-only: Apply, the CV update request and new footage are refused.
  *   Messages stays open, so the player can ask the team to reactivate. Issue #793: Completed does so for every player, not only a migrated one.
@@ -37,7 +37,7 @@ export const MIGRATED_LOCKS: Record<MigratedLockReason, { title: string; message
   },
   cv_missing: {
     title: "Approved CV", message: "Apply opens once your CV is approved.", href: PLAYER_CV_STEP, action: "Go to your CV",
-    staff: "Requests locked: no approved CV", staffBody: "The player has no approved CV. Requests open once a CV is approved.",
+    staff: "Requests locked: no approved CV", staffBody: "The player has no approved CV and no https:// CV link in GHL. Requests open once a CV is approved or CV Link in Edit player is set.",
   },
   video_missing: {
     title: "Highlight video", message: "Apply opens once your highlight video is linked.", href: PLAYER_VIDEO_STEP, action: "Go to your video",

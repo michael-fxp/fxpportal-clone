@@ -253,18 +253,20 @@ test("GHL refuses the save: an error, and neither end changes (AC 12)", async ()
   } finally { await w.proxy.dispose(); }
 });
 
-test("a level changed in GHL later wins over the saved range, up or down; a GHL text range reads as a range after a sync (AC 10, 11)", async () => {
+// Issue #876 (owner decision, 29 Dec 2026) replaced AC 11, "a level changed in GHL later wins over the saved range": only staff change the level of a player with a saved range.
+test("a level changed in GHL never moves a saved range; without one, GHL's new level shows; a GHL text range reads as a range (AC 10; #876 AC 16)", async () => {
   const w = await world("Semi Pro");
   try {
     assert.equal((await w.save("admin-1", { from: "Entry Semi Pro", to: "Semi Pro" })).status, 200);
+    for (const level of ["Entry Pro", "Amateur", "Semi Pro"]) {
+      await w.syncFromGhl(level);
+      assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", `GHL says ${level}`);
+      assert.equal(levelLabel((await w.detail()).player), "Entry Semi Pro to Semi Pro");
+      assert.equal(await accountTier(w.database, "p-1", null), "Semi Pro");
+    }
+    await w.database.prepare("DELETE FROM player_level_ranges").run();
     await w.syncFromGhl("Entry Pro");
     assert.equal(levelLabel(await w.listed()), "Entry Pro");
-    assert.equal(levelLabel((await w.detail()).player), "Entry Pro");
-    await w.syncFromGhl("Amateur");
-    assert.equal(levelLabel(await w.listed()), "Amateur");
-    await w.syncFromGhl("Semi Pro");
-    assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", "the saved range counts again once its upper end is the level");
-    await w.database.prepare("DELETE FROM player_level_ranges").run();
     await w.syncFromGhl("Low Semi-Pro to Mid Semi-Pro");
     assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro", "AC 10");
     assert.equal(await accountTier(w.database, "p-1", null), "Semi Pro", "matching reads the upper end");

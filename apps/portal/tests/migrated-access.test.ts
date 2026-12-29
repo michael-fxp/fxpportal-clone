@@ -41,13 +41,13 @@ const importedSteps = () => wizardSteps({ onboarding: null, cv: null, video: nul
 type Options = { status?: string; cv?: boolean; video?: boolean; level?: string };
 /**
  * One migrated player (account p-mig, contact c-mig) in `status`, with or without an approved CV and a YouTube-linked video, the GHL level stored in the contact copy
- * (`list_json.level`, "Semi Pro" unless given; "" is none), and one open Semi Pro opportunity that fits.
+ * (`list_json.level`, "Semi Pro" unless given; "" is none), ST and a Brazilian passport there too (issue #876: matching reads the player's own copy), and one open Semi Pro opportunity that fits.
  */
 async function migrated(options: Options = {}) {
   const opened = await openPortalDb(), { database } = opened;
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('p-mig','Mika Migrated','mika@example.test','player','active',1)").run();
   await database.prepare(`INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at,migrated_live_at,ghl_status,list_json)
-    VALUES ('c-mig','Mika','Migrated','mika@example.test',?,'import','t','t',?,?,?)`).bind(options.status ?? "onboarding", MIGRATED_AT, options.status ?? "onboarding", JSON.stringify({ level: options.level ?? "Semi Pro" })).run();
+    VALUES ('c-mig','Mika','Migrated','mika@example.test',?,'import','t','t',?,?,?)`).bind(options.status ?? "onboarding", MIGRATED_AT, options.status ?? "onboarding", JSON.stringify({ level: options.level ?? "Semi Pro", positions: ["ST"], passportCountry: ["Brazil"] })).run();
   await database.prepare("INSERT INTO player_account_contacts(account_id,contact_id,created_by) VALUES ('p-mig','c-mig','admin')").run();
   if (options.cv) await database.prepare("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,created_at,updated_at) VALUES ('c-mig','p-mig','Mika Migrated','own','approved','t','t')").run();
   if (options.video) {

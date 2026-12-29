@@ -1,6 +1,4 @@
 import { applicantName } from "@/lib/player-approvals";
-import { ageOn } from "@/lib/registration";
-import { getPassportRegion } from "@/lib/passport-region";
 import { pickResults, resultCard } from "@/lib/results";
 import type { ResultCard } from "@/lib/results";
 import { isRegion, regionOf } from "@/lib/regions";
@@ -11,7 +9,7 @@ import { STAGE_UNPAID_LINE, firstNameCaps, greeting, oneThingToday, stageMeta, s
 import type { OneThing, StageNumber } from "@/lib/player-stage";
 import type { WizardStep } from "@/lib/player-wizard";
 import { countryRegions, listWindows, permittedResults } from "./journey-admin";
-import { newFitCountFor, requestLock } from "./opportunity-requests";
+import { fitContext, newFitCountFor, requestLock } from "./opportunity-requests";
 import { ONBOARDING_ACTION } from "@/lib/onboard-by";
 import { CONTACT_TEAM_LABEL } from "@/lib/shortlist";
 import { PAYMENT_HREF } from "@/lib/opportunities";
@@ -20,12 +18,11 @@ import { ownShortlistCard } from "./shortlist-form";
 import type { ShortlistCardData } from "@/lib/shortlist-form";
 import type { SettleCard } from "./shortlist";
 import type { LockReason } from "./opportunity-requests";
-import { JOURNEY_PLAN_SQL, planProfile, targetCountryOf } from "./unpaid-home";
+import { JOURNEY_PLAN_SQL, targetCountryOf } from "./unpaid-home";
 import type { JourneyPlan } from "./unpaid-home";
 import { readLiveState, readMigratedLiveAt, readPlayerStage, stageSince } from "./player-stage";
 import { onePayButton, readPayRest } from "./pay-early";
 import type { PayRest } from "./pay-early";
-import { accountTier } from "./player-tier";
 import { MIGRATED_LOCKS, UNLOCK_REASONS } from "@/lib/migrated-access";
 import type { MigratedLockReason } from "@/lib/migrated-access";
 import type { UnlockItem } from "@fxp/design-system";
@@ -84,10 +81,6 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
   const zone = plan?.offer_zone || deps.zone, today = todayIn(zone, nowMs);
   const regions = savedRegions(plan?.regions_json), country = targetCountryOf(plan);
   const mapping = await countryRegions(database).catch(() => { log("paid_home_regions_failed"); return regionOf; });
-  const lead = planProfile(plan?.profile_json);
-  const positions = profile.positions.length ? profile.positions : lead.positions, passports = profile.passports.length ? profile.passports : lead.passports;
-  // Issue #635: the GHL tier first (the level an admin sets), then the plan's.
-  const tier = await accountTier(database, account.id, plan?.playing_level);
 
   const payRest = readPayRest(database, account.id, { zone: deps.zone, nowMs });
   const [status, window, opportunities, result, feedback, lock, checkin, shortlist] = await Promise.all([
@@ -96,9 +89,7 @@ export async function paidHome(deps: { database: D1Database; zone: string; now?:
       return live.newFlow && !live.liveAt ? null : { stage, unpaid: live.newFlow && !live.fullyPaid && !completed };
     }),
     guard("paid_home_window_failed", async () => windowTile(regionCountdown({ today, rows: await listWindows(database), regions, mapping, targetCountry: country }), today)),
-    completed ? null : guard("paid_home_opportunities_failed", () => newFitCountFor(database, account.id, {
-      player: { positions, passport: getPassportRegion(passports), tier, age: ageOn(lead.dateOfBirth, today) ?? null }, regions, mapping,
-    })),
+    completed ? null : guard("paid_home_opportunities_failed", async () => newFitCountFor(database, account.id, await fitContext(database, account.id, profile, deps.zone, nowMs))),
     guard("paid_home_result_failed", async () => {
       const targetRegion = country ? mapping(country) : null;
       const wanted = regions.length ? regions.filter(isRegion) : targetRegion ? [targetRegion] : [];

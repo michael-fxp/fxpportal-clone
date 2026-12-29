@@ -8,7 +8,7 @@ import { playerActivity } from "./activity-log";
 import { summarize } from "@/lib/payments";
 import type { ApprovalStatus, RegistrationStatus } from "@/lib/player-approvals";
 import { intakeSections } from "@/lib/intake-fields";
-import { matchFieldDefs } from "@/lib/players";
+import { matchFieldDefs, withListedPositions } from "@/lib/players";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import { fieldsFor } from "@/lib/prefill-sources";
 import { editForm, editSpecs } from "@/lib/player-edit";
@@ -32,6 +32,8 @@ import { cvSectionsDone, readCvAnswers } from "@/lib/cv-answers";
 import { cvPrefillFor } from "./cv-prefill";
 import { loadLedger } from "./payments-ledger";
 import { contactBalance } from "./migrated-access";
+import { contactFitRow } from "./migrated-fit";
+import { matchGaps, migratedFit } from "@/lib/migrated-fit";
 import { contactPlanTier } from "./player-list-extras";
 import { levelTier, playerTier } from "@/lib/levels";
 import { openingRange, savedLevelRange, withRangeInUse } from "./player-level";
@@ -108,11 +110,15 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const video = await videoSummary(database, contactId, { staff: true }), fewClipsAt = linked && !video && !player.videoUrl ? await staffTooFewClipsAt(database, contactId, linked) : null;
   detail.player = { ...withRangeInUse(detail.player, playerTier(levels.set, levels.plan), saved), balance: balance ?? undefined };
   if (!balance) delete detail.player.balance;
+  detail.player = withListedPositions(detail.player);
+  // Issue #876: `balance` is set for a migrated contact only, so no other player costs the read.
+  const own = balance && !anonymised ? await contactFitRow(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_match_gaps_failed" })); return null; }) : null;
+  const gaps = own ? matchGaps(contactId, migratedFit(own, new Date().toISOString().slice(0, 10))) : [];
   return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined, levels.range), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"),
     // The guardian a player saved in Settings (plan 0073). Read only here.
     guardian: linked ? await readGuardian(database, linked) : null, video,
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.
-    filmingGuide: await filmingGuideForContact(database, contactId, linked), ...(fewClipsAt ? { tooFewClipsAt: fewClipsAt } : {}) };
+    filmingGuide: await filmingGuideForContact(database, contactId, linked), ...(fewClipsAt ? { tooFewClipsAt: fewClipsAt } : {}), ...(gaps.length ? { matchGaps: gaps } : {}) };
 }
 
 /**

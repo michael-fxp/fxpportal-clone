@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 import { NavLink } from "./nav-link";
 import { useSearchParams } from "next/navigation";
@@ -119,6 +119,10 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
       />}
       {/* Alerts go below the button that caused them: the sync and save results sit right under the header band. */}
       {admin && notice && <div className="player-detail__notice"><Alert tone={notice.tone}>{notice.text}</Alert></div>}
+      {/* Issue #876: what matching lacks for a migrated player. A full load, not a client navigation: `?edit=1` opens Edit player only when the page starts. */}
+      {admin && detail.matchGaps && <Alert tone="warning" title="Missing for opportunity matching">
+        Roles that suit this player can stay hidden until these are set: {detail.matchGaps.map((gap, index) => <Fragment key={gap.code}>{index > 0 && ", "}<a className="link" href={gap.href}>{gap.label}</a></Fragment>)}.
+      </Alert>}
       {/* Issue #414: the Next Action banner, full width under the header (and its alerts) on every staff tab. */}
       {admin && <NextAction detail={detail} locked={locked} onTabChange={onTabChange} />}
       {admin && editing && detail.edit && (

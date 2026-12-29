@@ -1,0 +1,341 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { POST as refreshRoute } from "../src/app/api/players/[id]/refresh/route";
+import { PUT as levelRoute } from "../src/app/api/players/[id]/level/route";
+import { PlayerDetailView } from "../src/components/player-detail";
+import { matchGaps, migratedFit } from "../src/lib/migrated-fit";
+import { MIGRATED_LOCKS } from "../src/lib/migrated-access";
+import { parsePlayerQuery } from "../src/lib/player-query";
+import { PLAYING_LEVEL_FIELD_ID, levelLabel, mapPlayer, matchFieldDefs } from "../src/lib/players";
+import { resetFieldCache } from "../src/server/ghl";
+import { playerCopyFirst, resetCopyRefreshes } from "../src/server/ghl-copy";
+import { requesterFacts } from "../src/server/opportunity-request-queue";
+import { adminPlayerRequests, fitContext, playerOpportunities, playerRequestRoute } from "../src/server/opportunity-requests";
+import { paidHome } from "../src/server/paid-home";
+import { getPlayerDetail } from "../src/server/player-detail";
+import { savePlayerEdit } from "../src/server/player-edit";
+import { playerIsLive } from "../src/server/player-stage";
+import { runSync } from "../src/server/player-sync";
+import { queryPlayers } from "../src/server/players-store";
+import { ACTIVE, configFor, cookieFor, fakeGhl, ghlFetch, importWorld, person, routeRequest, seedPlayers, withBindings } from "./player-import-fixtures";
+import type { FakeGhl } from "./player-import-fixtures";
+
+Object.assign(globalThis, { React });
+
+/*
+ * Issue #876: opportunity matching and Apply for active players migrated from GHL. The players are seeded through the real import write from a fake GHL (made-up people, `@example.test`),
+ * then read by the functions behind the player's Home, Opportunities, the request API, the staff request page and Player Detail.
+ */
+const NOW = Date.parse("2026-12-29T10:00:00Z"), ZONE = "Europe/London", APP = "http://localhost:3000";
+const custom = (id: string, name: string, key: string) => ({ id, name, fieldKey: `contact.${key}`, dataType: "TEXT" });
+const FIELDS = [custom("ps", "Program Status", "program_status"), custom("pp", "Primary Position", "primary_position"), custom("sp", "Secondary Position", "secondary_position"), custom("po", "Position/s", "positions"),
+  custom("ph", "Passports Held", "passports_held"), custom("pc", "Countries Preferred", "countries_preferred"), custom("cv", "Approved CV Link", "approved_cv_link"), custom("vh", "Video Highlights Link", "video_highlights_link"),
+  custom("tp", "FXP Total Price", "fxp_total_price"), custom("ap", "Total Amount Paid", "total_amount_paid"), custom("cc", "Current Club", "current_club"),
+  custom(PLAYING_LEVEL_FIELD_ID, "What level are you currently playing?", "application_playing_level"), custom("lt", "Level", "level")];
+type Values = Record<string, unknown>;
+/** Everything a player needs to fit "de" and to apply, all of it from GHL. */
+const COMPLETE: Values = { pp: "ST", ph: "Germany", cv: "https://files.example.test/cv.pdf", vh: "https://youtu.be/abc", [PLAYING_LEVEL_FIELD_ID]: "Semi Pro" };
+const BORN = "2005-03-01";
+
+let ghl: FakeGhl = fakeGhl();
+const realFetch = globalThis.fetch;
+test.before(() => { globalThis.fetch = ((input: unknown, init?: RequestInit) => ghlFetch(ghl)(input as string, init)) as typeof fetch; });
+test.after(() => { globalThis.fetch = realFetch; });
+
+const contact = (id: string, values: Values, dateOfBirth?: string) => ({ ...person(id, "Gil", "Migrated", { tags: ACTIVE }), ...(dateOfBirth ? { dateOfBirth } : {}),
+  customFields: Object.entries(values).map(([field, value]) => ({ id: field, value })) });
+
+type Setup = { values?: Values; dob?: string; status?: "active" | "paused" | "completed"; answers?: { sent?: object; draft?: object } };
+/** One migrated player (account p-1, contact c-1) and four open Semi Pro striker roles: `de` (EU passport, age 18 to 24), `th` (no age), `old` (age 30 up), and `gk` for goalkeepers. */
+async function world({ values = COMPLETE, dob = BORN, status = "active", answers }: Setup = {}) {
+  const opened = await importWorld(), { database, files } = opened;
+  resetFieldCache(); resetCopyRefreshes();
+  ghl = { ...fakeGhl([contact("c-1", values, dob || undefined)]), fields: FIELDS };
+  await seedPlayers(configFor(ghl), database, { id: "admin-1" }, [{ contactId: "c-1", status }]);
+  const run = (sql: string, ...bind: unknown[]) => database.prepare(sql).bind(...bind).run();
+  await run("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('p-1','Gil Migrated','c-1@example.test','player','active',1)");
+  await run("INSERT INTO player_account_contacts(account_id,contact_id,created_by) VALUES ('p-1','c-1','admin-1')");
+  if (answers) await run("INSERT INTO player_cv_answers(contact_id, answers, submitted_answers, updated_at) VALUES ('c-1', ?, ?, 't')", JSON.stringify(answers.draft ?? {}), answers.sent ? JSON.stringify(answers.sent) : null);
+  for (const [id, country, on, passport, min, max, position] of [["de", "DE", "2026-12-20", "eu", 18, 24, "ST"], ["th", "TH", "2026-12-28", "any", null, null, "ST"], ["old", "SE", "2026-12-21", "any", 30, null, "ST"], ["gk", "SE", "2026-12-22", "any", null, null, "GK"]] as const)
+    await run(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, age_min, age_max, created_at, updated_at, division, positions_json, status)
+      VALUES (?,?,'Semi Pro',?,'trial',?,?,?,?,'t','t','Division 2',?,'open')`, id, country, position, on, passport, min, max, JSON.stringify([position]));
+  const deps = { database, zone: ZONE, now: () => NOW };
+  /** What the player's pages would pass as the profile; a migrated player's match must not need it. */
+  const context = (profile = { positions: [] as string[], passports: [] as string[] }) => fitContext(database, "p-1", profile, ZONE, NOW);
+  const page = async () => playerOpportunities(database, "p-1", await context(), deps);
+  const fits = async () => (await page()).fits.map(card => card.id);
+  const home = () => paidHome(deps, { id: "p-1", name: "Gil Migrated" }, { positions: [], passports: [] }, undefined);
+  const staff = async () => (await requesterFacts(deps, ["p-1"])).get("p-1")!;
+  const ask = async (opportunityId: string) => {
+    const request = new Request(`${APP}/api/player/opportunities/requests`, { method: "POST", headers: { origin: APP, host: "localhost:3000", "content-type": "application/json" }, body: JSON.stringify({ opportunityId, confirmed: true }) });
+    const response = await playerRequestRoute(request, deps, { id: "p-1", role: "player", status: "active" }, () => playerIsLive(database, "p-1", []), () => context());
+    return { status: response.status, body: await response.json() as { error?: string; reasons?: { reason: string }[] } };
+  };
+  const requests = async () => (await database.prepare("SELECT opportunity_id, account_id, status FROM opportunity_requests").all()).results;
+  /** The player as Home, Fits me and the staff page read it. They must be the same, so the tests assert on one. */
+  const player = async () => {
+    const mine = (await context()).player;
+    assert.deepEqual((await staff()).player, mine, "the staff request page agrees with Fits me");
+    assert.equal((await home()).opportunities, (await fits()).length, "Home's count agrees with Fits me");
+    return mine;
+  };
+  const listed = async () => (await queryPlayers(database, parsePlayerQuery("tab=all"))).rows.find(row => row.id === "c-1")!;
+  const detail = async () => (await getPlayerDetail(configFor(ghl), database, "c-1", { activity: false, defer: () => undefined }))!;
+  const copies = async () => { const row = (await database.prepare("SELECT list_json, contact_json FROM player_contacts WHERE contact_id = 'c-1'").first<{ list_json: string; contact_json: string }>())!;
+    return { list: JSON.parse(row.list_json) as Values, contact: JSON.parse(row.contact_json) as { custom: Values } & Values }; };
+  const set = (changes: Values) => { ghl.contacts[0].customFields = Object.entries({ ...Object.fromEntries(ghl.contacts[0].customFields.map(field => [field.id, field.value])), ...changes }).map(([id, value]) => ({ id, value })); };
+  const saveRange = async (from: string, to: string) => {
+    const response = await withBindings(database, files, async () => levelRoute(routeRequest("/api/players/c-1/level", { from, to }, await cookieFor(database, "admin-1"), "PUT"), { params: Promise.resolve({ id: "c-1" }) }));
+    assert.equal(response.status, 200);
+  };
+  /** The three ways GHL reaches the copies: the regular sync, the refresh when a player opens their pages, and a staff refresh. */
+  const refreshes = {
+    sync: async () => { const done = await runSync(database, "cron", async () => configFor(ghl)); assert.equal(done.status, "done"); return done; },
+    background: async () => {
+      const work: Promise<unknown>[] = [];
+      resetCopyRefreshes();
+      assert.equal((await playerCopyFirst(configFor(ghl), database, "c-1", started => { work.push(started); }, Date.now() + 3_600_000)).status, "copy");
+      assert.equal(work.length, 1, "a stale copy starts one refresh");
+      await Promise.all(work);
+    },
+    staff: async () => { const response = await withBindings(database, files, async () => refreshRoute(routeRequest("/api/players/c-1/refresh", {}, await cookieFor(database, "admin-1")), { params: Promise.resolve({ id: "c-1" }) })); assert.equal(response.status, 200); },
+  };
+  return { ...opened, run, deps, context, page, fits, home, staff, ask, requests, player, listed, detail, copies, set, saveRange, refreshes };
+}
+type World = Awaited<ReturnType<typeof world>>;
+const withWorld = (name: string, setup: Setup, work: (w: World) => Promise<void>) => test(name, async () => { const w = await world(setup); try { await work(w); } finally { await w.proxy.dispose(); } });
+const without = (...keys: string[]) => Object.fromEntries(Object.entries(COMPLETE).filter(([key]) => !keys.includes(key)));
+
+/* ---------- The four checks (AC 1, 2, 3, 7, 10) ---------- */
+
+withWorld("AC 1, 10: the date of birth on the contact copy gives the age: in range fits, out of range does not; Home, Fits me and the staff page agree", {}, async w => {
+  assert.deepEqual(await w.player(), { positions: ["ST"], passport: "EU", tier: "Semi Pro", age: 21 });
+  assert.deepEqual((await w.fits()).sort(), ["de", "th"], "18 to 24 fits, 30 and up does not");
+});
+
+const POSITIONS: [string, Setup][] = [
+  ["Primary Position", { values: COMPLETE }],
+  ["Secondary Position", { values: { ...without("pp"), sp: "Striker" } }],
+  ["Position/s as text", { values: { ...without("pp"), po: "Striker, Winger" } }],
+  ["Position/s as a list", { values: { ...without("pp"), po: ["ST", "CB (3/4)"] } }],
+  ["the CV answers the player sent", { values: without("pp"), answers: { sent: { position: "ST, RW" }, draft: { position: "GK" } } }],
+  ["the CV answers' draft", { values: without("pp"), answers: { draft: { position: "ST" } } }],
+  ["Position/s when Primary Position names no position", { values: { ...COMPLETE, pp: "Unsure", po: "ST" } }],
+];
+for (const [name, setup] of POSITIONS) withWorld(`AC 2, 10: positions from ${name} fit a striker role`, setup, async w => {
+  assert.ok((await w.player()).positions.includes("ST"));
+  assert.ok((await w.fits()).includes("de"));
+  assert.ok(!(await w.fits()).includes("gk"));
+});
+withWorld("AC 2: with no position anywhere nothing fits", { values: without("pp") }, async w => { assert.deepEqual([(await w.player()).positions, await w.fits()], [[], []]); });
+
+const AGES: [string, Setup, number | null][] = [
+  ["the sent CV answers", { dob: "", answers: { sent: { personal: { dob: "2004-06-01" } }, draft: { personal: { dob: "1990-01-01" } } } }, 22],
+  ["the draft CV answers", { dob: "", answers: { draft: { personal: { dob: "2004-06-01" } } } }, 22],
+  ["the contact before the CV answers", { answers: { sent: { personal: { dob: "1990-01-01" } } } }, 21],
+  ["the CV answers when the contact's date is not possible", { dob: "2090-01-01", answers: { sent: { personal: { dob: "2004-06-01" } } } }, 22],
+  ["nowhere", { dob: "" }, null],
+  ["nowhere, with a broken answer", { dob: "", answers: { sent: { personal: { dob: "1 June" } } } }, null],
+];
+for (const [name, setup, age] of AGES) withWorld(`AC 7, 10: the age comes from ${name}`, setup, async w => {
+  assert.equal((await w.player()).age, age);
+  assert.deepEqual((await w.fits()).sort(), age === null ? ["th"] : ["de", "th"], "with no age, only a role with no age range fits");
+});
+
+withWorld("AC 3: preferred countries rank the matching roles by region and mark a Strong Fit; without them the newest leads and none is strong", { values: { ...COMPLETE, pc: "Germany" } }, async w => {
+  assert.ok((await w.context()).regions.length);
+  assert.deepEqual((await w.page()).fits.map(card => [card.id, card.strong]), [["de", true], ["th", false]]);
+  w.set({ pc: "" });
+  await w.refreshes.staff();
+  assert.deepEqual((await w.page()).fits.map(card => [card.id, card.strong]), [["th", false], ["de", false]]);
+});
+
+withWorld("AC 10: a passport and a level that do not fit keep a role out on every surface", { values: { ...COMPLETE, ph: "Brazil", [PLAYING_LEVEL_FIELD_ID]: "Amateur" } }, async w => {
+  assert.deepEqual(await w.player(), { positions: ["ST"], passport: "Non-EU", tier: "Amateur", age: 21 });
+  assert.deepEqual(await w.fits(), []);
+  assert.equal((await w.ask("de")).status, 409);
+});
+
+/* ---------- Apply (AC 4, 8, 9) ---------- */
+
+withWorld("AC 4: a complete migrated player with only GHL data requests a role: 200, one row; a role that does not fit is refused", {}, async w => {
+  assert.equal((await w.ask("old")).status, 409);
+  assert.deepEqual(await w.requests(), []);
+  assert.equal((await w.ask("de")).status, 200);
+  assert.deepEqual(await w.requests(), [{ opportunity_id: "de", account_id: "p-1", status: "requested" }]);
+});
+
+/** Whether "Approved CV" is locked on Home, on Opportunities, in the request API and in both staff views. */
+async function cvLocks(w: World) {
+  const page = await w.page(), answer = await w.ask("de"), admin = await adminPlayerRequests(w.database, "c-1", w.deps);
+  return {
+    home: (await w.home()).unlock?.some(item => item.title === MIGRATED_LOCKS.cv_missing.title) ?? false,
+    opportunities: page.lock.locked && page.lock.reasons.some(item => item.reason === "cv_missing"),
+    api: answer.status === 409 && !!answer.body.reasons?.some(item => item.reason === "cv_missing"),
+    queue: (await w.staff()).locked.includes(MIGRATED_LOCKS.cv_missing.staff), record: !!admin?.lockReasons.some(item => item.reason === "cv_missing"),
+  };
+}
+const all = (locked: boolean) => ({ home: locked, opportunities: locked, api: locked, queue: locked, record: locked });
+const LINKS: [string, unknown, boolean][] = [
+  ["https://drive.google.com/file/d/abc/view", "https://drive.google.com/file/d/abc/view", false], ["a note around an https link", "My CV: https://files.example.test/cv.pdf (new)", false], ["HTTPS in capitals", "HTTPS://files.example.test/cv.pdf", false],
+  ["no link", "", true], ["http://", "http://files.example.test/cv.pdf", true], ["a bare domain", "drive.google.com/file/d/abc/view", true], ["words", "on its way", true], ["javascript:", "javascript:alert(1)", true],
+];
+for (const [name, link, locked] of LINKS) withWorld(`AC 8: a GHL CV link that is ${name} ${locked ? "keeps" : "lifts"} the Approved CV lock in all places`, { values: { ...COMPLETE, cv: link } }, async w => { assert.deepEqual(await cvLocks(w), all(locked)); });
+withWorld("AC 8: an approved portal CV still lifts the lock with no link; one in review does not", { values: without("cv") }, async w => {
+  await w.run("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,created_at,updated_at) VALUES ('c-1','p-1','Gil','own','for_review','t','t')");
+  assert.deepEqual(await cvLocks(w), all(true));
+  await w.run("UPDATE player_cvs SET status = 'approved'");
+  assert.deepEqual(await cvLocks(w), all(false));
+});
+
+const BLOCKED: [string, Setup, string][] = [
+  ["Paused", { status: "paused" }, "membership_paused"], ["Completed", { status: "completed" }, "membership_completed"],
+  ["owing a balance", { values: { ...COMPLETE, tp: "2500", ap: "1000" } }, "balance_outstanding"],
+  ["without a level", { values: without(PLAYING_LEVEL_FIELD_ID) }, "level_missing"], ["without a video", { values: without("vh") }, "video_missing"],
+];
+for (const [name, setup, reason] of BLOCKED) withWorld(`AC 9: with an https CV link, a player ${name} is refused with that reason alone and nothing is written`, setup, async w => {
+  const answer = await w.ask("de");
+  assert.deepEqual([answer.status, answer.body.reasons?.map(item => item.reason)], [409, [reason]]);
+  assert.ok(answer.body.error);
+  assert.deepEqual(await w.requests(), []);
+});
+
+/* ---------- Whose data (AC 5, 14) ---------- */
+
+withWorld("AC 14: a sibling's contact on the account's newest registration, and a profile read from it, supply nothing", { values: { [PLAYING_LEVEL_FIELD_ID]: "Semi Pro" }, dob: "" }, async w => {
+  ghl.contacts.push(contact("c-sib", { ...COMPLETE, pc: "Germany", [PLAYING_LEVEL_FIELD_ID]: "Mid-Level Pro" }, BORN));
+  const sibling = configFor(ghl);
+  await w.run("DELETE FROM player_seed");
+  await seedPlayers(sibling, w.database, { id: "admin-1" }, [{ contactId: "c-sib", status: "active" }]);
+  await w.run("INSERT INTO player_cv_answers(contact_id, answers, updated_at) VALUES ('c-sib', ?, 't')", JSON.stringify({ position: "ST", personal: { dob: BORN } }));
+  // An old-flow registration matched by the guardian's email: its contact is the sibling's.
+  await w.run(`INSERT INTO onboarding_submissions(id,player_email,ghl_contact_id,answers_json,files_json,status,submitted_at,flow_version,player_account_id) VALUES ('s-1','guardian@example.test','c-sib','{}','[]','approved','2026-12-20T00:00:00Z',1,'p-1')`);
+  const context = await w.context({ positions: ["ST"], passports: ["Germany"] });
+  assert.deepEqual([context.player, context.regions], [{ positions: [], passport: "", tier: "Semi Pro", age: null }, []]);
+  assert.deepEqual((await w.staff()).player, context.player);
+  assert.deepEqual((await cvLocks(w)), all(true), "nor the CV link");
+});
+
+withWorld("AC 5: a flow-2 player is matched by their plan as before: GHL's Position/s, contact date of birth, preferred countries and CV link change nothing", { values: { ...without("pp"), po: "GK", pc: "Thailand" }, dob: "1990-01-01", answers: { sent: { position: "GK", personal: { dob: "1980-01-01" } } } }, async w => {
+  await w.run(`INSERT INTO onboarding_submissions(id,player_email,ghl_contact_id,answers_json,files_json,status,submitted_at,flow_version,player_account_id) VALUES ('s-2','c-1@example.test','c-1','{}','[]','funds_received','2026-12-01T00:00:00Z',2,'p-1')`);
+  await w.run(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, playing_level, profile_json, created_at, updated_at)
+    VALUES ('s-2', 'GIL001', 'REF-s-2', 'one_window', '[]', 'full', 250000, 263000, 13000, '2026-12-31', 'PH', 'EUR', 'Payer', 'p@example.test', '+63900', 'Entry Pro', ?, 't', 't')`, JSON.stringify({ dateOfBirth: BORN, passports: "Germany", positions: ["ST"] }));
+  const context = await w.context({ positions: [], passports: ["Germany"] });
+  assert.deepEqual([context.player, context.regions], [{ positions: ["ST"], passport: "EU", tier: "Semi Pro", age: 21 }, []], "GHL's level still leads (#635)");
+  assert.deepEqual((await w.staff()).player, context.player);
+  assert.deepEqual((await playerOpportunities(w.database, "p-1", context, w.deps)).fits.map(card => card.id).sort(), ["de", "th"]);
+  assert.equal((await paidHome(w.deps, { id: "p-1", name: "Gil" }, { positions: [], passports: ["Germany"] }, undefined)).opportunities, 2);
+  assert.equal((await w.detail()).matchGaps, undefined, "and no missing-field alert");
+});
+
+test("Position/s stays apart from the main positions, so a plan's positions are not replaced; it is read by key, not by the last part of its name", () => {
+  const defs = matchFieldDefs([...FIELDS, custom("pr", "Passport/s", "passport_list")]);
+  assert.deepEqual(defs.positions.map(field => field.id), ["po"]);
+  const read = (values: Values) => { const { positions, listedPositions } = mapPlayer(contact("c", values) as never, defs); return { positions, listedPositions }; };
+  assert.deepEqual(read({ po: "Striker, Unsure" }), { positions: [], listedPositions: ["ST", "Unsure"] });
+  assert.deepEqual(read({ pp: "CB", po: "Striker" }), { positions: ["CB"], listedPositions: undefined });
+});
+
+/* ---------- Fresh from GHL (AC 11, 15, 16) ---------- */
+
+withWorld("AC 11: the regular sync brings a changed level and Position/s to the Players list and to matching, and no other profile field", { values: { ...without("pp"), po: "CB", [PLAYING_LEVEL_FIELD_ID]: "Amateur" } }, async w => {
+  assert.deepEqual(await w.fits(), []);
+  const before = await w.copies();
+  w.set({ po: "ST, LW", [PLAYING_LEVEL_FIELD_ID]: "Entry Pro", ph: "Brazil", cc: "New FC", cv: "", vh: "", pc: "Thailand", tp: "9000" });
+  Object.assign(ghl.contacts[0], { dateOfBirth: "1990-01-01", phone: "+630000" });
+  assert.equal((await w.refreshes.sync()).refreshed, 1);
+  const listed = await w.listed(), after = await w.copies();
+  assert.deepEqual([listed.positions, listed.level], [["ST", "LW"], "Entry Pro"]);
+  assert.deepEqual(await w.player(), { positions: ["ST", "LW"], passport: "EU", tier: "Entry Pro", age: 21 });
+  assert.deepEqual((await w.fits()).sort(), ["de", "th"]);
+  assert.deepEqual(after.list, { ...before.list, listedPositions: ["ST", "LW"], level: "Entry Pro" });
+  assert.deepEqual(after.contact, { ...before.contact, custom: { ...before.contact.custom, "contact.positions": "ST, LW", "contact.application_playing_level": "Entry Pro" } });
+  assert.equal((await w.refreshes.sync()).refreshed, 0, "nothing changed: nothing written");
+  // GHL gets a Primary Position: it takes over from Position/s.
+  w.set({ pp: "GK" });
+  await w.refreshes.sync();
+  assert.deepEqual([(await w.listed()).positions, (await w.player()).positions], [["GK"], ["GK"]]);
+});
+withWorld("AC 11: a GHL text range is read by the sync; a level and positions GHL does not have never clear the portal's", {}, async w => {
+  w.set({ [PLAYING_LEVEL_FIELD_ID]: "Low Semi-Pro to Mid Semi-Pro" });
+  await w.refreshes.sync();
+  assert.equal(levelLabel(await w.listed()), "Entry Semi Pro to Semi Pro");
+  w.set({ [PLAYING_LEVEL_FIELD_ID]: "Entry Pro" });
+  await w.refreshes.sync();
+  assert.equal(levelLabel(await w.listed()), "Entry Pro", "one level again: no lower end is left");
+  w.set({ [PLAYING_LEVEL_FIELD_ID]: "", pp: "" });
+  await w.refreshes.sync();
+  assert.deepEqual(await w.player(), { positions: ["ST"], passport: "EU", tier: "Entry Pro", age: 21 });
+});
+withWorld("a copy written after the sync began to read GHL is newer: the sync leaves its level and positions; a broken copy does not stop the others", {}, async w => {
+  w.set({ pp: "GK", [PLAYING_LEVEL_FIELD_ID]: "Amateur" });
+  await w.run("UPDATE player_contacts SET contact_copied_at = '2999-01-01T00:00:00.000Z'");
+  await w.refreshes.sync();
+  assert.deepEqual([(await w.listed()).positions, (await w.listed()).level], [["ST"], "Semi Pro"]);
+  await w.run("UPDATE player_contacts SET contact_copied_at = NULL, contact_json = '{}'");
+  await w.run("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at,list_json,contact_json) VALUES ('c-2','Bad','Copy','c-2@example.test','active','import','t','t','{broken','{broken')");
+  ghl.contacts.push(contact("c-2", COMPLETE));
+  await w.refreshes.sync();
+  assert.deepEqual([(await w.listed()).positions, (await w.listed()).level, (await w.copies()).contact], [["GK"], "Amateur", {}], "no copy: only the list columns");
+});
+
+for (const how of ["sync", "background", "staff"] as const) {
+  withWorld(`AC 15, 16 (${how}): a level range set in the portal stays, with its upper end in both copies, also after a later save of another field`, {}, async w => {
+    await w.saveRange("Entry Semi Pro", "High Semi Pro");
+    const saved = () => w.database.prepare("SELECT * FROM player_level_ranges").first();
+    const range = await saved();
+    w.set({ [PLAYING_LEVEL_FIELD_ID]: "Amateur", lt: "Amateur to Entry Pro", pp: "RW" });
+    const check = async (when: string) => {
+      const { list, contact: copy } = await w.copies();
+      assert.deepEqual([list.level, list.levelFrom, copy.custom["contact.application_playing_level"]], ["High Semi Pro", undefined, "High Semi Pro"], when);
+      assert.deepEqual([levelLabel(await w.listed()), levelLabel((await w.detail()).player)], Array(2).fill("Entry Semi Pro to High Semi Pro"), when);
+      assert.deepEqual([(await w.listed()).positions, (await w.player()).positions, (await w.player()).tier], [["RW"], ["RW"], "High Semi Pro"], when);
+      assert.deepEqual(await saved(), range, when);
+    };
+    await w.refreshes[how]();
+    await check("after the refresh");
+    await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+    await check("after an unrelated save in Edit player");
+    await w.refreshes[how]();
+    await check("after the next refresh");
+    await w.saveRange("Entry Pro", "Entry Pro");
+    await w.refreshes[how]();
+    assert.equal(levelLabel(await w.listed()), "Entry Pro", "staff change it in the portal");
+  });
+  withWorld(`AC 15, 16 (${how}): without a range the new GHL level and positions show, also after a later save of another field`, { values: { ...without("pp"), po: "CB" } }, async w => {
+    w.set({ [PLAYING_LEVEL_FIELD_ID]: "Entry Pro", po: "ST" });
+    await w.refreshes[how]();
+    const check = async (when: string) => assert.deepEqual([levelLabel(await w.listed()), (await w.listed()).positions, await w.player()], ["Entry Pro", ["ST"], { positions: ["ST"], passport: "EU", tier: "Entry Pro", age: 21 }], when);
+    await check("after the refresh");
+    await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+    await check("after an unrelated save in Edit player");
+  });
+}
+
+/* ---------- Player Detail (AC 13) ---------- */
+
+const GAPS: [string, Setup, string[]][] = [
+  ["everything", { values: {}, dob: "" }, ["Passport not recorded", "No positions", "Date of birth missing", "Level not set"]],
+  ["the position", { values: without("pp") }, ["No positions"]], ["the passport", { values: without("ph") }, ["Passport not recorded"]],
+  ["the date of birth", { dob: "" }, ["Date of birth missing"]], ["the level", { values: without(PLAYING_LEVEL_FIELD_ID) }, ["Level not set"]],
+  ["nothing", {}, []], ["nothing: the CV answers and Position/s fill in", { values: { ...without("pp"), po: "ST" }, dob: "", answers: { sent: { personal: { dob: BORN } } } }, []],
+];
+for (const [name, setup, labels] of GAPS) withWorld(`AC 13: Player Detail of a migrated player missing ${name}`, setup, async w => {
+  const detail = await w.detail();
+  assert.deepEqual((detail.matchGaps ?? []).map(gap => [gap.label, gap.href]), labels.map(label => [label, "/players/c-1?edit=1"]));
+  const html = renderToStaticMarkup(createElement(PlayerDetailView, { detail, now: "2026-12-29T10:00:00Z", tab: "overview", onTabChange: () => undefined } as never));
+  assert.equal(html.includes("Missing for opportunity matching"), labels.length > 0);
+  for (const label of labels) assert.ok(html.includes(`<a class="link" href="/players/c-1?edit=1">${label}</a>`), label);
+});
+withWorld("AC 13: a Completed player is matched to nothing, so nothing is asked for; Position/s shows as the position", { values: { po: "ST" }, dob: "", status: "completed" }, async w => {
+  const detail = await w.detail();
+  assert.deepEqual([detail.matchGaps, detail.player.positions], [undefined, ["ST"]]);
+});
+test("text that names no position is a missing position, and staff still see it", () => {
+  const fit = migratedFit({ list_json: JSON.stringify({ positions: ["Unsure"], passportCountry: ["Germany"], level: "Semi Pro" }), fit_json: JSON.stringify({ dateOfBirth: BORN }) }, "2026-12-29");
+  assert.deepEqual([fit.player.positions, matchGaps("c", fit).map(gap => gap.code)], [["Unsure"], ["position_missing"]]);
+  assert.deepEqual(migratedFit({ list_json: "{broken", fit_json: null }, "2026-12-29").player, { positions: [], passport: "", tier: null, age: null });
+});

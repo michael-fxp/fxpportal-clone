@@ -1,8 +1,9 @@
 import { chunkByBytes, fieldOfRow, fromCopy, parseCopy } from "@/lib/ghl-contact";
 import type { GhlFieldRow } from "@/lib/ghl-contact";
 import { contactRow, importContact } from "@/lib/player-import";
+import type { ImportContact, PlayerSnapshot } from "@/lib/player-import";
 import { newContactStatusSql } from "@/lib/player-stage";
-import { mapPlayerDetail, matchFieldDefs } from "@/lib/players";
+import { PLAYING_LEVEL_FIELD_ID, mapPlayerDetail, matchFieldDefs } from "@/lib/players";
 import type { FieldDefs, GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import { getContactFields, getFieldDefs, getPlayerContact, GhlError } from "./ghl";
 import type { GhlConfig } from "./ghl";
@@ -41,14 +42,67 @@ const field = (name: string) => `json_extract(j.value, '$.${name}')`;
 export const refreshStatement = (database: D1Database, json: string, now: string) =>
   database.prepare(`UPDATE player_contacts SET first_name = ${field("first")}, last_name = ${field("last")}, email = ${field("email")}, list_json = ${field("list")},
     contact_json = ${field("contact")}, contact_copied_at = ?, updated_at = ? FROM json_each(?) AS j WHERE player_contacts.contact_id = ${field("id")}`).bind(now, now, json);
-/** Issue #844 (review 5): `refreshStatement` without the names and email, for the level save, so it never rolls back what Sync now wrote to them (`identityStatement`). */
+/** Issue #844 (review 5): `refreshStatement` without the names and email, for the level save, so it never rolls back what Sync now wrote to them (`syncStatement`). */
 export const copyStatement = (database: D1Database, json: string, now: string) =>
   database.prepare(`UPDATE player_contacts SET list_json = ${field("list")}, contact_json = ${field("contact")}, contact_copied_at = ?, updated_at = ?
     FROM json_each(?) AS j WHERE player_contacts.contact_id = ${field("id")}`).bind(now, now, json);
-/** Issue #532 (decision 6): only the names and email of every player in the JSON (one sync chunk), and only where one changed, so `refreshed` counts real changes. */
-export const identityStatement = (database: D1Database, json: string, now: string) =>
-  database.prepare(`UPDATE player_contacts SET first_name = ${field("first")}, last_name = ${field("last")}, email = ${field("email")}, updated_at = ? FROM json_each(?) AS j
-    WHERE player_contacts.contact_id = ${field("id")} AND (first_name IS NOT ${field("first")} OR last_name IS NOT ${field("last")} OR email IS NOT ${field("email")})`).bind(now, json);
+/** One player of a sync chunk. `level` and `positions` are what GHL has now, as patches of the two copies; null when GHL has none, and then the copy keeps its own. */
+export type SyncItem = { id: string; first: string; last: string; email: string; levelKey: string | null; level: CopyPatch | null; positions: CopyPatch | null };
+/** RFC 7396 patches (`null` removes a key): of `list_json`, and of `contact_json.custom`. */
+type CopyPatch = { list: Partial<Record<keyof PlayerSnapshot, unknown>>; custom: Record<string, unknown> };
+/** The key a custom field has in the contact copy. */
+const copyKeys = (fields: readonly GhlField[], ids: readonly (string | undefined)[]) => fields.filter(entry => ids.includes(entry.id)).map(entry => entry.fieldKey || entry.id);
+const levelKeyOf = (fields: readonly GhlField[]) => copyKeys(fields, [PLAYING_LEVEL_FIELD_ID])[0] ?? null;
+/**
+ * Issue #876 (owner decision, 29 Dec 2026): one contact of the regular sync: the names and email, and now the level and positions. A level or positions GHL has no value for are left
+ * as the copy has them, so a player seeded from the sheet keeps what GHL never had; Sync with GHL on Player Detail takes GHL as it is.
+ */
+export function syncItem(contact: ImportContact, defs: FieldDefs, fields: readonly GhlField[]): SyncItem {
+  const list = JSON.parse(contact.listJson) as PlayerSnapshot;
+  const custom = (matched: readonly GhlField[]) => Object.fromEntries(copyKeys(fields, matched.map(entry => entry.id)).map(key => [key, contact.copy.custom[key] ?? null]));
+  const level = custom([{ id: PLAYING_LEVEL_FIELD_ID }, ...defs.levelText]), positions = custom([...defs.primaryPosition, ...defs.secondaryPosition, ...defs.positions]);
+  return {
+    id: contact.contactId, first: contact.firstName, last: contact.lastName, email: contact.email, levelKey: levelKeyOf(fields),
+    level: list.level ? { list: { level: list.level, levelFrom: list.levelFrom ?? null }, custom: level } : null,
+    positions: list.positions.length || list.listedPositions?.length
+      ? { list: { positions: list.positions, primaryPositions: list.primaryPositions, secondaryPositions: list.secondaryPositions, listedPositions: list.listedPositions ?? null }, custom: positions } : null,
+  };
+}
+
+/** Patches of the two copies that put the upper end of a saved range (`r`, a `player_level_ranges` row) in as the level. `key`: the Application Playing Level's key in the contact copy. */
+const heldList = "json_object('level', r.level_to, 'levelFrom', NULL)";
+const heldCustom = (key: string) => `CASE WHEN ${key} IS NULL THEN '{}' ELSE json_object(${key}, r.level_to) END`;
+/** A copy with patches applied, or as it is when it is not JSON (`json_patch` fails the whole statement on one bad row). */
+const patchedList = (patches: readonly string[]) => `CASE WHEN json_valid(c.list_json) THEN ${patches.reduce((json, patch) => `json_patch(${json}, ${patch})`, "c.list_json")} ELSE c.list_json END`;
+/** The same for the custom fields of the contact copy; a player with no copy (`{}`) gets none. */
+const patchedContact = (patches: readonly string[]) => `CASE WHEN json_valid(c.contact_json) THEN CASE WHEN json_type(c.contact_json, '$.custom') = 'object'
+    THEN ${patches.reduce((json, patch) => `json_patch(${json}, json_object('custom', json(${patch})))`, "c.contact_json")} ELSE c.contact_json END ELSE c.contact_json END`;
+
+/**
+ * Issue #876 (owner decision, 29 Dec 2026, narrowing #844's criterion 11): only staff change the level of a player with a level range set in the portal. After a statement that wrote GHL's
+ * contact into the copies, this one (same batch) puts the range's upper end back as the level in both, so the range still shows and a later save of another field keeps it.
+ */
+const keepRangeStatement = (database: D1Database, contactId: string, fields: readonly GhlField[]) =>
+  database.prepare(`UPDATE player_contacts SET list_json = held.list, contact_json = held.contact
+      FROM (SELECT c.contact_id, ${patchedList([heldList])} AS list, ${patchedContact([heldCustom("?2")])} AS contact FROM player_contacts c JOIN player_level_ranges r ON r.contact_id = c.contact_id WHERE c.contact_id = ?1) AS held
+      WHERE player_contacts.contact_id = held.contact_id`).bind(contactId, levelKeyOf(fields));
+
+/**
+ * The regular sync's write of one chunk (`SyncItem`s): the names, email, level and positions of each player, only where one changed, so `refreshed` counts real changes. Issue #532
+ * (decision 6) still holds for every other field of the two copies. The level of a player with a range set in the portal stays its upper end. `readAt` is when the sync began to read GHL: a copy
+ * written after it is newer than what the sync read, so its level and positions stay.
+ */
+export function syncStatement(database: D1Database, json: string, now: string, readAt: string) {
+  const patch = (path: string) => `COALESCE(${field(path)}, '{}')`, level = (held: string, path: string) => `CASE WHEN r.contact_id IS NULL THEN ${patch(path)} ELSE ${held} END`;
+  const newer = "c.contact_copied_at > ?3";
+  return database.prepare(`UPDATE player_contacts SET first_name = next.first, last_name = next.last, email = next.email, list_json = next.list, contact_json = next.contact, updated_at = ?1
+    FROM (SELECT c.contact_id, ${field("first")} AS first, ${field("last")} AS last, ${field("email")} AS email,
+        CASE WHEN ${newer} THEN c.list_json ELSE ${patchedList([patch("positions.list"), level(heldList, "level.list")])} END AS list,
+        CASE WHEN ${newer} THEN c.contact_json ELSE ${patchedContact([patch("positions.custom"), level(heldCustom(field("levelKey")), "level.custom")])} END AS contact
+      FROM json_each(?2) AS j JOIN player_contacts c ON c.contact_id = ${field("id")} LEFT JOIN player_level_ranges r ON r.contact_id = c.contact_id) AS next
+    WHERE player_contacts.contact_id = next.contact_id AND (first_name IS NOT next.first OR last_name IS NOT next.last OR player_contacts.email IS NOT next.email
+      OR list_json IS NOT next.list OR contact_json IS NOT next.contact)`).bind(now, json, readAt);
+}
 export type ChunkedWrite = { written: number; total: number; tooLarge: number; failed: boolean };
 
 /**
@@ -121,7 +175,7 @@ export async function playerProfile(config: GhlConfig, database: D1Database, con
 
 /**
  * Refresh from GHL (plan 0084): one player's contact and the field list read live (reads only, so it runs on staging too), then `ghl_fields` and the row updated
- * like a sync refresh, in one batch; never the status. Answers the new `contact_copied_at`, or "missing" when D1 has no such player or GHL has no such
+ * from it, in one batch; never the status, nor the level of a player with a range set in the portal (`keepRangeStatement`). Answers the new `contact_copied_at`, or "missing" when D1 has no such player or GHL has no such
  * player-type contact (nothing written). A GHL failure throws `GhlError` before anything is written.
  */
 export async function refreshPlayer(config: GhlConfig, database: D1Database, contactId: string, actor?: { id: string }): Promise<{ copiedAt: string } | "missing"> {
@@ -134,8 +188,9 @@ export async function refreshPlayer(config: GhlConfig, database: D1Database, con
   // Sync with GHL by an admin also records a `player.synced` audit row for the player's activity; it only lands when the row was rewritten.
   const audit = actor ? [database.prepare("INSERT INTO audit_events (id, actor_user_id, action, affected_user_id, metadata_json, created_at) SELECT ?, ?, 'player.synced', ?, ?, ? WHERE EXISTS (SELECT 1 FROM player_contacts WHERE contact_id = ? AND contact_copied_at = ?)")
     .bind(crypto.randomUUID(), actor.id, actor.id, JSON.stringify({ contactId }), now, contactId, now)] : [];
-  const results = await database.batch([...fieldStatements(database, found.fields, now), refreshStatement(database, json, now), ...audit]);
-  if (!(results.at(actor ? -2 : -1)?.meta.changes)) return "missing";
+  const before = fieldStatements(database, found.fields, now);
+  const results = await database.batch([...before, refreshStatement(database, json, now), keepRangeStatement(database, contactId, found.fields), ...audit]);
+  if (!results[before.length].meta.changes) return "missing";
   return { copiedAt: now };
 }
 
@@ -236,6 +291,7 @@ export async function copyNewFlowContact(config: GhlConfig, database: D1Database
         ON CONFLICT (contact_id) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, email = excluded.email, list_json = excluded.list_json,
           contact_json = coalesce(?, player_contacts.contact_json), contact_copied_at = coalesce(?, player_contacts.contact_copied_at), updated_at = excluded.updated_at`)
       .bind(contact.contactId, row.first, row.last, row.email, contact.contactId, contact.contactId, contact.ghlStatus ?? "onboarding", row.list, copy, copy && now, NEW_FLOW_COPY_SOURCE, now, now, contact.ghlStatus, copy, copy && now),
+    keepRangeStatement(database, contact.contactId, found.fields),
   ]);
   return found.contact;
 }

@@ -24,6 +24,8 @@ export const FIELD_LABELS = {
   passportCountry: ["Passport Country", "Passport Countries", "Passports Held", "Passport Held"],
   primaryPosition: ["Form | Video Highlights Service > Primary Position", "Primary Position"],
   secondaryPosition: ["Form | Video Highlights Service > Secondary Position", "Secondary Position"],
+  /** Issue #876: GHL's "Position/s" by its key (`contact.positions`), read when the two above are empty. Not by its name: the last part of "Position/s" is "s", which other names end in too. */
+  positions: ["positions"],
   cvUrl: ["Approved CV Link", "Additional Info > CV", "Additional Info > CV Link", "CV Link", "CV", "CV URL"],
   videoUrl: ["Additional Info > Video Highlight", "Additional Info > Video Highlights", "Video Highlight", "Video Highlights", "Video Highlights Link", "Video Link", "Video URL"],
   tmUrl: ["Additional Info > Transfermarkt Link", "Transfermarkt Link", "TM URL", "Transfermarkt URL"],
@@ -79,7 +81,7 @@ export function matchFieldDefs(fields: readonly GhlField[]): FieldDefs {
 }
 
 /** The position codes (issue #277: the list lives in lib/field-lists.ts). */
-import { POSITIONS } from "./field-lists";
+import { POSITIONS, prefillPositions } from "./field-lists";
 export { POSITIONS };
 
 export function customValue(contact: GhlContact, defs: readonly GhlField[]): unknown {
@@ -136,6 +138,11 @@ export type Player = {
    * filter matches any of its positions.
    */
   primaryPositions?: string[]; secondaryPositions?: string[];
+  /**
+   * Issue #876: the positions of GHL's "Position/s" while Primary and Secondary Position are both empty; unset otherwise. Apart from `positions`, which a new-flow player's match reads
+   * before their plan's. The Players list and Player Detail show them as the player's positions, with an unknown split (`withListedPositions`).
+   */
+  listedPositions?: string[];
   /** The level tier, "" or unset when unknown. The snapshot keeps GHL's Application Playing Level as a tier; the list lays the newest linked plan's playing level over it. */
   level?: LevelTier | "";
   /**
@@ -245,6 +252,7 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
   const primaryPositions = [...new Set(text("primaryPosition").map(cleanPosition).filter(Boolean))];
   const secondaryPositions = [...new Set(text("secondaryPosition").map(cleanPosition).filter(code => code && !primaryPositions.includes(code)))];
   const positions = [...primaryPositions, ...secondaryPositions];
+  const typed = positions.length ? null : prefillPositions(customValue(contact, defs.positions ?? [])), listedPositions = typed ? [...typed.codes, ...typed.unknown] : [];
   const level = customValue(contact, [{ id: PLAYING_LEVEL_FIELD_ID }]);
   const countries = parsePassportCountries(customValue(contact, defs.passportCountry));
   const name = titleCase((contact.contactName || `${contact.firstName ?? ""} ${contact.lastName ?? ""}`).trim()) || "Unnamed player";
@@ -252,7 +260,7 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     id: contact.id, name,
     // Window has no GHL field; it lives in the legacy overlay until phase 2.
     window: "Single",
-    passportRegion: getPassportRegion(countries), passportCountry: countries, positions, primaryPositions, secondaryPositions,
+    passportRegion: getPassportRegion(countries), passportCountry: countries, positions, primaryPositions, secondaryPositions, ...(listedPositions.length ? { listedPositions } : {}),
     // Issue #502: the Application Playing Level's tier, else the tier GHL's free-text "Level" names; "" when neither names one. Issue #844: a text "X to Y" is a range.
     ...ghlLevel(Array.isArray(level) ? level.map(String).join(" ") : String(level ?? ""), toList(customValue(contact, defs.levelText ?? [])).join(" ")),
     partners: text("partnerAccess"), paymentPlan: planFromGhl(customValue(contact, defs.paymentPlan)),
@@ -261,6 +269,14 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
     balance: balanceOf(contact, defs),
     heightCm: firstMeasure("height", [customValue(contact, defs.height)]), weightKg: firstMeasure("weight", [customValue(contact, defs.weight)]),
   };
+}
+
+/** Issue #876: the player as staff see them: `listedPositions` in place of no positions, with an unknown split. Matching a player who has a plan leaves them out. */
+export function withListedPositions<T extends Pick<Player, "positions" | "primaryPositions" | "secondaryPositions" | "listedPositions">>(player: T): T {
+  if (player.positions.length || !player.listedPositions?.length) return player;
+  const rest = { ...player, positions: player.listedPositions };
+  delete rest.primaryPositions; delete rest.secondaryPositions;
+  return rest;
 }
 
 /** The level fields of the first GHL text that names a tier: a range "X to Y" (issue #844 decision 9) as its upper end and lower end, else one tier as today. */

@@ -12,6 +12,7 @@ import type { PlayerCv } from "./cv";
 import type { GuardianDetails } from "./guardian";
 import type { IntakeCollection } from "./intake-fields";
 import type { PaymentLinkState } from "./payment-link";
+import type { Issue } from "./player-issues";
 import { LINK_PAID_PREFIX, OPEN_PAID_PREFIX, OPEN_VERIFIED_PREFIX, formatMinor } from "./payments";
 import type { ApprovalStatus, RegistrationStatus } from "./player-approvals";
 import { tabLabels } from "./players";
@@ -239,6 +240,8 @@ export type PlayerDetail = {
   filmingGuide?: FilmingGuideStatus;
   /** Issue #822: staff only: when the player said they have too few clips to send, while they have no video. */
   tooFewClipsAt?: string;
+  /** Issue #876: staff only: what opportunity matching lacks for a migrated player, each with the link where staff set it. Absent when nothing is missing and for any other player. */
+  matchGaps?: Issue[];
   /** The final link of a portal video in `done`, from D1 (plan 0076): what the Highlight video row shows when GHL has no link. Never an earlier status, which a player may not open (decision 2). */
   doneVideoUrl?: string;
   /** The CV workflow's record in D1 (plan 0075); null when the player has made no choice yet. */
