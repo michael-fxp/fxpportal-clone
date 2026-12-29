@@ -64,7 +64,7 @@ export type JourneyInput = {
   video: VideoStatus | null; ghlVideo?: boolean;
   /** Issue #822: the player said they have too few clips, and the team contacts them. */ tooFewClips?: boolean;
   /** The footage form's part on screen and running total in seconds, while the footage is not sent (the form publishes them as the player works). */
-  footage?: { part: string; seconds: number; /** Issue #823: a single-clip link is in the total. */ estimated?: boolean } | null;
+  footage?: { part: string; seconds: number } | null;
   live: boolean;
 };
 
@@ -89,7 +89,7 @@ function footageSub(input: JourneyInput): TrackerSub {
   if (input.tooFewClips) return { key: "footage", title: "Footage", detail: TOO_FEW_CLIPS_SUB, state: "team", target: "video" };
   const form = input.footage;
   // Issue #367: the running total against the 2:00 minimum, as the footage form shows it, after the part on screen (the form's old parts stepper).
-  return { key: "footage", title: "Footage", detail: form ? `${form.part} · ${form.estimated ? "about " : ""}${minutesSeconds(form.seconds)} of ${minutesSeconds(FOOTAGE_MIN_SECONDS)}` : "Send your photos and clips", state: "current", target: "video" };
+  return { key: "footage", title: "Footage", detail: form ? `${form.part} · ${minutesSeconds(form.seconds)} of ${minutesSeconds(FOOTAGE_MIN_SECONDS)}` : "Send your photos and clips", state: "current", target: "video" };
 }
 /** The video after the footage is sent, from the old video progress (Team check, Editing, Your review): with the team, or the player's review. A change in progress names itself. */
 function videoSub(status: VideoStatus | null): TrackerSub {

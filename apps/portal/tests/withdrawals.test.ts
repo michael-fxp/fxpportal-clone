@@ -269,7 +269,7 @@ test("issue #820: the largest submission the rules accept is withdrawn: its snap
     const pia = await player(database, "pia"), photo = await uploaded(pia, PNG, "image/png");
     // The most bytes per character: a link stored percent-encoded (9 for each), a text that JSON escapes (6 for each).
     const link = (start: string) => start + "€".repeat(2000 - start.length), escaped = (length: number) => "\u0001".repeat(length), times = "0:00 - 2:00 ";
-    const clips = Array.from({ length: 80 }, (_, n) => ({ url: link(`https://youtu.be/clip${n}?x=`), title: escaped(120), timestamps: times + escaped(1000 - times.length), linkKind: "full" }));
+    const clips = Array.from({ length: 80 }, (_, n) => ({ url: link(`https://youtu.be/clip${n}?x=`), title: escaped(120), timestamps: times + escaped(1000 - times.length), linkKind: "full", durationSeconds: 5400 }));
     const sent = await submit(request("/api/player/video", { method: "POST", cookie: pia, body: { photos: [photo.url, link("https://example.com/a?x="), link("https://example.com/b?x=")], clips, clipNote: escaped(1000) } }));
     assert.equal(sent.status, 200, await sent.clone().text());
     const video = (await videoOf(database, "c-pia"))!, key = `videos/c-pia/${photo.id}`;
