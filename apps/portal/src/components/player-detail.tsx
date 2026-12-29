@@ -26,6 +26,7 @@ import type { PlayerSlots, PlayerSummaries } from "./player-admin-slots";
 import { STAFF_READINESS_TITLE } from "./staff-readiness";
 import { BALANCE_PAID, BALANCE_UNKNOWN, dueText, euroText, ghlBalanceState, staffOwingLine } from "@/lib/ghl-balance";
 import type { GhlBalance } from "@/lib/ghl-balance";
+import { NO_CLIPS_YET, noClipsSince } from "@/lib/too-few-clips";
 
 const playerIdLine = (id: string | null) => (id ? `${PLAYER_ID_LABEL} ${id}` : PLAYER_ID_PENDING);
 
@@ -102,7 +103,11 @@ export function PlayerDetailView({ detail, now, tab: asked, onTabChange, audienc
         titleAside={<JourneyChip detail={detail} />}
         avatar={avatarSeed ? { name: player.name, seed: avatarSeed, art: "player" } : undefined}
         meta={[<DetailHeaderMeta key="meta">{metaLine}</DetailHeaderMeta>]}
-        badges={badge ? <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge> : undefined}
+        badges={(badge || detail.tooFewClipsAt) && <>
+          {badge && <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
+          {/* Issue #822: on every tab, because the team contacts the player by hand. */}
+          {detail.tooFewClipsAt && <StatusBadge tone="warning">{`${NO_CLIPS_YET} ${noClipsSince(detail.tooFewClipsAt, zone)}`}</StatusBadge>}
+        </>}
         variant="card"
         actionsEnd={admin}
         actions={admin ? <div role="group" aria-label="Player actions" className="player-detail__actions">
@@ -376,7 +381,7 @@ export function PlayerDetail({ detail, now, audience = "admin", avatarSeed, iden
     query.set("tab", next);
     window.history.pushState(null, "", `?${query}`);
   }
-  // Issue #702: the bell notice of a first Shortlist form opens `?open=shortlist#shortlist`: the Market & Opportunities card starts open, so the Shortlist card is in view.
-  const closedAtStart = params.get("open") === "shortlist" ? OVERVIEW_CLOSED.filter(key => key !== "market") : OVERVIEW_CLOSED;
+  // Issue #702: the bell notice of a first Shortlist form opens `?open=shortlist#shortlist`: the Market & Opportunities card starts open, so the Shortlist card is in view. Issue #862: `?open=requests` does the same for the opportunity requests.
+  const closedAtStart = ["shortlist", "requests"].includes(params.get("open") ?? "") ? OVERVIEW_CLOSED.filter(key => key !== "market") : OVERVIEW_CLOSED;
   return <PlayerDetailView detail={detail} now={now} tab={tab} onTabChange={select} audience={audience} closedAtStart={closedAtStart} editing={audience === "admin" && params.get("edit") === "1"} avatarSeed={avatarSeed} identity={identity} messagesHref={messagesHref} zone={zone} playerId={playerId} slots={slots} summaries={summaries} locked={locked} activityHref={activityHref} onCvChanged={() => router.refresh()} onRefreshed={() => router.refresh()} />;
 }

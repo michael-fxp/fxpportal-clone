@@ -14,6 +14,7 @@ import { failureMessage } from "@/lib/http";
 import { playerDateTime } from "@/lib/dates";
 import { nextOpenStep, stepFromQuery, stepSearch, wizardStepTitle } from "@/lib/player-wizard";
 import type { WizardStep, WizardStepId } from "@/lib/player-wizard";
+import { SHORTLIST_FORM_NAME, SHORTLIST_WHY } from "@/lib/shortlist-copy";
 import type { VideoStatus } from "@/lib/video";
 import { CvCard, cvFormOpen } from "./cv-card";
 import { EarlyCvAnswers, requestCvAnswers } from "./cv-answers-form";
@@ -184,7 +185,7 @@ const DESCRIPTIONS: Record<WizardStepId, string> = {
   onboarding: "Your registration, payment and approval. The next steps open once the team approves your registration.",
   cv: "Fill in the FUTXPERFORM CV form. Your FXP-branded CV is generated from your answers and reviewed by the team.",
   video: "Send your photos and clips. An editor makes your highlight video, and you approve it.",
-  shortlist: "The clubs and agents interested in you.",
+  shortlist: SHORTLIST_WHY,
   opportunities: "Trials and offers that match your profile.",
 };
 
@@ -194,28 +195,33 @@ const DESCRIPTIONS: Record<WizardStepId, string> = {
  */
 export const HEADLINES: Record<WizardStepId, string> = {
   onboarding: "Your payment", welcome: "Welcome to FXP", details: "Check your details", cv: "Build your CV", video: "Your highlights",
-  shortlist: "Your shortlist", opportunities: "Your opportunities",
+  shortlist: SHORTLIST_FORM_NAME, opportunities: "Your opportunities",
 };
 
 /**
  * The player wizard's markup (issue #143), without router hooks so the markup tests render it. `selected` is the step on screen; `onSelect` changes it.
- * A locked step says what opens it; Shortlist and Opportunities say "Coming soon" (Q4). `nextOpenStep` says when Continue shows (Q6).
+ * A locked step says what opens it; Opportunities, and the Shortlist form while it is off, say "Coming soon" (Q4). `nextOpenStep` says when Continue shows (Q6).
  */
-export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, confirm = NO_CONFIRM, payment, extraClips, welcomeVideo = null, shortlist }: {
+export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, confirm = NO_CONFIRM, payment, extraClips, welcomeVideo = null, shortlist, shortlistStep }: {
   detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void; confirm?: DetailsConfirm;
   /** The new flow's step 1 (UI refresh): the payment receipt, "You're in" or the second payment, rendered by the page. */ payment?: ReactNode;
   /** Issue #230: the club feedback card (`?extra=`) whose "Upload extra clips" opened the video step. */ extraClips?: string | null;
   /** Issue #761: set only where the step list is the player's Home; the card then shows above the step. */ welcomeVideo?: HomeWelcomeVideo | null;
   /** Issue #769: Home's Shortlist cards, above the step. The video step has its own. */ shortlist?: ReactNode;
+  /** Issue #824: the Shortlist step's content while the form is on, with its name and reason; absent: the step says "Coming soon". */ shortlistStep?: ReactNode;
 }) {
-  const step = steps.find(item => item.id === selected) ?? steps[0], next = nextOpenStep(steps, step.id);
+  const step = steps.find(item => item.id === selected) ?? steps[0];
+  // Issue #822: the footage is the last step, so a player who skipped it goes on to any step that is still theirs.
+  const skipped = step.id === "video" && step.phase === "waiting" && detail?.journey?.tooFewClips && !detail.journey.video;
+  const next = nextOpenStep(steps, step.id) ?? (skipped ? steps.find(item => item.phase === "action")?.id : undefined);
   // Screens 05 and 06: the step bar, the eyebrow, the display title and the line are visible again (the journey tracker is gone from Home); the heading takes focus after a step change.
   // Numbered as in the sidebar (owner, 18 Nov): Home / 1. Payment & approval.
   useCrumbTitle(`${steps.indexOf(step) + 1}. ${step.title}`);
   // Every step's content takes the full width in cards (owner, 18 Nov), a locked or coming-soon step's notice too.
-  const wide = !failure;
+  const wide = !failure, formStep = step.id === "shortlist" && !failure && shortlistStep;
   let body: ReactNode;
   if (failure) body = <Alert tone="error">{failure}</Alert>;
+  else if (formStep) body = formStep;
   else if (step.phase === "soon") body = <Card className="player-wizard__notice"><Icon name="clock" size={22} /><p><strong>{step.title}</strong> is coming soon.</p></Card>;
   // Issue #176: in the new flow CV information and Footage wait for the confirmed funds (the invoice details are already in when these steps show).
   else if (step.phase === "locked" && steps.some(item => item.id === "welcome")) body = <Card className="player-wizard__notice"><Icon name="lock" size={22} /><p>{WORK_LOCKED_MESSAGE}</p></Card>;
@@ -229,13 +235,13 @@ export function PlayerWizardView({ detail, failure = "", steps, selected, onSele
   return (
     // The player's Home (issue #143): the wizard sits inside the portal shell; its step list is at the top of the sidebar (PlayerSidebarSteps), so the main area shows only the step's content.
     <WizardLayout embedded className="player-wizard">
-      <WizardPanel key={step.id} title={HEADLINES[step.id]} description={DESCRIPTIONS[step.id]} wide={wide}
+      <WizardPanel key={step.id} title={HEADLINES[step.id]} description={formStep ? undefined : DESCRIPTIONS[step.id]} wide={wide}
         eyebrow={<StepEyebrow current={steps.indexOf(step) + 1} total={steps.length} step={step.title} />}
         action={next && <Button type="button" icon="arrow-circle-right" motion="nudge" onClick={() => onSelect(next)}>Continue</Button>}>
         {/* The save can fail after the player moved on: it says so on the step they are on. On its own step the notice is under the button. */}
         {confirm.error && step.id !== "details" && <ConfirmFailed confirm={confirm} />}
         <WelcomeVideoCard video={welcomeVideo} />
-        {step.id !== "video" && shortlist}
+        {step.id !== "video" && !formStep && shortlist}
         {body}
       </WizardPanel>
     </WizardLayout>
@@ -257,7 +263,7 @@ function useStepAddress() {
 }
 
 /** The page's client part: keeps the step in `?step=` (the browser's back button returns to the previous step) and reloads the server's data after a CV or video action. */
-export function PlayerWizard({ detail, failure, steps, payment, welcomeVideo, shortlist }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; payment?: ReactNode; welcomeVideo?: HomeWelcomeVideo | null; shortlist?: ReactNode }) {
+export function PlayerWizard({ detail, failure, steps, payment, welcomeVideo, shortlist, shortlistStep }: { detail?: Detail; failure?: string; steps: readonly WizardStep[]; payment?: ReactNode; welcomeVideo?: HomeWelcomeVideo | null; shortlist?: ReactNode; shortlistStep?: ReactNode }) {
   const address = useStepAddress(), params = new URLSearchParams(address.search), router = useRouter();
   const selected = stepFromQuery({ step: params.get("step"), tab: params.get("tab") }, steps), inAddress = params.get("step");
   // No valid ?step= (none, an old ?tab= or an unknown value): write the step shown into the URL, so router.refresh() after a CV or video action keeps it on screen.
@@ -314,7 +320,7 @@ export function PlayerWizard({ detail, failure, steps, payment, welcomeVideo, sh
   }, [cvNext, selected]);
   return (
     <EarlyCvAnswers.Provider value={cvAnswers}>
-      <PlayerWizardView detail={shownDetail} failure={failure} steps={shownSteps} selected={selected} onSelect={select} onChanged={() => router.refresh()} confirm={confirm} payment={payment} extraClips={params.get("extra")} welcomeVideo={welcomeVideo} shortlist={shortlist} />
+      <PlayerWizardView detail={shownDetail} failure={failure} steps={shownSteps} selected={selected} onSelect={select} onChanged={() => router.refresh()} confirm={confirm} payment={payment} extraClips={params.get("extra")} welcomeVideo={welcomeVideo} shortlist={shortlist} shortlistStep={shortlistStep} />
     </EarlyCvAnswers.Provider>
   );
 }

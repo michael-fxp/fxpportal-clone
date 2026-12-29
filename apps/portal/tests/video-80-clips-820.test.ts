@@ -79,7 +79,7 @@ async function fullSend(cookie: string) {
 const stored = async (files: R2Bucket) => (await files.list({ prefix: "videos/c-pia/" })).objects.length;
 
 test("a send holds 80 clips, and the refusal of the 81st names the limit: a new send and a revision", () => {
-  const clips = (count: number) => Array.from({ length: count }, () => ({ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 0:10" }));
+  const clips = (count: number) => Array.from({ length: count }, () => ({ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 0:10", linkKind: "full" }));
   const send = (count: number) => submissionSchema.safeParse({ photos: ["https://example.com/1.jpg", "https://example.com/2.jpg"], clips: clips(count) });
   assert.ok(send(80).success);
   assert.deepEqual(send(81).error?.issues.map(issue => issue.message), ["Add at most 80 clips."]);

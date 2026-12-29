@@ -3,7 +3,7 @@ import type { FilmingGuideStatus } from "./filming-guide";
 import { managerTitle } from "./manager-title";
 import type { PlayerTasksView } from "./player-tasks";
 import type { EditForm } from "./player-edit";
-import type { LevelTier } from "./levels";
+import type { LevelRange, LevelTier } from "./levels";
 import { phoneCountries } from "@fxp/design-system/phone";
 import type { StatusTone } from "@fxp/design-system";
 import { cvAwaitsPlayer, cvNeedsAdmin } from "./cv";
@@ -219,7 +219,8 @@ const NOT_APPROVED_YET: readonly RegistrationStatus[] = ["pending_review", "awai
  */
 export const nextActionLocked = (state: { held: boolean; registration: RegistrationStatus | null | undefined }) => state.held || (!!state.registration && NOT_APPROVED_YET.includes(state.registration));
 
-export type PlayerLevels = { set: LevelTier | null; plan: LevelTier | null };
+/** Issue #844: `range` is what Edit player and the Shortlist card open with: the range in use (a single level is from and to the same tier), null with no tier or the plan's level alone. */
+export type PlayerLevels = { set: LevelTier | null; plan: LevelTier | null; range: LevelRange | null };
 /** What the page and `GET /api/players/[id]` return. Dates are ISO strings; `activity` is newest first. */
 export type PlayerDetail = {
   player: PlayerDetailFields;
@@ -236,6 +237,8 @@ export type PlayerDetail = {
   video?: VideoSummary | null;
   /** Issue #228: staff only: when the player watched the filming guide, that they did not, or that the gate is off. Never in the player's own view. */
   filmingGuide?: FilmingGuideStatus;
+  /** Issue #822: staff only: when the player said they have too few clips to send, while they have no video. */
+  tooFewClipsAt?: string;
   /** The final link of a portal video in `done`, from D1 (plan 0076): what the Highlight video row shows when GHL has no link. Never an earlier status, which a player may not open (decision 2). */
   doneVideoUrl?: string;
   /** The CV workflow's record in D1 (plan 0075); null when the player has made no choice yet. */
@@ -257,7 +260,7 @@ export type PlayerDetail = {
   /** The player's own view only (issue #143): what the wizard's steps are worked out from. `payNowUrl` is the provider link the sender pasted on the newest payment link while it can be used; `linkState` is that link's state, null when no link was made yet. */
   /** Staff only: the newest registration's status and its latest payment link's state (null when none), for the player progress stepper. Null: no registration in the portal. */
   registration?: { status: RegistrationStatus; linkState: PaymentLinkState | null } | null;
-  journey?: { onboarding: RegistrationStatus | null; receipt: boolean; video: VideoStatus | null; /** Issue #490: an older video is done (or the newest is new footage): the video step stays done. */ videoDoneBefore?: boolean; payNowUrl: string | null; linkState: PaymentLinkState | null;
+  journey?: { onboarding: RegistrationStatus | null; receipt: boolean; video: VideoStatus | null; /** Issue #490: an older video is done (or the newest is new footage): the video step stays done. */ videoDoneBefore?: boolean; /** Issue #822: the player said they have too few clips. */ tooFewClips?: boolean; payNowUrl: string | null; linkState: PaymentLinkState | null;
     /** A new-flow registration at Proof uploaded or Funds received (plan 0108, review item 10): Steps 1 to 5's stored tasks. Absent or null: the old steps. */
     tasks?: PlayerTasksView | null };
 };
@@ -287,7 +290,7 @@ export function playerNextAction(state: { status: ApprovalStatus | null; payment
 export function toPlayerView(source: { detail: PlayerDetail; activityInput: ActivityInput; staffName: string | null; videoStarted?: boolean }): PlayerDetail {
   const { detail, activityInput, staffName, videoStarted } = source, staff = staffName?.trim() ?? "";
   return {
-    player: { ...detail.player, partners: [], programStatus: "", balance: undefined, level: undefined },
+    player: { ...detail.player, partners: [], programStatus: "", balance: undefined, level: undefined, levelFrom: undefined },
     submission: null,
     closer: staff && !staff.includes("@") ? { name: staff } : null,
     payment: detail.payment,

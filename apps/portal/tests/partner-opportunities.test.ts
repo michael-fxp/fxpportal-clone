@@ -84,7 +84,7 @@ test("a partner sends an opportunity: saved with its audit row, admins and Recru
     const audit = await database.prepare("SELECT actor_user_id, affected_user_id, metadata_json FROM audit_events WHERE action = 'partner.opportunity_submitted' ORDER BY created_at").all();
     assert.deepEqual(audit.results[0], { actor_user_id: "partner-a", affected_user_id: "partner-a", metadata_json: JSON.stringify({ id }) });
     const notices = (await database.prepare("SELECT account_id, kind, title, body, href FROM notifications WHERE kind = 'partner_opportunity' AND title LIKE '%Agency A' ORDER BY account_id").all()).results;
-    assert.deepEqual(notices, [ADMIN, "recruiter"].map(account_id => ({ account_id, kind: "partner_opportunity", title: "New opportunity from Agency A", body: "Portugal · Trial · Semi Pro", href: "/opportunities#from-partners" })),
+    assert.deepEqual(notices, [ADMIN, "recruiter"].map(account_id => ({ account_id, kind: "partner_opportunity", title: "New opportunity from Agency A", body: "Portugal · Trial · Semi Pro", href: "/opportunities?tab=partners" })),
       "admins and Recruitment staff only: no other staff, no disabled account, no partner");
     const own = await partnerSubmissions(database, a.id);
     assert.deepEqual(own.map(item => [item.team, item.status]), [["Sentinel FC", "submitted"]]);
@@ -166,7 +166,7 @@ test("a decline records the reason the partner sees; the activity log lists subm
     const html = renderToStaticMarkup(h(PartnerSubmissionList, { submissions: own }));
     assert.match(html, /Declined/); assert.match(html, /The level does not match our players\./); assert.match(html, /Published/);
     assert.ok(!html.includes(CONTACT) && !html.includes(EMAIL) && !html.includes("recruiter") && !html.includes(ADMIN), "no contact data and no staff account on the partner page");
-    const entries = (await activityPage(database, { type: "opportunities", page: 1, size: 25 })).entries.filter(entry => entry.href === "/opportunities#from-partners");
+    const entries = (await activityPage(database, { type: "opportunities", page: 1, size: 25 })).entries.filter(entry => entry.href === "/opportunities?tab=partners");
     assert.deepEqual(entries.map(entry => [entry.title, entry.actor]).sort(), [
       ["Opportunity sent by a partner (Agency A, ES)", "Partner"], ["Opportunity sent by a partner (Agency A, PT)", "Partner"],
       ["Partner opportunity declined (Agency A, ES)", `Name ${ADMIN}`], ["Partner opportunity published (Agency A, PT)", "Name recruiter"],

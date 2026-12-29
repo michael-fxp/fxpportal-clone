@@ -2,8 +2,9 @@ import { z } from "zod";
 
 /**
  * Issue #228 (epic #222, owner decision 2 Dec 2026, R2 §7): the filming guide gate on the footage form. Pure, so the form, the routes and the tests share one rule.
- * - The guide is a video file (MP4 or WebM) at the `filming_guide_video_url` setting (payment settings card). Empty: the gate is off and clips stay open, as before.
- * - With the setting, a new footage form keeps the clips and Send locked until the player plays the guide to the end and ticks "I've watched this and understand what to send".
+ * - The guide is a video file (MP4 or WebM) at the `filming_guide_video_url` setting (payment settings card). Empty: the gate is off and the form is open, as before.
+ * - With the setting, a new footage form opens on the written instructions and the guide, above Photos, and the whole form stays locked (issue #821) until the player plays the
+ *   guide to the end and ticks "I've watched this and understand what to send".
  *   The server stores that time once per player account (`player_filming_guide`, migration 0096) and writes a `plan_events` row when a registration exists.
  * - Never gated: a player with a video record (any status), a GHL video, a files-missing resubmission or a revision request.
  * - Clip links are YouTube only (watch, shorts, live, embed or youtu.be share links). Uploads stay. Photo links keep the old rule (any https link).
@@ -30,7 +31,7 @@ export const FILMING_GUIDE_URL_ERROR = "Enter the filming guide video's file lin
 
 /** What the footage form needs: the guide video, and when this player finished it (null: not yet). Absent from the card: the gate is off or does not apply. */
 export type FilmingGuideGate = { videoUrl: string; watchedAt: string | null };
-/** The form's state: `off` (no guide, or a player who is not gated), `locked` (clips and Send are off) or `open` (watched and ticked). */
+/** The form's state: `off` (no guide, or a player who is not gated), `locked` (nothing can be added or sent) or `open` (watched and ticked). */
 export type FilmingGuideState = "off" | "locked" | "open";
 export const filmingGuideState = (gate: FilmingGuideGate | null | undefined): FilmingGuideState => (!gate?.videoUrl ? "off" : gate.watchedAt ? "open" : "locked");
 
@@ -60,7 +61,7 @@ export const filmingGuideText = (status: FilmingGuideStatus, zone?: string) =>
 /* ---------- The player's copy (screen 06, reconciled with #367 and #368) ---------- */
 
 export const GUIDE_TITLE = "How clubs watch your video";
-export const GUIDE_CAPTION = "Watch to the end to unlock upload";
+export const GUIDE_CAPTION = "Watch to the end to unlock the form";
 export const GUIDE_TICK = "I've watched this and understand what to send";
 export const GUIDE_LOCKED_NOTE = "Unlocks after the guide";
 export const GUIDE_TICK_FAILED = "We could not save your tick. Try again.";
@@ -76,15 +77,18 @@ export const GUIDE_RULES = [
 
 const YOUTUBE_HOSTS = ["youtube.com", "www.youtube.com", "m.youtube.com"];
 const YOUTUBE_ID = /^[A-Za-z0-9_-]+$/;
-/** A YouTube watch, shorts, live, embed or share (youtu.be) link to one video, https only. Unlisted cannot be checked from the link. */
-export function isYoutubeClipLink(value: string): boolean {
+/** The video's id in a YouTube watch, shorts, live, embed or share (youtu.be) link, https only; "" for any other link. The same video has one id however it is linked. */
+export function youtubeVideoId(value: string): string {
   let url: URL;
-  try { url = new URL(value.trim()); } catch { return false; }
-  if (url.protocol !== "https:" || url.username || url.password || url.port) return false;
+  try { url = new URL(value.trim()); } catch { return ""; }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return "";
   const host = url.hostname.toLowerCase(), parts = url.pathname.split("/").filter(Boolean);
-  if (host === "youtu.be") return parts.length === 1 && YOUTUBE_ID.test(parts[0]);
-  if (!YOUTUBE_HOSTS.includes(host)) return false;
-  if (parts.length === 1 && parts[0] === "watch") return YOUTUBE_ID.test(url.searchParams.get("v") ?? "");
-  return parts.length === 2 && ["shorts", "live", "embed"].includes(parts[0]) && YOUTUBE_ID.test(parts[1]);
+  const id = host === "youtu.be" ? (parts.length === 1 ? parts[0] : "")
+    : !YOUTUBE_HOSTS.includes(host) ? ""
+    : parts.length === 1 && parts[0] === "watch" ? url.searchParams.get("v") ?? ""
+    : parts.length === 2 && ["shorts", "live", "embed"].includes(parts[0]) ? parts[1] : "";
+  return YOUTUBE_ID.test(id) ? id : "";
 }
+/** A link to one YouTube video. Unlisted cannot be checked from the link. */
+export const isYoutubeClipLink = (value: string) => Boolean(youtubeVideoId(value));
 export const YOUTUBE_CLIP_ERROR = "Paste a YouTube link (youtube.com or youtu.be), or upload the file. Links from other sites are not accepted.";

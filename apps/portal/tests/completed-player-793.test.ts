@@ -18,6 +18,7 @@ import type { PreviewRole } from "../src/lib/role-preview";
 import { accountCompleted, readOnlyAccount } from "../src/server/migrated-access";
 import { playerMarket } from "../src/server/market";
 import { matchOpportunity } from "../src/server/opportunity-matches";
+import { REQUEST_COMPLETED_REFUSAL } from "../src/lib/opportunities";
 import { changeRequestStatus, completedOpportunities, fitContext, playerRequestRoute, requestLock, requestOpportunity } from "../src/server/opportunity-requests";
 import { alertNewOpportunity, markClubResponded, runOpportunityJobs } from "../src/server/opportunity-responses";
 import { paidHome } from "../src/server/paid-home";
@@ -155,7 +156,13 @@ test("open requests: read only in the history with no reminder and no ask to ans
     const made = await requestOpportunity({ database: s.database, zone: ZONE, now: () => NOW }, s.id, await s.context(), { opportunityId: "se", confirmed: true });
     assert.ok(made.ok);
     await s.setStatus("completed");
-    assert.ok((await quietly(() => changeRequestStatus({ database: s.database, now: () => NOW }, ADMIN, made.id, "sent_to_club"))).ok);
+    // Issue #862: a completed player's request is not sent to a club; it is sent while they are active, and they complete after.
+    const send = () => quietly(() => changeRequestStatus({ database: s.database, now: () => NOW }, ADMIN, made.id, "sent_to_club"));
+    assert.deepEqual(await send(), { ok: false, status: 409, error: REQUEST_COMPLETED_REFUSAL });
+    assert.equal((await s.database.prepare("SELECT status FROM opportunity_requests WHERE id = ?").bind(made.id).first<{ status: string }>())!.status, "requested");
+    await s.setStatus("active");
+    assert.ok((await send()).ok);
+    await s.setStatus("completed");
     const before = await s.notices();
     assert.ok((await quietly(() => markClubResponded(s.flow, ADMIN, made.id))).ok, "staff mark the club's response");
     s.setClock(NOW + 43 * HOUR);

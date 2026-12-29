@@ -83,7 +83,9 @@ export function journeyProgress(input: JourneyInput): OnboardingProgress {
   const open = input.status !== "draft" && onboardingPhase(input.status) === "done";
   const locked: Stop = { description: "Locked until payment", state: "upcoming" };
   const soon: Stop = { description: "Coming soon", state: "upcoming" };
-  const stops = [onboardingStop(input.status), payment, open ? cvStop(input.cv, input.cvRevisionBy) : locked, open ? videoStop(input.video, input.ghlVideo ?? false) : locked, soon, soon];
+  // Issue #824: the Shortlist form is live, so not "Coming soon". No status here: staff see nothing of a form sent before the first funds land (issue #819).
+  const shortlist: Stop = { description: "The player fills in a form", state: "upcoming" };
+  const stops = [onboardingStop(input.status), payment, open ? cvStop(input.cv, input.cvRevisionBy) : locked, open ? videoStop(input.video, input.ghlVideo ?? false) : locked, shortlist, soon];
   const states = stops.map(stop => stop.state);
   const first = states.findIndex(state => state !== "complete");
   return { steps: JOURNEY_TITLES.map((title, index) => ({ title, description: stops[index].description })), current: first === -1 ? stops.length : first, states };

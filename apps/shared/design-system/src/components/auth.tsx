@@ -1,4 +1,4 @@
-import type { ComponentProps, FormHTMLAttributes, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, FormHTMLAttributes, ReactNode } from "react";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
@@ -10,6 +10,8 @@ import { cx } from "./utils";
 export type AuthFeature = { icon: IconName; title: string; description: string };
 /** The photo of the sign-in screens. `sources` come in order of preference (AVIF first); `src` is the fallback `<img>`. `sizes` tells the browser how wide the photo shows. `width` and `height` are the file's own, so the box is reserved before the file arrives. */
 export type AuthMedia = { sources: readonly { type: "image/avif" | "image/webp"; srcSet: string }[]; src: string; width: number; height: number; sizes: string; alt: string };
+/** The still picture behind the whole shell, repeated and darkened: one file in each format. Decorative, so it is a CSS background (no alt) and loads after the photo. */
+export type AuthBackdrop = { avif: string; webp: string };
 
 /**
  * The one shell of every signed-out screen (sign in, reset, set password, activate), always in the player theme and dark: the photo and a statement box on the left,
@@ -17,15 +19,17 @@ export type AuthMedia = { sources: readonly { type: "image/avif" | "image/webp";
  * as a masthead, a 240px photo band, the card and the footer (the statement is not shown). `label` is the name of the page for screen readers, and the card's title is the page's one `h1`.
  * `signedIn` is for the screen that needs a session (change password): it keeps the portal's own Geist instead of the signed-out screens' `Geist Auth` (#735).
  * The photo is the first thing the browser fetches: `media` is preloaded with its own `srcSet` and `sizes`, and the `<img>` is `fetchPriority="high"`.
+ * `backdrop` is a still picture repeated behind everything (under the card, the masthead and the footer); the photo's opaque box hides it on the left in the split.
  */
-export function AuthLayout({ brand, brandHref = "/", media, statement, features = [], footer, label, signedIn = false, children }: {
-  brand: string; brandHref?: string; media: AuthMedia; statement: { title: string; description?: string }; features?: readonly AuthFeature[]; footer: ReactNode; label: string; signedIn?: boolean; children: ReactNode;
+export function AuthLayout({ brand, brandHref = "/", media, backdrop, statement, features = [], footer, label, signedIn = false, children }: {
+  brand: string; brandHref?: string; media: AuthMedia; backdrop?: AuthBackdrop; statement: { title: string; description?: string }; features?: readonly AuthFeature[]; footer: ReactNode; label: string; signedIn?: boolean; children: ReactNode;
 }) {
   const [first] = media.sources;
   return (
     <PortalThemeProvider value={PLAYER_PORTAL}>
       {first && <link rel="preload" as="image" type={first.type} imageSrcSet={first.srcSet} imageSizes={media.sizes} fetchPriority="high" />}
       <div className={cx("auth-shell ds-player-theme", signedIn && "auth-shell--signed-in")} data-theme="dark">
+        {backdrop && <div className="auth-shell__wall" aria-hidden="true" style={{ "--auth-wall-avif": `url("${backdrop.avif}")`, "--auth-wall-webp": `url("${backdrop.webp}")` } as CSSProperties} />}
         <div className="auth-shell__grain" aria-hidden="true" />
         <div className="auth-shell__grid">
           <header className="auth-shell__brand">

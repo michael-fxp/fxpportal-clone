@@ -18,6 +18,7 @@ const NOTICE_LOOK: Record<string, { icon: IconName; tone: StatusTone }> = {
   video_revision: { icon: "arrow-u-turn-left", tone: "warning" },
   video_ready: { icon: "eye", tone: "info" },
   video_final_check: { icon: "film", tone: "info" },
+  too_few_clips: { icon: "video-camera", tone: "warning" },
   video_submitted: { icon: "upload", tone: "neutral" },
   video_done: { icon: "check-circle", tone: "success" },
   video_approved: { icon: "check-circle", tone: "success" },

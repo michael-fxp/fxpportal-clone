@@ -11,7 +11,7 @@ import type { DownloadResult } from "@/lib/media-download";
 import { SECOND_PAY_HREF } from "@/lib/payment-target";
 import { SHORTLIST_FORM_HREF } from "@/lib/shortlist-form";
 import { manilaTime } from "@/lib/player-sync";
-import { CV_NOT_APPROVED, CV_TEAM_APPROVED, LABEL_STATE_TEXT, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
+import { CV_NOT_APPROVED, CV_TEAM_APPROVED, LABEL_STATE_TEXT, LINK_KIND_LABEL, NOTE_MAX, NO_EDITORS, REASSIGN_STATUSES, NO_CV, VIDEO_STATUS_LABEL, assignmentTimeline, revisionLabel } from "@/lib/video";
 import type { AdminVideo, EditorVideo, VideoActivity, VideoClip, VideoEditor } from "@/lib/video";
 import { footageIdOf } from "@/lib/video-files";
 import { NavLink } from "./nav-link";
@@ -53,12 +53,14 @@ export const footageKind = (url: string, photo: boolean) => (footageIdOf(url) ? 
 /**
  * A clip as a thumbnail, with its title under the tile, its length on it and its timestamps under the title (issue #88). `playable`: the play overlay on a link tile too (the carousel).
  * `fileName` (issue #697): the clip's original file name, which then takes the caption and the player's title moves under it. A clip with no title shows its number (issue #820).
+ * A link says what it is, single clip or full video (issue #823); one sent before that says nothing.
  */
 export function ClipItem({ clip, number, playable, fileName }: { clip: VideoClip; number: number; playable?: boolean; fileName?: string }) {
   const label = `Clip ${number}`, name = clip.title || label;
   return (
     <MediaThumbnail kind={footageKind(clip.url, false)} url={clip.url} label={label} title={fileName || name} durationSeconds={clip.durationSeconds} playable={playable}>
       {fileName && fileName !== name && <p className="video-clip__timestamps">{name}</p>}
+      {clip.linkKind && <p className="video-clip__kind">{LINK_KIND_LABEL[clip.linkKind]}</p>}
       {clip.timestamps && <p className="video-clip__timestamps">{clip.timestamps}</p>}
     </MediaThumbnail>
   );

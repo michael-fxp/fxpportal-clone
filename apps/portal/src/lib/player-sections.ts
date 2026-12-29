@@ -1,4 +1,4 @@
-import { PLAYING_LEVEL_FIELD_ID } from "./players";
+import { PLAYING_LEVEL_FIELD_ID, levelLabel } from "./players";
 import type { FieldKey } from "./players";
 import { birthLabel, pathwayLabel, positionLabel } from "./player-detail";
 import type { DetailAudience, DetailTab, PlayerDetail } from "./player-detail";
@@ -32,7 +32,7 @@ export const PLAYER_SECTIONS: readonly PlayerSection[] = [
     { label: "Position", text: d => d.player.positions.map(positionLabel).join(", "), edit: [
       { as: { key: "primaryPosition" }, label: "Primary Position", kind: "positions", help: POSITION_HELP },
       { as: { key: "secondaryPosition" }, label: "Secondary Position", kind: "positions", help: POSITION_HELP }] },
-    { label: "Level", admin: true, text: d => d.player.level ?? "", edit: [{ as: { id: PLAYING_LEVEL_FIELD_ID }, label: "Application Playing Level", kind: "tier", help: "The level opportunity matching uses. It comes before the level on the player's plan." }] },
+    { label: "Level", admin: true, text: d => levelLabel(d.player), edit: [{ as: { id: PLAYING_LEVEL_FIELD_ID }, label: "Application Playing Level", kind: "tier", help: "The level opportunity matching uses. It comes before the level on the player's plan." }] },
     { label: "Passport", text: d => d.player.passportRegion, edit: [{ as: { key: "passportCountry" }, label: "Passport Countries", kind: "passports", help: "Sets the passport region (EU or Non-EU) shown in the header." }] },
     { label: "Current Location", text: () => "" },
     { label: "Pathway", text: d => pathwayLabel(d.player.window) },

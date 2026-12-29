@@ -81,6 +81,7 @@ const EXPECTED: Record<Action, Person[]> = {
   "users.manage": ADMINS,
   "activity.view": ADMINS,
   "flags.manage": ADMINS,
+  "apiDocs.view": ADMINS,
   "privacy.requests": ADMINS,
   "manual.view": ADMINS,
   "search.admin": ADMINS,
@@ -127,7 +128,7 @@ test("issue #274: the sidebar shows an item only when can() allows its page", ()
     for (const [href, action] of Object.entries(pages)) assert.equal(shown.some(item => item.href === href), can(user, action), `${person}: ${href}`);
   }
   const recruitment = items({ role: "staff", hubs: ["recruitment"] });
-  assert.ok(recruitment.some(item => item.label === "Opportunities log"), "Recruitment staff see the Opportunities log");
+  assert.ok(recruitment.some(item => item.label === "Opportunities"), "Recruitment staff see Opportunities");
   const creatives = items({ role: "staff", hubs: ["creatives"] });
   assert.equal(creatives.find(item => item.label === "CV Review")?.nested, undefined, "CV Review stands alone without the admins' Players parent");
   assert.equal(items({ role: "admin", hubs: [] }).find(item => item.label === "CV Review")?.nested, true, "admins still see it nested under Players");

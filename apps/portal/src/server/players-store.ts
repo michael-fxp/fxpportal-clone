@@ -1,14 +1,16 @@
 import { BODY_MEASURE_KEYS, resolveMeasure } from "@/lib/body-measures";
 import type { BodyMeasure, MeasureSources } from "@/lib/body-measures";
-import { ageFrom, facetsOf, hasAdvanced, matchesAdvanced, PLAYER_TABS } from "@/lib/players";
+import { ageFrom, facetsOf, hasAdvanced, levelFields, matchesAdvanced, playerRange, PLAYER_TABS } from "@/lib/players";
 import type { PaymentCell, Player, PlayerFacets, PlayerTab } from "@/lib/players";
 import { filtersOf, rankOf, sortRows } from "@/lib/player-query";
 import { matchesIssues, playerIssues } from "@/lib/player-issues";
 import { levelTier, playerTier } from "@/lib/levels";
+import type { LevelRange } from "@/lib/levels";
 import type { PlayerQuery, SortableRow, ViewTab } from "@/lib/player-query";
 import type { PlayerSnapshot } from "@/lib/player-import";
 import { countRegistrations, openRegistrations } from "./onboarding-registrations";
 import { listPartners, partnersByPlayer } from "./partners";
+import { tooFewClipsByRow } from "./too-few-clips";
 import { onboardFacts, paidLockedSubmissions, paymentCells, planLevels, videoStateOf, videoStatuses } from "./player-list-extras";
 import type { OnboardFacts } from "./player-list-extras";
 import { playerNumbersFor } from "./player-numbers";
@@ -16,6 +18,7 @@ import { youtubeLinksFor } from "./shortlist";
 import { storedBalance } from "@/lib/ghl-balance";
 import { migratedContactIds } from "./migrated-access";
 import { containsSql } from "./sql-text";
+import { savedLevelRanges, withRangeInUse } from "./player-level";
 
 /**
  * Players from D1 (plan 0083 PR B): `player_contacts` decides who is a player, the tab (status) and the list columns (`list_json`, the snapshot an import wrote).
@@ -46,7 +49,8 @@ export function rowToPlayer(row: Row, now = new Date()): Player {
     passportRegion: text(snapshot.passportRegion), passportCountry: list(snapshot.passportCountry), positions: list(snapshot.positions), partners: list(snapshot.partners),
     // Issue #153 PR B: an older snapshot has no split (unknown until the next sync or import rewrites it) and no level.
     ...(Array.isArray(snapshot.primaryPositions) && Array.isArray(snapshot.secondaryPositions) ? { primaryPositions: list(snapshot.primaryPositions), secondaryPositions: list(snapshot.secondaryPositions) } : {}),
-    level: levelTier(text(snapshot.level)) ?? "",
+    // Issue #844: the lower end of a GHL text range is kept only while it reads as a range with the level.
+    ...levelFields(playerRange({ level: levelTier(text(snapshot.level)) ?? "", levelFrom: levelTier(text(snapshot.levelFrom)) ?? undefined })),
     cvUrl: text(snapshot.cvUrl), videoUrl: text(snapshot.videoUrl), tmUrl: text(snapshot.tmUrl),
     age: ageFrom(snapshot.dateOfBirth ?? null, now), preferredCountries: list(snapshot.preferredCountries), club: text(snapshot.club),
     paymentPlan: snapshot.paymentPlan === "full" || snapshot.paymentPlan === "split" || snapshot.paymentPlan === "custom" ? snapshot.paymentPlan : "",
@@ -127,7 +131,7 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
   const q = query.q.trim(), filters = filtersOf(query);
   const withRegistrations = query.tab === "all" || query.tab === "onboarding";
   let registrationsOk = true;
-  const [contacts, registrations, counts, levels, managerKnown] = await Promise.all([
+  const [contacts, registrations, counts, levels, ranges, managerKnown] = await Promise.all([
     contactRows(database, query.tab, q),
     withRegistrations ? openRegistrations(database, q).catch(() => {
       console.error(JSON.stringify({ event: "players_registrations_lookup_failed" }));
@@ -140,16 +144,24 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
       console.error(JSON.stringify({ event: "players_level_lookup_failed" }));
       return null;
     }),
+    // Issue #844: the ranges admins saved. A failure shows each player's single level.
+    savedLevelRanges(database).catch(() => {
+      console.error(JSON.stringify({ event: "players_level_range_lookup_failed" }));
+      return new Map<string, LevelRange>();
+    }),
     // Issue #356: an account ID that names no account is no filter.
     query.manager && query.manager !== "none" && query.manager !== "me"
       ? database.prepare("SELECT 1 AS found FROM account WHERE id = ?").bind(query.manager).first<{ found: number }>().then(row => !!row, () => false)
       : Promise.resolve(true),
   ]);
   let rows = [...contacts, ...registrations];
-  // Issue #635: `playerTier`, the GHL tier in the snapshot first (a registration has none), then the plan's.
-  if (levels) rows = rows.map(row => {
-    const level = row.player.registration ? playerTier(null, levels.submissions.get(row.player.id)) : playerTier(row.player.level, levels.contacts.get(row.player.id));
-    return level && level !== row.player.level ? { ...row, player: { ...row.player, level }, level: rankOf({ level }) } : row;
+  // Issue #635: `playerTier`, the GHL tier in the snapshot first (a registration has none), then the plan's; the row's own level when neither names one (or the plan lookup failed).
+  // Issue #844: that tier is the upper end of the range in use (`withRangeInUse`).
+  rows = rows.map(row => {
+    const { player } = row, tier = (player.registration ? playerTier(null, levels?.submissions.get(player.id)) : playerTier(player.level, levels?.contacts.get(player.id))) ?? levelTier(player.level);
+    if (!tier) return row;
+    const next = withRangeInUse(player, tier, player.registration ? null : ranges.get(player.id) ?? null);
+    return { ...row, player: next, level: rankOf(next) };
   });
   const partnered = !!filters.partners?.length;
   if (partnered) {
@@ -167,20 +179,21 @@ async function matchingRows(database: D1Database, query: PlayerQuery, withCounts
   return { rows: sortRows(rows, query.sort, query.dir).map(row => row.player), counts, partnered, complete: facts.complete && registrationsOk };
 }
 
-type ListFacts = { payments: Record<string, PaymentCell> | null; videos: Record<string, string> | null; locked: Set<string> | null; onboard: OnboardFacts | null; complete: boolean };
+type ListFacts = { payments: Record<string, PaymentCell> | null; videos: Record<string, string> | null; fewClips: Record<string, string> | null; locked: Set<string> | null; onboard: OnboardFacts | null; complete: boolean };
 
 /** Issue #356: the D1 facts the Payment and Video columns and the critical rules read, for every row at once. Each failure is logged and leaves that fact out. */
 async function listFacts(database: D1Database, players: readonly Player[], context: ListContext): Promise<ListFacts> {
-  if (!players.length) return { payments: {}, videos: {}, locked: new Set(), onboard: { submissions: new Map(), contacts: new Map() }, complete: true };
+  if (!players.length) return { payments: {}, videos: {}, fewClips: {}, locked: new Set(), onboard: { submissions: new Map(), contacts: new Map() }, complete: true };
   const failed = (event: string) => () => { console.error(JSON.stringify({ event })); return null; };
   const nowMs = context.nowMs ?? Date.now(), contacts = players.filter(player => !player.registration).map(player => player.id);
-  const [payments, videos, critical] = await Promise.all([
+  const [payments, videos, fewClips, critical] = await Promise.all([
     paymentCells(database, players, nowMs).catch(failed("players_payment_lookup_failed")),
     videoStatuses(database, contacts).catch(failed("players_video_lookup_failed")),
+    tooFewClipsByRow(database, players.map(player => player.id)).catch(failed("players_few_clips_lookup_failed")),
     // The paid-but-locked and onboard-by rules: one lookup, one log line when it fails.
     Promise.all([paidLockedSubmissions(database), onboardFacts(database, context.zone || "Asia/Manila", nowMs)]).catch(failed("players_issues_lookup_failed")),
   ]);
-  return { payments, videos, locked: critical?.[0] ?? null, onboard: critical?.[1] ?? null, complete: !!(payments && videos && critical) };
+  return { payments, videos, fewClips, locked: critical?.[0] ?? null, onboard: critical?.[1] ?? null, complete: !!(payments && videos && fewClips && critical) };
 }
 
 const GHL_PLAN = { full: "Full", split: "Split", custom: "Custom", "": "" } as const;
@@ -190,7 +203,9 @@ function withFacts(row: Player, facts: ListFacts): Player {
   const plan = payment.plan === "Full" || payment.plan === "Full (card)" ? "full" : payment.plan === "Split" ? "split" : payment.plan === "Custom" ? "custom" : "";
   const video = !row.registration && facts.videos ? videoStateOf(facts.videos[row.id], row.videoUrl) : undefined;
   const onboard = row.registration ? { submissionId: row.id, overdue: facts.onboard?.submissions.get(row.id) ?? false } : facts.onboard?.contacts.get(row.id);
-  const player: Player = { ...row, payment, paymentPlan: plan, ...(video ? { video } : {}) };
+  // Issue #822: a video by any route comes before the mark.
+  const tooFewClipsAt = row.videoUrl || facts.videos?.[row.id] ? undefined : facts.fewClips?.[row.id];
+  const player: Player = { ...row, payment, paymentPlan: plan, ...(video ? { video } : {}), ...(tooFewClipsAt ? { tooFewClipsAt } : {}) };
   const issues = playerIssues({ player, facts: { paidLocked: !!row.registration && !!facts.locked?.has(row.id), onboardByPassed: !!onboard?.overdue, submissionId: onboard?.submissionId ?? null } });
   return { ...player, issues };
 }

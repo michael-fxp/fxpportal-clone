@@ -89,3 +89,49 @@ export const LEVEL_BLOCK_MESSAGE: Readonly<Record<LevelBlock, string>> = {
   level_missing: "The team is still checking your level. Keep an eye on the opportunities page.",
   below_level: "You are not qualified for this opportunity. Keep an eye on the opportunities page.",
 };
+
+/**
+ * Issue #844: a player's level as a range, from one tier up to another. Only `levelRange` and `parseLevelRange` make one, so a range past them always goes up: "from" is at or
+ * below "to" by `REQUIREMENT_STEP` (decision 3: College or academy is the same step as Entry Semi Pro). From equal to To is a single level and shows as one name (decision 2).
+ * The upper end is the player's tier as stored today (decision 7), so the minimum-level rule, the Homes and the locks read it unchanged (decision 4).
+ */
+export type LevelRange = { readonly from: LevelTier; readonly to: LevelTier };
+export function levelRange(from: string | null | undefined, to: string | null | undefined): LevelRange | null {
+  const low = levelTier(from), high = levelTier(to);
+  return low && high && REQUIREMENT_STEP[low] <= REQUIREMENT_STEP[high] ? { from: low, to: high } : null;
+}
+/** Why a pick of two ends is no range (decision 3), as the server and the forms say it. */
+export const RANGE_ORDER_PROBLEM = "The From level must be at or below the To level.";
+/** A level name with case, spaces and hyphens ignored: "Low Semi-Pro" and "low semipro" are one key. */
+export const levelNameKey = (text: string): string => text.toLowerCase().replace(/[\s-]+/g, "");
+/**
+ * The whole names a side of a GHL text range may be: the seven tiers, College or academy, the names before #815, and the file names of decision 16. "Academy" reads as College
+ * or academy, as GHL text does today (decision 17).
+ */
+const RANGE_END_NAMES: ReadonlyMap<string, LevelTier> = new Map([
+  ...[...TIER_BY_TEXT].map(([name, tier]) => [levelNameKey(name), tier] as const),
+  ["lowsemipro", "Entry Semi Pro"], ["midsemipro", "Semi Pro"], ["highsemipro", "High Semi Pro"], ["lowpro", "Entry Pro"], ["amateur", "Amateur"], ["academy", RETIRED_TIER],
+]);
+/**
+ * Decision 9: a free text "X to Y" where X and Y are each a whole level name (`RANGE_END_NAMES`), X at or below Y, is that range. Any other text is null and reads as today, so a
+ * sentence such as "Amateur looking to turn pro" stays one tier (AC 5).
+ */
+export function parseLevelRange(text: string | null | undefined): LevelRange | null {
+  const sides = (text ?? "").split(/\s+to\s+/i).map(side => RANGE_END_NAMES.get(levelNameKey(side)));
+  return sides.length === 2 ? levelRange(sides[0], sides[1]) : null;
+}
+/** "Entry Semi Pro to Semi Pro", or one name for a single level. */
+export const rangeLabel = (range: LevelRange): string => (range.from === range.to ? range.to : `${range.from} to ${range.to}`);
+/**
+ * Decision 8: the range in use. `tier` (`playerTier`: GHL first, then the plan) is always the upper end. A range saved in the portal counts only while its upper end is still that
+ * tier; then a range read from GHL text with that upper end; else the single tier. Null with no tier.
+ */
+export function effectiveRange(tier: LevelTier | null, saved: LevelRange | null, ghlText: LevelRange | null): LevelRange | null {
+  if (!tier) return null;
+  return [saved, ghlText].find(range => range?.to === tier) ?? { from: tier, to: tier };
+}
+/** Decision 6: does a Players filter for `tier` find this range? A single level only when it is that tier, as before; a range when the tier is an end or a step between them. */
+export const rangeIncludes = (range: LevelRange, tier: LevelTier): boolean =>
+  range.from === tier || range.to === tier || (REQUIREMENT_STEP[range.from] < REQUIREMENT_STEP[tier] && REQUIREMENT_STEP[tier] < REQUIREMENT_STEP[range.to]);
+/** Decision 6: the sort key, the lower end's `levelRank` then the upper end's. College or academy as the lower end sorts as it does alone. Null for no level. */
+export const rangeSortKey = (range: LevelRange | null): readonly [number, number] | null => (range ? [levelRank(range.from) ?? 0, levelRank(range.to) ?? 0] : null);

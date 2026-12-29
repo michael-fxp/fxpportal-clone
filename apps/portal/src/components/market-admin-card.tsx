@@ -7,6 +7,7 @@ import type { FeedbackRow, MarketChange, MarketRow } from "@/lib/market";
 import { COUNTRIES } from "@/lib/payment-plan";
 import { levelOptions } from "@/lib/levels";
 import { playerDate } from "@/lib/dates";
+import { LINK_KIND_LABEL } from "@/lib/video";
 import type { AdminMarket } from "@/server/market";
 
 /**
@@ -108,7 +109,7 @@ export function MarketAdminCard({ contactId, market }: { contactId: string; mark
       <h3 className="admin-subgroup">Extra clips</h3>
       {market.clips.length ? market.clips.map(clip => (
         <div key={clip.id} className="fxp-stack">
-          <Item variant="outline" icon="video-camera" title={<a href={clip.url} target="_blank" rel="noreferrer">{clip.title || "Extra clip"}</a>} description={`${clip.timestamps ? `${clip.timestamps} · ` : ""}Sent ${playerDate(clip.createdAt)}`}
+          <Item variant="outline" icon="video-camera" title={<a href={clip.url} target="_blank" rel="noreferrer">{clip.title || "Extra clip"}</a>} description={[clip.linkKind && LINK_KIND_LABEL[clip.linkKind], clip.timestamps, `Sent ${playerDate(clip.createdAt)}`].filter(Boolean).join(" · ")}
             actions={<>
               <StatusBadge tone={clip.status === "reviewed" ? "success" : "warning"}>{clip.status === "reviewed" ? "Reviewed" : "Pending review"}</StatusBadge>
               {clip.status === "pending_review" && <Button type="button" variant="secondary" size="small" loading={change.busy === `clip-${clip.id}`} disabled={!!change.busy}

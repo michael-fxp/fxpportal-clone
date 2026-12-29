@@ -1,26 +1,14 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, FormField, Input, StatusBadge } from "@fxp/design-system";
-import { MISMATCH_PAUSE_AT, STAFF_PLAN_NOT_PAID_BODY, STAFF_PROGRAM_PAUSED_BODY } from "@/lib/opportunities";
-import { STAFF_ONBOARDING_BODY } from "@/lib/onboard-by";
-import { STAFF_BALANCE_LOCK_BODY } from "@/lib/shortlist";
-import { MIGRATED_LOCKS } from "@/lib/migrated-access";
+import { Alert, Button, Card, DecisionHistory, FormField, Input, StatusBadge } from "@fxp/design-system";
+import { shortDate } from "@/lib/dates";
+import { MISMATCH_PAUSE_AT } from "@/lib/opportunities";
 import { failureMessage } from "@/lib/http";
-import type { AdminPlayerRequests, AdminRequest, LockReason } from "@/server/opportunity-requests";
-import { ACTION_DONE, RequestActions, requestBadgeText, requestTone } from "./opportunities-page";
-import type { RequestAction } from "./opportunities-page";
+import type { AdminPlayerRequests } from "@/server/opportunity-requests";
+import { MATCHED_CHIP, OpportunityStateBadge, staffLockBody } from "./opportunity-request-parts";
+import { RequestActions, requestBadgeText, requestTone, useRequestActions } from "./opportunity-request-actions";
 import { OpportunityRecordCard } from "./opportunity-record-card";
-
-/** The staff body under each lock line. */
-function staffLockBody(reason: LockReason): string {
-  if (reason === "onboarding_overdue") return STAFF_ONBOARDING_BODY;
-  if (reason === "balance_outstanding") return STAFF_BALANCE_LOCK_BODY;
-  if (reason === "plan_not_paid") return STAFF_PLAN_NOT_PAID_BODY;
-  if (reason === "program_paused") return STAFF_PROGRAM_PAUSED_BODY;
-  if (reason === "payment_overdue") return "The player cannot send requests until the overdue payment is recorded in full.";
-  return MIGRATED_LOCKS[reason].staffBody;
-}
 
 /**
  * Issue #231: the admin's "Opportunity requests" section on /players/<contact id>: the player's requests with their status actions (each notifies the player), and the pause:
@@ -40,12 +28,10 @@ export function OpportunityRequestsAdminCard({ contactId, data, canDecide = fals
     finally { setBusy(""); }
   }
   const noticeAt = (at: string) => (notice?.at === at ? <Alert tone={notice.tone}>{notice.text}</Alert> : null);
-  const setStatus = (request: AdminRequest, status: RequestAction) =>
-    void send(request.id, `/api/opportunity-requests/${encodeURIComponent(request.id)}`, "PATCH", { status }, ACTION_DONE[status]);
-  const pause = data.pause;
+  const actions = useRequestActions(() => router.refresh()), pause = data.pause;
   return (
     <>
-    <Card>
+    <Card id="opportunity-requests">
       <h2 className="section-title">Opportunity requests</h2>
       {/* Issue #502: one line per reason that holds, the same reasons the player sees. */}
       {(data.lockReasons.length ? data.lockReasons : data.locked && data.lockReason ? [{ reason: data.lockReason, line: data.locked }] : []).map(item => (
@@ -71,13 +57,18 @@ export function OpportunityRequestsAdminCard({ contactId, data, canDecide = fals
               <span><strong>{request.title}</strong>{" · "}{request.detail}{" · "}{request.createdAt.slice(0, 10)}</span>
               <span className="fxp-row">
                 <StatusBadge tone={requestTone(request.stage)}>{requestBadgeText(request)}</StatusBadge>
-                <RequestActions request={request} busy={!!busy} onSet={setStatus} />
+                {request.matched && MATCHED_CHIP}<OpportunityStateBadge state={request.opportunityState} />
+                <RequestActions request={request} busy={!!busy || !!actions.busy} onSet={action => actions.begin(request, action, { mismatches: data.mismatches, paused: pause.paused })} />
               </span>
-              {noticeAt(request.id)}
+              {actions.notice?.id === request.id && <Alert tone={actions.notice.tone}>{actions.notice.text}</Alert>}
+              {/* Issue #862: only `opportunities.manage` gets this card, so only Admins and Recruitment staff read the notes. */}
+              {data.notes.some(note => note.requestId === request.id) && <DecisionHistory variant="flat" items={data.notes.filter(note => note.requestId === request.id)
+                .map(note => ({ id: note.id, title: "Not a fit: internal note", meta: `${note.by} · ${shortDate(note.at.slice(0, 10))}`, reason: note.note ?? undefined }))} />}
             </li>
           ))}
         </ul>
       )}
+      {actions.dialogs}
     </Card>
     {/* Issue #593 (spec 7.1 and 7.2): the guarantee, Match to player, the declines and the permanent presentation log. */}
     <OpportunityRecordCard contactId={contactId} record={data.record} canDecide={canDecide} zone={zone} levelHref={levelHref} />

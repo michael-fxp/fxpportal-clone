@@ -1,7 +1,7 @@
 import { migratedContactSql } from "@/lib/player-stage";
 import { MIGRATED_LOCKS, isReadOnlyMembership, migratedLockReasons, readOnlyLine } from "@/lib/migrated-access";
 import type { MigratedLockReason, ReadOnlyMembership } from "@/lib/migrated-access";
-import { profileHasVideo } from "./staff-readiness";
+import { profileHasVideo } from "./own-contact";
 import { playerTier } from "@/lib/levels";
 import { storedBalance } from "@/lib/ghl-balance";
 import type { GhlBalance } from "@/lib/ghl-balance";

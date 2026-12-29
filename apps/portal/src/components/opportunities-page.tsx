@@ -1,16 +1,21 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, Card, FormField, Item, ItemGroup, Modal, RecordDataTable, StatusBadge, Textarea } from "@fxp/design-system";
+import { Alert, Button, Card, FormField, Item, ItemGroup, Modal, PanelTabs, RecordDataTable, StatusBadge, Textarea } from "@fxp/design-system";
 import { MINIMUM_LEVEL_LABEL, OPPORTUNITY_KINDS, PASSPORT_REQUIREMENTS, ageChip, blankOpportunityDraft, opportunityBody } from "@/lib/opportunities";
-import type { AdminRequestStatus, LiveOpportunity, OpportunityDraft } from "@/lib/opportunities";
-import type { AdminRequest, RequestQueue } from "@/server/opportunity-requests";
+import type { LiveOpportunity, OpportunityDraft } from "@/lib/opportunities";
+import { opportunityTab, readQueueFilters } from "@/lib/opportunity-request-queue";
+import type { RequestQueuePage } from "@/server/opportunity-request-queue";
+import type { OpportunityWork } from "@/server/opportunity-work";
 import { countryName } from "@/lib/payment-plan";
 import { positionName } from "@/lib/player-detail";
 import { failureMessage } from "@/lib/http";
 import { PARTNER_DECLINE_MAX, PARTNER_STATUS_TONE, STAFF_STATUS_LABEL, submissionFacts } from "@/lib/partner-opportunities";
 import type { StaffPartnerSubmission } from "@/lib/partner-opportunities";
+import { useAddress } from "@/lib/use-address";
 import { OpportunityFormModal } from "./opportunity-form";
+import { RequestPreviewModal } from "./opportunity-request-preview";
+import { PlayerRequestsPanel } from "./player-requests-panel";
 
 export { salaryHelp } from "./opportunity-form";
 type Draft = OpportunityDraft;
@@ -25,57 +30,29 @@ export const draftFromPartner = (row: StaffPartnerSubmission, today: string): Dr
   ...blank(), country: row.country, levelTier: row.levelTier, positions: row.positions, kind: row.kind, passport: row.passport, opportunityOn: today,
 });
 const bodyOf = opportunityBody;
-const SET_LABEL: Record<AdminRequestStatus, string> = { sent_to_club: "Send to club", not_a_fit: "Not a fit", closed: "Close" };
-/** Issue #267: what an admin can set on a request, with "Club responded" (a request Sent to club with no response yet: starts the player's reply window: 48 hours by default, set in Settings). */
-export type RequestAction = AdminRequestStatus | "club_responded";
-export const ACTION_DONE: Record<RequestAction, string> = {
-  sent_to_club: "Marked Sent to club. The player was notified.", not_a_fit: "Marked Not a fit. The player was notified.", closed: "Marked Closed. The player was notified.",
-  club_responded: "Marked Club responded. The player was notified and has the reply window to answer (48 hours by default).",
-};
 const label = (options: readonly { value: string; label: string }[], value: string) => options.find(option => option.value === value)?.label ?? value;
 
-/** Issue #231: the status actions of one request; the current status has none. Each notice sits under its buttons. Issue #267: "Club responded" on Sent to club. */
-export function RequestActions({ request, busy, onSet }: { request: AdminRequest; busy: boolean; onSet: (request: AdminRequest, action: RequestAction) => void }) {
-  return <>
-    {request.stage === "sent_to_club" && <Button variant="secondary" size="small" icon="check" disabled={busy} onClick={() => onSet(request, "club_responded")}>Club responded</Button>}
-    {(Object.keys(SET_LABEL) as AdminRequestStatus[]).filter(status => status !== request.status)
-      .map(status => <Button key={status} variant={status === "sent_to_club" ? "secondary" : "clear"} size="small" disabled={busy} onClick={() => onSet(request, status)}>{SET_LABEL[status]}</Button>)}
-  </>;
-}
-/** The badge tone of a request's combined status (issue #267): waiting on someone is a warning, No response is danger, a yes or Sent to club is success. */
-export const requestTone = (stage: AdminRequest["stage"]) =>
-  stage === "requested" || stage === "club_responded" ? "warning" : stage === "no_response" ? "danger" : stage === "sent_to_club" || stage === "interested" ? "success" : undefined;
-/** "Club responded · answer by 26 Nov, 10:00 UTC": the badge's text with the deadline while it is open (UTC, so the server and the browser render the same text). */
-export const requestBadgeText = (request: AdminRequest) =>
-  request.stage === "club_responded" && request.deadlineAt ? `${request.stageLabel} · answer by ${new Date(request.deadlineAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC` : request.stageLabel;
-
 /**
- * The Opportunities log (issue #179), admins only: the source of the "Recent opportunities" an unpaid player sees. Create, edit and archive; no delete.
- * No club name: the form has no field for one. Issue #489: an optional salary, shown only on a live player's card and locked once the row has a request.
- * Issue #231: open or close a row (only open rows reach live players), the optional division, age range and timing, more than one position, a request count per row and
- * the request queue (Send to club, Not a fit, Close; each change notifies the player).
+ * Opportunities (`/opportunities`), admins and Recruitment staff, in three tabs (issue #862): the Opportunities log, Player requests and From partners. The tab, the request filters
+ * and the open request live in the address, so a link from the bell or the Dashboard opens its place, also while the page is open.
+ * The log (issue #179) is the source of the "Recent opportunities" an unpaid player sees. Create, edit and archive; no delete. No club name: the form has no field for one.
+ * Issue #489: an optional salary, shown only on a live player's card and locked once the row has a request. Issue #231: open or close a row (only open rows reach live players).
  */
-export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight }: {
-  initial: LiveOpportunity[]; queue: RequestQueue; fromPartners?: StaffPartnerSubmission[]; /** Issue #507: the request to highlight (`?request=<id>`). */ highlight?: string;
+export function OpportunitiesPage({ initial, counts, work, queue, fromPartners = [] }: {
+  initial: LiveOpportunity[]; /** The requests per opportunity. */ counts: Record<string, number>; /** What waits on the two action tabs; null when it could not be read. */ work: OpportunityWork | null;
+  /** The first page of Player requests, when the address opens that tab. */ queue: RequestQueuePage | null; fromPartners?: StaffPartnerSubmission[];
 }) {
-  const router = useRouter();
+  const router = useRouter(), [address, setAddress] = useAddress(), tab = opportunityTab(address), requestId = address.get("request") ?? "";
+  const [version, setVersion] = useState(0);
+  const changed = () => { setVersion(value => value + 1); router.refresh(); };
+  // A partner notice sent before the tabs links to `#from-partners`.
+  useEffect(() => { if (window.location.hash === "#from-partners") setAddress({ tab: "partners", request: "" }); });
   /** `partner`: the submission being published (issue #268); saving then publishes it instead of adding a row. */
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft; partner?: StaffPartnerSubmission } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [pageSize, setPageSize] = useState(50), [page, setPage] = useState(1);
-  /** Issue #501: a refused request action (e.g. Sent to club while the player owes a balance) shows under that request's buttons, not at the top of the page. */
-  const [requestError, setRequestError] = useState<{ id: string; message: string } | null>(null);
-  const pages = Math.max(1, Math.ceil(initial.length / pageSize)), rows = initial.slice((page - 1) * pageSize, page * pageSize);
-  async function setRequest(request: AdminRequest, status: RequestAction) {
-    setBusy(true); setError(""); setRequestError(null);
-    try {
-      const response = await fetch(`/api/opportunity-requests/${request.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) });
-      if (!response.ok) { setRequestError({ id: request.id, message: await failureMessage(response, "This could not be saved. Try again.") }); return; }
-      router.refresh();
-    } catch { setRequestError({ id: request.id, message: "We could not reach the server. Try again." }); }
-    finally { setBusy(false); }
-  }
+  const pages = Math.max(1, Math.ceil(initial.length / pageSize)), rows = initial.slice((page - 1) * pageSize, page * pageSize), openRows = initial.filter(row => row.status === "open" && !row.archived).length;
   async function send(url: string, method: string, body: unknown) {
-    setBusy(true); setError(""); setRequestError(null);
+    setBusy(true); setError("");
     try {
       const response = await fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!response.ok) { setError(await failureMessage(response, "This could not be saved. Try again.")); return false; }
@@ -92,9 +69,8 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight
     if (await send(editing.id ? `/api/opportunities/${editing.id}` : "/api/opportunities", editing.id ? "PATCH" : "POST", bodyOf(editing.draft))) setEditing(null);
   }
   const set = (patch: Partial<Draft>) => setEditing(current => current && { ...current, draft: { ...current.draft, ...patch } });
-  return (
-    <div className="admin-grid">
-      <h1>Opportunities log</h1>
+  const log = (
+    <div className="fxp-stack">
       <p className="muted">Unpaid players see up to 3 opportunities from the last 60 days that match their position and passport and whose minimum level they reach. Live players see the open ones and can request those that fit them. Never enter a club name. A salary shows only to live players and is locked once a player requests the role.</p>
       <RecordDataTable label="Opportunities log" rows={rows} rowKey={row => row.id} recordNoun={["opportunity", "opportunities"]}
         onAdd={() => { setError(""); setEditing({ id: null, draft: blank() }); }} addLabel="Add opportunity"
@@ -112,7 +88,7 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight
           { key: "timing", header: "Timing", render: row => row.timing ?? "" },
           { key: "salary", header: "Salary", render: row => row.salary ?? "" },
           { key: "status", header: "Status", render: row => row.archived ? <StatusBadge>Archived</StatusBadge> : row.status === "open" ? <StatusBadge tone="success">Open</StatusBadge> : <StatusBadge>Closed</StatusBadge> },
-          { key: "requests", header: "Requests", render: row => String(queue.counts[row.id] ?? 0) },
+          { key: "requests", header: "Requests", render: row => String(counts[row.id] ?? 0) },
         ]}
         rowActions={row => <>
           <Button variant="secondary" size="small" disabled={busy} onClick={() => { setError(""); setEditing({ id: row.id, draft: draftOf(row) }); }}>Edit</Button>
@@ -120,52 +96,27 @@ export function OpportunitiesPage({ initial, queue, fromPartners = [], highlight
           <Button variant="clear" size="small" disabled={busy} onClick={() => void send(`/api/opportunities/${row.id}`, "PATCH", { archived: !row.archived })}>{row.archived ? "Restore" : "Archive"}</Button>
         </>} />
       {error && !editing && <Alert tone="error">{error}</Alert>}
-      <FromPartnersCard rows={fromPartners} busy={busy} onPublish={row => { setError(""); setEditing({ id: null, draft: draftFromPartner(row, new Date().toISOString().slice(0, 10)), partner: row }); }}
-        onDecline={async (row, reason) => send(`/api/partner-opportunities/${row.id}`, "PATCH", { action: "decline", reason })} error={editing ? "" : error} />
-      <RequestQueueCard requests={queue.requests} highlight={highlight} busy={busy} onSet={(request, status) => void setRequest(request, status)} error={requestError} />
+    </div>
+  );
+  return (
+    <div className="admin-grid">
+      <h1>Opportunities</h1>
+      <PanelTabs label="Opportunities sections" id="opportunities" lazy active={tab} onChange={value => setAddress({ tab: value === "log" ? "" : value, request: "" })} panels={[
+        { value: "log", label: "Opportunities log", count: openRows, countLabel: `${openRows} open`, content: log },
+        { value: "requests", label: "Player requests", count: work?.requests, countLabel: work ? `${work.requests} unanswered` : undefined,
+          content: <PlayerRequestsPanel initial={queue} filters={readQueueFilters(address)} version={version} onAddress={setAddress} onOpen={id => setAddress({ tab: "requests", request: id })} onChanged={changed} /> },
+        { value: "partners", label: "From partners", count: work?.partners, countLabel: work ? `${work.partners} to decide` : undefined,
+          content: <FromPartnersCard rows={fromPartners} busy={busy} onPublish={row => { setError(""); setEditing({ id: null, draft: draftFromPartner(row, new Date().toISOString().slice(0, 10)), partner: row }); }}
+            onDecline={async (row, reason) => send(`/api/partner-opportunities/${row.id}`, "PATCH", { action: "decline", reason })} error={editing ? "" : error} /> },
+      ]} />
+      {tab === "requests" && requestId && <RequestPreviewModal key={requestId} requestId={requestId} onClose={() => setAddress({ tab: "requests", request: "" })} onChanged={changed} />}
       {editing && (
         <OpportunityFormModal title={editing.partner ? `Publish: from ${editing.partner.partnerName}` : editing.id ? "Edit opportunity" : "Add opportunity"}
           draft={editing.draft} onChange={set} onCancel={() => setEditing(null)} onSave={() => void save()} busy={busy} error={error}
-          saveLabel={editing.partner ? "Publish" : "Save"} requests={editing.id ? queue.counts[editing.id] ?? 0 : 0}
+          saveLabel={editing.partner ? "Publish" : "Save"} requests={editing.id ? counts[editing.id] ?? 0 : 0}
           intro={editing.partner && <p className="muted">Publishing adds this row to the log as open, and alerts the live players it fits. The team ({editing.partner.team}) and the offer stay with the submission: never enter them here.</p>} />
       )}
     </div>
-  );
-}
-
-export const requestRowId = (id: string) => `request-${id}`;
-
-/**
- * Issue #231: the request queue: requests waiting first (oldest first), then the rest. Each row links to the player's record. Issue #507: the `highlight` request (from the
- * admins' notice) is marked and scrolled into view once.
- */
-export function RequestQueueCard({ requests, highlight, busy, onSet, error = null }: {
-  requests: AdminRequest[]; highlight?: string; busy: boolean; onSet: (request: AdminRequest, status: RequestAction) => void; error?: { id: string; message: string } | null;
-}) {
-  const shown = highlight && requests.some(request => request.id === highlight) ? highlight : undefined;
-  useEffect(() => { if (shown) document.getElementById(requestRowId(shown))?.scrollIntoView({ block: "center" }); }, [shown]);
-  return (
-    <Card>
-      <h2 className="section-title">Requests</h2>
-      <p className="muted">Live players request open opportunities that fit them. Each status change notifies the player. {`At 3 "Not a fit" since the last unpause, the player's requests pause.`} {"When a club responds, mark Club responded: the player has the reply window to answer (48 hours by default). With no answer it shows No response and you can close it. To put an opportunity in front of one player yourself, open their page and use Match to player."}</p>
-      {requests.length === 0 ? <p className="muted">No requests yet.</p> : (
-        <ul className="fxp-stack" aria-label="Requests">
-          {requests.map(request => (
-            <li key={request.id} id={requestRowId(request.id)} className={request.id === shown ? "fxp-row request-highlight" : "fxp-row"} aria-current={request.id === shown ? "true" : undefined}>
-              <span>
-                <strong>{request.contactId ? <a href={`/players/${encodeURIComponent(request.contactId)}`}>{request.playerName}</a> : request.playerName}</strong>
-                {" · "}{request.title}{" · "}{request.detail}{" · "}{request.createdAt.slice(0, 10)}
-              </span>
-              <span className="fxp-row">
-                <StatusBadge tone={requestTone(request.stage)}>{requestBadgeText(request)}</StatusBadge>
-                <RequestActions request={request} busy={busy} onSet={onSet} />
-              </span>
-              {error?.id === request.id && <div className="request-row__error"><Alert tone="error">{error.message}</Alert></div>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
   );
 }
 
@@ -183,7 +134,7 @@ function FromPartnersCard({ rows, busy, onPublish, onDecline, error }: {
     if (await onDecline(declining.row, declining.reason.trim())) setDeclining(null);
   }
   return (
-    <div id="from-partners"><Card>
+    <Card>
       <h2 className="section-title">From partners</h2>
       <p className="muted">Opportunities placement partners sent. Publish adds one to the log as open and alerts the players it fits; the team and the offer never reach a player. Decline tells the partner why.</p>
       {rows.length === 0 ? <p className="muted">No opportunities from partners yet.</p> : (
@@ -217,6 +168,6 @@ function FromPartnersCard({ rows, busy, onPublish, onDecline, error }: {
           </div>
         </Modal>
       )}
-    </Card></div>
+    </Card>
   );
 }

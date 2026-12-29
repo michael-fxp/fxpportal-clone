@@ -39,13 +39,13 @@ const firstIssue = (issues: readonly { message: string }[]) => issues[0]?.messag
 
 /* ---------- Opportunities log ---------- */
 
-type OpportunityRecord = {
+export type OpportunityRecord = {
   id: string; country: string; level_tier: string; position: string; kind: string; opportunity_on: string; passport: string; archived_at: string | null;
   status: string; division: string | null; positions_json: string | null; age_min: number | null; age_max: number | null; timing: string | null;
   /** Issue #489 (migration 0101). Not selected for the unpaid Home (`recentOpportunities`), so undefined there. */ salary?: string | null;
   /** Issue #482 (migration 0103). Not selected for the unpaid Home either. */ perks?: string | null; requirements?: string | null;
 };
-const toOpportunity = (row: OpportunityRecord): LiveOpportunity => ({
+export const toOpportunity = (row: OpportunityRecord): LiveOpportunity => ({
   id: row.id, country: row.country, levelTier: currentLevel(row.level_tier), position: row.position, kind: row.kind as OpportunityKind, opportunityOn: row.opportunity_on,
   passport: row.passport as PassportRequirement, archived: row.archived_at !== null,
   status: row.status === "open" ? "open" : "closed", division: row.division, positions: storedPositions(row.positions_json, row.position),
@@ -54,7 +54,7 @@ const toOpportunity = (row: OpportunityRecord): LiveOpportunity => ({
 });
 /** Issue #489: the unpaid Home's columns leave the salary out, so it never leaves the database on that path; the admin list and the live rows add it. */
 const RECENT_COLUMNS = "id, country, level_tier, position, kind, opportunity_on, passport, archived_at, status, division, positions_json, age_min, age_max, timing";
-const OPPORTUNITY_COLUMNS = `${RECENT_COLUMNS}, salary, perks, requirements`;
+export const OPPORTUNITY_COLUMNS = `${RECENT_COLUMNS}, salary, perks, requirements`;
 
 /**
  * The one INSERT of an Opportunities log row: the manual Add (closed), a partner's Publish (open) and, issue #482, a bank row's "Publish to players" (`bankId`, open by

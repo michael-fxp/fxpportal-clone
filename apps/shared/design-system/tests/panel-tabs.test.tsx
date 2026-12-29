@@ -40,3 +40,11 @@ test("countSlot: the streamed count sits in a pill screen readers read with the 
   assert.match(markup, /aria-label="Third, 4 items"[^>]*>Third<span class="tab__count" aria-hidden="true">4<\/span>/);
   assert.match(html({ panels: [{ value: "a", label: "A", content: null, countSlot: 7 }] }), />A<span class="tab__count tab__count--slot">7<\/span>/);
 });
+
+test("controlled (issue #862): the page's `active` tab is shown, also over `initial`", () => {
+  const second = html({ lazy: true, active: "second", onChange: () => undefined });
+  assert.match(second, /second content/);
+  assert.doesNotMatch(second, /first content/);
+  assert.match(second, /aria-selected="true"[^>]*>Second/);
+  assert.match(html({ lazy: true, initial: "first", active: "third", onChange: () => undefined }), /third content/);
+});

@@ -18,7 +18,7 @@ test.describe("player", () => {
     await page.waitForURL(url => !url.pathname.startsWith("/login"), { timeout: 30_000 });
   });
 
-  test("Home is the wizard inside the player's own frame (issue #171): FUTXPERFORM logo, one journey tracker of 6 steps (issue #368); Shortlist is Coming soon", async ({ page }) => {
+  test("Home is the wizard inside the player's own frame (issue #171): FUTXPERFORM logo, one journey tracker of 6 steps (issue #368); the Shortlist step is the Shortlist form (issue #824)", async ({ page }) => {
     await page.goto("/player/home");
     await expect(page.locator(".ds-wizard")).toBeVisible();
     await expect(page.locator(".ds-wizard__top, .ds-wizard__close, .ds-wizard__side, #app-sidebar")).toHaveCount(0);
@@ -30,7 +30,8 @@ test.describe("player", () => {
     // Greyed-out steps are never buttons. Shortlist is not a journey step; it still opens from its link.
     await expect(nav.locator('.ds-journey__step[data-state="upcoming"] button')).toHaveCount(0);
     await page.goto("/player/home?step=shortlist");
-    await expect(page.getByText("is coming soon.")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Shortlist form" })).toBeVisible();
+    await expect(page.getByText("We use these answers when we put you forward to clubs")).toBeVisible();
     // No account menu (owner review, #171): the pages are the tabs; Sign out is on Settings.
     await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link")).toContainText(["Home", "Me", "Settings"]);
   });
@@ -62,14 +63,9 @@ test.describe("player", () => {
     await expect(page.getByRole("navigation", { name: "Your journey" }).locator(".ds-journey__sub").filter({ hasText: "Footage" })).toContainText(/Photos · 0:00 of 2:00/);
     await expect(page).toHaveURL(/[?&]part=photos/);
     const prep = page.getByRole("region", { name: "Before you start" });
-    const toggle = prep.getByRole("button", { name: /before you start/i });
-    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
     await expect(prep.getByText(/JPG, PNG or WebP, up to \d+ MB/)).toBeVisible();
-    await toggle.click();
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await page.reload();
-    await expect(page.getByRole("region", { name: "Before you start" }).getByRole("button", { name: /before you start/i })).toHaveAttribute("aria-expanded", "false");
-    await page.getByRole("region", { name: "Before you start" }).getByRole("button", { name: /before you start/i }).click();
+    // Issue #821: the instructions cannot be hidden before the player has gone past Photos.
+    await expect(prep.getByRole("button")).toHaveCount(0);
     // Next stays on Photos with the first box in focus.
     await page.getByRole("button", { name: "Next: Clips" }).click();
     await expect(page).toHaveURL(/[?&]part=photos/);

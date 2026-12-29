@@ -10,13 +10,14 @@ import { DELIVERABLE_ITEMS, PLAYER_DELIVERABLE_ITEMS, deliverableFileName, deliv
 import type { DeliverableItem } from "@/lib/video-deliverables";
 import { CAPCUT_STATUSES, CLIPS_CAP, CLIPS_MAX, CV_NOT_APPROVED, CV_TEAM_APPROVED, ITEM_STATUSES, MAX_REVISIONS, NO_EDITORS, PLAYER_EDITABLE, VIDEO_STATUSES, activityText, cvLabel, finalLinkVisible, nextStatus, videoActorId } from "@/lib/video";
 import type { LabelDecision, LabelState, LabelSuggestion } from "@/lib/video";
-import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
+import type { AdminVideo, EditorVideo, PlayerRevision, PlayerVideo, VideoAction, VideoActivity, VideoActor, VideoDecision, VideoEditor, VideoRefusal, VideoStatus, LinkKind, VideoClip, VideoSubmission, VideoSummary, VideoAssignment } from "@/lib/video";
 import { setPasswordSql } from "./credentials";
 import { footageOpenSql, videoOpenSql } from "./held-players";
 import { migratedContactSql } from "@/lib/player-stage";
 import { notifyVideoMove } from "./notifications";
 import { videoWithdrawable } from "@/lib/withdrawals";
 import { deletedKeys, notDeletedSql } from "./deleted-keys";
+import { clearTooFewClips } from "./too-few-clips";
 import type { PlayerMailDeps } from "./player-event-mail";
 import { upgradeOfferOnDelivery } from "./upgrade-offers";
 import { footageReceivedMails, videoReadyMails } from "./video-mails";
@@ -68,11 +69,11 @@ export function videoLabel(row: LabelRow): string {
 /** The suggestion as the admin (with who decided) or the player (without) sees it; null without one. */
 const suggestionOf = (row: LabelRow & { label_decided_name?: string | null }, admin: boolean): LabelSuggestion | null =>
   row.label_suggestion && row.label_state ? { text: row.label_suggestion, state: row.label_state, ...(admin ? { decidedBy: row.label_state === "suggested" ? null : row.label_decided_name ?? null, decidedAt: row.label_decided_at ?? null } : {}) } : null;
-type FileRow = { video_id: string; kind: "photo" | "clip" | EditKind; url: string; title?: string | null; timestamps?: string | null; duration_seconds?: number | null; file_name?: string | null; created_at?: string };
-const FILE_COLUMNS = "kind, url, title, timestamps, duration_seconds";
+type FileRow = { video_id: string; kind: "photo" | "clip" | EditKind; url: string; title?: string | null; timestamps?: string | null; duration_seconds?: number | null; link_kind?: LinkKind | null; file_name?: string | null; created_at?: string };
+const FILE_COLUMNS = "kind, url, title, timestamps, duration_seconds, link_kind";
 /** The boards also need each file's own name and, for the editor's items, when it was added (issue #697, #699). */
 const BOARD_FILE_COLUMNS = `${FILE_COLUMNS}, file_name, created_at`;
-const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url, title: file.title ?? "", timestamps: file.timestamps ?? "", durationSeconds: file.duration_seconds ?? null });
+const clipOf = (file: Omit<FileRow, "video_id">): VideoClip => ({ url: file.url, title: file.title ?? "", timestamps: file.timestamps ?? "", durationSeconds: file.duration_seconds ?? null, linkKind: file.link_kind ?? null });
 
 /** Issue #749: Player Detail's rule (#727). The contact's email comes from the D1 copy: the board reads nothing from GHL. */
 const CONTACT_ANONYMISED = contactAnonymisedSql("v.ghl_contact_id", "(SELECT lower(pc.email) FROM player_contacts pc WHERE pc.contact_id = v.ghl_contact_id)");
@@ -148,7 +149,7 @@ export async function listEditingVideos(database: D1Database, actor: VideoActor)
   const bind = <T extends D1PreparedStatement>(statement: T) => (actor.kind === "admin" ? statement : statement.bind(actor.id));
   const [rows, files] = await Promise.all([
     bind(database.prepare(`SELECT ${BOARD_COLUMNS} ${FROM_BOARD} WHERE ${own} ${NEWEST_FIRST}`)).all<VideoRow>(),
-    bind(database.prepare(`SELECT f.video_id, f.kind, f.url, f.title, f.timestamps, f.duration_seconds, f.file_name, f.created_at FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE ${own} ORDER BY f.created_at, f.rowid`)).all<FileRow>(),
+    bind(database.prepare(`SELECT f.video_id, f.kind, f.url, f.title, f.timestamps, f.duration_seconds, f.link_kind, f.file_name, f.created_at FROM player_video_files f JOIN player_videos v ON v.id = f.video_id WHERE ${own} ORDER BY f.created_at, f.rowid`)).all<FileRow>(),
   ]);
   return toCards(rows.results, files.results).map(card => ({
     id: card.id, playerName: card.playerName, status: card.status, editorName: card.editorName, assignedAt: card.assignedAt, onScreenLabel: card.onScreenLabel, clipNote: card.clipNote,
@@ -241,14 +242,14 @@ function checked(state: StoredState | null, action: VideoAction, actor: VideoAct
 const eventIf = (database: D1Database, id: string, from: VideoStatus, actor: VideoActor, to: VideoStatus, note: string | null, now: string, owner?: string | null, kind: "capcut" | null = null, eventId: string = crypto.randomUUID(), guard?: SqlGuard) =>
   database.prepare(`INSERT INTO player_video_events (id, video_id, actor_id, from_status, to_status, note, created_at, event_kind) SELECT ?, id, ?, status, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}${andGuard(guard)}`)
     .bind(eventId, videoActorId(actor), to, note, now, kind, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
-/** A file row: a link, or an uploaded file with its R2 key; a clip with its title, timestamps and length (issue #88). */
-type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; fileKey?: string | null; /** Issue #697, #699: the name the file is shown and downloaded as. */ fileName?: string | null };
+/** A file row: a link, or an uploaded file with its R2 key; a clip with its title, timestamps and length (issue #88), and what a link is (issue #823). */
+type FileDetails = { title?: string; timestamps?: string; durationSeconds?: number | null; linkKind?: LinkKind | null; fileKey?: string | null; /** Issue #697, #699: the name the file is shown and downloaded as. */ fileName?: string | null };
 /** `guard` adds a SQL condition (issue #163: none of the submission's files was deleted). */
 type SqlGuard = { sql: string; values: unknown[] } | undefined;
 const andGuard = (guard: SqlGuard) => (guard ? ` AND ${guard.sql}` : "");
 const fileIf = (database: D1Database, id: string, from: VideoStatus, kind: FileRow["kind"], url: string, now: string, details: FileDetails = {}, owner?: string | null, fileId: string = crypto.randomUUID(), guard?: SqlGuard) =>
-  database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, file_key, file_name, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}${andGuard(guard)}`)
-    .bind(fileId, kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.fileKey ?? null, details.fileName || null, now, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
+  database.prepare(`INSERT INTO player_video_files (id, video_id, kind, url, title, timestamps, duration_seconds, link_kind, file_key, file_name, created_at) SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM player_videos WHERE id = ? AND status = ?${owner === undefined ? "" : " AND assigned_editor_id IS ?"}${andGuard(guard)}`)
+    .bind(fileId, kind, url, details.title || null, details.timestamps || null, details.durationSeconds ?? null, details.linkKind ?? null, details.fileKey ?? null, details.fileName || null, now, id, from, ...(owner === undefined ? [] : [owner]), ...(guard?.values ?? []));
 
 async function finish(database: D1Database, statements: D1PreparedStatement[]) {
   const results = await database.batch(statements);
@@ -575,6 +576,8 @@ export async function submitPlayerVideo(database: D1Database, player: { contactI
       stepIf(database, id, move.status, actor, null, "uploaded", now),
       stepIf(database, id, move.status, actor, "uploaded", move.status, now),
       ...links(id, move.status),
+      // Issue #822: footage removes the player's "not enough clips yet" mark.
+      clearTooFewClips(database, actor.id, id, now),
     ]);
     if ((results[0]?.meta.changes ?? 0) !== 1) await goneOr(new VideoError("You already have a video in progress.", 409));
     await notifyVideoMove(database, id, move.status, actor, now);

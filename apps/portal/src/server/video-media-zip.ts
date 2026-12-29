@@ -2,7 +2,8 @@ import { contentDisposition } from "./video-files";
 import { DOWNLOAD_FAILED, FILES_CHANGED, startedCookie } from "@/lib/media-download";
 import type { MediaCheck } from "@/lib/media-download";
 import { footageIdOf } from "@/lib/video-files";
-import type { VideoActor } from "@/lib/video";
+import { LINK_KIND_LABEL } from "@/lib/video";
+import type { LinkKind, VideoActor } from "@/lib/video";
 import { deletedKeys } from "./deleted-keys";
 import { videoOpenSql } from "./held-players";
 import { hasSessionCookie } from "./session-cookie";
@@ -18,7 +19,7 @@ import { zipName } from "./zip-stream";
  * The same rule as reading the files: the video's assigned editor, or an admin; another editor's video, a missing one and one waiting for funds (issue #819) all answer 404.
  */
 type MediaFiles = Pick<R2Bucket, "head" | "get">;
-type MediaRow = { kind: "photo" | "clip"; url: string; title: string | null; timestamps: string | null; file_key: string | null; file_name: string | null };
+type MediaRow = { kind: "photo" | "clip"; url: string; title: string | null; timestamps: string | null; link_kind: LinkKind | null; file_key: string | null; file_name: string | null };
 export const MEDIA_ZIP_LINKS = "links.txt";
 const TICKET = /^[a-z0-9-]{8,64}$/i;
 
@@ -27,9 +28,9 @@ const HEADERS = { "cache-control": "private, no-store", "x-robots-tag": "noindex
 /** The archive's name, `<Player name>_media.zip`, with anything a file name may not hold turned into a space. */
 export const mediaZipName = (player: string) => `${zipName(player || "Player", new Set())}_media.zip`;
 
-/** `links.txt`: one block per link, such as "Clip 3: Header goal" with its link and times. */
+/** `links.txt`: one block per link, such as "Clip 3: Header goal" with its link, what it is (issue #823; not known for an older link) and its times. */
 export function linksText(rows: readonly (MediaRow & { label: string })[]): string {
-  const blocks = rows.map(row => [`${row.label}${row.title ? `: ${row.title}` : ""}`, `  ${row.url}`, ...(row.timestamps ? [`  Times: ${row.timestamps.replace(/\s*\n\s*/g, "; ")}`] : [])].join("\n"));
+  const blocks = rows.map(row => [`${row.label}${row.title ? `: ${row.title}` : ""}`, `  ${row.url}`, ...(row.link_kind ? [`  Type: ${LINK_KIND_LABEL[row.link_kind]}`] : []), ...(row.timestamps ? [`  Times: ${row.timestamps.replace(/\s*\n\s*/g, "; ")}`] : [])].join("\n"));
   return `Links the player sent. A link cannot be downloaded into this ZIP, so open each one here.\n\n${blocks.join("\n\n")}\n`;
 }
 
@@ -39,7 +40,7 @@ type MediaPlan = { player: string; entries: PlannedEntry[]; missing: string[] };
 async function mediaPlan(database: D1Database, files: MediaFiles | undefined, videoId: string, actor: VideoActor): Promise<MediaPlan> {
   const video = await database.prepare(`SELECT player_name, assigned_editor_id FROM player_videos WHERE id = ? AND ${videoOpenSql("player_videos")}`).bind(videoId).first<{ player_name: string; assigned_editor_id: string | null }>();
   if (!video || (actor.kind !== "admin" && (actor.kind !== "editor" || video.assigned_editor_id !== actor.id))) throw new VideoError("Video not found.", 404);
-  const { results } = await database.prepare("SELECT kind, url, title, timestamps, file_key, file_name FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip') ORDER BY created_at, rowid").bind(videoId).all<MediaRow>();
+  const { results } = await database.prepare("SELECT kind, url, title, timestamps, link_kind, file_key, file_name FROM player_video_files WHERE video_id = ? AND kind IN ('photo','clip') ORDER BY created_at, rowid").bind(videoId).all<MediaRow>();
   const gone = await deletedKeys(database, results.flatMap(row => (row.file_key ? [row.file_key] : [])));
   const taken = new Set<string>([MEDIA_ZIP_LINKS]), entries: PlannedEntry[] = [], missing: string[] = [], links: (MediaRow & { label: string })[] = [], count = { photo: 0, clip: 0 };
   for (const row of results) {

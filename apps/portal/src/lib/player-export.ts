@@ -11,7 +11,8 @@ import { formatPlayerId } from "./player-id";
 import { issuesText } from "./player-issues";
 import { STATUS_LABELS } from "./player-query";
 import type { PlayerQuery } from "./player-query";
-import { profileText } from "./players";
+import { levelLabel, profileText } from "./players";
+import { NO_CLIPS_YET, noClipsSince } from "./too-few-clips";
 import type { Player } from "./players";
 
 /** The body both routes take: the page's query string (normalised by `parsePlayerQuery`) and, for an explicit selection, the row ids. */
@@ -47,7 +48,7 @@ export function cellText(player: Player, key: PlayerColumnKey): string {
       const main = list(player.primaryPositions), other = list(player.secondaryPositions);
       return other ? `${main}${main ? "; " : ""}secondary: ${other}` : main;
     }
-    case "level": return player.level ?? "";
+    case "level": return levelLabel(player);
     case "payment": {
       const plan = player.payment?.plan ?? "", state = player.payment?.state ?? "";
       return plan && state ? `${plan} (${state})` : plan || state;
@@ -55,7 +56,7 @@ export function cellText(player: Player, key: PlayerColumnKey): string {
     // Issue #356: the labels, critical items first, joined with "; ".
     case "issues": return issuesText(player.issues);
     case "manager": return player.manager?.name ?? "";
-    case "video": return player.video ?? "";
+    case "video": return player.tooFewClipsAt ? `${NO_CLIPS_YET} (${noClipsSince(player.tooFewClipsAt)})` : player.video ?? "";
     case "youtube": return player.youtubeUrl ?? "";
     case "partners": return list(player.partners);
     case "window": return player.window;

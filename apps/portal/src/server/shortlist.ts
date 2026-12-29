@@ -7,10 +7,11 @@ import type { ShortlistBalance, ShortlistFormState } from "@/lib/shortlist-form"
 import type { RegistrationStatus } from "@/lib/player-approvals";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { addDays, businessToday, paymentStatus, scheduleOf, summarize } from "@/lib/payments";
+import type { Summary } from "@/lib/payments";
 import { videoDue } from "@/lib/payment-plan";
 import { playerWizardSteps } from "@/lib/player-wizard";
 import { formatPlayerId } from "@/lib/player-id";
-import { loadInstallments, loadLedger } from "./payments-ledger";
+import { ledgerLines, loadInstallments, loadLedger } from "./payments-ledger";
 import { playerPlan, scheduleOf as planSchedule, secondPayment } from "./payment-flow";
 import { depositWaitingSql } from "./payment-flow-jobs";
 import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
@@ -22,7 +23,7 @@ import { withinRateLimit } from "./onboarding";
 import { cvSummary } from "./cv";
 import { migratedBalance } from "./migrated-access";
 import { balanceDueMessage, ghlBalanceState } from "@/lib/ghl-balance";
-import { footageOpenSql, formHeldSql } from "./held-players";
+import { footageOpenSql, formHeldSql, videoOpenSql } from "./held-players";
 import { videoSummary } from "./videos";
 import { playerTasks } from "./player-tasks";
 
@@ -62,8 +63,11 @@ export type PaymentInfo = {
 };
 
 /** The account's newest old-flow registration that no correction replaced: by the account, else by the login's stored contact. */
-const OLD_SUBMISSION_SQL = `SELECT s.id FROM onboarding_submissions s WHERE (s.player_account_id = ?1 OR (s.player_account_id IS NULL AND s.ghl_contact_id = (SELECT contact_id FROM player_account_contacts WHERE account_id = ?1)))
+const oldSubmissionSql = (account: string) => `SELECT s.id FROM onboarding_submissions s WHERE (s.player_account_id = ${account} OR (s.player_account_id IS NULL AND s.ghl_contact_id = (SELECT contact_id FROM player_account_contacts WHERE account_id = ${account})))
   AND NOT EXISTS (SELECT 1 FROM onboarding_submissions r WHERE r.resubmitted_from = s.id) ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1`;
+
+const ledgerState = ({ priceMinor, verifiedMinor }: Pick<Summary, "priceMinor" | "verifiedMinor">): PaymentState =>
+  priceMinor <= 0 ? "unknown" : verifiedMinor >= priceMinor ? "clear" : verifiedMinor > 0 ? "partial" : "unpaid";
 
 /**
  * New flow: `clear` once the plan is fully paid (`club_outreach_started_at`, read through `readLiveState`), else `partial` after Funds received, else `unpaid`.
@@ -79,7 +83,7 @@ export async function paymentState(database: D1Database, accountId: string): Pro
     }
   }
   const [submission, contact] = await Promise.all([
-    database.prepare(OLD_SUBMISSION_SQL).bind(accountId).first<{ id: string }>(),
+    database.prepare(oldSubmissionSql("?1")).bind(accountId).first<{ id: string }>(),
     live.newFlow ? Promise.resolve(null) : migratedBalance(database, accountId),
   ]);
   // Issue #501 (build-note decision 2): a migrated player's GHL fields come first when the total is above 0; else the old-flow ledger; else unknown.
@@ -87,8 +91,7 @@ export async function paymentState(database: D1Database, accountId: string): Pro
   if (ghl) return { state: ghl.state, newFlow: false, submissionId: submission?.id ?? null, plan: null, priceMinor: ghl.totalMinor, verifiedMinor: ghl.paidMinor, source: "ghl", migrated, ghlDueOn: ghl.dueOn, currency: "EUR" };
   if (!submission) return { state: "unknown", newFlow: false, submissionId: null, plan: null, priceMinor: 0, verifiedMinor: 0, source: "none", migrated, currency: "" };
   const summary = summarize(await loadLedger(database, submission.id));
-  const state: PaymentState = summary.priceMinor <= 0 ? "unknown" : summary.verifiedMinor >= summary.priceMinor ? "clear" : summary.verifiedMinor > 0 ? "partial" : "unpaid";
-  return { state, newFlow: false, submissionId: submission.id, plan: null, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, source: summary.priceMinor > 0 ? "ledger" : "none", migrated, currency: summary.currency };
+  return { state: ledgerState(summary), newFlow: false, submissionId: submission.id, plan: null, priceMinor: summary.priceMinor, verifiedMinor: summary.verifiedMinor, source: summary.priceMinor > 0 ? "ledger" : "none", migrated, currency: summary.currency };
 }
 
 /**
@@ -165,6 +168,19 @@ export async function migratedOwing(deps: Deps, accountId: string): Promise<{ ow
   return view.locks ? { owingMinor: Math.max(0, view.info.priceMinor - view.info.verifiedMinor), dueOn: view.agreedOn } : null;
 }
 
+/**
+ * Issue #862: which of these migrated players with no GHL balance owe by the old ledger, in one read for a page of requests. The caller has checked both conditions; the registration, the
+ * state and the lock are the ones `migratedOwing` reads for one player.
+ */
+export async function ledgerOwing(database: D1Database, accountIds: readonly string[]): Promise<Set<string>> {
+  if (!accountIds.length) return new Set();
+  const { results } = await database.prepare(`SELECT ids.value AS account_id, p.* FROM json_each(?) ids JOIN payments p ON p.submission_id = (${oldSubmissionSql("ids.value")}) ORDER BY p.created_at, p.rowid`)
+    .bind(JSON.stringify(accountIds)).all<{ account_id: string }>();
+  const lines = new Map(accountIds.map(id => [id, [] as unknown[]]));
+  for (const row of results) lines.get(row.account_id)!.push(row);
+  return new Set(accountIds.filter(id => balanceLocks({ newFlow: false, paymentState: ledgerState(summarize(ledgerLines(lines.get(id)!))) })));
+}
+
 /** What the settle-date card shows (Home's live screen and the Opportunities lock): the question, or the agreed date. Null: no card. */
 export type { SettleCard };
 export async function settleCard(deps: Deps, accountId: string): Promise<SettleCard | null> {
@@ -198,17 +214,18 @@ export const GRANDFATHER_DONE_KEY = "shortlist_grandfather_done";
  * last grandfathering batch wrote with it. The form is not required until the grandfathering's done marker is written: until then a live and paid player counts as
  * shortlisted with no form row (the rule before the form), so nobody loses the status while the job is still working through the contacts. Only the row of `accountId`, the
  * account that owns the contact, counts. Issue #819: `waiting`: the contact's first funds are not confirmed; `sentHeld`: the form was sent then (`formHeldSql`), so for staff it is not
- * sent yet and `form` has no submit.
+ * sent yet and `form` has no submit. Issue #822: `hasVideo`: the form has the video highlight, or the contact has a portal video the team may see.
  */
-export async function readStaffFormState(database: D1Database, contactId: string, accountId: string): Promise<{ form: ShortlistFormState; required: boolean; waiting: boolean; sentHeld: boolean }> {
+export async function readStaffFormState(database: D1Database, contactId: string, accountId: string): Promise<{ form: ShortlistFormState; required: boolean; waiting: boolean; sentHeld: boolean; hasVideo: boolean }> {
   const row = await database.prepare(`SELECT EXISTS (SELECT 1 FROM portal_settings WHERE key = ?1) AS required, f.contact_id, f.submitted_at, f.grandfathered_at,
-      NOT ${footageOpenSql("?2")} AS waiting, ${formHeldSql("?2", "f.submitted_at")} AS held
+      NOT ${footageOpenSql("?2")} AS waiting, ${formHeldSql("?2", "f.submitted_at")} AS held,
+      (CASE WHEN json_valid(f.answers_json) THEN COALESCE(json_extract(f.answers_json, '$.videoHighlight'), '') <> '' ELSE 0 END OR EXISTS (SELECT 1 FROM player_videos v WHERE v.ghl_contact_id = ?2 AND ${videoOpenSql("v")})) AS has_video
     FROM (SELECT 1) LEFT JOIN shortlist_forms f ON f.contact_id = ?2 AND f.account_id = ?3`).bind(GRANDFATHER_DONE_KEY, contactId, accountId)
-    .first<{ waiting: number; held: number; required: number; contact_id: string | null; submitted_at: string | null; grandfathered_at: string | null }>();
+    .first<{ waiting: number; held: number; has_video: number; required: number; contact_id: string | null; submitted_at: string | null; grandfathered_at: string | null }>();
   const sentHeld = row?.held === 1;
   return {
     form: row?.contact_id && (!sentHeld || row.grandfathered_at) ? { submittedAt: sentHeld ? null : row.submitted_at, grandfatheredAt: row.grandfathered_at } : null,
-    required: row?.required === 1, waiting: row?.waiting === 1, sentHeld,
+    required: row?.required === 1, waiting: row?.waiting === 1, sentHeld, hasVideo: row?.has_video === 1,
   };
 }
 
@@ -359,6 +376,7 @@ export async function youtubeStatements(database: D1Database, contactId: string,
 export type AdminShortlist = {
   accountId: string; shortlisted: boolean; live: boolean; paymentState: PaymentState; newFlow: boolean; locked: boolean; checked: boolean;
   /** Issue #702: the Shortlist form's dates (null: none stored). */ form: ShortlistFormState;
+  /** Issue #822: all that is missing is a video: the form was sent with too few clips, so with no link. */ noVideo?: true;
   /** The registration a "Payment checked" names (the one the state is read from), or null. */ submissionId: string | null;
   agreedOn: string | null; settleOn: string | null; playerId: string | null; number: PlayerNumber | null; youtubeUrl: string;
 };
@@ -397,13 +415,14 @@ export async function adminShortlist(deps: Deps, contactId: string, videoUrl = "
   if (!(await shortlistEnabled(deps.database))) return null;
   const database = deps.database, accountId = await accountForContact(database, contactId);
   if (!accountId) return null;
-  const [{ view, live, checked }, number, links, { form, required }] = await Promise.all([
+  const [{ view, live, checked }, number, links, { form, required, hasVideo }] = await Promise.all([
     shortlistBasis(deps, contactId, accountId, videoUrl), readPlayerNumber(database, contactId), youtubeLinksFor(database, [contactId]), readStaffFormState(database, contactId, accountId),
   ]);
+  // Before the grandfathering's done marker the form is not required yet (`readStaffFormState`). Issue #822: a submitted form counts only with a video, in the form, the portal or GHL.
+  const formDone = !required || !!form?.grandfatheredAt || (formCounts(form) && (hasVideo || !!videoUrl)), rule = { live, paymentState: view.info.state, checkedUnknown: checked };
   return {
     accountId, live, paymentState: view.info.state, newFlow: view.info.newFlow, locked: view.locks, checked, submissionId: view.info.submissionId, form,
-    // Before the grandfathering's done marker the form is not required yet (`readStaffFormState`).
-    shortlisted: isShortlisted({ live, paymentState: view.info.state, checkedUnknown: checked, formDone: formCounts(form) || !required }),
+    shortlisted: isShortlisted({ ...rule, formDone }), ...(formCounts(form) && !formDone && isShortlisted({ ...rule, formDone: true }) ? { noVideo: true as const } : {}),
     agreedOn: view.agreedOn, settleOn: view.settleOn, playerId: formatPlayerId(number?.playerNumber), number, youtubeUrl: links[contactId] ?? "",
   };
 }

@@ -85,7 +85,7 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 .players-results__count{font-size:15px;color:var(--ink)}
 .players-results .btn-sm,.players-results__sort .fxp-dropdown__trigger{color:var(--text-secondary)}
 .players-name{display:grid;gap:1px;min-width:0}.players-name small{font-size:12px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-.players-passport,.players-payment,.players-status{display:inline-grid;justify-items:start;gap:3px}.players-passport>span:not(.fxp-status){color:var(--muted);font-size:12px;line-height:1.3}
+.players-passport,.players-payment,.players-status,.players-video{display:inline-grid;justify-items:start;gap:3px}.players-passport>span:not(.fxp-status),.players-video>span:not(.ds-tone-chip){color:var(--muted);font-size:12px;line-height:1.3}
 .players-board .ds-record-table th,.players-board .ds-record-table td{padding-left:10px;padding-right:10px}
 .players-board .ds-record-table .ds-position-chips{flex-wrap:nowrap}
 .players-board .ds-record-table .ds-hub-chips{flex-wrap:nowrap;white-space:nowrap}
@@ -247,16 +247,17 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 .video-card{display:grid;gap:6px;min-width:0;font-size:13px;overflow-wrap:anywhere}
 .video-card__links{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none}
 .video-clip__timestamps{margin:2px 0 0;font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.video-clip__kind{margin:2px 0 0;font-size:13px;font-weight:500;color:var(--ink)}
 .video-card__form{display:grid;gap:8px;min-width:0}
 .video-card__form .btn{justify-self:start}
 /* Footage form (18 Nov 2026): numbered rows in sections, the optional details for the editor, then the checklist above Send.
    As a wizard (the submit form): the numbered bar, one part at a time, Back and Next under it. The revision form keeps the single page. */
-.footage-form{gap:28px}.footage-form .wizard-field .field-help,.footage-form .field-help{font-size:12px}.footage-form__list{min-width:0}
+.footage-form{gap:28px}.footage-form :is(.wizard-field,.choice-field) .field-help,.footage-form .field-help{font-size:12px}.footage-form__list{min-width:0}
 .footage-form__extras-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;padding-top:12px}
 .footage-form__send{display:grid;gap:12px;justify-items:start;max-width:520px}
 /* Issue #367: the footage total under the clips and on the review, and the label from the CV with its suggested change. */
 .footage-total{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:var(--radius-md,8px);font-size:14px;color:var(--ink)}.footage-total>svg{color:var(--success,currentColor)}
-.footage-total>svg{flex:none}.footage-total strong{font-variant-numeric:tabular-nums}
+.footage-total>svg{flex:none}.footage-total>span:not(.footage-total__hint){flex:1;min-width:0}.footage-total strong{font-variant-numeric:tabular-nums}
 .footage-total--short>svg{color:var(--gold-text,currentColor)}
 .footage-total__hint{flex-basis:100%;font-size:12px;color:var(--muted)}
 .footage-label{display:grid;gap:12px;padding-top:16px}
@@ -628,9 +629,13 @@ html,body{min-height:100%;margin:0;background:var(--canvas)}body{color:var(--ink
 .ds-player-shell--lean[data-theme] .player-wizard .ds-wizard-panel__description{margin:var(--space-2) 0 0;color:var(--muted);font-size:14px;line-height:1.5}
 /* Issue #488: the players whose approved CV import failed, under Import approved CVs. */
 .cv-import-failures{margin:0;padding-left:var(--space-4);display:grid;gap:var(--space-1)}
-.request-row__error{flex-basis:100%}
-/* Issue #507: the request opened from the admins' new-request notice (?request=<id> on /opportunities). */
-.request-highlight{border-radius:10px;padding:8px 12px;margin-inline:-12px;box-shadow:inset 0 0 0 2px var(--accent);scroll-margin-block:96px}
+/* Issue #862: the Player requests tab: two lines in one cell, and a fact with its verdict in the preview. */
+.request-cell,.request-fact{gap:var(--space-1)}
+.request-cell,.request-fact{justify-items:start}
+.request-actions{display:inline-flex;align-items:center;gap:var(--space-2)}
+/* A level range (issue #844) is long: its chip may take two lines, so the row actions stay inside the table. */
+.request-fit .ds-tone-chip:first-child{white-space:normal}
+@media(min-width:640px){.request-facts{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
 /* Issue #537: the (app) loading placeholder (loading.tsx): the title, an actions line and the main section, spaced like a page. */
 .app-loading{display:grid;gap:var(--space-4);padding-block:var(--space-2)}

@@ -1,3 +1,4 @@
+import { SHORTLIST_WHY } from "@/lib/shortlist-copy";
 import type { Manual } from "./types";
 
 /**
@@ -7,16 +8,17 @@ import type { Manual } from "./types";
 export const shortlistManual: Manual = {
   id: "shortlist",
   title: "Shortlist form",
-  summary: "The form a player fills in after they approve the highlight video. The answers stay in the portal. Staff read and edit them on Player Detail.",
-  lastChecked: "24 Dec 2026",
+  summary: "The form a player fills in after they send the footage. The answers stay in the portal. Staff read and edit them on Player Detail.",
+  lastChecked: "28 Dec 2026",
   sections: [
     {
       title: "Overview: when the form opens",
       lines: [
         "The form is part of the Shortlist. The portal setting shortlist_v1 turns it on.",
-        "The form opens when the player approves the highlight video. It also opens when the player still owes money.",
+        "The form opens when the player sends the footage for the highlight video. The player does not have to approve the video first. It also opens when the player still owes money.",
         "An older member with no video in the portal gets the form when the payment is complete. An unknown payment that an admin checked also opens it. With a balance, that member sees the settle date card.",
         "A player is shortlisted when the profile is live, the payment is complete and the form is submitted.",
+        "A submitted form also needs a highlights video or a video highlight link. Without one, the Shortlist card shows no highlights video yet.",
         "Players who were shortlisted on the release day stay shortlisted. They do not have to submit the form.",
         "A job copies those players' earlier GHL answers into the form, in small steps every 15 minutes. Until it has checked every player, a live and paid player stays shortlisted without the form.",
         "The job keeps whoever is live and paid when it reaches them. When shortlist_v1 is turned on late, it also keeps the players who were paid by then.",
@@ -25,7 +27,11 @@ export const shortlistManual: Manual = {
     {
       title: "Player: fill in the form",
       lines: [
-        "When you click Approve on your video, the portal opens the form. Until you submit it, your Home and the video step show its card. Click Open the form.",
+        "The card, the form and the Shortlist form step have the same name, Shortlist form.",
+        "They all give the player this reason:",
+        SHORTLIST_WHY,
+        "After you send your footage, your Home and the video step show the form's card. Click Open the form.",
+        "When you click Approve on your video, the portal opens the form too.",
         "The portal saves your answers while you type. You can stop and continue later, on any device. A draft is not a submitted form.",
         "Your name, email, date of birth, WhatsApp and country come from your profile. To change them, click Change in Profile.",
         "The CV link is your approved CV. You cannot change it here.",
@@ -33,10 +39,13 @@ export const shortlistManual: Manual = {
         "Tick I don't hold a visa when you have no visa. The visa fields then go away.",
         "Pick 1 to 5 passports. Pick your primary position first, then up to 2 secondary positions.",
         "Enter your available date and the countries you want to play in.",
-        "The video highlight is a YouTube link, and you must enter it. Download the final video and the YouTube Cover above the field. Open How to upload for the steps. Then paste the link.",
-        "When only the link is missing, the card shows Continue: add your YouTube link.",
+        "Until you approve your video, you can leave the video highlight empty.",
+        "After you approve it, the video highlight is a YouTube link, and you must enter it. Download the final video and the YouTube Cover above the field. Open How to upload for the steps. Then paste the link.",
+        "When only the link is missing, the card shows Add your YouTube link. Click Continue.",
         "The full match link and the Transfermarkt link are optional. A Dropbox link is ideal for the full match.",
         "Click Submit. A field with a problem shows a red message under it.",
+        "The team can see your answers once your first payment is confirmed. The message after a save tells you this.",
+        "If you register again after a confirmed payment, the team continues to see the form you sent before. It also sees your changes. Video links can stay hidden until the new payment is confirmed.",
         "If you still owe money, you then see Submitted. You'll be shortlisted once your balance is paid, and your balance. Your Home shows the same.",
         "A second payment shows the amount, the due date and Pay now. Another balance shows the settle date question or the agreed date. A payment proof that waits for the team shows as being checked.",
       ],
@@ -45,7 +54,7 @@ export const shortlistManual: Manual = {
       title: "Player: change your answers",
       lines: [
         "Open the form again from the card. The card now shows Submitted and View / Edit.",
-        "If you were on the Shortlist before the form, the card shows Review your Shortlist form and View / Edit. Check the answers we copied and save any change.",
+        "If you were on the Shortlist before the form, the card says You are on the Shortlist. Click View / Edit. Check the answers we copied and save any change.",
         "Click Edit answers. Change the answers. Click Save changes.",
         "You can change your answers at any time. The portal keeps a log of each save.",
         "When you approve a new video, the card shows Add the link of your new video. Only the video highlight is empty. You stay shortlisted. The team sees your old link until you save the new one.",
@@ -73,10 +82,12 @@ export const shortlistManual: Manual = {
     {
       title: "Admin: set the player's level",
       lines: [
-        "On the Shortlist card, choose a level in Level. Click Save level. Only admins have this field.",
-        "The portal saves the level to GHL first, then in the portal, as Set level on Players does. If GHL refuses the change, nothing is saved.",
+        "On the Shortlist card, choose a level in From and in To. Click Save level. Only admins have these fields. Set level on Players and Edit player have the same two fields.",
+        "For one level, choose the same level in From and To. For a range, From must be at or below To, for example Entry Semi Pro to Semi Pro. Save level stays off until it is.",
+        "The portal saves the To level to GHL first, then the range in the portal. If GHL refuses the change, nothing is saved. The change history names both levels and who saved them.",
+        "If someone changes the level in GHL later, the player shows that one level. The range shows again only when GHL holds its To level.",
         "Not set means no admin or GHL level is stored. If the closer's plan has a level, the card shows it as a hint. It is not saved until you choose a level.",
-        "Opportunity matching uses your level. Clubs and partners still see the level on the closer's plan.",
+        "Opportunity matching uses your level, and for a range its To level. Only staff see a range. Players, clubs and partners still see the level on the closer's plan.",
         "Each opportunity has a minimum level. A player at that level or higher can request it. You can also match that player to it. College or academy counts as Entry Semi Pro. With no level, both are refused.",
       ],
     },
@@ -84,6 +95,7 @@ export const shortlistManual: Manual = {
       title: "Admin: edit the answers for a player",
       lines: [
         "On the Shortlist card, click Edit answers. Before a player's first payment is confirmed, the card shows no form of theirs. You cannot edit the answers until then.",
+        "A form sent under an earlier paid registration stays on the card, and you can edit it. Its video links can stay hidden until the new payment is confirmed.",
         "The same form opens in a window. For a player with a draft, it starts from the draft. Change the answers. Click Save answers.",
         "If the player saves or changes a draft while the window is open, your save stops. Reload the page and make the edit again.",
         "The log shows your edit as Edited by staff. The player gets no notice.",

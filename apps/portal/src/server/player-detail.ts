@@ -34,10 +34,12 @@ import { loadLedger } from "./payments-ledger";
 import { contactBalance } from "./migrated-access";
 import { contactPlanTier } from "./player-list-extras";
 import { levelTier, playerTier } from "@/lib/levels";
+import { openingRange, savedLevelRange, withRangeInUse } from "./player-level";
 import { newFlowSummary } from "./new-flow-summary";
 import { playerTasks } from "./player-tasks";
 import { playerChanges } from "./player-edit";
 import { playerPartners } from "./partners";
+import { staffTooFewClipsAt, tooFewClipsAt } from "./too-few-clips";
 import type { PartnerRef } from "@/lib/partners";
 import { playerStatus } from "./players-store";
 import { doneVideoLink, videoSummary } from "./videos";
@@ -99,14 +101,18 @@ export async function getPlayerDetail(config: GhlConfig, database: D1Database, c
   const balance = portalOnly ? null : await contactBalance(database, contactId);
   // Issue #635: the summary's Level is `playerTier`, as the Players list and matching read it: the GHL tier first, then the newest linked plan's.
   const planTier = await contactPlanTier(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_tier_failed" })); return null; });
-  const levels = { set: levelTier(detail.player.level), plan: planTier };
-  detail.player = { ...detail.player, balance: balance ?? undefined, level: playerTier(levels.set, levels.plan) ?? "" };
+  // Issue #844: the range in use has that tier as its upper end (`withRangeInUse`); `levels.range` is what Edit player and the Shortlist card open with (`openingRange`).
+  const saved = portalOnly ? null : await savedLevelRange(database, contactId).catch(() => { console.error(JSON.stringify({ event: "player_detail_level_range_failed" })); return null; });
+  const set = levelTier(detail.player.level), levels = { set, plan: planTier, range: openingRange(detail.player, planTier, saved) };
+  // Issue #822: a video by any route comes before the "No clips yet" mark.
+  const video = await videoSummary(database, contactId, { staff: true }), fewClipsAt = linked && !video && !player.videoUrl ? await staffTooFewClipsAt(database, contactId, linked) : null;
+  detail.player = { ...withRangeInUse(detail.player, playerTier(levels.set, levels.plan), saved), balance: balance ?? undefined };
   if (!balance) delete detail.player.balance;
-  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"),
+  return { ...detail, registration, activity: withActivity ? staffActivity(activityFrom({ ...activityInput, uploads: [], changes }), extra) : [], edit: portalOnly ? undefined : editForm(editSpecs(contact, fields), detail.player.list !== null ? partners : undefined, levels.range), copiedAt, ...(portalOnly ? { portalOnly: true } : { levels }), intake: intakeSections(contact, fields, "admin"),
     // The guardian a player saved in Settings (plan 0073). Read only here.
-    guardian: linked ? await readGuardian(database, linked) : null, video: await videoSummary(database, contactId, { staff: true }),
+    guardian: linked ? await readGuardian(database, linked) : null, video,
     // Issue #228: the filming guide line on the Assets tab, through the same player account as the guardian.
-    filmingGuide: await filmingGuideForContact(database, contactId, linked) };
+    filmingGuide: await filmingGuideForContact(database, contactId, linked), ...(fewClipsAt ? { tooFewClipsAt: fewClipsAt } : {}) };
 }
 
 /**
@@ -146,7 +152,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
       WHERE s.player_account_id = ? AND s.ghl_contact_id = ? ORDER BY s.submitted_at DESC, s.rowid DESC`)
     .bind(account.id, own.contactId).all<SubmissionRow>();
   const { detail, activityInput } = await compose(database, own.player, own.contactId, submissions);
-  const video = await videoSummary(database, own.contactId);
+  const [video, fewClipsAt] = await Promise.all([videoSummary(database, own.contactId), tooFewClipsAt(database, account.id)]);
   const view = toPlayerView({ detail, activityInput, staffName: submissions[0]?.closer_name ?? null, videoStarted: !!video });
   // Issue #143: the wizard's step states, from the D1 status columns only. The newest payment link's state, and its provider Pay now link while it can still be used (the /pay token itself is stored hashed, so it cannot be linked here).
   const current = submissions[0];
@@ -156,7 +162,7 @@ export async function getOwnPlayerDetail(config: GhlConfig, database: D1Database
     : null;
   const linkState = link ? paymentLinkState(link, Date.now()) : null, usable = linkState === "sent" || linkState === "unsent" || linkState === "send_failed";
   // Review item 10: a new-flow registration at Proof uploaded or Funds received shows Steps 1 to 5 (null: the old steps).
-  view.journey = { onboarding: current?.status ?? null, receipt: !!current?.has_receipt, video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), payNowUrl: usable ? link?.payment_url ?? null : null, linkState };
+  view.journey = { onboarding: current?.status ?? null, receipt: !!current?.has_receipt, video: video?.status ?? null, ...(video?.doneBefore ? { videoDoneBefore: true } : {}), ...(fewClipsAt ? { tooFewClips: true } : {}), payNowUrl: usable ? link?.payment_url ?? null : null, linkState };
   const tasks = await playerTasks(database, account.id);
   if (tasks) view.journey.tasks = tasks;
   // Owner, 18 Nov: My profile has no Intake tab, so the player's intake is not built and not in the payload (plan 0086 had CV + highlights and Shortlist only).
@@ -177,13 +183,14 @@ export type OwnJourney = { steps: WizardStep[]; input: WizardInput; cvSections: 
 export async function getOwnPlayerJourney(config: GhlConfig, database: D1Database, account: OwnAccount, resolved?: OwnContact): Promise<OwnJourney> {
   const own = resolved ?? await resolveOwnContact(config, database, account);
   if (own.status !== "ready") { const input = playerWizardInput(undefined); return { steps: wizardSteps(input), input, cvSections: null }; }
-  const [submission, cv, video, tasks] = await Promise.all([
+  const [submission, cv, video, tasks, fewClipsAt] = await Promise.all([
     database.prepare("SELECT status FROM onboarding_submissions WHERE player_account_id = ? AND ghl_contact_id = ? ORDER BY submitted_at DESC, rowid DESC LIMIT 1").bind(account.id, own.contactId).first<{ status: RegistrationStatus }>(),
     cvSummary(database, own.contactId),
     videoSummary(database, own.contactId),
     playerTasks(database, account.id),
+    tooFewClipsAt(database, account.id),
   ]);
-  const input = playerWizardInput({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore, tasks }, cv, player: own.player });
+  const input = playerWizardInput({ journey: { onboarding: submission?.status ?? null, video: video?.status ?? null, videoDoneBefore: !!video?.doneBefore, tooFewClips: !!fewClipsAt, tasks }, cv, player: own.player });
   // The CV form's answers are read only while the CV is still the player's to send (the stored draft, else the GHL prefill the form starts from).
   const answers = cvSent(input.cv) || input.cv === "own_failed" ? null
     // Issue #334: the same prefill builder as the form (without the pre-call PDF, which only the form imports), so the section count matches what the player sees.
