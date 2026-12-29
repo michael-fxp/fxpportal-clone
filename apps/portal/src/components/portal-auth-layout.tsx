@@ -1,28 +1,25 @@
 import type { ReactNode } from "react";
 import { AuthLayout } from "@fxp/design-system";
-import type { AuthBackdrop, AuthFeature, AuthMedia } from "@fxp/design-system";
+import type { AuthFeature, AuthMedia } from "@fxp/design-system";
 
 /**
- * The owner's hero image (1024 px square, so the widths stop there): AVIF first, WebP behind it. The shell preloads the AVIF set and loads the `<img>` first.
- * Issue #660 (slice 3): each name carries the first 8 hex of the file's SHA-256, so public/_headers can cache `/auth-hero-*` for a year as immutable. A new image
+ * The owner's hero photo (798 px wide, so the widths stop there): AVIF first, WebP behind it. The shell preloads the AVIF set and loads the `<img>` first.
+ * Issue #660 (slice 3): each name carries the first 8 hex of the file's SHA-256, so public/_headers can cache `/auth-hero-*` for a year as immutable. A new photo
  * gets new names (tests/static-headers.test.ts fails on a name that does not match its bytes and prints the right one).
  */
 export const AUTH_HERO_FILES = {
-  avif: { 480: "auth-hero-480.83cb2116.avif", 768: "auth-hero-768.7d4d058c.avif", 1024: "auth-hero-1024.304b7f0f.avif" },
-  webp: { 480: "auth-hero-480.79353aec.webp", 768: "auth-hero-768.702e95eb.webp", 1024: "auth-hero-1024.62d8d388.webp" },
+  avif: { 400: "auth-hero-400.fc107922.avif", 600: "auth-hero-600.514ed36d.avif", 798: "auth-hero-798.276362cd.avif" },
+  webp: { 400: "auth-hero-400.53cf4be4.webp", 600: "auth-hero-600.20745467.webp", 798: "auth-hero-798.043db13b.webp" },
 } as const;
-const widths = [480, 768, 1024] as const;
+const widths = [400, 600, 798] as const;
 const set = (extension: keyof typeof AUTH_HERO_FILES) => widths.map(width => `/${AUTH_HERO_FILES[extension][width]} ${width}w`).join(", ");
 export const AUTH_HERO: AuthMedia = {
   sources: [{ type: "image/avif", srcSet: set("avif") }, { type: "image/webp", srcSet: set("webp") }],
-  src: `/${AUTH_HERO_FILES.webp[1024]}`, width: 1024, height: 1024,
-  // The image is 7/12 of the window from 1000px (the shell's own breakpoint) and the whole width under it.
+  src: `/${AUTH_HERO_FILES.webp[798]}`, width: 798, height: 813,
+  // The photo is 7/12 of the window from 1000px (the shell's own breakpoint) and the whole width under it.
   sizes: "(min-width: 1000px) 59vw, 100vw",
-  alt: "A football player running with the ball beside the FUTXPERFORM pathway: player positioning, direct introductions, trials and opportunities, review and recalibrate",
+  alt: "Two football players competing on the pitch",
 };
-/** The wall of signed-player posts behind the shell (the owner's "On the call" deck): 1800 x 896, cropped to its posts so it repeats without a seam, and darkened to 40% in the file, which halves its size. Named like the hero. */
-export const AUTH_WALL_FILES = { avif: "auth-hero-wall-1800.670a0d8a.avif", webp: "auth-hero-wall-1800.4eaef25e.webp" } as const;
-export const AUTH_WALL: AuthBackdrop = { avif: `/${AUTH_WALL_FILES.avif}`, webp: `/${AUTH_WALL_FILES.webp}` };
 export const AUTH_STATEMENT = { title: "Your pathway starts here.", description: "Onboarding, your CV, highlight videos and club opportunities, all in one place." };
 export const AUTH_FEATURES: readonly AuthFeature[] = [
   { icon: "video-camera", title: "Match Reels", description: "Edited for scouts" },
@@ -37,7 +34,7 @@ export const AUTH_FEATURES: readonly AuthFeature[] = [
  */
 export function PortalAuthLayout({ page, signedIn, children }: { page: string; signedIn?: boolean; children: ReactNode }) {
   return (
-    <AuthLayout brand="FUTXPERFORM" brandHref="/login" media={AUTH_HERO} backdrop={AUTH_WALL} statement={AUTH_STATEMENT} features={AUTH_FEATURES} label={page} signedIn={signedIn}
+    <AuthLayout brand="FUTXPERFORM" brandHref="/login" media={AUTH_HERO} statement={AUTH_STATEMENT} features={AUTH_FEATURES} label={page} signedIn={signedIn}
       // Issue #279: the Privacy Policy, readable before signing in.
       footer={<><a href="/privacy">Privacy Policy</a><span>© {new Date().getFullYear()} FUTXPERFORM. All rights reserved.</span></>}>
       {children}

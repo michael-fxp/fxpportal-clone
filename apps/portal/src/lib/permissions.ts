@@ -81,6 +81,7 @@ export const PERMISSIONS = {
   "users.manage": { roles: ADMIN, label: "Users: invite, role, hubs, reviewer settings, sessions, passwords" },
   "activity.view": { roles: ADMIN, label: "Activity log" },
   "flags.manage": { roles: ADMIN, label: "Admin flags: the Flags list and Resolve (issue #592)" },
+  "apiDocs.view": { roles: ADMIN, label: "API docs (OpenAPI spec at /docs)" },
   "privacy.requests": { roles: ADMIN, label: "Privacy requests (anonymise)" },
   "manual.view": { roles: ADMIN, label: "User Manual" },
   "search.admin": { roles: ADMIN, label: "Search index seed and status" },

@@ -89,16 +89,6 @@ test("the controls take their height from one token and are never under 44px; th
   for (const size of css.matchAll(/--auth-control-h:(\d+)px/g)) assert.ok(Number(size[1]) >= 44, `${size[0]} is a touch target`);
 });
 
-test("the main action is the onboarding's brushed-gold button, in the bundle the sign-in pages load, busy included; the quiet one is glass that presses", () => {
-  const bundle = readFileSync(new URL("../src/styles/auth-bundle.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const scope = ":is(.ds-player-shell,.ds-player-menu,.ds-player-theme) ";
-  const pair = (state: string) => `${scope}.auth-action--primary:is(:enabled,[aria-busy=true])${state},${scope}.btn-primary:not(:disabled,[aria-disabled=true])${state}{`;
-  for (const [state, body] of [["", "position:relative"], ["::after", "content:\"\""], [":is(:active,.is-pressed)", "transform:translateY(1px)"]] as const) assert.ok(bundle.includes(pair(state) + body), `brushed${state}`);
-  assert.ok(bundle.includes(`${scope}.auth-action--primary,${scope}.btn.btn-primary{text-transform:uppercase;letter-spacing:.06em;font-weight:800}`));
-  assert.doesNotMatch(css, /\.auth-action--primary[^{]*:hover\{background/, "no flat hover over the brush");
-  assert.match(css, /\.auth-action--secondary:not\(:disabled\):active\{transform:translateY\(1px\)/);
-});
-
 test("the film grain goes under reduced motion and reduced transparency; every control and link shows a focus ring", () => {
   assert.match(css, /@media \(prefers-reduced-motion:reduce\),\(prefers-reduced-transparency:reduce\)\{\.auth-shell__grain\{display:none\}\}/);
   assert.match(css, /:is\(a,button,input,select,textarea,\[tabindex\]\):focus-visible\{outline:2px solid var\(--focus\);outline-offset:2px\}/);

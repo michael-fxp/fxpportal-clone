@@ -1,0 +1,5522 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FUTXPERFORM Portal API",
+    "version": "0.0.0",
+    "description": "Internal API of the portal. Session cookie auth (Better Auth); writes need the same origin. Generated from the route files."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "better-auth.session_token"
+      }
+    },
+    "responses": {
+      "Json": {
+        "description": "JSON. Errors: `{ error }` with 400, 401 (signed out), 403 (role), 404, 409 (stale), 429 (rate limit)."
+      }
+    }
+  },
+  "security": [
+    {
+      "session": []
+    }
+  ],
+  "paths": {
+    "/api/activity": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "The activity log of all players (issue #275), admins only: GET one page, filtered by the query string. Read only.",
+        "operationId": "getApiActivity",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "The approval queue for one status. Admins, and closers for their own submissions (plan 0053).",
+        "operationId": "getApiApprovals",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "One submission with its review sections, repeats and decision history.",
+        "operationId": "getApiApprovalsId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/adjust-due": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Issue #344: the funds approver changes the amount due by up to the tolerance before payment, with a reason; a new letter version and email 27 follow.",
+        "operationId": "postApiApprovalsIdAdjustDue",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/billing": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Issue #686 (O4): the closer who onboarded the player, or an admin, changes the Billing details until the payer sends the invoice details.",
+        "operationId": "postApiApprovalsIdBilling",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/contact-log": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "The registration's contact log (issue #181): WhatsApp taps and staff notes. Admins, and the closer who onboarded the player.",
+        "operationId": "getApiApprovalsIdContactLog",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Adds a staff note (add only).",
+        "operationId": "postApiApprovalsIdContactLog",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/decision": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Approve, request changes or reject. Only the configured approver; see src/server/player-approvals.ts.",
+        "operationId": "postApiApprovalsIdDecision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/evidence": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "The player's evidence log as a CSV or JSON download, for a funds reviewer (plan 0108, item 18).",
+        "operationId": "getApiApprovalsIdEvidence",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/expiry": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "A new offer expiry date for an unpaid new-flow offer (plan 0108, phase 3, item 6): the closer who sent the setup, or an admin.",
+        "operationId": "postApiApprovalsIdExpiry",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/goals-review": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Issue #200: \"Mark as reviewed\" on a plan whose letter opening has an \"Other\" struggle (Jaden's review), for admins.",
+        "operationId": "postApiApprovalsIdGoalsReview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/invoices/{paymentId}": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "A stored Confirmed Payment Invoice PDF, for a funds reviewer (issue #176).",
+        "operationId": "getApiApprovalsIdInvoicesPaymentId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/letter": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Issue #225: the stored Acceptance Letter PDF of a registration, for an admin or the closer who onboarded the player.",
+        "operationId": "getApiApprovalsIdLetter",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/login": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Plan 0109, Gap 4: \"Resend login link\" (player or parent) and \"Invite parent\" on a new-flow registration, for admins.",
+        "operationId": "postApiApprovalsIdLogin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/payment-link": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Send (or send again) the player's one-time payment link from the review page. Admins only; see src/server/player-approvals.ts and src/server/payment-links.ts.",
+        "operationId": "postApiApprovalsIdPaymentLink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/plan": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "The funds reviewer's actions on a new-flow registration (plan 0108): split approval, proof checked or rejected, record payment, Funds received.",
+        "operationId": "postApiApprovalsIdPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/plan-change": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Issue #337, PR D: a closer (their own plan) or an admin changes the program, payment option and amounts before payment; a new letter version and email 27 follow.",
+        "operationId": "postApiApprovalsIdPlanChange",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/plan-change/approval": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Issue #363: the funds approver approves (a new letter version and email 27) or declines (the plan stays, the closer is told) a change from paying in full to a split.",
+        "operationId": "postApiApprovalsIdPlanChangeApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/plan/proof/{paymentId}": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "A stored proof of payment, for a funds reviewer (plan 0108).",
+        "operationId": "getApiApprovalsIdPlanProofPaymentId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/receipt": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "The private receipt, inline, for admins, and for the closer who onboarded the player. Never cached, no public URL.",
+        "operationId": "getApiApprovalsIdReceipt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/vat": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "The VAT reviewer ticks VAT or No VAT on a Potential VAT offer (issue #176).",
+        "operationId": "postApiApprovalsIdVat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/{id}/welcome-pack/resend": {
+      "post": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Issue #307: \"Resend Welcome Pack\" to the player or the parent on a new-flow registration, admins only.",
+        "operationId": "postApiApprovalsIdWelcomePackResend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/approvals/panels": {
+      "get": {
+        "tags": [
+          "approvals"
+        ],
+        "summary": "Issue #540: one Approvals tab's data (`?view=cards|vat|report`, `&month=YYYY-MM` for the report), read when the tab opens. Never cached.",
+        "operationId": "getApiApprovalsPanels",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/auth/{all}": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "GET /api/auth/{all}",
+        "operationId": "getApiAuthAll",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "POST /api/auth/{all}",
+        "operationId": "postApiAuthAll",
+        "parameters": [
+          {
+            "name": "all",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/chat/socket": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Issue #375: a short-lived signed ticket for one conversation's live room (staff and players; messages_v2 only). The Worker entry (worker.ts) forwards the WebSocket upgrade with it.",
+        "operationId": "getApiChatSocket",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/chat/unread": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Issue #533: the signed-in account's Messages badge count (staff: the team's; a player: their own). The live badge's light read; messages_v2 only.",
+        "operationId": "getApiChatUnread",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/checkins/{accountId}/complete": {
+      "post": {
+        "tags": [
+          "checkins"
+        ],
+        "summary": "Issue #265: staff (`checkins.manage`) mark the player complete from the Check-ins list (the Players `complete` transition), logged with the actor and time.",
+        "operationId": "postApiCheckinsAccountIdComplete",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/checkins/{accountId}/final-notice": {
+      "post": {
+        "tags": [
+          "checkins"
+        ],
+        "summary": "Issue #265: staff (`checkins.manage`) send a flagged player's final notice: an in-app notice and an email through the mail guard. No automatic program end.",
+        "operationId": "postApiCheckinsAccountIdFinalNotice",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/checkins/{accountId}/holds": {
+      "post": {
+        "tags": [
+          "checkins"
+        ],
+        "summary": "Issue #265: staff (`checkins.manage`) add an agreed hold `{ startsOn, endsOn, reason }` (POST) or end one early `{ holdId }` (PATCH).",
+        "operationId": "postApiCheckinsAccountIdHolds",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "checkins"
+        ],
+        "summary": "Issue #265: staff (`checkins.manage`) add an agreed hold `{ startsOn, endsOn, reason }` (POST) or end one early `{ holdId }` (PATCH).",
+        "operationId": "patchApiCheckinsAccountIdHolds",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players": {
+      "get": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "The list behind My Players and the Closer Dashboard: a closer's own players, or every closer's for admins.",
+        "operationId": "getApiClosersPlayers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players/{id}": {
+      "get": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "One player's read-only summary. A closer can only open their own.",
+        "operationId": "getApiClosersPlayersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players/{id}/payment-link": {
+      "post": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "Send (or send again) the player's one-time payment link from the player page. Admins and the closer who submitted the player only; see src/server/payment-links.ts.",
+        "operationId": "postApiClosersPlayersIdPaymentLink",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players/{id}/payments": {
+      "get": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "The ledger summary, history, schedule and what the viewer may do. A closer can only open their own player.",
+        "operationId": "getApiClosersPlayersIdPayments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "Report a payment (unverified until an admin verifies it).",
+        "operationId": "postApiClosersPlayersIdPayments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players/{id}/payments/{entryId}/reverse": {
+      "post": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "Undo a payment with a reason: a closer their own unverified one, an admin any.",
+        "operationId": "postApiClosersPlayersIdPaymentsEntryIdReverse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players/{id}/payments/{entryId}/verify": {
+      "post": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "Admin only: confirm one reported payment.",
+        "operationId": "postApiClosersPlayersIdPaymentsEntryIdVerify",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players/{id}/payments/price": {
+      "post": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "Correct the total program price before the decision, with a reason (admin only).",
+        "operationId": "postApiClosersPlayersIdPaymentsPrice",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players/{id}/schedule": {
+      "post": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "Propose a Custom installment schedule (a new revision that counts once an admin approves it).",
+        "operationId": "postApiClosersPlayersIdSchedule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/closers/players/{id}/schedule/approve": {
+      "post": {
+        "tags": [
+          "closers"
+        ],
+        "summary": "Admin only: approve the newest proposed schedule revision.",
+        "operationId": "postApiClosersPlayersIdScheduleApprove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/country-regions": {
+      "put": {
+        "tags": [
+          "country-regions"
+        ],
+        "summary": "Country regions (issue #201), admins only: PUT `{ country, region }` sets a Window Dates country's region (\"none\" for no region).",
+        "operationId": "putApiCountryRegions",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/attach": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Attach approved CV (issue #488): an admin uploads one PDF and it becomes the approved CV of a player contact that has no CV row. 409 when a CV row exists, 403 for anyone but an admin (Creatives staff…",
+        "operationId": "postApiCvReviewIdAttach",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/file": {
+      "get": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Opens the player's CV PDF for an admin (plan 0075); `?download=1` saves it instead (plan 0113). Issue #182: `?version=<id>` serves an earlier stored version from `player_cv_versions`. A player gets 4…",
+        "operationId": "getApiCvReviewIdFile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "The admin uploads the prepared PDF and the player is emailed (plan 0075). The session is checked before the body is read. A failed email does not undo the move. Issue #164: for a portal CV, `?submiss…",
+        "operationId": "postApiCvReviewIdFile",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/partner-copy": {
+      "get": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Plan 0113: a prepared partner copy (`?key=&stem=`, this admin's) or the published one (`?key=`), with `X-Copy-Sha256`. Fetching a prepared copy with its stem marks this admin's row as fetched; the pu…",
+        "operationId": "getApiCvReviewIdPartnerCopy",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/player-approval": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Issue #819: an admin records that the player approved a CV staff attached, imported or approved.",
+        "operationId": "postApiCvReviewIdPlayerApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/redacted": {
+      "get": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Plan 0113: the candidate's redacted copy (`?stem=`), admins only, for Prepare partner copy. Another stem is a 409.",
+        "operationId": "getApiCvReviewIdRedacted",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/redaction/confirm": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Plan 0113: Confirm it is clean. Publishes this admin's reviewed copy for partners; a 409 when anything changed since the page loaded. Issue #667: then, after the response, the player's GHL CV Link be…",
+        "operationId": "postApiCvReviewIdRedactionConfirm",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/redaction/prepare": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Plan 0113: Prepare partner copy. The page's JPEGs of the redacted copy, assembled by the Worker into an image-only PDF; answers `{key, sha256}`.",
+        "operationId": "postApiCvReviewIdRedactionPrepare",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/redaction/reject": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Plan 0113: Not clean, on the candidate (`{target: \"candidate\", stem}`) or the published copy (`{target: \"published\", confirmationId}`).",
+        "operationId": "postApiCvReviewIdRedactionReject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/redaction/reviewed": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Plan 0113: the admin has seen every page of their stored prepared copy. A 409 unless that copy was fetched first.",
+        "operationId": "postApiCvReviewIdRedactionReviewed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/redaction/upload": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Issue #742: an admin's own blacked-out copy of an approved CV becomes the copy to review. Partners see it only after Prepare, Review and Confirm, like a redacted copy.",
+        "operationId": "postApiCvReviewIdRedactionUpload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/status": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "An admin's move that needs no file (plan 0075): approve an own CV, fail its check with a note, or move a filled form to For Review.",
+        "operationId": "postApiCvReviewIdStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/update-request/decline": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Issue #490: staff decline a live player's open CV update request with a note `{ note }` (`cv.review`, same origin). The CV does not change; the player gets the note in-app.",
+        "operationId": "postApiCvReviewIdUpdateRequestDecline",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/update-request/replace": {
+      "post": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Issue #490: Replace approved CV on a live player's open update request (`cv.review`, same origin, one PDF). The CV stays approved; the old file is kept as a version, the request closes as done, and t…",
+        "operationId": "postApiCvReviewIdUpdateRequestReplace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/cv-review/{id}/upload": {
+      "get": {
+        "tags": [
+          "cv-review"
+        ],
+        "summary": "Issue #235: the CV the player uploaded to prefill their form, for an admin only (owner decision 5). Never a partner, never public, and not the player: a player gets 403 here, whoever's ID is asked fo…",
+        "operationId": "getApiCvReviewIdUpload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/flags/{id}/resolve": {
+      "post": {
+        "tags": [
+          "flags"
+        ],
+        "summary": "Issue #592: staff resolve one admin flag from the Flags list.",
+        "operationId": "postApiFlagsIdResolve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Ready when D1 answers and sessions can be signed: a Worker with no BETTER_AUTH_SECRET fails the deploy job's check (plan 0081, retro round 1). `appUrl` is the origin of APP_URL (issue #349), so the s…",
+        "operationId": "getApiHealth",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/launch/send-code": {
+      "post": {
+        "tags": [
+          "launch"
+        ],
+        "summary": "POST /api/launch/send-code (issue #478). Same origin; refused while the launch switch is off. See server/launch.ts.",
+        "operationId": "postApiLaunchSendCode",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/launch/set-password": {
+      "post": {
+        "tags": [
+          "launch"
+        ],
+        "summary": "POST /api/launch/set-password (issue #478). Same origin; refused while the launch switch is off. See server/launch.ts.",
+        "operationId": "postApiLaunchSetPassword",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/launch/verify-code": {
+      "post": {
+        "tags": [
+          "launch"
+        ],
+        "summary": "POST /api/launch/verify-code (issue #478). Same origin; refused while the launch switch is off. See server/launch.ts.",
+        "operationId": "postApiLaunchVerifyCode",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/line-library": {
+      "get": {
+        "tags": [
+          "line-library"
+        ],
+        "summary": "The Line library (issue #199), admins only: GET the rows. There is no create.",
+        "operationId": "getApiLineLibrary",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/line-library/{key}": {
+      "patch": {
+        "tags": [
+          "line-library"
+        ],
+        "summary": "One Line library row (issue #199), admins only: PATCH the problem line, fix line, group, sort order and active. There is no delete.",
+        "operationId": "patchApiLineLibraryKey",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #266: the team's inbox of player threads, unread first. Admins and staff.",
+        "operationId": "getApiMessages",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/{accountId}": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #266: one player's thread for the team. Admins and staff; an unknown or non-player account is 404.",
+        "operationId": "getApiMessagesAccountId",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Replies `{ body }` as the FXP team.",
+        "operationId": "postApiMessagesAccountId",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/{accountId}/read": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #266: the team has read this player's thread.",
+        "operationId": "postApiMessagesAccountIdRead",
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/announcements": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #266: the announcements sent (admins and staff).",
+        "operationId": "getApiMessagesAnnouncements",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Posts `{ body, audience }` to a group of players. Admins only.",
+        "operationId": "postApiMessagesAnnouncements",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/conversations": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #375: the team's one mixed list of player threads and groups (?archived=1: archived groups). Admins and staff; messages_v2 only.",
+        "operationId": "getApiMessagesConversations",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/groups": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #375: the active groups (admins and staff). messages_v2 only.",
+        "operationId": "getApiMessagesGroups",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Creates a group `{ name, accountIds? | audience? }` (admins with messages.groups).",
+        "operationId": "postApiMessagesGroups",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/groups/{groupId}": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #375: one group for the team: the thread and the members. Admins and staff; messages_v2 only.",
+        "operationId": "getApiMessagesGroupsGroupId",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Posts `{ body }` in the group (admins and staff).",
+        "operationId": "postApiMessagesGroupsGroupId",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Renames `{ name }` or archives `{ archived }` the group (admins with messages.groups).",
+        "operationId": "patchApiMessagesGroupsGroupId",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/groups/{groupId}/members": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #375: adds players `{ accountIds } | { audience }` (admins with messages.groups; at most 200 per group).",
+        "operationId": "postApiMessagesGroupsGroupIdMembers",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Mutes or unmutes `{ accountId, muted }` (admins and staff).",
+        "operationId": "patchApiMessagesGroupsGroupIdMembers",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Removes ?accountId= (admins with messages.groups): the player loses all access, history included.",
+        "operationId": "deleteApiMessagesGroupsGroupIdMembers",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/groups/{groupId}/messages/{messageId}": {
+      "delete": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #375: staff delete any group message; it stays as \"Message deleted\".",
+        "operationId": "deleteApiMessagesGroupsGroupIdMessagesMessageId",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/groups/{groupId}/read": {
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #375: the team has read the group.",
+        "operationId": "postApiMessagesGroupsGroupIdRead",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/groups/candidates": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #375: active players matching ?q= for the member picker, with whether each is in ?group= already. Admins with messages.groups; messages_v2 only.",
+        "operationId": "getApiMessagesGroupsCandidates",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/messages/players": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "Issue #419: active players for the staff inbox's New message picker. Admins and staff; read only; messages_v2 on or off.",
+        "operationId": "getApiMessagesPlayers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "The signed-in account's own notifications, newest first (`?limit=`, at most 50), and its unread count.",
+        "operationId": "getApiNotifications",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/notifications/read": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Marks the account's own notifications read: `{ ids }` or `{ all: true }`. IDs of another account change nothing.",
+        "operationId": "postApiNotificationsRead",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/notifications/settings": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Issue #139: saves the account's own \"Play a sound\" setting. Strict body `{ sound: boolean }`; answers the saved value.",
+        "operationId": "postApiNotificationsSettings",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/onboarding": {
+      "post": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Player onboarding submission (multipart: answers, and `from` for a correction) for admins and closers. Needs an active session; no GHL call and no file. See src/server/onboarding.ts for the checks. T…",
+        "operationId": "postApiOnboarding",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/onboarding/case-studies": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Issue #152, rows 17 and 18: the allowed case study choices for a route and package (GET ?route=&package=). Read-only.",
+        "operationId": "getApiOnboardingCaseStudies",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/onboarding/contacts": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Player contact lookup for the onboarding form (plan 0027): GET ?email=, up to five matches (id, email, names). Read-only. See src/server/onboarding-contacts.ts for the checks.",
+        "operationId": "getApiOnboardingContacts",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/onboarding/contacts/lead": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Issue #173: the registration prefill of the picked lead (GET ?id=). Read-only. See src/server/onboarding-contacts.ts for the checks.",
+        "operationId": "getApiOnboardingContactsLead",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/onboarding/contacts/phone": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Issue #173: lead search by WhatsApp number (GET ?q=). Read-only. See src/server/onboarding-contacts.ts for the checks.",
+        "operationId": "getApiOnboardingContactsPhone",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/onboarding/contacts/suggest": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Contact suggestions for the onboarding form (plan 0034): GET ?q=, up to five matches (id, email, names) from the search engine. Read-only. See src/server/search-engine.ts for the checks.",
+        "operationId": "getApiOnboardingContactsSuggest",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/onboarding/player-credentials": {
+      "post": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "POST /api/onboarding/player-credentials",
+        "operationId": "postApiOnboardingPlayerCredentials",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/onboarding/playing-level": {
+      "get": {
+        "tags": [
+          "onboarding"
+        ],
+        "summary": "Issue #152, row 7: the player's GHL Application Playing Level for the setup form (GET ?email=). Read-only. See src/server/onboarding-contacts.ts for the checks.",
+        "operationId": "getApiOnboardingPlayingLevel",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/opportunities": {
+      "get": {
+        "tags": [
+          "opportunities"
+        ],
+        "summary": "The Opportunities log (issue #179), admins only: GET the rows, POST a new one.",
+        "operationId": "getApiOpportunities",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "opportunities"
+        ],
+        "summary": "The Opportunities log (issue #179), admins only: GET the rows, POST a new one.",
+        "operationId": "postApiOpportunities",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/opportunities/{id}": {
+      "patch": {
+        "tags": [
+          "opportunities"
+        ],
+        "summary": "One Opportunities log row (issue #179), admins only: PATCH the fields, or `{ archived }`. There is no delete. Issue #267: opening a row (`{ status: \"open\" }`) alerts the live players it fits, after t…",
+        "operationId": "patchApiOpportunitiesId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/opportunity-bank": {
+      "get": {
+        "tags": [
+          "opportunity-bank"
+        ],
+        "summary": "Issue #462: the Opportunity Bank, admins and Recruitment staff (`opportunities.manage`): GET every row, POST a new one.",
+        "operationId": "getApiOpportunityBank",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "opportunity-bank"
+        ],
+        "summary": "Issue #462: the Opportunity Bank, admins and Recruitment staff (`opportunities.manage`): GET every row, POST a new one.",
+        "operationId": "postApiOpportunityBank",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/opportunity-bank/{id}": {
+      "patch": {
+        "tags": [
+          "opportunity-bank"
+        ],
+        "summary": "Issue #462: one Opportunity Bank row (`opportunities.manage`): PATCH the fields, or `{ archived }` to archive or restore. There is no delete.",
+        "operationId": "patchApiOpportunityBankId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/opportunity-bank/{id}/publish": {
+      "post": {
+        "tags": [
+          "opportunity-bank"
+        ],
+        "summary": "Issue #482: \"Publish to players\" on one Opportunity Bank row (`opportunities.manage`, gated in the server module). It makes a normal Opportunities log row (pay never copied) and, when it is open, ale…",
+        "operationId": "postApiOpportunityBankIdPublish",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/opportunity-declines/{id}/decision": {
+      "post": {
+        "tags": [
+          "opportunity-declines"
+        ],
+        "summary": "Issue #593: the team records Reason accepted or Guarantee ended on a declined matched opportunity (`{ decision }`), from the Flags page or the player's page.",
+        "operationId": "postApiOpportunityDeclinesIdDecision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/opportunity-requests": {
+      "get": {
+        "tags": [
+          "opportunity-requests"
+        ],
+        "summary": "Issue #862: one page of the player requests, filtered by the query string. `opportunities.manage` (admins and Recruitment staff). Read only.",
+        "operationId": "getApiOpportunityRequests",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/opportunity-requests/{id}": {
+      "get": {
+        "tags": [
+          "opportunity-requests"
+        ],
+        "summary": "Issue #862: the preview of one request on the Player requests tab, with the staff-only notes. `opportunities.manage` (admins and Recruitment staff). Read only.",
+        "operationId": "getApiOpportunityRequestsId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "opportunity-requests"
+        ],
+        "summary": "Issue #231: an admin sets an opportunity request's status (`{ status }`: sent_to_club, not_a_fit or closed) on the Opportunities log or the player record. Issue #267: `{ status: \"club_responded\" }` m…",
+        "operationId": "patchApiOpportunityRequestsId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/parent/active-child": {
+      "post": {
+        "tags": [
+          "parent"
+        ],
+        "summary": "Issue #605: a guardian picks the child they act for. The child is checked against `parent_links`; the answer sets the HttpOnly active-child cookie.",
+        "operationId": "postApiParentActiveChild",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partner-opportunities": {
+      "get": {
+        "tags": [
+          "partner-opportunities"
+        ],
+        "summary": "Issue #268, slice C: every partner submission for the Opportunities log's \"From partners\" list (`opportunities.manage`).",
+        "operationId": "getApiPartnerOpportunities",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partner-opportunities/{id}": {
+      "patch": {
+        "tags": [
+          "partner-opportunities"
+        ],
+        "summary": "Issue #268, slice C: Publish or Decline one partner submission (`opportunities.manage`). Publish makes an open Opportunities log row and, as opening a staff row does (issue #267), alerts the live pla…",
+        "operationId": "patchApiPartnerOpportunitiesId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partner/opportunities": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "Issue #268, slice C: the signed-in partner's own opportunity submissions (GET) and a new one (POST), `partner.self` only.",
+        "operationId": "getApiPartnerOpportunities",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "Issue #268, slice C: the signed-in partner's own opportunity submissions (GET) and a new one (POST), `partner.self` only.",
+        "operationId": "postApiPartnerOpportunities",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partner/players": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "Issue #268, slice B: the signed-in partner's assigned players, allow-listed fields only (`partner.self`).",
+        "operationId": "getApiPartnerPlayers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partner/players/{ref}/cv": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "Issue #268, slice B: the contact-free CV of one of the partner's players, by assignment ref (`partner.self`). Another partner's ref answers 404.",
+        "operationId": "getApiPartnerPlayersRefCv",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partner/players/{ref}/video": {
+      "get": {
+        "tags": [
+          "partner"
+        ],
+        "summary": "Issue #268, slice B: the full final highlight video of one of the partner's players, by assignment ref, with Range (`partner.self`). Another partner's ref answers 404.",
+        "operationId": "getApiPartnerPlayersRefVideo",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partners": {
+      "get": {
+        "tags": [
+          "partners"
+        ],
+        "summary": "The partners list (issue #140), admins only: GET every partner and the import state, POST adds one.",
+        "operationId": "getApiPartners",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "partners"
+        ],
+        "summary": "The partners list (issue #140), admins only: GET every partner and the import state, POST adds one.",
+        "operationId": "postApiPartners",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partners/{id}": {
+      "patch": {
+        "tags": [
+          "partners"
+        ],
+        "summary": "One partner (issue #140), admins only: PATCH renames, archives or restores it. There is no delete.",
+        "operationId": "patchApiPartnersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partners/{id}/countries": {
+      "put": {
+        "tags": [
+          "partners"
+        ],
+        "summary": "The countries a partner covers (issue #268), admins only: PUT `{ countries }` replaces them.",
+        "operationId": "putApiPartnersIdCountries",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partners/{id}/login": {
+      "post": {
+        "tags": [
+          "partners"
+        ],
+        "summary": "A partner's portal login (issue #268), admins only: POST `{ action: \"invite\", name, email }` makes it and emails its link; `{ action: \"resend\" }` sends a new link.",
+        "operationId": "postApiPartnersIdLogin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/partners/import": {
+      "post": {
+        "tags": [
+          "partners"
+        ],
+        "summary": "The one-time import of the GHL Partner Access values (issue #140), admins only. It only reads GHL.",
+        "operationId": "postApiPartnersImport",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/pay/{token}": {
+      "post": {
+        "tags": [
+          "pay"
+        ],
+        "summary": "The player's receipt upload. No sign-in: the one-time token in the address is the credential. See src/server/payment-links.ts.",
+        "operationId": "postApiPayToken",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/payment-flow/cron": {
+      "post": {
+        "tags": [
+          "payment-flow"
+        ],
+        "summary": "The new payment flow's scheduled jobs (plan 0108, phase 3): reminders, flags and the overdue flag. Called every 15 minutes in production by the ghl-contact-sync Worker through its service binding, wi…",
+        "operationId": "postApiPaymentFlowCron",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/payment-tasks/{id}": {
+      "post": {
+        "tags": [
+          "payment-tasks"
+        ],
+        "summary": "Issue #344: a funds reviewer works a payment task (the EUR amount of a convert task); the funds approver overrides, refunds or keeps as credit.",
+        "operationId": "postApiPaymentTasksId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/check-in": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #265: the signed-in player answers their open check-in `{ games, minutes, news, needs }`. Players only; the account is the session's (a guardian's: the child they act for, the answer recorded a…",
+        "operationId": "postApiPlayerCheckIn",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/contacts/tap": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "A WhatsApp tap on the player's contacts card (issue #181), sent with sendBeacon.",
+        "operationId": "postApiPlayerContactsTap",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv": {
+      "delete": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #163: the signed-in player deletes their own uploaded CV while the team has not checked it (`own_check`) or it failed the check (`own_failed`). Body `{ fileId }` only (strict); the contact come…",
+        "operationId": "deleteApiPlayerCv",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/answers": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player's CV answers (issue #164): the draft and its revision, prefilled from the GHL contact before the first save. The contact comes from the session.",
+        "operationId": "getApiPlayerCvAnswers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Autosave `{ answers, revision }`: written only at the stored revision (else 409) and only while the form is open.",
+        "operationId": "putApiPlayerCvAnswers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/answers/submit": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Send to team `{ revision }` (issue #164): the stored answers at that revision must pass the submit rules (400 with `errors`); then For Review, one batch, or 409.",
+        "operationId": "postApiPlayerCvAnswersSubmit",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/choice": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player chooses Create CV with us (plan 0075, issue #164): `form_sent` and their answers row, prefilled from GHL, in one batch. `CV_FORM_URL` is not needed.",
+        "operationId": "postApiPlayerCvChoice",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/decision": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player approves the PDF, or asks for a revision with a note (plan 0075). There is no limit on revisions.",
+        "operationId": "postApiPlayerCvDecision",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/file": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Opens the signed-in player's own CV PDF (plan 0075), a 404 until there is one to show them. The contact comes from the session: no contact ID is taken. Issue #164: `?ref=<pdfRef>` names the PDF the p…",
+        "operationId": "getApiPlayerCvFile",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/import-intake": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #334 (PR B): the CV form reads the pre-call CV PDF on the player's own contact (`contact.intake_cv_upload`) and gets its facts, to fill only blank fields. Checks in this order: same origin, the…",
+        "operationId": "postApiPlayerCvImportIntake",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/photo": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player's CV photo (issue #164): the raw image as the body, JPG, PNG or WebP up to 10 MB, stored straight away. Answers `{ id }`. Session and rate limit come before the body.",
+        "operationId": "postApiPlayerCvPhoto",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/photo/{id}": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player's own CV photo, for the form's preview (issue #164). The folder is the session's contact, so another player's id is a 404.",
+        "operationId": "getApiPlayerCvPhotoId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/update-request": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #490: a live player asks for a CV update, `{ note }` (what should change, up to 1000 characters). Same origin, a player session, at most 10 tries an hour. 200 `{ status: \"open\", requestedAt }`;…",
+        "operationId": "postApiPlayerCvUpdateRequest",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/cv/upload": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #235: \"Upload my CV\". The player's PDF prefills the FXP CV form; it never becomes the CV (issue #182 stays: every CV is made on the FXP template). Answers the facts read from the PDF's text lay…",
+        "operationId": "postApiPlayerCvUpload",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/guardian": {
+      "put": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Add or edit the signed-in player's own guardian (plan 0073). Contact and age are resolved on the server; nothing in the body can name another player. No GHL write, no email.",
+        "operationId": "putApiPlayerGuardian",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/invoice-details": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player sends the invoice details of the compulsory \"Generate your Confirmed Payment Invoice\" screen (issue #176).",
+        "operationId": "postApiPlayerInvoiceDetails",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/invoices/{paymentId}": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #233: the signed-in player's own invoice PDF. The plan comes from the session; another player's payment id answers 404.",
+        "operationId": "getApiPlayerInvoicesPaymentId",
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/letter": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #225: the signed-in player's own stored Acceptance Letter PDF (part of their Player Agreement). The plan comes from the session, never from the URL.",
+        "operationId": "getApiPlayerLetter",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/market/extra-clips": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #230: the player's extra clips for a club feedback card (`{ feedbackId, clips }`), uploaded first to /api/player/video/upload or as links. They wait for an admin's review. The contact and the a…",
+        "operationId": "postApiPlayerMarketExtraClips",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/membership/offer-seen": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #363: the Two Window upgrade pop-up was shown, so it is claimed once for the session's own plan.",
+        "operationId": "postApiPlayerMembershipOfferSeen",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/membership/upgrade": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #233: a paid One Window member asks to upgrade to Two Window (one request per plan). The plan is the session's, never the body's.",
+        "operationId": "postApiPlayerMembershipUpgrade",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/messages": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #266: the signed-in player's own thread with the FXP team and their announcements. Players only; the account is the session's.",
+        "operationId": "getApiPlayerMessages",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Sends `{ body }` (1 to 2,000 characters) to the FXP team.",
+        "operationId": "postApiPlayerMessages",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/messages/conversations": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #375: the signed-in player's mixed list: their thread with the FXP team and their groups. Players only; messages_v2 only.",
+        "operationId": "getApiPlayerMessagesConversations",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/messages/groups/{groupId}": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #375: a group the signed-in player is a member of (any other id is 404). messages_v2 only.",
+        "operationId": "getApiPlayerMessagesGroupsGroupId",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Posts `{ body }`: refused when muted (403) or when it shares contact details (400).",
+        "operationId": "postApiPlayerMessagesGroupsGroupId",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/messages/groups/{groupId}/messages/{messageId}": {
+      "delete": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #375: the player deletes their own group message; it stays as \"Message deleted\".",
+        "operationId": "deleteApiPlayerMessagesGroupsGroupIdMessagesMessageId",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/messages/groups/{groupId}/read": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #375: the player has read the group; its bell notice closes.",
+        "operationId": "postApiPlayerMessagesGroupsGroupIdRead",
+        "parameters": [
+          {
+            "name": "groupId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/messages/read": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #266: the player has read their own thread and announcements.",
+        "operationId": "postApiPlayerMessagesRead",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/opportunities/requests": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #231: a live player requests an open opportunity that fits them (`{ opportunityId, confirmed: true }`). The account is the session's, never the body's.",
+        "operationId": "postApiPlayerOpportunitiesRequests",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/opportunities/requests/{id}/decline": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #593 (spec 7.2): the player declines a matched opportunity (`{ action: \"tell_us_why\", reason, note }` or `{ action: \"decline_anyway\" }`). The account is the session's, never the body's; for a g…",
+        "operationId": "postApiPlayerOpportunitiesRequestsIdDecline",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/opportunities/requests/{id}/response": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #267: the player answers a club's response (`{ answer: \"interested\" | \"not_interested\" }`) within the reply window (48 hours). The account is the session's, never the body's.",
+        "operationId": "postApiPlayerOpportunitiesRequestsIdResponse",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/payment/card": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Closed by issue #180 (no card on request): answers 410 and writes nothing. A funds reviewer issues a card link from the registration instead.",
+        "operationId": "postApiPlayerPaymentCard",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/payment/due-date": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #186: \"Need a different date?\": the player asks to move the second payment date. A funds reviewer approves or declines it at /approvals/[id].",
+        "operationId": "postApiPlayerPaymentDueDate",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/payment/pay-early": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #762: \"Pay the rest now\": the player chose to pay the instalment now payable early.",
+        "operationId": "postApiPlayerPaymentPayEarly",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/payment/plan-change-request": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #359: the player's \"Request a change to my plan\" (a staff task and a notice; the plan itself changes only through staff).",
+        "operationId": "postApiPlayerPaymentPlanChangeRequest",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/payment/proof": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player's proof of payment (plan 0108). Multipart with one `proof` file.",
+        "operationId": "postApiPlayerPaymentProof",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/payment/reopen": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #185: the player's one request to reopen an expired offer. The scheduled job reopens it 25 minutes later.",
+        "operationId": "postApiPlayerPaymentReopen",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/payment/terms": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Removed by issue #180: the Terms of Service are accepted in the final tick of the proof upload. Answers 410 and writes nothing.",
+        "operationId": "postApiPlayerPaymentTerms",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/payment/upgrade": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #226 opened this for the player to add window 2 before paying. Issue #359 (R2 §1): the player cannot change their own plan, so this answers 403 and changes nothing; the player uses \"Request a c…",
+        "operationId": "postApiPlayerPaymentUpgrade",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/privacy/deletion": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #279: \"Ask to delete my account\". One open request per player; the admins are told in-app. Nothing is deleted here.",
+        "operationId": "postApiPlayerPrivacyDeletion",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/privacy/export": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #279: \"Download my data\". The signed-in player's own data as JSON; the account is the session's, never the URL's.",
+        "operationId": "getApiPlayerPrivacyExport",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/settle-date": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #297: the signed-in player's settle date for an outstanding balance. GET reads the card; PUT `{ submissionId, settleOn }` saves the date. 404 while `shortlist_v1` is off.",
+        "operationId": "getApiPlayerSettleDate",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #297: the signed-in player's settle date for an outstanding balance. GET reads the card; PUT `{ submissionId, settleOn }` saves the date. 404 while `shortlist_v1` is off.",
+        "operationId": "putApiPlayerSettleDate",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/shortlist": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false` until the form opens); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off. The contact is the session's ow…",
+        "operationId": "getApiPlayerShortlist",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false` until the form opens); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off. The contact is the session's ow…",
+        "operationId": "putApiPlayerShortlist",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/shortlist/draft": {
+      "put": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #769: the automatic save of the signed-in player's unfinished Shortlist answers (D1 only). The contact is the session's own, never from the request: D1 tells without a GHL call (`ownContactFrom…",
+        "operationId": "putApiPlayerShortlistDraft",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/tasks": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The new payment flow's Steps 1 to 5 (plan 0108, review item 10): the player marks the welcome video watched, confirms their details or ticks the rules.",
+        "operationId": "postApiPlayerTasks",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/video": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player's card (plan 0076 PR B): an open or finished video, else a GHL video link means complete (decision 5), else the form.",
+        "operationId": "getApiPlayerVideo",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "A new submission (links, or files uploaded first to `/api/player/video/upload`), or the corrected links after files were marked missing. The body names no contact and no video: a strict schema refuse…",
+        "operationId": "postApiPlayerVideo",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #163: the player withdraws their own submission while it waits on the admin (`admin_review`, `files_missing`, no editor). Body `{ id }` only (strict). The video is looked up under the session's…",
+        "operationId": "deleteApiPlayerVideo",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/video/cv-photo": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #365: the player's CV photo as photo 1 of their footage (`cvPhotoAsFootage`). Same gate as the upload route: same origin, the signed-in player's own contact, and the video step open. Answers `{…",
+        "operationId": "postApiPlayerVideoCvPhoto",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/video/decision": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "The player approves their own video or asks for a revision (plan 0076 PR B). The limit of 3 is enforced on the server, and the video is found from the session's contact. No GHL write. Issue #363: an…",
+        "operationId": "postApiPlayerVideoDecision",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/video/files/{id}": {
+      "get": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Opens an uploaded photo or clip (issue #88). The owning player (from the session's contact, never the URL), an admin, or the video's assigned editor; everyone else, signed out included, gets the same…",
+        "operationId": "getApiPlayerVideoFilesId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/video/filming-guide": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #228: the player ticked \"I've watched this and understand what to send\" after the filming guide played to the end. Own account only; idempotent.",
+        "operationId": "postApiPlayerVideoFilmingGuide",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/video/new-footage": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #490: Send new footage, for a live player whose newest video is done (or who has a GHL highlight link and no video). The same body as the footage form (strict `submissionSchema`), the same film…",
+        "operationId": "postApiPlayerVideoNewFootage",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/video/too-few-clips": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #822: \"I don't have enough clips yet\", confirmed. Body `{ tooFewClips: true }` only (strict). The session's own player, or the child of the guardian who acts for them; nobody else can mark a pl…",
+        "operationId": "postApiPlayerVideoTooFewClips",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/video/upload": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "One photo or clip of the player's own (issue #88): the raw file is the body and its type the `content-type`. Same origin, a signed-in player and the rate limit come before the body is read; the conta…",
+        "operationId": "postApiPlayerVideoUpload",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/welcome-video/close": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #761: the signed-in person closes the welcome video on Home.",
+        "operationId": "postApiPlayerWelcomeVideoClose",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/window": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #141: the signed-in Double Window player sends the window they prefer next (`{ submissionId, window }`). A guardian answers for the child they act for (issue #605).",
+        "operationId": "postApiPlayerWindow",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "One page of the Players list from D1 (plan 0083 PR B; issue #153 plan 0115 PR A), with no GHL call. Admins only (Players is not a hub). The query goes through `parsePlayerQuery`, the page's own parse…",
+        "operationId": "getApiPlayers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "One player for the Player Detail page (plan 0068), by GHL contact ID. Admins only, read only (allowed under GHL_READ_ONLY: it only reads).",
+        "operationId": "getApiPlayersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The Edit player modal's save: `{ changes: { \"<field key>\": \"value\" } }`. Admins only (as Sync with GHL), same origin. Writes the changed fields to GHL, then the D1 copy and a `player.edited` audit ro…",
+        "operationId": "patchApiPlayersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/activity": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #538 (PRD #535, AC 7): the staff activity feed of one player, fetched when the Player Detail page's Activity tab or Recent Activity card opens, not with the page. The same access as the full pa…",
+        "operationId": "getApiPlayersIdActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/edit": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #659: the Edit player modal's form for one player, for the Players table (the page has it in its own data). Admins only, the same guard as the save (`workflowDenied`). `{ name, edit, guardian }…",
+        "operationId": "getApiPlayersIdEdit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/level": {
+      "put": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #844: sets a player's level as a range, `{ from, to }` (equal for a single level). Admins only (`players.list`, as the Edit player save), same origin. GHL takes the upper end first, then D1 the…",
+        "operationId": "putApiPlayersIdLevel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/manager": {
+      "put": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #356: set or clear a player's Manager, `{ managerAccountId: string | null }`. Admins only (`players.list`; staff, closers, partners and players get 403, no session 401), same origin. 400 for an…",
+        "operationId": "putApiPlayersIdManager",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/market": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #230: an admin changes the player's Market (markets, club feedback, extra clips reviewed) on /players/<contact id>.",
+        "operationId": "postApiPlayersIdMarket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/next-window": {
+      "put": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #794: an admin sets whether the player counts as placed and their own next-window price, on /players/<contact id>.",
+        "operationId": "putApiPlayersIdNextWindow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/opportunity-match": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #593: staff match an open opportunity to a player (`{ opportunityId }`) on /players/<contact id>: Matched for you, the 48-hour reply window and the matched email.",
+        "operationId": "postApiPlayersIdOpportunityMatch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/opportunity-pause": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #231: an admin pauses or unpauses a player's opportunity requests (`{ paused, reason }`) on /players/<contact id>.",
+        "operationId": "postApiPlayersIdOpportunityPause",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/partners": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "A player's partners (issue #140), admins only: GET them and every partner, PUT `{ partnerIds }` replaces them. D1 only, never GHL.",
+        "operationId": "getApiPlayersIdPartners",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "players"
+        ],
+        "summary": "A player's partners (issue #140), admins only: GET them and every partner, PUT `{ partnerIds }` replaces them. D1 only, never GHL.",
+        "operationId": "putApiPlayersIdPartners",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/payment-check": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #297: an admin marks the payment of a player with no price on record as checked (`{ submissionId }`), so the player can be shortlisted. 404 while `shortlist_v1` is off.",
+        "operationId": "postApiPlayersIdPaymentCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/pilot": {
+      "put": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #503: tick or untick a player for the Pilot launch mode, `{ picked: boolean }`. Admins only (staff 403, no session 401), same origin; 404 for no such player. Answers `{ picked }`. Each change w…",
+        "operationId": "putApiPlayersIdPilot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/player-number": {
+      "put": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #297: an admin records or changes the player's Onboarding Sheet row (`{ sheetRow }`) next to the permanent player number. 404 while `shortlist_v1` is off.",
+        "operationId": "putApiPlayersIdPlayerNumber",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/refresh": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Sync with GHL (plan 0084, named Refresh from GHL until the header moved): records a `player.synced` audit row for the activity. Refresh (plan 0084): re-reads one player's contact live from GHL and re…",
+        "operationId": "postApiPlayersIdRefresh",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/shortlist": {
+      "put": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #702: an admin edits a player's Shortlist form on their behalf (logged as `admin_edited`). 404 while `shortlist_v1` is off.",
+        "operationId": "putApiPlayersIdShortlist",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/stage": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #229: an admin sets the player's status stage (`{ stage: 1..5 }`) on /players/<contact id>.",
+        "operationId": "postApiPlayersIdStage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/vsl-only": {
+      "delete": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #532: removes the player's \"VSL only\" mark when they upgrade. Admins only (staff 403, no session 401), same origin; 404 for no such player. Answers `{ vslOnly: false, changed }`; a removal writ…",
+        "operationId": "deleteApiPlayersIdVslOnly",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/window": {
+      "put": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #141: an admin sets a Double Window registration's \"First window ends on\" and \"Program ends on\" on /players/<contact id> (`{ submissionId, firstWindowEndsOn, programEndsOn }`). A contact with n…",
+        "operationId": "putApiPlayersIdWindow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/{id}/workflow": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Activate, complete, pause, unpause or renew a player, on D1 only (plan 0083 decision 7; no GHL write). Admins only. Since issue #502 the contact sync also copies a status that changed in GHL; a statu…",
+        "operationId": "postApiPlayersIdWorkflow",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/copy": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The text of the bulk Copy action (issue #153, plan 0115 PR C): one profile block per player (name, CV, video and TM links). Admins only, same-origin POST with `{ query, ids? }` and the same rows as E…",
+        "operationId": "postApiPlayersCopy",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/export": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Export the Players list as CSV (issue #153, plan 0115 PR C). Admins only (`can(user, \"players.list\")`), same-origin POST with `{ query, ids? }`. Without `ids`: the query's whole filtered set, every p…",
+        "operationId": "postApiPlayersExport",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/facets": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Suggestions for the Advanced filters inputs, from the players in D1 (plan 0083; empty before the seed). Same access as the players list.",
+        "operationId": "getApiPlayersFacets",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The import page's state (plan 0083): whether the seed was applied, by whom and when. Admins only.",
+        "operationId": "getApiPlayersImport",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/accounts": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Create accounts (plan 0097, issue #486): `{ dryRun: true }` only counts (Check counts); `{ dryRun: false }` creates the password-less invited accounts for every qualifying player contact and sends no…",
+        "operationId": "postApiPlayersImportAccounts",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/apply": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Writes the seed the admin confirmed (plan 0083; issue #532), as one transaction. Runs once. Admins only, same origin.",
+        "operationId": "postApiPlayersImportApply",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/cv-links": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Switch CV links to the portal (issue #652): `{ dryRun: true }` (Preview) only reads and reports who would change and who is skipped, with the reason; `{ dryRun: false }` (Update) writes the hosted li…",
+        "operationId": "postApiPlayersImportCvLinks",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/cvs": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Import approved CVs (issue #488): `{ dryRun: true }` only counts (Check counts); `{ dryRun: false }` imports up to 25 approved CVs from the GHL \"Approved CV Link\" and reports imported, failed, skippe…",
+        "operationId": "postApiPlayersImportCvs",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/email/apply": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Import by email, step 2 (plan 0083, decision 14): adds the picked contact with `status`, or refreshes it when it is a player already. Admins only, same origin.",
+        "operationId": "postApiPlayersImportEmailApply",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/email/preview": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Import by email, step 1 (plan 0083, decision 14): the player-type contacts with exactly this email. Writes nothing. Admins only, same origin.",
+        "operationId": "postApiPlayersImportEmailPreview",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/invites": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "How many imported player accounts still wait for their first invite (issue #486), for the Send invites confirm. Admins only.",
+        "operationId": "getApiPlayersImportInvites",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Send invites (issue #486): emails the plan 0067 invite link to at most 25 imported player accounts that never had an invitation, and reports sent, failed and remaining. Never a second invitation to t…",
+        "operationId": "postApiPlayersImportInvites",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/launch": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The /launch mode and its counts (issues #478, #503): `mode` (off / pilot / everyone), `finished` of `total` imported player logins, `pilots` ticked. Admins only.",
+        "operationId": "getApiPlayersImportLaunch",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Sets the /launch mode `{ mode }` (issue #503), with a `launch.mode` audit row naming the admin and the from/to values. Admins only, same origin. Answers the new state.",
+        "operationId": "postApiPlayersImportLaunch",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/launch/pilots": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #503: the Pilot pick list on the Player import page, every imported player with their tick (ticked first). Admins only. Tick through PUT /api/players/[id]/pilot.",
+        "operationId": "getApiPlayersImportLaunchPilots",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/preview": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The seed preview (plan 0083; issue #532): reads the workbook and D1's players only, and writes nothing. Refused after the seed. Admins only, same origin.",
+        "operationId": "postApiPlayersImportPreview",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/readiness": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #505: the launch-readiness panel. `GET` answers `{ total, counts }`; `GET ?count=<name>` answers that count's players `{ count, players }` for the drill-down list. Both come from the same read…",
+        "operationId": "getApiPlayersImportReadiness",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/readiness/export": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #505: one readiness count's players as CSV `{ count }` (build-note decisions 4 and 5), from the same read as the panel and its list. Writes one `players.readiness_export` audit row naming the c…",
+        "operationId": "postApiPlayersImportReadinessExport",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/import/sync-runs": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The import page's \"Sync history\" (plan 0083): `{ rows, total, page, pageSize }`, newest first. Admins only, read only.",
+        "operationId": "getApiPlayersImportSyncRuns",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/managers": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Issue #356: the accounts that may manage a player (active admins and staff), for the Manager picker and the Manager filter. Same access as the Players list.",
+        "operationId": "getApiPlayersManagers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/sync": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The import page's \"Last sync\" card (plan 0083, PR C): the newest run, and whether the 15-minute run is scheduled (production only). Admins only.",
+        "operationId": "getApiPlayersSync",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Sync now: one run of the scheduled sync, started by an admin (trigger `manual`). Admins only, same origin; staging too (owner decision 3). A failed run is still a 200 with its row.",
+        "operationId": "postApiPlayersSync",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/sync/cron": {
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The scheduled sync's entry (every 15 minutes in production since issue #502) (plan 0083, decision 10): called by the ghl-contact-sync cron Worker through its service binding, with the shared secret i…",
+        "operationId": "postApiPlayersSyncCron",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/views": {
+      "get": {
+        "tags": [
+          "players"
+        ],
+        "summary": "The signed-in admin's saved views of the Players list (issue #153, plan 0115 PR C), by name. Another admin's views are never listed.",
+        "operationId": "getApiPlayersViews",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Save this view: `{ name, query }`. 409 for a name already used (ignoring case) or the 21st view.",
+        "operationId": "postApiPlayersViews",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/players/views/{id}": {
+      "patch": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Rename a saved view or save the current query into it: `{ name?, query? }`. Only the admin's own view; any other id answers 404.",
+        "operationId": "patchApiPlayersViewsId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "players"
+        ],
+        "summary": "Delete a saved view. Only the admin's own view; any other id answers 404.",
+        "operationId": "deleteApiPlayersViewsId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/price-book": {
+      "get": {
+        "tags": [
+          "price-book"
+        ],
+        "summary": "The Price Book (issue #174): GET the lists, rows and closers; POST a row or a closer's list. Admins only (checked in priceBookRoute).",
+        "operationId": "getApiPriceBook",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "price-book"
+        ],
+        "summary": "The Price Book (issue #174): GET the lists, rows and closers; POST a row or a closer's list. Admins only (checked in priceBookRoute).",
+        "operationId": "postApiPriceBook",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/privacy-requests/{id}/anonymise": {
+      "post": {
+        "tags": [
+          "privacy-requests"
+        ],
+        "summary": "Issue #279: an admin anonymises the player of an open deletion request, by hand, after a confirm dialog.",
+        "operationId": "postApiPrivacyRequestsIdAnonymise",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/referrals": {
+      "post": {
+        "tags": [
+          "referrals"
+        ],
+        "summary": "Issue #797: one change of an admin on the Referrals page. It only records what a person did.",
+        "operationId": "postApiReferrals",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/results": {
+      "get": {
+        "tags": [
+          "results"
+        ],
+        "summary": "The Results list (issue #184), admins only: GET the rows, POST a new one.",
+        "operationId": "getApiResults",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "results"
+        ],
+        "summary": "The Results list (issue #184), admins only: GET the rows, POST a new one.",
+        "operationId": "postApiResults",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/results/{id}": {
+      "patch": {
+        "tags": [
+          "results"
+        ],
+        "summary": "One Results row (issue #184), admins only: PATCH the fields, or `{ archived }`. There is no delete.",
+        "operationId": "patchApiResultsId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/search/seed": {
+      "post": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Starts a full load of the search engine's contact copy from GHL (plan 0034). Admins only; 3 an hour. Use it once after the first deploy. See src/server/search-engine.ts.",
+        "operationId": "postApiSearchSeed",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/search/status": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "The search engine's latest run, last good run and contact count (plan 0034). Admins only. See src/server/search-engine.ts.",
+        "operationId": "getApiSearchStatus",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/settings/contact-sync-cron": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "The scheduled contact sync switch in Settings, for admins, on every environment.",
+        "operationId": "getApiSettingsContactSyncCron",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "The scheduled contact sync switch in Settings, for admins, on every environment.",
+        "operationId": "putApiSettingsContactSyncCron",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/settings/cv-ai": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Issue #817: the \"Read CVs with AI\" switch in Settings, for admins, on every environment.",
+        "operationId": "putApiSettingsCvAi",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/settings/ghl-sync": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Issue #329: the GHL sync switch on staging, for admins (404 on any other environment).",
+        "operationId": "getApiSettingsGhlSync",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Issue #329: the GHL sync switch on staging, for admins (404 on any other environment).",
+        "operationId": "putApiSettingsGhlSync",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/settings/opportunity-video": {
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Issue #825: the link of the video on the Opportunities page, for admins, on every environment.",
+        "operationId": "putApiSettingsOpportunityVideo",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/settings/payment": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Bank details per currency, FX rates and the new-flow switch, for a funds reviewer (plan 0108, items 12, 13 and 17).",
+        "operationId": "getApiSettingsPayment",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Bank details per currency, FX rates and the new-flow switch, for a funds reviewer (plan 0108, items 12, 13 and 17).",
+        "operationId": "putApiSettingsPayment",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/settings/r3": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "The R3 settings (issue #592): tolerance, check-ins, opportunity replies, link life, the footer legal line. For a funds reviewer.",
+        "operationId": "getApiSettingsR3",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "The R3 settings (issue #592): tolerance, check-ins, opportunity replies, link life, the footer legal line. For a funds reviewer.",
+        "operationId": "putApiSettingsR3",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/shortlist/grandfather": {
+      "post": {
+        "tags": [
+          "shortlist"
+        ],
+        "summary": "Issue #702: the grandfathering on demand (staging and local have no schedule). The same secret as the 15-minute cron (`x-fxp-cron`), which runs the same job with smaller bounds. One call runs batches…",
+        "operationId": "postApiShortlistGrandfather",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/sign-in-sessions": {
+      "get": {
+        "tags": [
+          "sign-in-sessions"
+        ],
+        "summary": "GET /api/sign-in-sessions",
+        "operationId": "getApiSignInSessions",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "GET /api/users",
+        "operationId": "getApiUsers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "POST /api/users",
+        "operationId": "postApiUsers",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "GET /api/users/{id}",
+        "operationId": "getApiUsersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "PATCH /api/users/{id}",
+        "operationId": "patchApiUsersId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/funds-approver": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Issue #344: the funds approver grants or removes the funds approver permission of another funds reviewer.",
+        "operationId": "putApiUsersIdFundsApprover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/funds-reviewer": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "An admin grants or removes the funds reviewer permission (plan 0108, item 23: Head of Ops and Lore).",
+        "operationId": "putApiUsersIdFundsReviewer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/ghl-users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Issue #724: the location's GHL users for the GHL user setting of a Highlight Editor.",
+        "operationId": "getApiUsersIdGhlUsers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/invitation": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "POST /api/users/{id}/invitation",
+        "operationId": "postApiUsersIdInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/player-approver": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "PUT /api/users/{id}/player-approver",
+        "operationId": "putApiUsersIdPlayerApprover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/reset-password": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "POST /api/users/{id}/reset-password",
+        "operationId": "postApiUsersIdResetPassword",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/sessions": {
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "DELETE /api/users/{id}/sessions",
+        "operationId": "deleteApiUsersIdSessions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/vat-reviewer": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "A funds reviewer grants or removes the VAT reviewer permission (issue #176).",
+        "operationId": "putApiUsersIdVatReviewer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "The admin board: every video and who can be assigned (plan 0076). Admins only. D1 only.",
+        "operationId": "getApiVideos",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/activity": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "A video's activity history for its card modal (plan 0089), newest first. Read only, no GHL call. Admins get the whole log with names. An editor gets it only for a video assigned to them (404 otherwis…",
+        "operationId": "getApiVideosIdActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/assign": {
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Admin-only round-robin initial assignment (issue #696) or explicit guarded handover to eligible staff. Once saved, the GHL job of the video runs in the background.",
+        "operationId": "postApiVideosIdAssign",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/check": {
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Final check, step 5a: pass to the player, or return to the editor with a note. Admins only, so editors cannot pass their own check. Issue #695: approving a highlight video no longer touches the CV. T…",
+        "operationId": "postApiVideosIdCheck",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/files": {
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Starts an upload of one of the five items for this video (plan 0094, issue #699): `?kind=` is `final`, `capcut`, `ig_reel`, `ig_thumbnail` or `yt_cover`; `{ size, name }` in, `{ id, uploadId, partSiz…",
+        "operationId": "postApiVideosIdFiles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/files/{fileId}": {
+      "delete": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Cancel (plan 0094): aborts the multipart upload `?uploadId=`, so nothing is stored. The assigned editor or an admin.",
+        "operationId": "deleteApiVideosIdFilesFileId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/files/{fileId}/complete": {
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Finishes an upload (plan 0094; `?kind=` names the item, issue #699): `{ uploadId, size, parts }` in, `{ id, url, kind }` out. The file is linked to the video only when the final form is sent.",
+        "operationId": "postApiVideosIdFilesFileIdComplete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/files/{fileId}/parts/{n}": {
+      "put": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "One part of an upload (plan 0094), the raw bytes as the body, at most 50 MB. Answers `{ partNumber, etag }`.",
+        "operationId": "putApiVideosIdFilesFileIdPartsN",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/final": {
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Send for final check (issue #699): `{}` sends the items already saved (`PUT /api/videos/<id>/items/<item>`) and answers 409 until all 5 are attached. A body with the final video, and the CapCut zip o…",
+        "operationId": "postApiVideosIdFinal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/items/{item}": {
+      "put": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Saves one item of the editor's 5 (issue #699): `{ url }` is the portal link of a file uploaded for it (`/api/videos/<id>/files`), or, for the final video and CapCut only, a share link. It replaces th…",
+        "operationId": "putApiVideosIdItemsItem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Removes one item (issue #699): the row goes back to Pending and an uploaded file is deleted from R2. Editing and Revision only.",
+        "operationId": "deleteApiVideosIdItemsItem",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/label": {
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Issue #367: the admin doing the footage check approves or declines the player's suggested on-screen label. Body `{ decision: \"approve\" | \"decline\" }` (strict). No GHL call.",
+        "operationId": "postApiVideosIdLabel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/media": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Issue #759: what Download all will leave out, `{ missing: [file names] }`, asked by the card before it starts the ZIP. The access rule is media.zip's.",
+        "operationId": "getApiVideosIdMedia",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/media.zip": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Download all (issue #697): every photo and clip the player uploaded, streamed from R2 into one ZIP with no compression, plus `links.txt` for the clips and photos that are links. Only the video's assi…",
+        "operationId": "getApiVideosIdMediaZip",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/review": {
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Admin review, step 2b: mark the files missing, with a note. A review passes by assigning an editor (`/assign`).",
+        "operationId": "postApiVideosIdReview",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/{id}/start": {
+      "post": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "The editor starts, step 5. Only the assigned editor, or an admin; another editor's video answers 404.",
+        "operationId": "postApiVideosIdStart",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/videos/editing": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "The editor board (plan 0076): an editor gets only the videos assigned to them, an admin every assigned video. No contact, email, phone or payment data.",
+        "operationId": "getApiVideosEditing",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/web-vitals": {
+      "post": {
+        "tags": [
+          "web-vitals"
+        ],
+        "summary": "Issue #536 (PRD #535, decision 12): one page load's web-vitals from the portal's own reporter (src/components/web-vitals-reporter.tsx), sent with `sendBeacon`. Only a signed-in user's same-origin rep…",
+        "operationId": "postApiWebVitals",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/webhooks/airwallex": {
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Issue #344, PR B: Airwallex webhook events (`deposit.settled`, `conversion.settled`). No session and no Origin: the signature (AIRWALLEX_WEBHOOK_SECRET, dotenvx-encrypted) is the only gate, checked o…",
+        "operationId": "postApiWebhooksAirwallex",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/webhooks/ghl/contact-sync": {
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Receives a GHL outbound contact webhook and echoes its JSON payload.",
+        "operationId": "postApiWebhooksGhlContactSync",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/webhooks/ghl/referral-application": {
+      "post": {
+        "tags": [
+          "webhooks"
+        ],
+        "summary": "Issue #795: a GHL workflow tells the portal that an application arrived. The shared secret is the only gate; see src/server/referral-webhook.ts.",
+        "operationId": "postApiWebhooksGhlReferralApplication",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/welcome-pack": {
+      "get": {
+        "tags": [
+          "welcome-pack"
+        ],
+        "summary": "Issue #307: the Welcome Pack versions (GET) and a new version (POST, multipart `file` and `label`), admins only (`welcomePack.manage`).",
+        "operationId": "getApiWelcomePack",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "welcome-pack"
+        ],
+        "summary": "Issue #307: the Welcome Pack versions (GET) and a new version (POST, multipart `file` and `label`), admins only (`welcomePack.manage`).",
+        "operationId": "postApiWelcomePack",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/welcome-pack/{id}": {
+      "get": {
+        "tags": [
+          "welcome-pack"
+        ],
+        "summary": "Issue #307: one stored Welcome Pack version for admins, inline (preview) or as a download (`?download=1`). Anyone else gets 404.",
+        "operationId": "getApiWelcomePackId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/window-dates": {
+      "get": {
+        "tags": [
+          "window-dates"
+        ],
+        "summary": "Window Dates (issue #179), admins only: GET the rows, POST a new one.",
+        "operationId": "getApiWindowDates",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "window-dates"
+        ],
+        "summary": "Window Dates (issue #179), admins only: GET the rows, POST a new one.",
+        "operationId": "postApiWindowDates",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/window-dates/{id}": {
+      "patch": {
+        "tags": [
+          "window-dates"
+        ],
+        "summary": "One Window Dates row (issue #179), admins only: PATCH the fields, or DELETE it.",
+        "operationId": "patchApiWindowDatesId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "window-dates"
+        ],
+        "summary": "One Window Dates row (issue #179), admins only: PATCH the fields, or DELETE it.",
+        "operationId": "deleteApiWindowDatesId",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    }
+  }
+}
