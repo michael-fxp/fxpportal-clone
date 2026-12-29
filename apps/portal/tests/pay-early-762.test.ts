@@ -30,6 +30,8 @@ import { receiptFile } from "./onboarding-fixtures";
 // The components are compiled with the classic JSX runtime here.
 Object.assign(globalThis, { React });
 const ORIGIN = "https://portal.test", LOCAL = "http://localhost:3000", STATE = "funds_received_split" as const, SUB = seedSubmissionId(STATE), ACCOUNT = `seed-pay-${STATE}`;
+/** Read once: two presses at once would each keep the other's test clock as the real one, and leave it on for the rest of the file. */
+const REAL_NOW = Date.now;
 const NOW = Date.parse("2026-11-18T02:00:00Z"), SECRET = "whsec_test_only", STUB = "https://airwallex.stub", CONTEXT = Symbol.for("__cloudflare-context__");
 const PLAYER = { id: ACCOUNT, role: "player", status: "active" }, LORE = { id: "lore", role: "admin", status: "active", mustChangePassword: false };
 const ASKED = "You have €1,250.00 left on your plan. You can pay it whenever you like.";
@@ -104,13 +106,13 @@ async function world(options: { autoConvert?: boolean; custom?: number[] } = {})
   const press = async (who: string | null = ACCOUNT, extra: Record<string, string> = {}) => {
     if (who && !cookies.has(who)) cookies.set(who, await sessionCookieFor(database, who, LOCAL));
     const headers = { host: "portal.test", origin: ORIGIN, ...(who ? { cookie: cookies.get(who)! } : {}), ...extra };
-    const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT], realNow = Date.now;
+    const global = globalThis as unknown as Record<symbol, unknown>, previous = global[CONTEXT];
     Date.now = () => clock.now;
     global[CONTEXT] = { env: { DB: database, PORTAL_FILES: files }, cf: {}, ctx: { waitUntil: () => undefined, passThroughOnException: () => undefined } };
     try {
       const response = await quietly(() => payEarlyRoute(new Request(`${ORIGIN}/api/player/payment/pay-early`, { method: "POST", headers })));
       return { status: response.status, body: await response.json() as { ok?: boolean; error?: string } };
-    } finally { global[CONTEXT] = previous; Date.now = realNow; }
+    } finally { global[CONTEXT] = previous; Date.now = REAL_NOW; }
   };
   const mark = () => database.prepare("SELECT pay_early_seq AS seq, pay_early_due_minor AS due, pay_early_at AS at, pay_early_by AS by FROM payment_plan_extras WHERE submission_id = ?").bind(SUB)
     .first<{ seq: number | null; due: number | null; at: string | null; by: string | null }>();
