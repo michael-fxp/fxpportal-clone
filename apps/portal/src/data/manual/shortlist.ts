@@ -30,7 +30,8 @@ export const shortlistManual: Manual = {
         "The card, the form and the Shortlist form step have the same name, Shortlist form.",
         "They all give the player this reason:",
         SHORTLIST_WHY,
-        "After you send your footage, your Home and the video step show the form's card. Click Open the form.",
+        "After you send your footage, your Home and the video step show the form's card. Click Open Shortlist form.",
+        "The card also shows when your highlights video is already on file as a link. If you joined before the portal, you must pay in full first.",
         "When you click Approve on your video, the portal opens the form too.",
         "The portal saves your answers while you type. You can stop and continue later, on any device. A draft is not a submitted form.",
         "Your name, email, date of birth, WhatsApp and country come from your profile. To change them, click Change in Profile.",
@@ -53,7 +54,7 @@ export const shortlistManual: Manual = {
     {
       title: "Player: change your answers",
       lines: [
-        "Open the form again from the card. The card now shows Submitted and View / Edit.",
+        "Open the form again from the card. The card now shows Submitted and View Shortlist form.",
         "If you were on the Shortlist before the form, the card says You are on the Shortlist. Click View / Edit. Check the answers we copied and save any change.",
         "Click Edit answers. Change the answers. Click Save changes.",
         "You can change your answers at any time. The portal keeps a log of each save.",

@@ -106,7 +106,7 @@ try {
     const line = await page.getByRole("listitem").filter({ hasText: "Highlights video" }).innerText();
     expect("AC8 Home does not count the video: it is with the team", /With the team/.test(line) && await page.getByRole("img", { name: "Window ready, 0 of 100" }).count() === 1, line.replace(/\s+/g, " "));
     await capture(self, join(out, "5-home"), { fullPage: true });
-    await video(page); await page.getByRole("link", { name: "Open the form" }).click(); await page.waitForURL(/\/player\/shortlist/); await settle(page);
+    await video(page); await page.getByRole("link", { name: "Open Shortlist form" }).click(); await page.waitForURL(/\/player\/shortlist/); await settle(page);
     expect("AC9 the Shortlist form is open", await page.getByRole("button", { name: /Submit|Send|Save/ }).count() > 0 && await page.getByText("Send your footage first").count() === 0);
     await capture(self, join(out, "6-shortlist-form"), { fullPage: true });
   };
