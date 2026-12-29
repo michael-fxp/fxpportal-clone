@@ -14,7 +14,9 @@ import { GET as readShortlist, PUT as saveShortlist } from "../src/app/api/playe
 import { postEntries } from "../src/server/payments-ledger";
 import { seedContactId, seedPlayerSql, seedSettingsSql } from "../src/server/payment-flow-seed";
 import { resetFieldCache } from "../src/server/ghl";
-import { VIDEO_CHANGED, VIDEO_FIRST, ownShortlistCard } from "../src/server/shortlist-form";
+import { copiedProfile } from "../src/server/ghl-copy";
+import { ownVideoLink } from "../src/server/own-contact";
+import { VIDEO_CHANGED, VIDEO_FIRST, ownShortlistCard, ownShortlistStep, shortlistView } from "../src/server/shortlist-form";
 import { cookieFor, fakeGhl, ghlFetch, person, routeRequest, withBindings } from "./player-import-fixtures";
 import { openPortalDb } from "./portal-db";
 
@@ -24,7 +26,7 @@ import { openPortalDb } from "./portal-db";
  */
 Object.assign(globalThis, { React });
 const STATE = "proof_uploaded" as const, NEW = `seed-pay-${STATE}`, OLD = "p-old", GHL_CONTACT = "ghlContact875", OLD_CONTACT = "ghlOlder875";
-const AT = "2026-11-18T10:00:00.000Z", HIGHLIGHT = "https://www.youtube.com/watch?v=eeeeeeeeeee";
+const AT = "2026-11-18T10:00:00.000Z", HIGHLIGHT = "https://www.youtube.com/watch?v=eeeeeeeeeee", OTHER = "https://www.youtube.com/watch?v=fffffffffff", THIRD = "https://www.youtube.com/watch?v=ggggggggggg";
 const FOOTAGE = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:10", linkKind: "full" }], clipNote: "Jersey 9" };
 const FORM = {
   freeAgent: false, currentClub: "FC Made Up", contractExpiry: "2027-06-30", passports: ["IT"], noVisa: true, visasHeld: "", visaExpiry: "", positions: ["ST"],
@@ -86,9 +88,9 @@ async function world({ link = "", oldPaid = true, flag = true } = {}) {
   await database.prepare("INSERT INTO ghl_fields(id, field_key, name, data_type, updated_at) VALUES ('f-video', 'contact.video_highlight', 'Video Highlight', 'TEXT', ?) ON CONFLICT DO NOTHING").bind(AT).run();
   if (flag) await database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1', 'on', ?) ON CONFLICT(key) DO UPDATE SET value = 'on'").bind(AT).run();
   /** The highlight link of both contacts, as the GHL sync writes it. */
-  const syncGhl = async (value: unknown, more: object = {}) => {
+  const syncGhl = async (value: unknown, more: object = {}, fields: object = {}) => {
     for (const [id, email] of [[GHL_CONTACT, "pay-proof-uploaded@example.test"], [OLD_CONTACT, "old@example.test"]]) {
-      const copy = JSON.stringify({ id, firstName: "Made", lastName: "Up", email, ...more, custom: { "contact.video_highlight": value } });
+      const copy = JSON.stringify({ id, firstName: "Made", lastName: "Up", email, ...more, custom: { "contact.video_highlight": value, ...fields } });
       await database.prepare(`INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at) VALUES (?1, 'Made', 'Up', ?2, 'onboarding', ?3, ?4, ?5, 'sync', ?5, ?5)
         ON CONFLICT(contact_id) DO UPDATE SET list_json = excluded.list_json, contact_json = excluded.contact_json, contact_copied_at = excluded.contact_copied_at`)
         .bind(id, email, JSON.stringify({ name: "Made Up", email, videoUrl: String(value) }), copy, new Date().toISOString()).run();
@@ -200,7 +202,7 @@ test("AC11: a save and an automatic save that passed the access check write noth
     const gone: [string, () => Promise<unknown>][] = [
       ["the link was taken out", () => s.syncGhl("")],
       ["the copy was blanked", () => s.database.prepare("UPDATE player_contacts SET contact_json = '{}' WHERE contact_id = ?").bind(GHL_CONTACT).run()],
-      ["another link came", () => s.syncGhl("https://www.youtube.com/watch?v=fffffffffff")],
+      ["another link came", () => s.syncGhl(OTHER)],
     ];
     for (const [why, change] of gone) {
       for (const [what, write] of [["save", (db: D1Database) => s.save(NEW, FORM, db)], ["draft", (db: D1Database) => s.draft(NEW, 1, db)]] as const) {
@@ -218,6 +220,68 @@ test("AC11: a save and an automatic save that passed the access check write noth
     assert.equal((await rows())[2], 1);
     assert.equal((await s.save(NEW, FORM, changeBeforeWrite(s.database, () => s.syncGhl(`Goals "2026" é: ${HIGHLIGHT}`, { city: "Town" })))).status, 200);
     assert.deepEqual((await rows()).slice(0, 3), [1, 1, 0], "the form and one event, and the draft is gone");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("the Home card never reads a contact copy whose email is another person's: a sibling's highlight link opens nothing", async () => {
+  const s = await world({ link: HIGHLIGHT });
+  try {
+    const home = async () => [!!(await ownShortlistCard({ database: s.database }, NEW)), (await ownShortlistStep({ database: s.database }, NEW))?.card !== null, step(await s.card(NEW)).button];
+    assert.deepEqual(await home(), [true, true, "primary"], "their own link");
+    await s.syncGhl(HIGHLIGHT, { email: "sibling@example.test" });
+    assert.deepEqual(await home(), [false, false, null]);
+    assert.equal((await s.read(NEW)).status, 409, "the form's page refuses the same contact");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a tab opened for one GHL link saves nothing once GHL has another: the page then has the new link, also over a draft typed for the old one", async () => {
+  const s = await world({ link: HIGHLIGHT });
+  try {
+    const old = (await s.read(NEW)).view.formKey;
+    const autosave = (formKey: string, answers: object, seq: number) => s.call(saveDraft, "/api/player/shortlist/draft", NEW, "PUT", { formKey, writer: "tab1", seq, answers });
+    const submit = (formKey: string, answers: object) => s.call(saveShortlist, "/api/player/shortlist", NEW, "PUT", { ...answers, formKey });
+    const draftLink = async () => s.database.prepare("SELECT json_extract(answers_json, '$.videoHighlight') link FROM shortlist_drafts").first<string>("link");
+    assert.equal((await autosave(old, FORM, 1)).status, 200);
+    await s.syncGhl(HIGHLIGHT, { city: "Town" });
+    assert.equal((await s.read(NEW)).view.formKey, old, "a refresh that keeps the link keeps the tab");
+    await s.syncGhl(OTHER);
+    for (const late of [await autosave(old, { ...FORM, currentClub: "FC Late" }, 2), await submit(old, FORM)]) assert.deepEqual([late.status, late.body.error], [409, VIDEO_CHANGED]);
+    assert.deepEqual([await draftLink(), await s.database.prepare("SELECT COUNT(*) n FROM shortlist_forms").first<number>("n")], [HIGHLIGHT, 0]);
+    const { view } = await s.read(NEW);
+    assert.deepEqual([view.answers.videoHighlight, view.answers.currentClub], [OTHER, "FC Made Up"], "the new link, with the rest of the draft");
+    // A page read whose profile is older than the link its key is for.
+    const [link, stale] = [await ownVideoLink(s.database, NEW, GHL_CONTACT), (await copiedProfile(s.database, GHL_CONTACT))!];
+    await s.database.prepare("DELETE FROM shortlist_drafts").run();
+    assert.equal((await shortlistView(s.database, GHL_CONTACT, NEW, null, { ...stale, player: { ...stale.player, videoUrl: HIGHLIGHT } }, "", undefined, "player", link!)).answers.videoHighlight, OTHER);
+    // The player may still give a link of their own (GHL's can be a Drive file, which the form does not take), and a reload keeps it.
+    assert.equal((await autosave(view.formKey, { ...FORM, videoHighlight: THIRD }, 3)).status, 200);
+    assert.equal((await s.read(NEW)).view.answers.videoHighlight, THIRD);
+    assert.equal((await submit(view.formKey, { ...FORM, videoHighlight: OTHER })).status, 200);
+    assert.equal((await s.read(NEW)).view.answers.videoHighlight, OTHER);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a sync between the access check and the write that puts another link in the field that comes first stops it, though the old link is still in the other field", async () => {
+  const s = await world(), fallback = { "contact.video_link": HIGHLIGHT };
+  try {
+    await s.database.prepare("INSERT INTO ghl_fields(id, field_key, name, data_type, updated_at) VALUES ('f-link', 'contact.video_link', 'Video Link', 'TEXT', ?)").bind(AT).run();
+    for (const write of [(db: D1Database) => s.draft(NEW, 1, db), (db: D1Database) => s.save(NEW, FORM, db)]) {
+      await s.syncGhl("", {}, fallback);
+      const { status, body } = await write(changeBeforeWrite(s.database, () => s.syncGhl(OTHER, {}, fallback)));
+      assert.deepEqual([status, body.error], [409, VIDEO_CHANGED]);
+    }
+    for (const table of ["shortlist_forms", "shortlist_form_events", "shortlist_drafts"]) assert.equal(await s.database.prepare(`SELECT COUNT(*) n FROM ${table}`).first<number>("n"), 0, table);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a sync between the access check and the write that changes only the words around the same link does not stop it", async () => {
+  const s = await world();
+  try {
+    for (const write of [(db: D1Database) => s.draft(NEW, 1, db), (db: D1Database) => s.save(NEW, FORM, db)]) {
+      await s.syncGhl(`Draft: ${HIGHLIGHT}`);
+      assert.equal((await write(changeBeforeWrite(s.database, () => s.syncGhl(`Final: ${HIGHLIGHT}`)))).status, 200);
+    }
+    assert.deepEqual([(await s.read(NEW)).view.answers.videoHighlight, await s.database.prepare("SELECT COUNT(*) n FROM shortlist_form_events").first<number>("n")], [HIGHLIGHT, 1], "saved once");
   } finally { await s.proxy.dispose(); }
 });
 

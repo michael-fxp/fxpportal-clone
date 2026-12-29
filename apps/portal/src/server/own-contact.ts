@@ -1,11 +1,11 @@
 import { playerGate } from "@/lib/payment-plan";
 import { withDefaults, whatsappNumber } from "@/lib/onboarding";
 import type { OnboardingAnswers } from "@/lib/onboarding";
-import { customValue, matchFieldDefs, registrationRow } from "@/lib/players";
+import { registrationRow } from "@/lib/players";
 import type { GhlContact, GhlField, GhlPlayerDetail } from "@/lib/players";
 import type { GhlConfig } from "./ghl";
 import { parseCopy } from "@/lib/ghl-contact";
-import { playerCopyFirst, playerProfile, storedProfile } from "./ghl-copy";
+import { copiedProfile, playerCopyFirst, playerProfile, storedProfile } from "./ghl-copy";
 import type { Defer, PlayerProfile } from "./ghl-copy";
 
 /** A GHL contact ID as the Players table has it. Anything else is answered as not found without asking GHL. */
@@ -123,17 +123,25 @@ export async function ownContactId(database: D1Database, accountId: string): Pro
   return stored?.contact_id ?? null;
 }
 
-/** Where the D1 contact copy holds the player's highlight link: the keys its field can have in `custom`, and the value as GHL gave it. A write that relies on the link checks it again. */
-export type CopiedVideoLink = { keys: [string, string]; value: unknown };
-/** The highlight video link in the D1 contact copy, or null: no link, no copy, or a portal-only profile (it has none). D1 only. */
-export async function copiedVideoLink(database: D1Database, contactId: string): Promise<CopiedVideoLink | null> {
-  if (isPortalOnly(contactId)) return null;
-  if (!(await database.prepare("SELECT 1 FROM ghl_fields LIMIT 1").first())) return null;
+/** The highlight video link of the player's profile, as the player's Home reads it (the portal-only profile, else the D1 contact copy). D1 only: no copy counts as none. */
+export async function profileHasVideo(database: D1Database, contactId: string): Promise<boolean> {
+  if (isPortalOnly(contactId)) return !!(await portalProfile(database, contactId))?.player.videoUrl;
+  if (!(await database.prepare("SELECT 1 FROM ghl_fields LIMIT 1").first())) return false;
   const stored = await storedProfile({ token: "", locationId: "", contactType: "", readOnly: true } satisfies GhlConfig, database, contactId);
-  if (!stored?.player.videoUrl) return null;
-  // `videoUrl` is the first of these fields with a value (`mapPlayer`).
-  const field = matchFieldDefs(stored.fields).videoUrl.find(entry => customValue(stored.contact, [entry]) !== "")!;
-  return { keys: [field.fieldKey || field.id, field.id], value: customValue(stored.contact, [field]) };
+  return !!stored?.player.videoUrl;
 }
-/** The highlight video link of the player's profile, as the player's Home reads it. D1 only: no copy counts as none. */
-export const profileHasVideo = async (database: D1Database, contactId: string): Promise<boolean> => !!(await copiedVideoLink(database, contactId));
+
+/** The account's own highlight link, and the text of the D1 copy it was read from: a write that relies on the link holds while the copy is still that text. */
+export type OwnVideoLink = { url: string; copy: string };
+/**
+ * Issue #875: the highlight link of the account's own profile, or null. The one answer to "does this player have their own GHL video, and which": the link the profile selects
+ * (`player.videoUrl`), and only from a copy whose email is the account's, as `resolveOwnContact` checks it, so a link to another person's contact gives nothing. D1 only: with no
+ * copy there is none, and a portal-only contact has none. The copy's text is read first, so a sync between the two reads makes the write's check fail, never pass.
+ */
+export async function ownVideoLink(database: D1Database, accountId: string, contactId: string): Promise<OwnVideoLink | null> {
+  const row = await database.prepare("SELECT a.email, c.contact_json FROM account a JOIN player_contacts c ON c.contact_id = ? AND c.contact_copied_at IS NOT NULL WHERE a.id = ?")
+    .bind(contactId, accountId).first<{ email: string; contact_json: string }>();
+  const player = row && (await copiedProfile(database, contactId))?.player;
+  if (!player?.videoUrl || player.email.toLowerCase() !== row!.email.trim().toLowerCase()) return null;
+  return { url: player.videoUrl, copy: row!.contact_json };
+}
