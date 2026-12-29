@@ -252,8 +252,8 @@ export const NEW_VIDEO_LINK = "Add the link of your new video";
 export const EDIT_AFTER_FUNDS = "You can edit the answers when the player's first payment is confirmed.";
 export const LINK_LATER_HELP = "Leave this empty for now. We ask for the link once you approve your highlights video.";
 export const SHORTLIST_CARD = {
-  continueLine: "Add your YouTube link. Your other answers are saved.", continueAction: "Continue", action: "Open the form",
-  reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.", submitted: "Submitted", edit: "View / Edit",
+  continueLine: "Add your YouTube link. Your other answers are saved.", continueAction: "Continue", action: "Open Shortlist form",
+  reviewLine: "You are on the Shortlist. We copied your earlier answers: check them and save any change.", edit: "View / Edit", submitted: "Submitted", view: "View Shortlist form",
 } as const;
 /**
  * Issue #819: what staff see of a player's saved form (`adminShortlistForm`). `none`: it was sent before the first funds were confirmed. `answers`: it was sent under an earlier, funded

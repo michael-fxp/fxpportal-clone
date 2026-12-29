@@ -55,8 +55,9 @@ export { SHORTLIST_NOTICE_KIND };
  * The one check behind the Shortlist card (Home and the video step), /player/shortlist and /api/player/shortlist. `off`: `shortlist_v1` is off (404). `owner`: the contact belongs
  * to another account (`accountForContact`), so the form is neither read nor written for this one (404). Issue #819: a new-flow player gets the form as soon as their footage is
  * sent, whatever they still owe (`video`: before that), and gives the video's link once it is approved (`linkLater`). Issue #822: a player who said they have too few clips
- * gets it with no video (`fewClips`), the older player too. An older (migrated or old-flow) player with no portal video still waits for
- * the payment (`formByPayment`): `settle` (the settle-date card) or `closed`. Open: `video` is the shown video this check read (null: none). The view and the save that follow use
+ * gets it with no video (`fewClips`), the older player too. Issue #857: a highlight link on the new-flow player's GHL profile is their finished video, as on the video step, so it
+ * opens the form too, with the link needed. An older (migrated or old-flow) player with no portal video still waits for
+ * the payment (`formByPayment`), such a link or not: `settle` (the settle-date card) or `closed`. Open: `video` is the shown video this check read (null: none). The view and the save that follow use
  * it, not a second read, so a replacement that arrives in between never gets this video's link (issue #723: the save's batch then refuses with 409). `skipped`: open with no video,
  * because the player has too few clips.
  */
@@ -71,7 +72,7 @@ export async function shortlistFormAccess(deps: Deps, accountId: string, contact
   if (owner !== accountId) return { open: false, reason: "owner" };
   const skipped = await fewClips(database, contactId, accountId, video, live.newFlow);
   if (live.newFlow || video || skipped) {
-    return video || skipped ? { open: true, reason: "open", form: await readFormState(database, accountId), video, ...(skipped ? { skipped } : {}) } : { open: false, reason: "video" };
+    return video || skipped || await profileHasVideo(database, contactId) ? { open: true, reason: "open", form: await readFormState(database, accountId), video, ...(skipped ? { skipped } : {}) } : { open: false, reason: "video" };
   }
   const next = await formByPayment(deps, accountId);
   if (next?.kind === "settle") return { open: false, reason: "settle", next };
@@ -418,7 +419,7 @@ const ownCvUrl = async (database: D1Database, contactId: string, player: GhlPlay
 
 /**
  * GET or PUT /api/player/shortlist: `player.self`; PUT also same origin, the read-only guard and at most 30 an hour. 404 while `shortlist_v1` is off, and 404 while a player
- * has neither sent their footage nor said they have too few clips (`shortlistFormAccess`). The contact is the session's own (`own`), never from the request. An older player with no portal video who is not paid
+ * has no footage sent, no highlight link in GHL and no too-few-clips mark (`shortlistFormAccess`). The contact is the session's own (`own`), never from the request. An older player with no portal video who is not paid
  * yet: GET says so (`open: false`, with the settle-date step when there is one), PUT answers 409.
  */
 export async function playerShortlistRoute(request: Request, deps: Deps & { own: (user: Viewer) => Promise<OwnContact> }, user: Viewer | null | undefined): Promise<Response> {
