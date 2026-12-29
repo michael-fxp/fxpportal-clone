@@ -3,7 +3,7 @@
 //   GHL_STUB_BASE=http://127.0.0.1:4987 mise exec node@22.13.0 -- node .agent/skills/verify/scripts/launch.mjs --port 3176
 //   mise exec node@22.13.0 -- node .agent/skills/verify/walks/ghl-player-matching.mjs
 // Local only. By SQL it adds accounts, empty contact rows, CV answers and opportunities (prefix verify876) and makes pay-funds-received@example.test live; the contact copies come from the stub through
-// "Sync with GHL". Every level, position and refresh after that goes through the app. It removes its rows at the end (`--keep` leaves them). The next launch writes the seed player's plan back.
+// "Sync with GHL". Every level, position and refresh after that goes through the app. It removes its rows and puts GHL's field list back at the end (`--keep` leaves both as the walk made them; the next run removes the rows first). The next launch writes the seed player's plan back.
 import { execFile } from "node:child_process";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { ADMIN_EMAIL, PORTAL, adminPassword, baseOf, capture, evidenceDir, open, settle, signIn, stateDir } from "../scripts/lib.mjs";
+import { CLEAN } from "../scripts/ghl-player-matching-rows.mjs";
 
 const out = evidenceDir("ghl-player-matching-876"), results = [], base = baseOf(), PORT = 4987, LEVEL = "QLlLDsofbMdl5ZRlrfq0", LIVE = "seed-pay-funds_received";
 const expect = (name, ok, detail = "") => { results.push({ name, ok: Boolean(ok), detail: String(detail) }); console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`); };
@@ -55,17 +56,17 @@ const WRANGLER = join(PORTAL, "node_modules/.bin/wrangler"), D1_FILES = join(POR
 const sql = async text => { try { await promisify(execFile)(WRANGLER, ["d1", "execute", "portal-db-local", "--local", "--json", "--command", text], { cwd: PORTAL, encoding: "utf8", maxBuffer: 1e8 }); } catch (error) { throw new Error(`wrangler failed: ${String(error.stdout).slice(0, 400)}`); } };
 const read = text => { const database = new DatabaseSync(d1File, { readOnly: true }); try { return database.prepare(text).all(); } finally { database.close(); } };
 const AT = "2026-11-01T00:00:00.000Z", today = new Date().toISOString().slice(0, 10), seeded = read("SELECT 1 FROM player_seed").length > 0;
-const CLEAN = `DELETE FROM opportunity_requests WHERE opportunity_id LIKE 'verify876%'; DELETE FROM opportunities WHERE id LIKE 'verify876%'; DELETE FROM notifications WHERE account_id LIKE 'verify876%' OR href LIKE '%verify876%' OR kind = 'opportunity_request_new';
-  DELETE FROM player_cv_answers WHERE contact_id LIKE 'verify876%'; DELETE FROM player_level_ranges WHERE contact_id LIKE 'verify876%'; DELETE FROM onboarding_submissions WHERE id LIKE 'verify876%'; DELETE FROM player_pause WHERE contact_id LIKE 'verify876%';
-  DELETE FROM player_account_contacts WHERE contact_id LIKE 'verify876%'; DELETE FROM player_contacts WHERE contact_id LIKE 'verify876%'; DELETE FROM audit_events WHERE metadata_json LIKE '%verify876%' OR affected_user_id LIKE 'verify876%';
-  DELETE FROM session WHERE userId LIKE 'verify876%'; DELETE FROM credential WHERE userId LIKE 'verify876%'; DELETE FROM account WHERE id LIKE 'verify876%'; DELETE FROM ghl_fields WHERE id LIKE 'verify876%'`;
+/** The local field list and its time as they were: the app's sync puts the stub's in their place. */
+const quoted = value => (value === null ? "NULL" : `'${String(value).replaceAll("'", "''")}'`), insert = (table, row) => `INSERT INTO ${table}(${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(quoted).join(", ")})`;
+const FIELD_LIST = ["DELETE FROM ghl_fields", "DELETE FROM portal_settings WHERE key = 'ghl_fields_read_at'", ...read("SELECT * FROM ghl_fields WHERE id NOT LIKE 'verify876%'").map(row => insert("ghl_fields", row)),
+  ...read("SELECT * FROM portal_settings WHERE key = 'ghl_fields_read_at'").map(row => insert("portal_settings", row))];
 const player = ([key, { name, status = "active" }]) => `INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES ('${idOf(key)}','${name}','${idOf(key)}@example.test','player','active',1,0,0);
   INSERT INTO credential(id, accountId, providerId, userId, password) SELECT '${idOf(key)}','${idOf(key)}','credential','${idOf(key)}', password FROM credential WHERE userId = (SELECT id FROM account WHERE email = '${ADMIN_EMAIL}') AND providerId = 'credential';
   INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at,migrated_live_at,ghl_status) VALUES ('${idOf(key)}','${name.split(" ")[0]}','${name.split(" ")[1]}','${idOf(key)}@example.test','${status}','import','${AT}','${AT}','${AT}','${status}');
   INSERT INTO player_account_contacts(account_id,contact_id,created_by) VALUES ('${idOf(key)}','${idOf(key)}','verify876')`;
 const role = (id, country, division, position, passport, min, max, on = today) => `INSERT INTO opportunities(id,country,level_tier,position,kind,opportunity_on,passport,age_min,age_max,created_at,updated_at,division,positions_json,status,timing)
   VALUES ('verify876-${id}','${country}','Semi Pro','${position}','trial','${on}','${passport}',${min},${max},'${AT}','${AT}','${division}','["${position}"]','open','January 2027')`;
-await sql(`${CLEAN}; INSERT OR IGNORE INTO player_seed(id, apply_id, applied_by, applied_at) VALUES (1,'verify876','verify876','${AT}'); ${Object.entries(PEOPLE).map(player).join("; ")};
+await sql(`${CLEAN.join("; ")}; INSERT OR IGNORE INTO player_seed(id, apply_id, applied_by, applied_at) VALUES (1,'verify876','verify876','${AT}'); ${Object.entries(PEOPLE).map(player).join("; ")};
   INSERT INTO player_cv_answers(contact_id,answers,submitted_answers,updated_at) VALUES ('verify876-answers','{}','{"position":"ST, RW","personal":{"dob":"${born(20)}"}}','${AT}'), ('verify876-draft','{"position":"ST, DOB 2005-07-03"}',NULL,'${AT}');
   INSERT INTO onboarding_submissions(id,status,files_json,answers_json,player_email,submitted_at,ghl_contact_id,player_account_id,flow_version) VALUES ('verify876-own','approved','[]','{}','guardian876@example.test','${AT}','verify876-sibling','verify876-own',1);
   ${role("de", "DE", "Verify Regional", "ST", "eu", 18, 24, "2026-12-01")}; ${role("th", "TH", "Verify Thai", "ST", "any", null, null)}; ${role("old", "SE", "Verify Veterans", "ST", "any", 30, null)}; ${role("gk", "SE", "Verify Keepers", "GK", "any", 18, 24)};
@@ -214,7 +215,7 @@ try {
   const noise = sessions.flatMap(({ log }) => [...log.network.map(line => `${log.width}: ${line}`), ...log.pageErrors.map(line => `${log.width}: ${line}`)]);
   writeFileSync(join(out, "results.json"), JSON.stringify({ results, network: noise }, null, 2));
   await Promise.all(sessions.map(session => session.close())); stub.close();
-  if (!process.argv.includes("--keep")) await sql(`${restore && `${restore}; `}${CLEAN}; DELETE FROM ghl_fields WHERE id = '${LEVEL}'${seeded ? "" : "; DELETE FROM player_seed WHERE apply_id = 'verify876'"}`);
+  if (!process.argv.includes("--keep")) await sql(`${restore && `${restore}; `}${CLEAN.join("; ")}; ${FIELD_LIST.join("; ")}${seeded ? "" : "; DELETE FROM player_seed WHERE apply_id = 'verify876'"}`);
 }
 const failed = results.filter(result => !result.ok).length;
 console.log(`${results.length - failed} of ${results.length} passed. Evidence: ${out}`);

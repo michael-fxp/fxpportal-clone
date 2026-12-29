@@ -36,6 +36,9 @@ export function withLevelPositions<T extends object>(target: T, next: LevelPosit
   return { ...rest, ...next } as T & LevelPositions;
 }
 
+/** Every key of a level and positions, null for one that is absent: what to set and what to remove in a stored snapshot. */
+export const levelPositionKeys = (next: LevelPositions): Record<string, unknown> => Object.fromEntries(KEYS.map(key => [key, next[key] ?? null]));
+
 /** The GHL fields the level and the positions are read from, by id. */
 const levelFieldsOf = (defs: FieldDefs) => [PLAYING_LEVEL_FIELD_ID, ...defs.levelText.map(field => field.id)];
 const positionFieldsOf = (defs: FieldDefs) => [...defs.primaryPosition, ...defs.secondaryPosition, ...defs.positions].map(field => field.id);

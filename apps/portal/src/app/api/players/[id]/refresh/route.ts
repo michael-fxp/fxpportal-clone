@@ -11,7 +11,7 @@ const NO_STORE = { "cache-control": "no-store" };
 /**
  * Sync with GHL (plan 0084, named Refresh from GHL until the header moved): records a `player.synced` audit row for the activity.
  * Refresh (plan 0084): re-reads one player's contact live from GHL and rewrites its D1 copy, names, email and list columns, never its status.
- * Admins only, same origin. 404 when D1 has no such player or GHL has no such player-type contact; 503 when GHL fails. In both cases nothing is written.
+ * Admins only, same origin. 404 when D1 has no such player or GHL has no such player-type contact; 409 for an anonymised player; 503 when GHL fails. In each case nothing is written.
  * GHL is only read, so this runs on staging too.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -29,7 +29,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (error instanceof Response) return error;
     if (error instanceof GhlError) {
       console.error(JSON.stringify({ event: "player_refresh_ghl_failed", status: error.status }));
-      return Response.json({ error: error.status === 413 ? error.message : "GHL could not be read, so nothing was changed. Try again." }, { status: error.status === 413 ? 413 : 503, headers: NO_STORE });
+      // A contact too large to copy, an anonymised player.
+      const said = error.upstream === undefined && (error.status === 413 || error.status === 409);
+      return Response.json({ error: said ? error.message : "GHL could not be read, so nothing was changed. Try again." }, { status: said ? error.status : 503, headers: NO_STORE });
     }
     console.error(JSON.stringify({ event: "player_refresh_failed" }));
     return Response.json({ error: "The player could not be refreshed. Try again." }, { status: 500, headers: NO_STORE });

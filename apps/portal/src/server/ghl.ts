@@ -107,6 +107,10 @@ function timed(config: GhlConfig): { config: GhlConfig; askedAt: () => string } 
 }
 
 let fieldCache: { at: number; fields: GhlField[] } | undefined;
+/** When GHL was asked for each field list (`timed`). */
+const listTimes = new WeakMap<readonly GhlField[], string>();
+/** The time (ISO) just before GHL was asked for this field list, which is one `getContactFields` answered; undefined for any other. */
+export const fieldsReadAt = (fields: readonly GhlField[]) => listTimes.get(fields);
 /**
  * Issue #510: a field read in flight, per config. `ghlConfig()` builds a new config for each request, so the dedupe stays inside one request: a request never awaits
  * another request's fetch (on Workers that can get it cancelled as hung). Only the finished list is shared across requests (`fieldCache`).
@@ -120,9 +124,9 @@ export async function getContactFields(config: GhlConfig): Promise<GhlField[]> {
   const pending = inflight.get(config);
   if (pending) return pending;
   const read = (async () => {
-    const data = await ghl(config, `/locations/${encodeURIComponent(config.locationId)}/customFields?model=contact`) as { customFields?: GhlField[] };
+    const clock = timed(config), data = await ghl(clock.config, `/locations/${encodeURIComponent(config.locationId)}/customFields?model=contact`) as { customFields?: GhlField[] };
     const fields = (data.customFields ?? []).filter(field => field?.id).map(field => ({ id: field.id, name: field.name, fieldKey: field.fieldKey, dataType: field.dataType }));
-    fieldCache = { at: Date.now(), fields };
+    fieldCache = { at: Date.now(), fields }; listTimes.set(fields, clock.askedAt());
     return fields;
   })().finally(() => { if (inflight.get(config) === read) inflight.delete(config); });
   inflight.set(config, read);
@@ -131,10 +135,13 @@ export async function getContactFields(config: GhlConfig): Promise<GhlField[]> {
 
 let defsCache: { fields: GhlField[]; defs: FieldDefs } | undefined;
 /** The matched player fields. Matching ranks every field per label, so it runs once per cached field list, not once per request (CPU time is limited per request). */
-export async function getFieldDefs(config: GhlConfig): Promise<FieldDefs> {
+export const getFieldDefs = async (config: GhlConfig): Promise<FieldDefs> => (await getFieldList(config)).defs;
+/** GHL's field list, the player fields matched in it, and when GHL was asked for it. */
+export type FieldList = { fields: GhlField[]; defs: FieldDefs; fieldsReadAt: string };
+export async function getFieldList(config: GhlConfig): Promise<FieldList> {
   const fields = await getContactFields(config);
   if (defsCache?.fields !== fields) defsCache = { fields, defs: matchFieldDefs(fields) };
-  return defsCache.defs;
+  return { fields, defs: defsCache.defs, fieldsReadAt: listTimes.get(fields)! };
 }
 
 const ALL_PAGE_SIZE = 100, ALL_MAX_PAGES = 10;
@@ -178,11 +185,11 @@ async function searchComplete(config: GhlConfig, filters: GhlFilter[], q?: strin
 }
 
 /** Every contact of the player type, whatever its tags, with the matched fields and the field list (the manual import, plan 0083; the copy, plan 0084). `readAt`: see `searchComplete`. Read only. */
-export async function readPlayerContacts(config: GhlConfig): Promise<{ contacts: GhlContact[]; defs: FieldDefs; fields: GhlField[]; readAt: ReadonlyMap<string, string> }> {
-  const defs = await getFieldDefs(config), fields = await getContactFields(config), readAt = new Map<string, string>();
+export async function readPlayerContacts(config: GhlConfig): Promise<FieldList & { contacts: GhlContact[]; readAt: ReadonlyMap<string, string> }> {
+  const list = await getFieldList(config), readAt = new Map<string, string>();
   const contacts = await searchComplete(config, [{ field: "type", operator: "eq", value: config.contactType }], undefined, readAt);
   // GHL's type filter is not trusted alone, as in searchPlayersByEmail: another type would become a player whose detail page refuses it.
-  return { contacts: contacts.filter(contact => (contact.type ?? "").toLowerCase() === config.contactType), defs, fields, readAt };
+  return { contacts: contacts.filter(contact => (contact.type ?? "").toLowerCase() === config.contactType), ...list, readAt };
 }
 
 /**
@@ -198,20 +205,20 @@ export async function searchPlayersByEmail(config: GhlConfig, email: string): Pr
 const WRITE_FAILED = "The player could not be updated. Try again.";
 
 /** One contact as GHL answered it. `readAt`: the time just before GHL was asked (`timed`), so nothing GHL got later can be taken for part of it. */
-export type GhlRead = { contact: GhlContact; defs: FieldDefs; fields: GhlField[]; readAt: string };
+export type GhlRead = FieldList & { contact: GhlContact; readAt: string };
 
 /**
  * One contact with the matched fields, or undefined when GHL has no such contact or it is not of the required contact type. Read only.
  * `badRequestIsMissing`: GHL answers 400 (not 404) for a contact ID it does not know; the detail read treats that as not found too.
  */
 async function playerContact(config: GhlConfig, contactId: string, badRequestIsMissing = false): Promise<GhlRead | undefined> {
-  const defs = await getFieldDefs(config), fields = await getContactFields(config), clock = timed(config);
+  const list = await getFieldList(config), clock = timed(config);
   let data: { contact?: GhlContact };
   try { data = await ghl(clock.config, `/contacts/${encodeURIComponent(contactId)}`, {}, "The player could not be loaded.") as { contact?: GhlContact }; }
   catch (error) { if (error instanceof GhlError && (error.status === 404 || (badRequestIsMissing && error.upstream === 400))) return undefined; throw error; }
   const contact = data.contact;
   if (!contact || (contact.type ?? "").toLowerCase() !== config.contactType) return undefined;
-  return { contact, defs, fields, readAt: clock.askedAt() };
+  return { contact, ...list, readAt: clock.askedAt() };
 }
 
 /** One contact of the player type as GHL returns it, with the matched fields and the field list; undefined when missing or of another type (GHL's 400 counts as missing). Read only. */

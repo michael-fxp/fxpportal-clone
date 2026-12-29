@@ -7,7 +7,7 @@ import { matchFieldDefs } from "@/lib/players";
 import type { GhlField } from "@/lib/players";
 import { checkColumns, mapHeaders, problemText } from "@/lib/sheet-profile";
 import { getAuth } from "./auth";
-import { getContactFields, GhlError } from "./ghl";
+import { fieldsReadAt, getContactFields, GhlError } from "./ghl";
 import type { GhlConfig } from "./ghl";
 import { fieldStatements } from "./ghl-copy";
 import { accountsAfterImport } from "./player-accounts";
@@ -119,7 +119,7 @@ export async function writeSeed(database: D1Database, actor: { id: string }, ite
   const json = JSON.stringify(rows);
   // The rows go to D1 as one bound JSON parameter; stay well under D1's 2 MB limit for a value, and say so plainly rather than fail inside the batch.
   if (new TextEncoder().encode(json).length > APPLY_JSON_LIMIT) throw new ImportError("This seed is too large to write at once. Include fewer rows.", 413);
-  const field = (name: string) => `json_extract(j.value, '$.${name}')`, fields = options.fields ? fieldStatements(database, options.fields, now) : [];
+  const field = (name: string) => `json_extract(j.value, '$.${name}')`, fields = options.fields ? fieldStatements(database, options.fields, fieldsReadAt(options.fields) ?? now, now) : [];
   const statements = [
     database.prepare("INSERT INTO player_seed (id, apply_id, applied_by, applied_at) VALUES (1, ?, ?, ?)").bind(applyId, actor.id, now),
     ...fields,

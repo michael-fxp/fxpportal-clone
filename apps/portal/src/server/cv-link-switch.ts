@@ -109,6 +109,7 @@ export function cvLinkOutcomeOf(error: unknown): Extract<CvLinkOutcome, { kind: 
     switch (error.code) {
       case "not_found": return { kind: "skipped", reason: "not_in_ghl" };
       case "changed_in_ghl": return { kind: "skipped", reason: "changed_in_ghl" };
+      case "anonymised": return { kind: "skipped", reason: "rejected" };
       case "invalid": return { kind: "stop", reason: "other" };
       case "no_field": return { kind: "stop", reason: "no_field" };
       case "nothing_changed": return { kind: "stop", reason: "other" };
