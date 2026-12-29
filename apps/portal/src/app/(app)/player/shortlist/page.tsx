@@ -56,7 +56,7 @@ export default async function PlayerShortlist() {
     if (!access.open) return wrap(<Alert tone="info">{SHORTLIST_NOT_OPEN}</Alert>);
     const cvUrl = (await readCv(database, own.contactId).catch(() => null))?.status === "approved" ? CV_OWN_FILE : own.player.cvUrl;
     const [view, balance, video] = await Promise.all([
-      shortlistView(database, own.contactId, player.id, access.video, own, cvUrl, undefined, "player"),
+      shortlistView(database, own.contactId, player.id, access.video, own, cvUrl, undefined, "player", access.link),
       ownBalance({ database, zone }, player.id, access),
       access.video?.status === "done" ? readPlayerVideo(database, own.contactId, player.id).catch(() => { console.error(JSON.stringify({ event: "shortlist_files_failed" })); return null; }) : null,
     ]);

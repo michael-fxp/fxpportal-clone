@@ -49,3 +49,4 @@ Each file has an H1 and one paragraph, then four H2s in this order: `Sub-feature
 - [Filming guide and the video step](./filming-guide.md): the instructions and the guide video above Photos, the lock until the tick, and who is never locked (#821). Proven.
 - [Clip links](./clip-links.md): single clip or full video for each link, in the footage form, a revision request and extra clips, and what staff see (#823). Proven.
 - [Too few clips](./too-few-clips.md): "I don't have enough clips yet" on the video step, the mark staff see, and what removes it (#822). Proven.
+- [Shortlist form after the video](./shortlist-after-video.md): the button on the video step after a send or with a GHL highlight link, the submitted card, and who does not get it (#875, #857). Proven.

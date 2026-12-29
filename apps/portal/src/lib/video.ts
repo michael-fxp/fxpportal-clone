@@ -183,8 +183,8 @@ export type PlayerVideoCardData =
   /** Issue #228: `guide` while the filming guide setting has a value: the guide video and when this player finished it (null: the form stays locked). Absent: the gate is off. */
   /** Issue #822: `tooFewClipsAt`, when the player said they have too few clips; `shortlist` is then the Shortlist form's card, while the form is open to them. */
   | { state: "form"; cvUrl: string; label?: string; applicationVideo?: string; guide?: FilmingGuideGate; tooFewClipsAt?: string; shortlist?: ShortlistCardData }
-  | { state: "complete"; cvUrl: string; videoUrl: string }
-  /** Issue #769: `shortlist` is the Shortlist form's card under the approved video, while the form is open to the player. */
+  /** Issues #769 and #875: `shortlist` is the Shortlist form's card on the player's video, a GHL link too, while the form is open to them. */
+  | { state: "complete"; cvUrl: string; videoUrl: string; shortlist?: ShortlistCardData }
   | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; shortlist?: ShortlistCardData; label?: string };
 
 /**

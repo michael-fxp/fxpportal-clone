@@ -27,8 +27,8 @@ const times = (html: string, text: string) => html.split(text).length - 1;
 test("AC1, AC4, AC5: the card has the name, the reason and its button in every state", () => {
   const cases: [ShortlistCardData, string, string][] = [
     [{ form: null }, "", SHORTLIST_CARD.action], [{ form: null, linkOnly: true }, SHORTLIST_CARD.continueLine, SHORTLIST_CARD.continueAction],
-    [{ form: COPIED }, SHORTLIST_CARD.reviewLine, SHORTLIST_CARD.edit], [{ form: SENT }, SHORTLIST_CARD.submitted, SHORTLIST_CARD.edit],
-    [{ form: SENT, owing: true }, SHORTLIST_OWING.replace("'", "&#x27;"), SHORTLIST_CARD.edit], [{ form: SENT, newVideo: true }, NEW_VIDEO_LINK, SHORTLIST_CARD.action],
+    [{ form: COPIED }, SHORTLIST_CARD.reviewLine, SHORTLIST_CARD.edit], [{ form: SENT }, SHORTLIST_CARD.submitted, SHORTLIST_CARD.view],
+    [{ form: SENT, owing: true }, SHORTLIST_OWING.replace("'", "&#x27;"), SHORTLIST_CARD.view], [{ form: SENT, newVideo: true }, NEW_VIDEO_LINK, SHORTLIST_CARD.action],
   ];
   for (const [data, state, action] of cases) {
     const html = render(createElement(ShortlistFormCard, data));

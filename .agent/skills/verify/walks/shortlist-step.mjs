@@ -67,10 +67,10 @@ async function screen(session, path, shot, label, { button, name = NAME, why = t
 try {
   const newFlow = async () => {
     const player = await as({ as: "player:proof_uploaded", width: 390 }), account = "seed-pay-proof_uploaded";
-    await screen(player, "/player/home", "1-home-open", "Home", { button: "Open the form" });
-    await screen(player, "/player/home?step=video", "2-video-step", "Video step", { button: "Open the form" });
+    await screen(player, "/player/home", "1-home-open", "Home", { button: "Open Shortlist form" });
+    await screen(player, "/player/home?step=video", "2-video-step", "Video step", { button: "Open Shortlist form" });
     await player.page.goto("/player/home"); await settle(player.page);
-    await player.page.getByRole("link", { name: "Open the form" }).click(); await player.page.waitForURL(/\/player\/shortlist$/); await settle(player.page);
+    await player.page.getByRole("link", { name: "Open Shortlist form" }).click(); await player.page.waitForURL(/\/player\/shortlist$/); await settle(player.page);
     const form = (await player.page.locator("body").innerText()).replace(/\s+/g, " ");
     expect("AC1 AC4 the form's header: the name and the reason", await player.page.getByRole("heading", { level: 1, name: NAME }).count() > 0 && form.includes(WHY));
     expect("AC5 the form: no claim that clubs see or read the answers", !CLUBS_READ.test(form));
@@ -78,7 +78,7 @@ try {
     store(SEED, account, false, true);
     await screen(player, "/player/home", "4-home-review", "Home, copied answers", { button: "View / Edit" });
     store(SEED, account, true);
-    await screen(player, "/player/home", "5-home-submitted", "Home, submitted", { button: "View / Edit" });
+    await screen(player, "/player/home", "5-home-submitted", "Home, submitted", { button: "View Shortlist form" });
     await screen(player, "/player/shortlist", "6-form-submitted", "the submitted form");
     await player.page.getByRole("button", { name: "Edit answers" }).click();
     await player.page.getByRole("heading", { level: 1, name: "Edit Shortlist form" }).waitFor();
@@ -89,8 +89,8 @@ try {
   };
   const oldFlowPlayers = async () => {
     sent = await as({ width: 390 }, "verify824-sent"); const fresh = await as({ width: 390 }, "verify824-new");
-    await screen(sent, "/player/home?step=shortlist", "8-old-step-open", "Old-flow step, form open", { button: "Open the form" });
-    await screen(sent, "/player/home", "9-old-home", "Old-flow Home", { button: "Open the form" });
+    await screen(sent, "/player/home?step=shortlist", "8-old-step-open", "Old-flow step, form open", { button: "Open Shortlist form" });
+    await screen(sent, "/player/home", "9-old-home", "Old-flow Home", { button: "Open Shortlist form" });
     await screen(fresh, "/player/home?step=shortlist", "10-old-step-not-open", "Old-flow step, form not open yet");
 
   };
@@ -118,16 +118,16 @@ try {
   try {
     const full = await as({ as: "player:funds_received", width: 390 });
     await full.page.goto("/player/home"); await settle(full.page); // The first Home after the funds is "You're in", once.
-    await screen(full, "/player/home", "13-home-welcome-video", "Home with the welcome video", { button: "Open the form" });
+    await screen(full, "/player/home", "13-home-welcome-video", "Home with the welcome video", { button: "Open Shortlist form" });
     sql(`INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES ('${LIVE}','${now}') ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at`);
     // With the video open the button was below the first screen before #824 too: the same page with the card's old one-line text in place of the reason.
     await screen(full, "/player/home", "14-home-live-video", "Live Home with the welcome video");
-    const link = full.page.getByRole("link", { name: "Open the form" }), end = async () => { const box = await link.boundingBox(); return Math.round(box.y + box.height); }, now824 = await end();
+    const link = full.page.getByRole("link", { name: "Open Shortlist form" }), end = async () => { const box = await link.boundingBox(); return Math.round(box.y + box.height); }, now824 = await end();
     await full.page.getByText(WHY).evaluate(node => { node.textContent = "Clubs see these answers. It takes about 5 minutes."; });
     const before = await end();
     expect("AC3 Live Home with the welcome video: the text is not what puts the button below the first screen", before > SCREEN - 76, `${before} px with the old text, ${now824} px now`);
     setWelcome(undefined);
-    await screen(full, "/player/home", "15-home-live", "Live Home", { button: "Open the form" });
+    await screen(full, "/player/home", "15-home-live", "Live Home", { button: "Open Shortlist form" });
     store("skipped-seed-funds-received", "seed-pay-funds_received", true);
     await full.page.goto("/player/shortlist"); await settle(full.page); await full.page.getByRole("button", { name: "Edit answers" }).click();
     await saveSays(full, "15b-saved-after-funds", "after the first funds land");
