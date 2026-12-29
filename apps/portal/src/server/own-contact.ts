@@ -131,17 +131,22 @@ export async function profileHasVideo(database: D1Database, contactId: string): 
   return !!stored?.player.videoUrl;
 }
 
-/** The account's own highlight link, and the text of the D1 copy it was read from: a write that relies on the link holds while the copy is still that text. */
-export type OwnVideoLink = { url: string; copy: string };
+/**
+ * Everything `ownVideoLink` reads, as one text: the account's email, the contact's D1 copy and the GHL field list, whose names decide which field is the highlight link. Binds the
+ * contact and the account; NULL without a copy. The read and the check inside a write both use it, so the check covers whatever the read used.
+ */
+export const VIDEO_LINK_SOURCE_SQL = `SELECT a.email || char(10) || c.contact_json || char(10) || (SELECT json_group_array(json_array(f.id, f.field_key, f.name, f.data_type)) FROM (SELECT * FROM ghl_fields ORDER BY id) f)
+  FROM player_contacts c JOIN account a ON c.contact_id = ? AND a.id = ? WHERE c.contact_copied_at IS NOT NULL`;
+/** The account's own highlight link, and what it was read from: a write that relies on the link holds while `VIDEO_LINK_SOURCE_SQL` still gives that text. */
+export type OwnVideoLink = { url: string; source: string };
 /**
  * Issue #875: the highlight link of the account's own profile, or null. The one answer to "does this player have their own GHL video, and which": the link the profile selects
  * (`player.videoUrl`), and only from a copy whose email is the account's, as `resolveOwnContact` checks it, so a link to another person's contact gives nothing. D1 only: with no
- * copy there is none, and a portal-only contact has none. The copy's text is read first, so a sync between the two reads makes the write's check fail, never pass.
+ * copy there is none, and a portal-only contact has none. `source` is read first, so a sync between the two reads makes the write's check fail, never pass.
  */
 export async function ownVideoLink(database: D1Database, accountId: string, contactId: string): Promise<OwnVideoLink | null> {
-  const row = await database.prepare("SELECT a.email, c.contact_json FROM account a JOIN player_contacts c ON c.contact_id = ? AND c.contact_copied_at IS NOT NULL WHERE a.id = ?")
-    .bind(contactId, accountId).first<{ email: string; contact_json: string }>();
-  const player = row && (await copiedProfile(database, contactId))?.player;
+  const row = await database.prepare(`SELECT email, (${VIDEO_LINK_SOURCE_SQL}) AS source FROM account WHERE id = ?`).bind(contactId, accountId, accountId).first<{ email: string; source: string | null }>();
+  const player = row?.source ? (await copiedProfile(database, contactId))?.player : undefined;
   if (!player?.videoUrl || player.email.toLowerCase() !== row!.email.trim().toLowerCase()) return null;
-  return { url: player.videoUrl, copy: row!.contact_json };
+  return { url: player.videoUrl, source: row!.source! };
 }

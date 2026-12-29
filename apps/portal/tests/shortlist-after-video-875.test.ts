@@ -285,6 +285,37 @@ test("a sync between the access check and the write that changes only the words 
   } finally { await s.proxy.dispose(); }
 });
 
+test("a change between the access check and the write to what else selects the link, the GHL field names or the account's email, stops it; a change that selects the same link does not", async () => {
+  // GHL keeps a field's key when it is renamed, so the key of a field named Video Highlight can be of an earlier name.
+  const s = await world(), own = { "contact.asset_1": HIGHLIGHT }, both = { ...own, "contact.video_link": OTHER };
+  const run = (text: string, ...values: string[]) => s.database.prepare(text).bind(...values).run();
+  const rename = (id: string, name: string) => run("UPDATE ghl_fields SET name = ? WHERE id = ?", name, id);
+  const writes = [["draft", (db: D1Database) => s.draft(NEW, 1, db)], ["save", (db: D1Database) => s.save(NEW, FORM, db)]] as const;
+  try {
+    await run("INSERT INTO ghl_fields(id, field_key, name, data_type, updated_at) VALUES ('f-asset', 'contact.asset_1', 'Video Highlight', 'TEXT', ?1), ('f-link', 'contact.video_link', 'Video Link', 'TEXT', ?1), ('f-town', 'contact.town', 'Town', 'TEXT', ?1)", AT);
+    const { email } = (await s.database.prepare("SELECT email FROM account WHERE id = ?").bind(NEW).first<{ email: string }>())!;
+    const cases: [string, object, string | null, () => Promise<unknown>][] = [
+      ["the field was renamed, and another field has a link", both, OTHER, () => rename("f-asset", "Archived Asset")],
+      ["the only field with a link was renamed", own, null, () => rename("f-asset", "Archived Asset")],
+      ["the account has another email", own, null, () => run("UPDATE account SET email = 'moved@example.test' WHERE id = ?", NEW)],
+    ];
+    for (const [why, fields, then, change] of cases) {
+      for (const [what, write] of writes) {
+        await rename("f-asset", "Video Highlight");
+        await run("UPDATE account SET email = ? WHERE id = ?", email, NEW);
+        await s.syncGhl("", {}, fields);
+        assert.equal((await s.read(NEW)).view.answers.videoHighlight, HIGHLIGHT);
+        const { status, body } = await write(changeBeforeWrite(s.database, change));
+        assert.deepEqual([status, body.error, (await ownVideoLink(s.database, NEW, GHL_CONTACT))?.url ?? null], [409, VIDEO_CHANGED, then], `${what}: ${why}`);
+      }
+    }
+    for (const table of ["shortlist_forms", "shortlist_form_events", "shortlist_drafts"]) assert.equal(await s.database.prepare(`SELECT COUNT(*) n FROM ${table}`).first<number>("n"), 0, table);
+    await rename("f-asset", "Video Highlight");
+    await run("UPDATE account SET email = ? WHERE id = ?", email, NEW);
+    for (const [what, write] of writes) assert.equal((await write(changeBeforeWrite(s.database, () => rename("f-town", `Town for ${what}`)))).status, 200, `${what}: another field was renamed`);
+  } finally { await s.proxy.dispose(); }
+});
+
 test("AC6: with shortlist_v1 off the video step has no button, for a GHL link and for a portal video", async () => {
   const s = await world({ link: HIGHLIGHT, flag: false });
   try {

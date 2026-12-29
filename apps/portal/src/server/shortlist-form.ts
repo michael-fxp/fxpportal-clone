@@ -18,7 +18,7 @@ import { readOnlyRefusal } from "./migrated-access";
 import { footageOpenSql, formHeldSql } from "./held-players";
 import { SHORTLIST_NOTICE_KIND, shortlistNotice } from "./notifications";
 import { digest, readCapped, withinRateLimit } from "./onboarding";
-import { ownContactId, ownVideoLink, profileHasVideo } from "./own-contact";
+import { VIDEO_LINK_SOURCE_SQL, ownContactId, ownVideoLink, profileHasVideo } from "./own-contact";
 import type { OwnContact, OwnVideoLink } from "./own-contact";
 import { ACCOUNT_FOR_CONTACT_SQL, accountForContact, readLiveState } from "./player-stage";
 import { workflowDenied } from "./player-workflow";
@@ -275,20 +275,20 @@ const ownRow = (contactId: string, accountId: string): Condition => ({ sql: "NOT
 const ownsContact = (contactId: string, accountId: string): Condition => ({ sql: `(${ACCOUNT_FOR_CONTACT_SQL}) IS ?`, values: [contactId, contactId, accountId] });
 /** The video the player sees is still `videoId` (null: still none), read inside the write. */
 const shownVideoIs = (contactId: string, videoId: string | null): Condition => ({ sql: `(${SHOWN_VIDEO_ID_SQL}) IS ?`, values: [contactId, videoId] });
-/** The player's D1 copy is still the one `link` was read from (`ownVideoLink`), read inside the write. */
-const copyIs = (contactId: string, link: OwnVideoLink): Condition => ({ sql: "EXISTS (SELECT 1 FROM player_contacts c WHERE c.contact_id = ? AND c.contact_copied_at IS NOT NULL AND c.contact_json = ?)", values: [contactId, link.copy] });
-/** The video that gave the player the form is still the one the access check read: the portal video they see and, when only their GHL link opened it, that link's copy. */
-const videoStands = (contactId: string, video: ShownVideo | null, link: OwnVideoLink | undefined): Condition =>
-  all(shownVideoIs(contactId, video?.id ?? null), ...(link ? [copyIs(contactId, link)] : []));
+/** All that `link` was read from (`ownVideoLink`) is still the same, read inside the write. */
+const linkStands = (contactId: string, accountId: string, link: OwnVideoLink): Condition => ({ sql: `(${VIDEO_LINK_SOURCE_SQL}) IS ?`, values: [contactId, accountId, link.source] });
+/** The video that gave the player the form is still the one the access check read: the portal video they see and, when only their GHL link opened it, that link. */
+const videoStands = (who: Pick<SaveWho, "accountId" | "contactId">, video: ShownVideo | null, link: OwnVideoLink | undefined): Condition =>
+  all(shownVideoIs(who.contactId, video?.id ?? null), ...(link ? [linkStands(who.contactId, who.accountId, link)] : []));
 /**
- * Runs a save that relies on `link`. When it wrote nothing because the copy changed since the access check, the player's link is read again: a sync that kept it is no reason to
- * refuse, so the save runs once more on the new copy; another link, or none, stays the 409. SQL cannot tell the two apart, as the profile selects the link in code.
+ * Runs a save that relies on `link`. When it wrote nothing because what the link was read from changed since the access check, the link is read again: a sync that kept it is no
+ * reason to refuse, so the save runs once more; another link, or none, stays the 409. SQL cannot tell the two apart, as the profile selects the link in code.
  */
 async function savedOnLink<T extends { ok: boolean; error?: string }>(database: D1Database, who: Pick<SaveWho, "accountId" | "contactId">, link: OwnVideoLink | undefined, save: (link: OwnVideoLink | undefined) => Promise<T>): Promise<T> {
   const result = await save(link);
   if (!link || result.ok || result.error !== VIDEO_CHANGED) return result;
   const now = await ownVideoLink(database, who.accountId, who.contactId);
-  return now && now.url === link.url && now.copy !== link.copy ? save(now) : result;
+  return now && now.url === link.url && now.source !== link.source ? save(now) : result;
 }
 /** The account was not anonymised (Privacy: `deletion_requests` with status `anonymised`; anonymise keeps the account's contact links and payments). */
 const notAnonymisedAccount = (accountId: string): Condition => ({ sql: "NOT EXISTS (SELECT 1 FROM deletion_requests d WHERE d.status = 'anonymised' AND d.account_id = ?)", values: [accountId] });
@@ -355,7 +355,7 @@ function detailExpression(who: SaveWho, videoId: string | null, fields: readonly
  * Issue #769: the same batch deletes the account's draft, and from the row it writes, no later automatic save can change anything (`saveShortlistDraft`). An admin's save also
  * sends back the Edit window's `version`; when the player saved or drafted since, nothing is written (409).
  * `video`: the shown video read once for this save (the player's `shortlistFormAccess`, the admin's `shownVideo`), the one the access check, the link and the guard all use.
- * `link`: the GHL link the access check relied on, when it did; the copy must be the one it was read from, else nothing is written (409, see `savedOnLink`). An admin's save relies on none.
+ * `link`: the GHL link the access check relied on, when it did; what it was read from must be the same, else nothing is written (409, see `savedOnLink`). An admin's save relies on none.
  * Two racing first saves give one notice per admin and one `submitted` event.
  */
 export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVideo | null, body: unknown, link?: OwnVideoLink): Promise<SaveResult> {
@@ -373,7 +373,7 @@ export async function saveShortlistForm(deps: Deps, who: SaveWho, video: ShownVi
   }
   if (!parsed.ok) return { ok: false, status: 400, errors: parsed.errors };
   const at = new Date((deps.now ?? Date.now)()).toISOString(), { answers } = parsed;
-  const sameVideo = videoStands(who.contactId, video, link), done = video?.status === "done" ? video : null;
+  const sameVideo = videoStands(who, video, link), done = video?.status === "done" ? video : null;
   // Issue #769: an admin's save holds only while the player has changed nothing since the Edit window opened (a newer draft, or a newer save).
   const version = who.admin ? versionOf(body) : null;
   if (who.admin && !version) return { ok: false, status: 409, error: PLAYER_CHANGED };
@@ -425,7 +425,7 @@ export async function saveShortlistDraft(deps: Deps, who: Pick<SaveWho, "contact
   input: { answers: unknown; writer: string; seq: number }, link?: OwnVideoLink): Promise<DraftSave> {
   const database = deps.database, at = new Date((deps.now ?? Date.now)()).toISOString();
   const mine = all(ownsContact(who.contactId, who.accountId), ownRow(who.contactId, who.accountId), notAnonymisedAccount(who.accountId));
-  const sameVideo = videoStands(who.contactId, video, link), unsent = neverSubmitted(who.contactId), guard = all(mine, sameVideo, unsent), path = `$."${input.writer}"`;
+  const sameVideo = videoStands(who, video, link), unsent = neverSubmitted(who.contactId), guard = all(mine, sameVideo, unsent), path = `$."${input.writer}"`;
   const [, after] = await database.batch([
     database.prepare(`INSERT INTO shortlist_drafts (contact_id, account_id, answers_json, video_id, writers, updated_at, updated_by) SELECT ?, ?, ?, ?, json_object(?, ?), ?, ? WHERE ${guard.sql}
       ON CONFLICT(contact_id, account_id) DO UPDATE SET answers_json = excluded.answers_json, video_id = excluded.video_id, writers = json_set(shortlist_drafts.writers, ?, ?),
