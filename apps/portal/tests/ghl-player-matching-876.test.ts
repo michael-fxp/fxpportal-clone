@@ -368,7 +368,7 @@ const GONE: [string, Values, Values, { positions: string[]; level: string }][] =
   ["Secondary Position", { sp: "RW" }, { pp: "ST" }, { positions: ["ST", "RW"], level: "Semi Pro" }],
   ["Primary Position, with a new Secondary Position", {}, { sp: "RW" }, { positions: ["ST", "RW"], level: "Semi Pro" }],
   ["both positions, with a new Position/s", {}, { po: "GK" }, { positions: ["ST"], level: "Semi Pro" }],
-  ["the Application Playing Level, with a new Level text", {}, { lt: "Amateur" }, { positions: ["ST"], level: "Semi Pro" }],
+  ["the Application Playing Level, with a new Level text", {}, { lt: "Amateur" }, { positions: ["ST"], level: "Amateur" }],
 ];
 for (const [name, seeded, now, kept] of GONE) for (const gone of ["omits", "has a blank"] as const) for (const copy of ["with", "without"] as const) {
   // Without a contact copy nothing says which level field the level came from, so GHL's text is the level.
@@ -381,7 +381,10 @@ for (const [name, seeded, now, kept] of GONE) for (const gone of ["omits", "has 
     const listed = await w.listed(), player = await w.player();
     assert.deepEqual([listed.positions, player.positions, listed.level, player.tier], [kept.positions, kept.positions, kept.level, kept.level]);
     const after = await w.copies();
-    for (const [key, value] of Object.entries(before.contact.custom ?? {})) if (value) assert.deepEqual(after.contact.custom[key], value, key);
+    // GHL's new level is the level, so the old Application Playing Level is gone from the copy; every other value stays.
+    const replaced = "lt" in now ? Object.keys(before.contact.custom).filter(key => before.contact.custom[key] === COMPLETE[PLAYING_LEVEL_FIELD_ID]) : [];
+    if ("lt" in now) assert.equal(replaced.length, 1);
+    for (const [key, value] of Object.entries(before.contact.custom ?? {})) if (value) assert.deepEqual(after.contact.custom[key] || undefined, replaced.includes(key) ? undefined : value, key);
   });
 }
 
