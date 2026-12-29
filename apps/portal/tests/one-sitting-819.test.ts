@@ -190,7 +190,7 @@ test("AC2: the player's own email about their footage, not sent or sent, shows i
   };
   try {
     await s.send();
-    const clips = [{ durationSeconds: 60 }], input = { contactId: CONTACT, accountId: ACCOUNT, videoId: await s.videoId(), clips };
+    const clips = [{ url: "https://youtu.be/dQw4w9WgXcQ", title: "", timestamps: "", durationSeconds: 60, linkKind: "single" as const }], input = { contactId: CONTACT, accountId: ACCOUNT, videoId: await s.videoId(), clips };
     await quietly(() => footageReceivedMails(s.database, { mailer: async () => undefined, environment: "staging", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => NOW }, input));
     const to = (await s.database.prepare("SELECT player_email e FROM onboarding_submissions WHERE id = ?").bind(SUBMISSION).first<{ e: string }>())!.e;
     await logPlayerMailProblem(s.database, to, other, "email_failed", undefined, AT);

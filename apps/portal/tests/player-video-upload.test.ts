@@ -160,7 +160,7 @@ test("submit: the rule is enforced on the server, uploaded files must be the pla
     const sent = await send(pia, body([
       { url: clip.url, title: "", timestamps: "0:05 - 0:10 Good one-on-one dribbling, 0:15 - 0:20 Strong finish", durationSeconds: 75.8 },
       // Issue #367: 1:15 of upload and 0:45 of link times make exactly 2:00.
-      { url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45", durationSeconds: 12, linkKind: "full" },
+      { url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45", durationSeconds: 95.4, linkKind: "full" },
     ]));
     assert.equal(sent.status, 200);
     const rows = (await database.prepare("SELECT kind, url, title, timestamps, duration_seconds, file_key FROM player_video_files ORDER BY kind DESC, rowid").all()).results;
@@ -168,25 +168,25 @@ test("submit: the rule is enforced on the server, uploaded files must be the pla
       { kind: "photo", url: photo.url, title: null, timestamps: null, duration_seconds: null, file_key: `videos/c-pia/${photo.id}` },
       { kind: "photo", url: LINK_PHOTOS[0], title: null, timestamps: null, duration_seconds: null, file_key: null },
       { kind: "clip", url: clip.url, title: null, timestamps: "0:05 - 0:10 Good one-on-one dribbling, 0:15 - 0:20 Strong finish", duration_seconds: 75, file_key: `videos/c-pia/${clip.id}` },
-      { kind: "clip", url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45", duration_seconds: null, file_key: null },
+      { kind: "clip", url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45", duration_seconds: 95, file_key: null },
     ], "a link's length is never stored");
   });
 });
 
 test("issue #823: a link's kind is asked for by the server, stored, and read by the player, the admin and the editor; a link sent before it reads as before", async () => {
   await run(async database => {
-    const pia = await player(database, "pia"), single = (n: number) => ({ url: `https://youtu.be/clip${n}`, linkKind: "single" }), twelve = Array.from({ length: 12 }, (_, n) => single(n));
+    const pia = await player(database, "pia"), single = (n: number) => ({ url: `https://youtu.be/clip${n}`, linkKind: "single", durationSeconds: 10 }), twelve = Array.from({ length: 12 }, (_, n) => single(n));
     for (const [clips, problem] of [
       [[...twelve, { url: "https://youtu.be/none", title: "Goal", timestamps: "0:00 - 2:00" }], /^Clip 13: say if this link is a single clip or a full video\.$/],
       [[...twelve, { url: "https://youtu.be/none", linkKind: "half" }], /Choose single clip or full video for each link/],
       [[...twelve, { url: "https://youtu.be/match", title: "Match", linkKind: "full" }], /^Clip 13 is a full video: add timestamps/],
-      [twelve.slice(1), /^Your clips add up to about 1:50\. Send at least 2:00/],
+      [twelve.slice(1), /^Your clips add up to 1:50\. Send at least 2:00/],
     ] as const) {
       const refused = await send(pia, { photos: LINK_PHOTOS, clips });
       assert.equal(refused.status, 400, String(problem)); assert.match(await errorOf(refused), problem);
     }
     assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_videos").first<number>("n"), 0, "nothing stored on a refusal");
-    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [...twelve, { url: "https://youtu.be/match", title: "Match", timestamps: "0:10 - 0:20", linkKind: "full" }] })).status, 200, "twelve single clips meet 2:00, with no title and no timestamps");
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [...twelve, { url: "https://youtu.be/match", title: "Match", timestamps: "0:10 - 0:20", linkKind: "full", durationSeconds: 5400 }] })).status, 200, "twelve single clips of 0:10 meet 2:00, with no title and no timestamps");
     const stored = (await database.prepare("SELECT title, timestamps, link_kind FROM player_video_files WHERE kind = 'clip' ORDER BY rowid").all()).results;
     assert.deepEqual([stored.length, stored[0], stored[12]], [13, { title: null, timestamps: null, link_kind: "single" }, { title: "Match", timestamps: "0:10 - 0:20", link_kind: "full" }]);
 
@@ -207,8 +207,8 @@ test("issue #823: a link's kind is asked for by the server, stored, and read by 
 
 test("issue #823: a single clip is stored with no title and no timestamps whatever is sent, on a first send, a resend and a revision request", async () => {
   await run(async database => {
-    const pia = await player(database, "pia"), typed = (id: string) => ({ url: `https://youtu.be/${id}`, title: "Old title", timestamps: "0:00 - 5:00", linkKind: "single" });
-    const full = { url: "https://youtu.be/match", title: "Match", timestamps: "0:00 - 2:00", linkKind: "full" }, bare = { title: null, timestamps: null, link_kind: "single" };
+    const pia = await player(database, "pia"), typed = (id: string) => ({ url: `https://youtu.be/${id}`, title: "Old title", timestamps: "0:00 - 5:00", linkKind: "single", durationSeconds: 30 });
+    const full = { url: "https://youtu.be/match", title: "Match", timestamps: "0:00 - 2:00", linkKind: "full", durationSeconds: 5400 }, bare = { title: null, timestamps: null, link_kind: "single" };
     const stored = async () => (await database.prepare("SELECT title, timestamps, link_kind FROM player_video_files WHERE kind = 'clip' AND link_kind = 'single' ORDER BY rowid").all()).results;
     assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [typed("one"), full] })).status, 200);
     assert.deepEqual(await stored(), [bare]);
@@ -225,12 +225,36 @@ test("issue #823: a single clip is stored with no title and no timestamps whatev
 
 test("issue #823: one YouTube video in twelve single-clip rows is refused by every route with the 2:00 minimum", async () => {
   await run(async database => {
-    const pia = await player(database, "pia"), same = Array.from({ length: 12 }, (_, n) => ({ url: n % 2 ? "https://youtu.be/same" : "https://www.youtube.com/watch?v=same", linkKind: "single" })), body = { photos: LINK_PHOTOS, clips: same };
+    const pia = await player(database, "pia"), same = Array.from({ length: 12 }, (_, n) => ({ url: n % 2 ? "https://youtu.be/same" : "https://www.youtube.com/watch?v=same", linkKind: "single", durationSeconds: 10 })), body = { photos: LINK_PHOTOS, clips: same };
     const again = () => newFootage(request("/api/player/video/new-footage", { method: "POST", cookie: pia, body }));
-    for (const answer of [await send(pia, body), await again()]) { assert.equal(answer.status, 400); assert.match(await errorOf(answer), /^Your clips add up to about 0:10\./); }
-    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/match", title: "Match", timestamps: "0:00 - 2:00", linkKind: "full" }] })).status, 200);
+    for (const answer of [await send(pia, body), await again()]) { assert.equal(answer.status, 400); assert.match(await errorOf(answer), /^Your clips add up to 0:10\./); }
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/match", title: "Match", timestamps: "0:00 - 2:00", linkKind: "full", durationSeconds: 5400 }] })).status, 200);
     await database.prepare("UPDATE player_videos SET status = 'files_missing'").run();
     assert.equal((await send(pia, body)).status, 400, "also when footage is sent again");
+  });
+});
+
+test("issue #877: both routes with the 2:00 minimum count the length sent with each YouTube clip, and refuse a clip without one", async () => {
+  await run(async database => {
+    const pia = await player(database, "pia"), single = (id: string, durationSeconds?: number | null) => ({ url: `https://youtu.be/${id}`, linkKind: "single", durationSeconds });
+    const full = (timestamps: string, durationSeconds: number) => ({ url: "https://youtu.be/match", title: "Match", timestamps, linkKind: "full", durationSeconds });
+    const routes = [(clips: unknown[]) => send(pia, { photos: LINK_PHOTOS, clips }), (clips: unknown[]) => newFootage(request("/api/player/video/new-footage", { method: "POST", cookie: pia, body: { photos: LINK_PHOTOS, clips } }))];
+    const refused: [string, unknown[], RegExp][] = [
+      ["one clip of 1:30", [single("a", 90)], /^Your clips add up to 1:30\. Send at least 2:00/],
+      ["twelve Shorts of 0:05", Array.from({ length: 12 }, (_, n) => single(`s${n}`, 5)), /^Your clips add up to 1:00\./],
+      ["one video twice", [single("a", 70), single("a", 70)], /^Your clips add up to 1:10\. .*counts once/],
+      ["no length", [single("a", 130), single("b")], /^Clip 2: we do not have the length of this YouTube video/], ["a null length", [single("a", null)], /^Clip 1: we do not have/], ["a length of 0", [single("a", 0)], /^Clip 1: we do not have/],
+      ["a full video with no length", [{ ...full("0:00 - 2:00", 0), durationSeconds: undefined }], /^Clip 1: we do not have/],
+      ["times past the end", [full("0:00 - 2:00, 3:10 - 3:21", 200)], /^Clip 1: This video is 3:20 long\. Change the times that go past its end\.$/],
+    ];
+    for (const route of routes) for (const [name, clips, problem] of refused) { const answer = await route(clips); assert.equal(answer.status, 400, name); assert.match(await errorOf(answer), problem, name); }
+    assert.equal(await database.prepare("SELECT COUNT(*) AS n FROM player_videos").first<number>("n"), 0, "nothing stored on a refusal");
+    // New footage needs a live player (its 200 is in live-self-service.test.ts): these clips pass the footage rules there and stop at that check.
+    assert.equal((await routes[1]([single("a", 65), single("b", 65)])).status, 403);
+    assert.equal((await routes[0]([single("a", 65), single("b", 65.9)])).status, 200, "two clips of 1:05");
+    assert.deepEqual((await database.prepare("SELECT duration_seconds AS s FROM player_video_files WHERE kind = 'clip' ORDER BY rowid").all<{ s: number }>()).results.map(row => row.s), [65, 65]);
+    await database.prepare("DELETE FROM player_video_files").run(); await database.prepare("UPDATE player_videos SET status = 'files_missing'").run();
+    assert.equal((await routes[0]([single("a", 135)])).status, 200, "one clip of 2:15, sent again after files missing");
   });
 });
 
@@ -324,7 +348,7 @@ test("plan 0096: a revision with no clips reads as before", async () => {
   await run(async database => {
     const pia = await player(database, "pia");
     await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
-    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full" }] })).status, 200);
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full", durationSeconds: 5400 }] })).status, 200);
     await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
     assert.equal((await decision(pia, { decision: "revise", note: "Trim" })).status, 200);
     const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
@@ -337,7 +361,7 @@ test("plan 0096 fix 1: of two racing revision requests with clips, the loser get
   await run(async database => {
     const pia = await player(database, "pia");
     await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
-    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full" }] })).status, 200);
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full", durationSeconds: 5400 }] })).status, 200);
     await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
     const { id, ghl_contact_id: contact } = (await database.prepare("SELECT id, ghl_contact_id FROM player_videos").first<{ id: string; ghl_contact_id: string }>())!;
     for (let index = 0; index < 77; index++) await database.prepare("INSERT INTO player_video_files (id, video_id, kind, url, created_at) VALUES (?, ?, 'clip', ?, '2026-09-01T00:00:00.000Z')").bind(`extra-${index}`, id, `https://example.com/x${index}.mp4`).run();
@@ -371,7 +395,7 @@ test("plan 0096 fix 2: the activity row counts the first clips a revision added,
   await run(async database => {
     const pia = await player(database, "pia");
     await signedIn(database, "carla", "staff", ["highlight_editors"]); await signedIn(database, "ada", "admin");
-    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full" }] })).status, 200);
+    assert.equal((await send(pia, { photos: LINK_PHOTOS, clips: [{ url: "https://youtu.be/abc", title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full", durationSeconds: 5400 }] })).status, 200);
     await database.prepare("UPDATE player_videos SET status = 'player_review', assigned_editor_id = 'carla'").run();
     await database.prepare("DELETE FROM player_video_files WHERE kind = 'clip'").run();
     const id = (await database.prepare("SELECT id FROM player_videos").first<string>("id"))!;
@@ -437,7 +461,7 @@ test("issue #367: uploaded files count their full length, and a mix of uploads a
     assert.equal((await send(pia, body([upload(clip.url, 60), upload(other.url, 60)]))).status, 200, "2:00 of uploads");
 
     // A mix: an upload's own length plus a link's ranges. The upload's timestamps never add to it.
-    const mine = await uploaded(olu, MP4, "video/mp4"), link = (timestamps: string) => ({ url: "https://youtu.be/abc", title: "Second half", timestamps, linkKind: "full" });
+    const mine = await uploaded(olu, MP4, "video/mp4"), link = (timestamps: string) => ({ url: "https://youtu.be/abc", title: "Second half", timestamps, linkKind: "full", durationSeconds: 5400 });
     assert.equal((await send(olu, body([upload(mine.url, 90), link("0:00 - 0:29")]))).status, 400, "1:30 + 0:29 = 1:59");
     assert.equal((await send(olu, body([upload(mine.url, 90), link("0:00 - 0:30")]))).status, 200, "1:30 + 0:30 = 2:00");
   });

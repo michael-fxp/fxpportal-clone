@@ -19,6 +19,15 @@
 .ds-footage-row__body{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:20px;align-items:start}
 .ds-footage-row__body--slot-only{grid-template-columns:minmax(220px,280px)}
 .ds-footage-row__fields{display:grid;gap:12px;min-width:0}
+/* A linked video's length: one quiet line, or the problem with its button under it. */
+.ds-footage-length{display:grid;justify-items:start;gap:8px;min-width:0;border-radius:4px;font-size:13px;color:var(--muted)}
+.ds-footage-length:focus{outline:none}
+.ds-footage-length:focus-visible{outline:2px solid var(--focus);outline-offset:4px}
+.ds-footage-length__text{display:flex;align-items:flex-start;gap:8px;margin:0;font-variant-numeric:tabular-nums}
+.ds-footage-length__text>svg{flex:none;margin-top:2px}
+.ds-footage-length.is-read{color:var(--ink)}
+.ds-footage-length.is-read svg{color:var(--success)}
+.ds-footage-length.is-failed .ds-footage-length__text{color:var(--error)}
 .ds-footage-row__remove:disabled{opacity:.48;cursor:not-allowed}
 .ds-footage-row--summary,.ds-player-shell .ds-footage-row--summary{grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;padding:8px 0}
 .ds-footage-row__summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 8px;align-items:baseline;min-width:0}

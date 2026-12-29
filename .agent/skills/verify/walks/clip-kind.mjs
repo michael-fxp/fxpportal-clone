@@ -2,6 +2,7 @@
 // Each clip link says if it is a single clip or a full video (#823), on the local server: players at 390 px, staff and an editor at 1280 px.
 //   mise exec node@22.13.0 -- node .agent/skills/verify/scripts/launch.mjs --port 3123
 //   mise exec node@22.13.0 -- node .agent/skills/verify/walks/clip-kind.mjs
+// YouTube's embed player is a stub (scripts/youtube-stub.mjs): each video is 0:10 long, and the full video 50:00. Lengths have their own walk, youtube-length.mjs (#877).
 // Local only. Needs ffmpeg, for two photos and a 1:05 clip. It removes the two players' videos and extra clips, its editor and its feedback card at the start and the end.
 // By SQL it only sets what is not in question here: an editor's account, a link stored before this change (AC5), a video ready for the player, and a club feedback card that asks for clips (AC8).
 import { execFileSync } from "node:child_process";
@@ -9,6 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ADMIN_EMAIL, PORTAL, capture, evidenceDir, open, readState, settle, stateDir } from "../scripts/lib.mjs";
+import { stubYoutube } from "../scripts/youtube-stub.mjs";
 
 const out = evidenceDir("clip-kind-823"), results = [], made = mkdtempSync(join(tmpdir(), "verify823-"));
 const expect = (name, ok, detail = "") => { results.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`); };
@@ -17,7 +19,7 @@ const SENDER = "funds-received", EXTRA = "funds-received-split", CONTACTS = [SEN
 const account = who => `(SELECT id FROM account WHERE email = 'pay-${who}@example.test')`, EDITOR = "verify823-editor", FEEDBACK = "verify823-feedback";
 const CLEAN = `DELETE FROM player_video_files WHERE video_id IN (SELECT id FROM player_videos WHERE ghl_contact_id IN (${CONTACTS})); DELETE FROM player_video_events WHERE video_id IN (SELECT id FROM player_videos WHERE ghl_contact_id IN (${CONTACTS}));
   DELETE FROM player_videos WHERE ghl_contact_id IN (${CONTACTS}); DELETE FROM player_extra_clips WHERE contact_id IN (${CONTACTS}); DELETE FROM club_feedback WHERE id = '${FEEDBACK}'; DELETE FROM account WHERE id = '${EDITOR}'`;
-const link = n => `https://youtu.be/verify823${n}`, photos = [1, 2].map(n => join(made, `photo-${n}.jpg`)), long = join(made, "long.webm");
+const link = n => `https://youtu.be/verify823${String(n).padStart(2, "0")}`, photos = [1, 2].map(n => join(made, `photo-${n}.jpg`)), long = join(made, "long.webm");
 const ffmpeg = (source, ...rest) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", source, ...rest]);
 photos.forEach((path, index) => ffmpeg(`testsrc2=size=900x${900 + index * 100}`, "-frames:v", "1", path));
 ffmpeg("testsrc=size=160x90:rate=5:duration=65", "-c:v", "libvpx", "-b:v", "40k", long);
@@ -32,7 +34,7 @@ const editorEmail = join(made, "editor.email"); writeFileSync(editorEmail, `${ED
 const sessions = [], as = async options => { const session = await open(options); session.page.setDefaultTimeout(15_000); session.page.setDefaultNavigationTimeout(3_000); sessions.push(session); return session; };
 const go = async (page, path) => { await page.goto(path, { timeout: 60_000, waitUntil: "domcontentloaded" }); await settle(page); };
 // The first Home after the payment shows "You're in" once, whatever step is asked for.
-const player = async who => { const session = await as({ as: `player:${who.replaceAll("-", "_")}`, width: 390 }); await go(session.page, "/player/home"); return session; };
+const player = async who => { const session = await as({ as: `player:${who.replaceAll("-", "_")}`, width: 390 }); session.asked = await stubYoutube(session.context, { verify82314: { seconds: 3000 } }, { fallback: { seconds: 10 } }); await go(session.page, "/player/home"); return session; };
 const post = async (session, path, data) => { const answer = await session.context.request.post(`${session.base}${path}`, { data, headers: { origin: session.base } }); return { status: answer.status(), error: (await answer.json().catch(() => ({}))).error ?? "" }; };
 const box = (scope, n) => scope.getByRole("group", { name: new RegExp(`^Clip ${n}( ?Optional)?$`) });
 /** Pastes a link into clip `n`, adding its row when it is not there. */
@@ -64,19 +66,20 @@ try {
 
     // The same video again, linked another way: it adds no time, and the screen says why. Then the row gets its own link.
     await paste(part, 2, link(1).replace("youtu.be/", "www.youtube.com/watch?v=")); await choose(part, 2, "Single clip");
+    await box(part, 2).getByText("Length 0:10").waitFor();
     const again = await part.locator(".footage-total").innerText();
     expect("AC3 a video linked twice counts once, and the screen says why", again.includes("0:10 of 2:00 minimum") && again.includes("1 link adds no time: its video is already in your clips.") && await box(part, 2).getByText("This video is already in your clips, so this link adds no time.").isVisible() && await box(part, 1).getByText("adds no time").count() === 0 && !(await isWide(page)), again.replace(/\n/g, " "));
     await capture(sender, join(out, "3b-same-video-twice"), { fullPage: true });
-    await box(part, 2).getByLabel("Clip 2 link").fill(link(2));
+    await box(part, 2).getByLabel("Clip 2 link").fill(link(2)); await box(part, 2).getByText("Length 0:10").waitFor();
     expect("AC3 with its own link the row counts", (await part.locator(".footage-total").innerText()).includes("0:20 of 2:00 minimum") && await part.getByText("adds no time").count() === 0);
 
     for (let n = 2; n <= 12; n++) {
-      if (n > 2) await paste(part, n);
-      if (n === 12) expect("AC3 eleven single clips are 1:50, under the minimum", (await part.locator(".footage-total").innerText()).includes("1:50 of 2:00 minimum"));
+      if (n > 2) { await paste(part, n); await box(part, n).getByText("Length 0:10").waitFor(); }
+      if (n === 11) { await choose(part, n, "Single clip"); expect("AC3 eleven single clips of 0:10 are 1:50, under the minimum", (await part.locator(".footage-total").innerText()).includes("1:50 of 2:00 minimum")); }
       await choose(part, n, "Single clip");
     }
     const total = await part.locator(".footage-total").innerText();
-    expect("AC3 twelve single clips are 2:00, and the screen says it is an estimate", total.includes("2:00 of 2:00 minimum") && total.includes("(estimate)") && total.includes("This total is an estimate"), total.replace(/\n/g, " "));
+    expect("AC3 twelve single clips of 0:10 are 2:00, and nothing says estimate (#877)", total.includes("2:00 of 2:00 minimum") && !/estimate|about/i.test(total), total.replace(/\n/g, " "));
     await part.locator(".footage-total").scrollIntoViewIfNeeded(); await capture(sender, join(out, "4-twelve-single-clips"));
 
     await part.getByRole("button", { name: "Add another clip" }).click(); await box(part, 13).locator('input[type="file"]').setInputFiles(long); await page.getByRole("button", { name: "Remove clip 13" }).first().waitFor(); await next.click();
@@ -85,23 +88,24 @@ try {
     await box(part, 13).getByLabel(/Timestamps/).fill("0:05 - 0:20 Run in behind");
     await paste(part, 14); await choose(part, 14, "Full video"); await box(part, 14).getByLabel(/Title/).fill("Cup match, first half"); await box(part, 14).getByLabel(/Timestamps/).fill("3:10 - 3:25 Assist");
     await go(page, "/player/home?step=video&part=clips");
-    expect("a refresh keeps each link's kind", await part.getByText("Single clip · Link added").count() === 12);
+    const kept = part.getByText("Single clip · 0:10 · Link added"); await kept.nth(11).waitFor();
+    expect("a refresh keeps each link's kind, and its length is read again", await kept.count() === 12);
     await capture(sender, join(out, "6-after-refresh"), { fullPage: true });
 
-    const one = { url: link(1), title: "Goal", timestamps: "0:00 - 2:10" }, body = clip => ({ photos: ["https://example.com/1.jpg", "https://example.com/2.jpg"], clips: [clip], labelSuggestion: "", clipNote: "" });
-    const none = await post(sender, "/api/player/video", body(one)), noTimes = await post(sender, "/api/player/video", body({ url: link(1), title: "Goal", linkKind: "full" }));
+    const one = { url: link(1), title: "Goal", timestamps: "0:00 - 2:10", durationSeconds: 200 }, body = clip => ({ photos: ["https://example.com/1.jpg", "https://example.com/2.jpg"], clips: [clip], labelSuggestion: "", clipNote: "" });
+    const none = await post(sender, "/api/player/video", body(one)), noTimes = await post(sender, "/api/player/video", body({ url: link(1), title: "Goal", linkKind: "full", durationSeconds: 200 }));
     expect("AC7 the server refuses a link with no kind", none.status === 400 && none.error.includes("say if this link is a single clip or a full video"), `HTTP ${none.status}: ${none.error}`);
     expect("AC2 the server refuses a full video with no timestamps", noTimes.status === 400 && noTimes.error.includes("is a full video: add timestamps"), `HTTP ${noTimes.status}: ${noTimes.error}`);
 
-    const twelve = await post(sender, "/api/player/video", { ...body(one), clips: Array.from({ length: 12 }, (_, n) => ({ url: n % 2 ? link(1) : link(1).replace("youtu.be/", "www.youtube.com/watch?v="), linkKind: "single" })) });
-    expect("AC3 the server refuses one video in twelve single-clip rows", twelve.status === 400 && twelve.error.includes("about 0:10") && twelve.error.includes("counts once"), `HTTP ${twelve.status}: ${twelve.error}`);
+    const twelve = await post(sender, "/api/player/video", { ...body(one), clips: Array.from({ length: 12 }, (_, n) => ({ url: n % 2 ? link(1) : link(1).replace("youtu.be/", "www.youtube.com/watch?v="), linkKind: "single", durationSeconds: 10 })) });
+    expect("AC3 the server refuses one video in twelve single-clip rows", twelve.status === 400 && twelve.error.includes("add up to 0:10") && twelve.error.includes("counts once"), `HTTP ${twelve.status}: ${twelve.error}`);
 
     await next.click(); await next.click(); await page.getByRole("heading", { name: "Check and send" }).waitFor();
     await capture(sender, join(out, "7-review"), { fullPage: true });
     const answer = page.waitForResponse(response => response.url().endsWith("/api/player/video") && response.request().method() === "POST"); await next.click();
     const status = (await answer).status(), rows = sql(`SELECT url, title, timestamps, duration_seconds, link_kind FROM player_video_files WHERE kind = 'clip' AND video_id = ${OWN} ORDER BY rowid`);
     writeFileSync(join(out, "sent-rows.json"), JSON.stringify(rows, null, 2));
-    expect("AC1 the send is taken: single clips with no title and no timestamps", status === 200 && rows.length === 14 && rows.slice(0, 12).every(row => row.link_kind === "single" && !row.title && !row.timestamps), `HTTP ${status}, ${rows.length} clips`);
+    expect("AC1 the send is taken: single clips with no title and no timestamps", status === 200 && rows.length === 14 && rows.slice(0, 12).every(row => row.link_kind === "single" && row.duration_seconds === 10 && !row.title && !row.timestamps), `HTTP ${status}, ${rows.length} clips`);
     expect("AC6 the file has no kind, the full video has its own", rows[12]?.link_kind === null && rows[12]?.duration_seconds === 65 && rows[13]?.link_kind === "full");
   };
   const extras = async () => {
@@ -119,6 +123,7 @@ try {
     const rows = sql(`SELECT title, timestamps, link_kind FROM player_extra_clips WHERE feedback_id = '${FEEDBACK}' ORDER BY rowid`);
     expect("AC1 and AC8 the title sent with a single extra clip is dropped", !rows[0].title && rows[1].title === "League match");
     expect("AC8 extra clips are stored with their kind", JSON.stringify(rows.map(row => row.link_kind)) === '["single","full"]', JSON.stringify(rows));
+    expect("#877 extra clips have no minimum, so they never ask YouTube", extra.asked.length === 0, extra.asked.join(", "));
   };
   await Promise.all([send(), extras()]);
 
@@ -148,16 +153,16 @@ try {
   const { page } = sender; await go(page, "/player/home?step=video");
   expect("AC5 the player still sees the link sent before", await page.getByText("Sent before").first().isVisible());
   const review = page.getByRole("region", { name: "Your review" }), ask = review.getByRole("button", { name: "Request a revision" });
-  await review.getByLabel(/What should change/).fill("Use this one too"); await paste(review, 1, link("rev")); await ask.click();
+  await review.getByLabel(/What should change/).fill("Use this one too"); await paste(review, 1, link("rv")); await ask.click();
   expect("AC8 a revision: the form refuses a link with no kind", await box(review, 1).getByText("Choose single clip or full video.").isVisible());
   await box(review, 1).scrollIntoViewIfNeeded(); await capture(sender, join(out, "13-revision-no-kind"));
-  const none = await post(sender, "/api/player/video/decision", { decision: "revise", note: "More", clips: [{ url: link("rev"), title: "Goal" }] });
+  const none = await post(sender, "/api/player/video/decision", { decision: "revise", note: "More", clips: [{ url: link("rv"), title: "Goal" }] });
   expect("AC8 a revision: so does the server", none.status === 400 && none.error.includes("say if this link"), `HTTP ${none.status}: ${none.error}`);
   await choose(review, 1, "Full video"); await ask.click();
   expect("AC8 a revision: a full video needs timestamps", await box(review, 1).getByText("Add timestamps for this full video.").isVisible());
   await choose(review, 1, "Single clip"); await capture(sender, join(out, "14-revision-single"));
   const answer = page.waitForResponse(response => response.url().endsWith("/api/player/video/decision")); await ask.click();
-  const status = (await answer).status(), added = sql(`SELECT title, timestamps, link_kind FROM player_video_files WHERE url = '${link("rev")}'`);
+  const status = (await answer).status(), added = sql(`SELECT title, timestamps, link_kind FROM player_video_files WHERE url = '${link("rv")}'`);
   expect("AC8 a revision: a single clip is taken with no title and no timestamps", status === 200 && added.length === 1 && added[0].link_kind === "single" && !added[0].title && !added[0].timestamps, `HTTP ${status}, ${JSON.stringify(added)}`);
 } catch (error) {
   expect("the walk ran", false, String(error.message).split("\n").slice(0, 4).join(" "));

@@ -27,7 +27,7 @@ import { openPortalDb } from "./portal-db";
 Object.assign(globalThis, { React });
 const STATE = "proof_uploaded" as const, NEW = `seed-pay-${STATE}`, OLD = "p-old", GHL_CONTACT = "ghlContact875", OLD_CONTACT = "ghlOlder875";
 const AT = "2026-11-18T10:00:00.000Z", HIGHLIGHT = "https://www.youtube.com/watch?v=eeeeeeeeeee", OTHER = "https://www.youtube.com/watch?v=fffffffffff", THIRD = "https://www.youtube.com/watch?v=ggggggggggg";
-const FOOTAGE = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:10", linkKind: "full" }], clipNote: "Jersey 9" };
+const FOOTAGE = { photos: ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:10", linkKind: "full", durationSeconds: 5400 }], clipNote: "Jersey 9" };
 const FORM = {
   freeAgent: false, currentClub: "FC Made Up", contractExpiry: "2027-06-30", passports: ["IT"], noVisa: true, visasHeld: "", visaExpiry: "", positions: ["ST"],
   availableDate: "2027-01-15", countryPreferences: ["ES"], videoHighlight: HIGHLIGHT, fullMatch: "", transfermarkt: "",
