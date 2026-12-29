@@ -11,7 +11,7 @@ import { MIGRATED_LOCKS } from "../src/lib/migrated-access";
 import { parsePlayerQuery } from "../src/lib/player-query";
 import { PLAYING_LEVEL_FIELD_ID, levelLabel, mapPlayer, matchFieldDefs } from "../src/lib/players";
 import { resetFieldCache } from "../src/server/ghl";
-import { playerCopyFirst, resetCopyRefreshes } from "../src/server/ghl-copy";
+import { playerCopyFirst, refreshPlayer, resetCopyRefreshes } from "../src/server/ghl-copy";
 import { requestPreview, requesterFacts } from "../src/server/opportunity-request-queue";
 import { adminPlayerRequests, fitContext, playerOpportunities, playerRequestRoute } from "../src/server/opportunity-requests";
 import { paidHome } from "../src/server/paid-home";
@@ -410,6 +410,193 @@ for (const [name, second] of [["a newer change", { pp: "RW", [PLAYING_LEVEL_FIEL
     await w.refreshes.sync();
     assert.deepEqual((await w.player()).positions, ["CB"]);
   });
+
+/* ---------- One write path, one read path (review 2 of PR #881) ---------- */
+
+/** A gate: `wait` tells that it was reached and holds the caller until `open`. */
+function gate() {
+  let open = () => undefined as void, arrive = () => undefined as void;
+  const opened = new Promise<void>(resolve => { open = resolve; }), reached = new Promise<void>(resolve => { arrive = resolve; });
+  return { reached, open, wait: async () => { arrive(); await opened; } };
+}
+/** A GHL config that waits at `hold` after GHL answered the first request whose path starts with `path`, before the portal has the answer. */
+function heldAnswer(path: string, hold: ReturnType<typeof gate>) {
+  const config = configFor(ghl), real = config.fetchImpl!;
+  let held = false;
+  return { ...config, fetchImpl: (async (input: unknown, init?: RequestInit) => {
+    const response = await real(input as string, init);
+    if (!held && new URL(String(input)).pathname.includes(path)) { held = true; const body = await response.text(); await hold.wait(); return new Response(body, response); }
+    return response;
+  }) as typeof fetch };
+}
+const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+const ENTRY_PRO: Values = { ...COMPLETE, [PLAYING_LEVEL_FIELD_ID]: "Entry Pro" };
+
+for (const how of ["sync", "background", "staff"] as const) withWorld(`free text in Position/s is no position anywhere, whoever wrote the copy (${how})`, {}, async w => {
+  assert.equal((await w.ask("de")).status, 200);
+  const { id } = (await w.database.prepare("SELECT id FROM opportunity_requests").first<{ id: string }>())!;
+  await w.run("UPDATE player_contacts SET list_json = json_set(list_json, '$.positions', json('[]'), '$.primaryPositions', json('[]')), contact_json = json_remove(contact_json, '$.custom.\"contact.primary_position\"')");
+  w.set({ pp: "", po: "DOB 2005-07-03" });
+  await w.refreshes[how]();
+  const shown = { preview: (await requestPreview({ ...w.deps, hostedCv: async () => false }, id))?.positions, matching: (await w.player()).positions, players: await w.listed(), detail: (await w.detail()).player };
+  assert.deepEqual([shown.preview, shown.matching, shown.players.positions, shown.detail.positions], [[], [], [], []]);
+  assert.ok(![shown, (await w.copies()).list].some(value => JSON.stringify(value).includes("2005-07-03")), "nor as text beside the positions");
+  // Beside a position, only the position counts.
+  w.set({ po: "Striker, DOB 2005-07-03" });
+  await w.refreshes[how]();
+  assert.deepEqual([(await requestPreview({ ...w.deps, hostedCv: async () => false }, id))?.positions, (await w.listed()).positions, (await w.detail()).player.positions], [["ST"], ["ST"], ["ST"]]);
+});
+
+for (const how of ["sync", "background", "staff"] as const) for (const [name, blank] of [["a list of blanks", [" "]], ["an empty list", []], ["a blank text", " "], ["null", null]] as const)
+  withWorld(`${name} never replaces a saved position in either copy: Player Detail and Players agree (${how})`, { values: { ...COMPLETE, sp: "RW" } }, async w => {
+    w.set({ sp: blank });
+    await w.refreshes[how]();
+    const listed = await w.listed(), detail = await w.detail(), form = Object.fromEntries((detail.edit?.fields ?? []).map(entry => [entry.key, entry.value]));
+    assert.deepEqual([listed.positions, detail.player.positions, (await w.player()).positions], [["ST", "RW"], ["ST", "RW"], ["ST", "RW"]]);
+    assert.deepEqual([form["cf.pp"], form["cf.sp"], (await w.copies()).contact.custom["contact.secondary_position"]], ["ST", "RW", "RW"]);
+  });
+
+withWorld("two runs of the sync: the one whose GHL read is the later one wins, whichever run started first", {}, async w => {
+  // The cron run starts and waits before it reads the contacts; a manual run starts later, reads and finishes.
+  const hold = gate(), cron = runSync(w.database, "cron", async () => { await hold.wait(); return configFor(ghl); });
+  await hold.reached;
+  await tick();
+  w.set(ENTRY_PRO);
+  assert.equal((await runSync(w.database, "manual", async () => configFor(ghl))).status, "done");
+  assert.equal((await w.listed()).level, "Entry Pro");
+  await tick();
+  w.set({ pp: "RW", [PLAYING_LEVEL_FIELD_ID]: "Amateur" });
+  hold.open();
+  assert.equal((await cron).status, "done");
+  assert.deepEqual([(await w.listed()).positions, (await w.listed()).level, (await w.player()).positions, (await w.player()).tier], [["RW"], "Amateur", ["RW"], "Amateur"]);
+  // The other way round: a run whose answer is held while a later run reads newer values and finishes.
+  const slow = gate(), older = runSync(w.database, "cron", async () => heldAnswer("/contacts/search", slow));
+  await slow.reached;
+  await tick();
+  w.set({ pp: "GK", [PLAYING_LEVEL_FIELD_ID]: "Semi Pro" });
+  await w.refreshes.sync();
+  slow.open();
+  assert.equal((await older).status, "done");
+  assert.deepEqual([(await w.listed()).positions, (await w.listed()).level, (await w.player()).positions, (await w.player()).tier], [["GK"], "Semi Pro", ["GK"], "Semi Pro"]);
+});
+withWorld("equal read times: the first write wins, and the next run brings the newer values", {}, async w => {
+  const realNow = Date.now, RealDate = Date, at = Date.now() + 60_000;
+  const frozen = class extends RealDate { constructor(...args: [] | [string | number | Date]) { if (args.length) super(args[0]); else super(at); } static now() { return at; } } as DateConstructor;
+  try {
+    globalThis.Date = frozen;
+    w.set(ENTRY_PRO);
+    await w.refreshes.sync();
+    w.set({ pp: "RW", [PLAYING_LEVEL_FIELD_ID]: "Amateur" });
+    await w.refreshes.sync();
+  } finally { globalThis.Date = RealDate; Date.now = realNow; }
+  assert.deepEqual([(await w.listed()).positions, (await w.listed()).level], [["ST"], "Entry Pro"]);
+  await w.run("UPDATE player_contacts SET ghl_read_at = '2026-01-01T00:00:00.000Z'");
+  await w.refreshes.sync();
+  assert.deepEqual([(await w.listed()).positions, (await w.listed()).level], [["RW"], "Amateur"]);
+});
+
+for (const how of ["one player", "staff"] as const) withWorld(`a refresh (${how}) that read GHL before a sync never brings the old level and positions back: the request is refused`, {}, async w => {
+  await w.run(`INSERT INTO opportunities(id, country, level_tier, position, kind, opportunity_on, passport, created_at, updated_at, division, positions_json, status)
+    VALUES ('pro','DE','Entry Pro','ST','trial','2026-12-20','any','t','t','Division 1','["ST"]','open')`);
+  w.set(ENTRY_PRO);
+  const hold = gate(), refresh = refreshPlayer(heldAnswer("/contacts/c-1", hold), w.database, "c-1", how === "staff" ? { id: "admin-1" } : undefined);
+  await hold.reached;
+  await tick();
+  w.set({ pp: "RW", [PLAYING_LEVEL_FIELD_ID]: "Amateur", cc: "New FC" });
+  await w.refreshes.sync();
+  await tick();
+  hold.open();
+  assert.notEqual(await refresh, "missing");
+  assert.deepEqual([(await w.listed()).positions, (await w.listed()).level], [["RW"], "Amateur"]);
+  assert.deepEqual([(await w.ask("pro")).status, await w.requests()], [409, []]);
+  assert.equal((await w.listed()).club, "New FC", "it read GHL again, so what it answers as refreshed is refreshed");
+  assert.equal(Number((await w.database.prepare("SELECT count(*) AS n FROM audit_events WHERE action = 'player.synced'").first<{ n: number }>())!.n), how === "staff" ? 1 : 0, "one entry in the history");
+});
+
+for (const how of ["background", "staff"] as const) withWorld(`a portal range stays in both copies when GHL's field list omits the Application Playing Level (${how}), also after a phone-only save`, {}, async w => {
+  await w.saveRange("Entry Semi Pro", "High Semi Pro");
+  ghl.fields = FIELDS.filter(entry => entry.id !== PLAYING_LEVEL_FIELD_ID);
+  ghl.contacts[0].customFields = ghl.contacts[0].customFields.filter(entry => entry.id !== PLAYING_LEVEL_FIELD_ID);
+  w.set({ lt: "Amateur" });
+  resetFieldCache();
+  const check = async (when: string) => {
+    const detail = await w.detail();
+    assert.deepEqual([levelLabel(await w.listed()), levelLabel(detail.player), detail.levels?.range, (await w.player()).tier, (await w.fits()).sort()],
+      ["Entry Semi Pro to High Semi Pro", "Entry Semi Pro to High Semi Pro", { from: "Entry Semi Pro", to: "High Semi Pro" }, "High Semi Pro", ["de", "th"]], when);
+  };
+  await w.refreshes[how]();
+  await check("after the refresh");
+  await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+  await check("after a phone-only save");
+  // GHL lists the field again: the range is still there, and is the one value of the field.
+  ghl.fields = FIELDS; resetFieldCache();
+  w.set({ [PLAYING_LEVEL_FIELD_ID]: "Amateur" });
+  await w.refreshes.sync();
+  await check("after the next sync");
+});
+withWorld("a phone-only save keeps the positions when GHL's field list omits a position field", { values: { ...COMPLETE, sp: "RW" } }, async w => {
+  ghl.fields = FIELDS.filter(entry => entry.id !== "sp" && entry.id !== "pp");
+  resetFieldCache();
+  for (const step of [() => w.refreshes.staff(), () => savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" })]) {
+    await step();
+    assert.deepEqual([(await w.listed()).positions, (await w.detail()).player.positions, (await w.player()).positions], [["ST", "RW"], ["ST", "RW"], ["ST", "RW"]]);
+  }
+});
+withWorld("a phone-only save that waits for GHL while a sync lands keeps the sync's level and positions", {}, async w => {
+  const hold = gate(), save = savePlayerEdit(heldAnswer("/contacts/c-1", hold), w.database, { id: "admin-1" }, "c-1", { "std.phone": "+639170000000" });
+  await hold.reached;
+  w.set({ pp: "RW", [PLAYING_LEVEL_FIELD_ID]: "Amateur" });
+  await w.refreshes.sync();
+  hold.open();
+  await save;
+  assert.deepEqual([(await w.listed()).positions, (await w.listed()).level, (await w.copies()).contact.phone], [["RW"], "Amateur", "+639170000000"]);
+});
+withWorld("staff clear a position in Edit player: it is gone from both copies, and a sync of a GHL that has none leaves it so", { values: { ...COMPLETE, sp: "RW" } }, async w => {
+  await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "cf.sp": "" });
+  await w.refreshes.sync();
+  assert.deepEqual([(await w.listed()).positions, (await w.detail()).player.positions, (await w.player()).positions], [["ST"], ["ST"], ["ST"]]);
+});
+
+withWorld("a player with no GHL read on record takes the first one, and every write records its read; a full copy's time is not the sync's to change", {}, async w => {
+  const times = async () => (await w.database.prepare("SELECT ghl_read_at, contact_copied_at FROM player_contacts").first<{ ghl_read_at: string | null; contact_copied_at: string }>())!;
+  const seeded = await times();
+  assert.equal(seeded.ghl_read_at, null);
+  await tick();
+  w.set(ENTRY_PRO);
+  const started = new Date().toISOString();
+  await w.refreshes.sync();
+  const synced = await times();
+  assert.equal((await w.listed()).level, "Entry Pro");
+  assert.ok(synced.ghl_read_at! >= started && synced.ghl_read_at! <= new Date().toISOString());
+  assert.equal(synced.contact_copied_at, seeded.contact_copied_at);
+  await tick();
+  assert.equal((await w.refreshes.sync()).refreshed, 0);
+  assert.ok((await times()).ghl_read_at! > synced.ghl_read_at!, "a read that found nothing new is on record too");
+  await w.refreshes.staff();
+  assert.ok((await times()).contact_copied_at > seeded.contact_copied_at);
+});
+for (const save of ["a level save", "a position save in Edit player"] as const) withWorld(`a sync that read GHL before ${save} never writes over it`, {}, async w => {
+  const hold = gate(), run = runSync(w.database, "cron", async () => heldAnswer("/contacts/search", hold));
+  await hold.reached;
+  await tick();
+  if (save === "a level save") await w.saveRange("Entry Pro", "Entry Pro"); else await savePlayerEdit(configFor(ghl), w.database, { id: "admin-1" }, "c-1", { "cf.pp": "RW" });
+  const saved = await w.copies();
+  hold.open();
+  assert.equal((await run).status, "done");
+  assert.deepEqual(await w.copies(), saved);
+});
+withWorld("the page-open refresh brings the other fields once the full copy is 15 minutes old, also right after a sync", {}, async w => {
+  const opened = async (at: number) => { const work: Promise<unknown>[] = []; resetCopyRefreshes(); await playerCopyFirst(configFor(ghl), w.database, "c-1", started => { work.push(started); }, at); await Promise.all(work); return work.length; };
+  const copied = Date.parse((await w.database.prepare("SELECT contact_copied_at FROM player_contacts").first<string>("contact_copied_at"))!), age = 15 * 60 * 1000;
+  w.set({ cc: "New FC", pp: "RW" });
+  await tick();
+  await w.refreshes.sync();
+  assert.equal(await opened(copied + age), 0, "15 minutes: not yet, and the sync did not make it older");
+  assert.notEqual((await w.listed()).club, "New FC", "the sync brings the level and positions only");
+  await tick();
+  assert.equal(await opened(copied + age + 1), 1, "nor newer");
+  assert.equal((await w.listed()).club, "New FC");
+});
 
 /* ---------- Player Detail (AC 13) ---------- */
 

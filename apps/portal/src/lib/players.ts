@@ -275,15 +275,16 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
   };
 }
 
-/** Issue #876: THE positions of a snapshot, for staff and for matching a migrated player: Primary and Secondary Position, else "Position/s" where those name none and it does. */
-export const shownPositions = ({ positions, listedPositions = [] }: { positions: string[]; listedPositions?: string[] }) =>
-  (!namesPosition(positions) && (namesPosition(listedPositions) || !positions.length) ? listedPositions : positions);
+/** Issue #876: THE positions of a snapshot, for staff and for matching a migrated player: Primary and Secondary Position, else the positions "Position/s" names where those name none. Its other text (issue #876: it can hold a date of birth) is never shown as a position. */
+export function shownPositions({ positions, listedPositions = [] }: { positions: string[]; listedPositions?: string[] }): string[] {
+  const listed: string[] = namesPosition(positions) ? [] : prefillPositions(listedPositions).codes;
+  return listed.length ? listed : positions;
+}
 /** The player as staff see them (`shownPositions`); positions from "Position/s" have an unknown split. Matching a player who has a plan leaves them out. */
 export function withListedPositions<T extends Pick<Player, "positions" | "primaryPositions" | "secondaryPositions" | "listedPositions">>(player: T): T {
-  const positions = shownPositions(player);
-  if (positions === player.positions || !positions.length) return player;
-  const rest = { ...player, positions };
-  delete rest.primaryPositions; delete rest.secondaryPositions;
+  const positions = shownPositions(player), rest = { ...player, positions };
+  delete rest.listedPositions;
+  if (positions !== player.positions) { delete rest.primaryPositions; delete rest.secondaryPositions; }
   return rest;
 }
 

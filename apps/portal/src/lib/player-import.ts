@@ -1,6 +1,7 @@
 import { fromCopy, toCopy } from "./ghl-contact";
 import type { ContactCopy } from "./ghl-contact";
 import { birthDate, customValue, mapPlayer, PLAYER_TABS, playerList } from "./players";
+import { levelPositionsOf, withLevelPositions } from "./level-positions";
 import { cellValue, headerKey, STANDARD_HEADERS } from "./sheet-profile";
 import type { HeaderMap, UnmappedHeader } from "./sheet-profile";
 import type { FieldDefs, GhlContact, GhlField, Player, PlayerTab } from "./players";
@@ -25,7 +26,7 @@ export type ImportContact = {
 };
 
 export function importContact(contact: GhlContact, defs: FieldDefs, fields: readonly GhlField[] = []): ImportContact {
-  const row: Partial<Player> = mapPlayer(contact, defs);
+  const player = mapPlayer(contact, defs), row: Partial<Player> = withLevelPositions(player, levelPositionsOf(player));
   delete row.age;
   const tags = contact.tags ?? [], snapshot = { ...row, dateOfBirth: birthDate(contact.dateOfBirth) } as PlayerSnapshot;
   const programStatus = String(customValue(contact, defs.programStatus) ?? "").trim();

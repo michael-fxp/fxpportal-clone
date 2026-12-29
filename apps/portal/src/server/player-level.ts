@@ -6,7 +6,7 @@ import type { Player } from "@/lib/players";
 /**
  * Issue #844: the level ranges admins saved (`player_level_ranges`, migration 0143). The upper end of each is also the GHL level, so the range counts only while it is still the
  * player's tier (`effectiveRange`). Issue #876: every refresh from GHL keeps that upper end as the level
- * of both copies (`keepRangeStatement`, `syncStatement` in ghl-copy.ts), so only a level save in the portal ends a range. A row that does not read as a range (a name that is no tier, or from above to) counts as none.
+ * of both copies (`mergeGhl` in lib/level-positions.ts), so only a level save in the portal ends a range. A row that does not read as a range (a name that is no tier, or from above to) counts as none.
  */
 type RangeRow = { contact_id: string; level_from: string; level_to: string };
 const rangeOf = (row: RangeRow | null | undefined): LevelRange | null => (row ? levelRange(row.level_from, row.level_to) : null);

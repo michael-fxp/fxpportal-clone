@@ -1,4 +1,5 @@
 import { normalizePositions, prefillPositions } from "./field-lists";
+import { levelPositionsOf } from "./level-positions";
 import { levelTier } from "./levels";
 import type { FitPlayer } from "./opportunities";
 import { getPassportRegion } from "./passport-region";
@@ -41,11 +42,11 @@ function ageFromFirst(sources: readonly unknown[], today: string): number | null
  * #876 has no `Position/s`), else the CV answers the player sent, never a draft. Date of birth: the contact, else the CV answers (sent, then draft). Level and passport: the contact.
  */
 export function migratedFit(row: MigratedFitRow, today: string): MigratedFit {
-  const snapshot = parsed<Snapshot>(row.list_json), { dateOfBirth, primary, secondary, listed, submitted, draft } = parsed<Fallbacks>(row.fit_json);
+  const snapshot = parsed<Snapshot>(row.list_json), own = levelPositionsOf(snapshot), { dateOfBirth, primary, secondary, listed, submitted, draft } = parsed<Fallbacks>(row.fit_json);
   return {
     player: {
-      positions: positionsFrom(shownPositions({ positions: list(snapshot.positions), listedPositions: list(snapshot.listedPositions) }), [[primary, secondary].flat(), listed, submitted?.position]),
-      passport: getPassportRegion(list(snapshot.passportCountry)), tier: levelTier(typeof snapshot.level === "string" ? snapshot.level : null),
+      positions: positionsFrom(shownPositions(own), [[primary, secondary].flat(), listed, submitted?.position]),
+      passport: getPassportRegion(list(snapshot.passportCountry)), tier: levelTier(own.level),
       age: ageFromFirst([dateOfBirth, snapshot.dateOfBirth, submitted?.dateOfBirth, draft?.dateOfBirth], today),
     },
     preferredCountries: list(snapshot.preferredCountries),

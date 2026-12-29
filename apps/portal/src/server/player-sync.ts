@@ -4,7 +4,7 @@ import { syncRunOf } from "@/lib/player-sync";
 import type { SyncError, SyncRun, SyncRunRow, SyncTrigger } from "@/lib/player-sync";
 import { GhlError, GhlIncompleteError, ghlConfig, readPlayerContacts } from "./ghl";
 import type { GhlConfig } from "./ghl";
-import { heldCopies, markSyncRead, saveFields, syncItem, syncStatement, writeChunks } from "./ghl-copy";
+import { ghlReadStatement, ghlWrite, ghlWriteStatement, heldPlayers, saveFields, writeChunks } from "./ghl-copy";
 import { envValue } from "./runtime-env";
 import { ghlStatusStatements } from "./player-workflow";
 import type { PlayerTab } from "@/lib/players";
@@ -46,7 +46,8 @@ function readError(error: unknown): SyncError {
  * One run. Order: the seed check (a skipped run until the seed exists), the full GHL read with the dateAdded sort and the distinct-id check (a failed run on
  * any GHL error or an incomplete read), a read of which of those contacts D1 already has, then:
  * 1. `ghl_fields` (plan 0084);
- * 2. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): the names and email of every D1 player GHL returned, and the level and positions merged into the copies of the migrated ones (`syncItem`, `syncStatement`).
+ * 2. the refresh, in byte-bounded chunks of one batch each (plan 0084 decision 7): the names and email of every D1 player GHL returned, and the level and positions merged into the copies of the migrated ones (`ghlWrite`). Each player is
+ *    written only when their copies are older than the read of their page of contacts, whichever run or refresh it was; the read time is kept for the players with nothing new too.
  *    Issue #532 (decision 6): any other profile data changes only in the portal after the seed. A level range set in the portal stays (issue #876). A failed chunk ends the run as `failed` (`write_failed`); earlier chunks
  *    stay, and the next run redoes them (they are idempotent);
  * 3. the GHL status changes (issue #502, `syncGhlStatuses`); a failed write ends the run as `failed` (`write_failed`), and the next run redoes it;
@@ -69,17 +70,17 @@ export async function runSync(database: D1Database, trigger: SyncTrigger, config
   };
 
   const now = new Date().toISOString();
-  let players: Awaited<ReturnType<typeof heldCopies>>;
+  let players: Awaited<ReturnType<typeof heldPlayers>>;
   try {
     await saveFields(database, read.fields, now);
-    // The mark first: from here on no earlier sync writes a level or position, so what `heldCopies` reads is what this run merges into.
-    await markSyncRead(database, base.startedAt);
-    players = await heldCopies(database, contacts.map(contact => contact.contactId), read.defs, read.fields);
+    players = await heldPlayers(database, contacts.map(contact => contact.contactId), read.defs, read.fields);
   } catch { return writeFailed({ seen: contacts.length, skipped: 0 }); }
   const known = contacts.filter(contact => players.has(contact.contactId)), counts = { seen: contacts.length, skipped: contacts.length - known.length };
-  const items = known.map(contact => syncItem(contact, players.get(contact.contactId)!, read.defs, read.fields));
-  const refresh = await writeChunks(database, items, json => syncStatement(database, json, now, base.startedAt), "player_sync_refresh");
+  const items = read.contacts.filter(contact => players.has(contact.id)).map(contact => ghlWrite({ contact, defs: read.defs, fields: read.fields, readAt: read.readAt.get(contact.id)! }, players.get(contact.id)!, false));
+  const refresh = await writeChunks(database, items.filter(item => item.changed).map(item => item.write), json => ghlWriteStatement(database, json, now), "player_sync_refresh");
   if (refresh.failed) return writeFailed(counts, refresh.written);
+  const same = await writeChunks(database, items.filter(item => !item.changed).map(item => item.write), json => ghlReadStatement(database, json), "player_sync_read");
+  if (same.failed) return writeFailed(counts, refresh.written);
   try { await syncGhlStatuses(database, known.map(contact => ({ contactId: contact.contactId, ghl: contact.ghlStatus })), now); }
   catch { return writeFailed(counts, refresh.written); }
   return finish(database, { ...base, ...counts, status: "done", error: null }, refresh.written);
