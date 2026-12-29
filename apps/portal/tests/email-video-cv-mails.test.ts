@@ -82,6 +82,7 @@ test("email 21: clips and date always; total footage only when every clip has a 
   const clip = (durationSeconds: number | null, extra: Partial<VideoClip> = {}): VideoClip => ({ url: `/api/player/video/files/${"a".repeat(32)}.mp4`, title: "", timestamps: "", durationSeconds, linkKind: null, ...extra });
   assert.equal(totalFootageSeconds([clip(100), clip(20)]), 120);
   assert.equal(totalFootageSeconds([clip(100), clip(5400, { url: "https://youtu.be/match", linkKind: "full", timestamps: "0:10 - 0:40" })]), 130, "issue #877: a full video adds its timestamps, not the whole match");
+  assert.equal(totalFootageSeconds([clip(100), clip(20.6, { url: "https://youtu.be/reel", linkKind: "single" })]), 120, "rounded down, as the form shows it");
   assert.equal(totalFootageSeconds([clip(100), clip(null)]), null, "one clip without a length: no total");
   assert.equal(totalFootageSeconds([]), null);
   assert.equal(footageLength(3723), "1:02:03");

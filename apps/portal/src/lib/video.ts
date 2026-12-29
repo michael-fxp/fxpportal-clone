@@ -422,10 +422,19 @@ export function repeatedClips(clips: readonly CountedClip[]): boolean[] {
   const counted = new Set(clips.filter(clip => clip.linkKind === "full" && clipSeconds(clip) > 0).map(video));
   return clips.map(clip => { if (clip.linkKind === "full" || !isLinkedClip(clip)) return false; const id = video(clip), repeated = counted.has(id); counted.add(id); return repeated; });
 }
-/** The footage total of a submission's clips, in whole seconds. Rounded down once, here, so part seconds add up; to a thousandth first, so a sum of 119.99999999999999 is 120. */
+/**
+ * The footage total of a submission's clips, in seconds, never rounded: the 2:00 minimum is checked on this, and `minutesSeconds` shows it rounded down. What each addition loses in binary is
+ * added back at the end (Neumaier's sum): plain addition makes 39.9 + 40.05 + 40.05 a little less than 120.
+ */
 export function footageSeconds(clips: readonly CountedClip[]): number {
-  const repeated = repeatedClips(clips), total = clips.reduce((sum, clip, index) => sum + (repeated[index] ? 0 : clipSeconds(clip)), 0);
-  return Math.floor(Math.round(total * 1000) / 1000);
+  const repeated = repeatedClips(clips);
+  let total = 0, lost = 0;
+  clips.forEach((clip, index) => {
+    const seconds = repeated[index] ? 0 : clipSeconds(clip), sum = total + seconds;
+    lost += total >= seconds ? total - sum + seconds : seconds - sum + total;
+    total = sum;
+  });
+  return total + lost;
 }
 /** The server's refusal under 2:00, naming the total it counted. `repeated`: a single-clip link in it added no time. */
 export const footageShortMessage = (seconds: number, repeated = false) => `Your clips add up to ${minutesSeconds(seconds)}. Send at least ${minutesSeconds(FOOTAGE_MIN_SECONDS)} of footage in total: add clips, or start and end times to your full videos.${repeated ? " A video linked more than once as a single clip counts once." : ""}`;

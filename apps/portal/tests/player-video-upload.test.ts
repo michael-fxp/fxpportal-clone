@@ -242,6 +242,7 @@ test("issue #877: both routes with the 2:00 minimum count the length sent with e
     const refused: [string, unknown[], RegExp][] = [
       ["one clip of 1:30", [single("a", 90)], /^Your clips add up to 1:30\. Send at least 2:00/],
       ["twelve Shorts of 0:05", Array.from({ length: 12 }, (_, n) => single(`s${n}`, 5)), /^Your clips add up to 1:00\./],
+      ["119.9996 seconds, never rounded up", [single("a", 119.9996)], /^Your clips add up to 1:59\./], ["the same in two clips", [single("a", 59.9998), single("b", 59.9998)], /^Your clips add up to 1:59\./],
       ["one video twice", [single("a", 70), single("a", 70)], /^Your clips add up to 1:10\. .*counts once/],
       ["no length", [single("a", 130), single("b")], /^Clip 2: we do not have the length of this YouTube video/], ["a null length", [single("a", null)], /^Clip 1: we do not have/], ["a length of 0", [single("a", 0)], /^Clip 1: we do not have/],
       ["a full video with no length", [{ ...full("0:00 - 2:00", 0), durationSeconds: undefined }], /^Clip 1: we do not have/],
@@ -256,7 +257,7 @@ test("issue #877: both routes with the 2:00 minimum count the length sent with e
     const again = async () => { await database.prepare("DELETE FROM player_video_files").run(); await database.prepare("UPDATE player_videos SET status = 'files_missing'").run(); };
     await again();
     assert.equal((await routes[0]([single("a", 135)])).status, 200, "one clip of 2:15, sent again after files missing");
-    // Risk review 3: the total is rounded once. 59.7 and 60.4 are 120.1 seconds; 59.7 and 60.2 are 119.9.
+    // Risk review 3: part seconds add up. 59.7 and 60.4 are 120.1 seconds; 59.7 and 60.2 are 119.9.
     await again();
     const near = await routes[0]([single("a", 59.7), single("b", 60.2)]);
     assert.deepEqual([near.status, /add up to 1:59\./.test(await errorOf(near))], [400, true]);

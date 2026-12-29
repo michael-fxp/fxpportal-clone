@@ -9,7 +9,8 @@ import type { VideoLength } from "../src/lib/youtube-length";
 
 /*
  * Issue #877: the length of a YouTube clip is read from YouTube's embed player in the browser. The frame here is a stub that answers as the real one did on 30 Dec 2026, with nothing played:
- * a finished video has its length in the first message; a live stream says 0 and `isLive: false`, also after a cue; a video that cannot open gives an error right after it is ready.
+ * a finished video has its length in the first message, and the same one after a cue; a live stream says 0 and `isLive: false` both times; a video that cannot open gives an error right after
+ * it is ready.
  */
 const window = new Window({ url: "https://portal.test/player/home?step=video&review_marker=example", settings: { disableIframePageLoading: true, disableJavaScriptFileLoading: true } });
 // React decides at load whether the browser has `input` events: the document must exist before react-dom is imported.
@@ -30,12 +31,12 @@ const { LENGTH_PROBLEM, PlayerVideoStepView, SubmissionForm } = await import("..
 const HOST = "https://www.youtube-nocookie.com";
 type Info = { duration?: number; playerState?: number; videoData?: { video_id?: string; isLive?: boolean } };
 type Message = { event: string; info?: Info | number };
-/** What each video answers: a length, or the way it has none. `late`: a length that comes only after a cue. `says`: these messages, as they are. */
-type Answer = { seconds?: number; live?: boolean; late?: number; error?: number; silent?: boolean; says?: Message[] };
+/** What each video answers: a length, or the way it has none. `late`: a length that comes only after a cue. `grows`: seconds added with each cue. `says`, `then`: these messages, first and after a cue. */
+type Answer = { seconds?: number; live?: boolean; late?: number; grows?: number; error?: number; silent?: boolean; says?: Message[]; then?: Message[] };
 type Frame = { src: string; referrerPolicy: string; video: string; window: object; say: (message: unknown, origin?: string, source?: unknown) => void };
 const videos = new Map<string, Answer>();
 /** `posted`: every message the portal sent to a frame. */
-const stub = { made: [] as Frame[], posted: [] as { event: string; func?: string; args?: unknown[]; to: string }[], open: 0, most: 0, /** Milliseconds until a frame has loaded. */ ready: 1 };
+const stub = { made: [] as Frame[], frames: [] as InstanceType<typeof window.HTMLIFrameElement>[], posted: [] as { event: string; func?: string; args?: unknown[]; to: string }[], open: 0, most: 0, /** Milliseconds until a frame has loaded. */ ready: 1 };
 const cued = (video: string, duration: number, isLive = false): Message => ({ event: "infoDelivery", info: { duration, playerState: 5, videoData: { video_id: video, isLive } } });
 const append = window.document.body.appendChild.bind(window.document.body);
 /** YouTube's side of a frame that is put on the page. */
@@ -44,29 +45,38 @@ window.document.body.appendChild = (node => {
   if (element.tagName !== "IFRAME") return added;
   const video = new URL(element.src).pathname.split("/").pop()!, answer = () => videos.get(video) ?? { error: 150 };
   const say: Frame["say"] = (message, origin = HOST, source = frame) => { window.dispatchEvent(new window.MessageEvent("message", { data: typeof message === "string" ? message : JSON.stringify(message), origin, source: source as never })); };
-  let greeted = false;
+  let greeted = false, cues = 0;
   const frame = { postMessage: (data: string, to: string) => {
     const message = JSON.parse(data) as { event: string; func?: string; args?: unknown[] }; stub.posted.push({ ...message, to });
-    const { seconds = 0, late, error, silent, says } = answer();
+    const { seconds = 0, late, grows = 0, error, silent, says, then } = answer();
     if (silent) return;
     if (message.event === "listening" && !greeted) {
       greeted = true;
       if (says) return void says.forEach(item => say(item));
       say({ ...cued(video, error ? 0 : seconds), event: "initialDelivery", ...(error ? { info: { duration: 0, playerState: -1, videoData: { video_id: video, isLive: false } } } : {}) }); say({ event: "onReady" });
       if (error) say({ event: "onError", info: error });
-    } else if (message.func === "cueVideoById") say(cued(video, late ?? seconds));
+    } else if (message.func === "cueVideoById") {
+      if (then) return void then.forEach(item => say(item));
+      // The real player says its state at once, then that the video is not started, then that it is loaded again.
+      const again = cued(video, late ?? seconds + grows * ++cues);
+      say(again); say({ event: "infoDelivery", info: { ...again.info as Info, playerState: -1 } }); say(again);
+    }
   } };
   Object.defineProperty(element, "contentWindow", { value: frame });
   const remove = element.remove.bind(element); element.remove = () => { stub.open--; remove(); };
-  stub.made.push({ src: element.src, referrerPolicy: element.referrerPolicy, video, window: frame, say }); stub.open++; stub.most = Math.max(stub.most, stub.open);
+  stub.frames.push(element); stub.made.push({ src: element.src, referrerPolicy: element.referrerPolicy, video, window: frame, say }); stub.open++; stub.most = Math.max(stub.most, stub.open);
   setTimeout(() => element.dispatchEvent(new window.Event("load")), stub.ready);
   return added;
 }) as typeof window.document.body.appendChild;
 const id = (n: number | string) => `v${String(n).padStart(10, "0")}`, link = (n: number | string) => `https://youtu.be/${id(n)}`;
 const wait = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
 const until = async (done: () => boolean, what: string) => { for (let turn = 0; turn < 400 && !done(); turn++) await wait(10); assert.ok(done(), what); };
-afterEach(() => { videos.clear(); Object.assign(stub, { made: [], posted: [], open: 0, most: 0, ready: 1 }); window.sessionStorage.clear(); });
+afterEach(() => { videos.clear(); Object.assign(stub, { made: [], frames: [], posted: [], open: 0, most: 0, ready: 1 }); window.sessionStorage.clear(); });
 const read = (video: string) => readYoutubeLength(video, new AbortController().signal);
+
+/** Real time in the tests with no test clock would be 1 to 2 seconds for each video: the reader's own waits run 50 times faster. */
+const realTimeout = globalThis.setTimeout;
+globalThis.setTimeout = ((run: () => void, ms = 0, ...rest: never[]) => realTimeout(run, ms >= 300 && ms < 15_000 ? ms / 50 : ms, ...rest)) as typeof setTimeout;
 
 /* ---------- the reader ---------- */
 
@@ -86,10 +96,15 @@ test("risk review 2: only a clip's own frame, from YouTube's origin, can answer 
   const answers = [read(id(1)), read(id(2))];
   await wait(5);
   const [one, two] = stub.made;
-  one.say(cued(id(1), 5000), HOST, two.window); one.say(cued(id(1), 5000), HOST, window); one.say(cued(id(1), 5000), HOST, null);
-  one.say(cued(id(1), 5000), "https://evil.example"); one.say(cued(id(1), 5000), "https://portal.test");
+  // The live flag and an error each end a read at once, so one that is let in shows here.
+  for (const forged of [cued(id(1), 5000), cued(id(1), 5000, true), { event: "onError", info: 150 }]) {
+    // Clip 2's frame may say that its own video has an error, so that one is not forged there.
+    for (const source of [{ another: "frame" }, window, null, ...(forged.event === "onError" ? [] : [two.window])]) { one.say(forged, HOST, source); assert.equal(stub.open, 2, "another frame, the page itself, no sender"); }
+    for (const origin of ["https://evil.example", "https://portal.test", "https://www.youtube.com"]) { one.say(forged, origin); assert.equal(stub.open, 2, origin); }
+  }
   for (const noise of ["not json", "null", "7", { event: "infoDelivery" }, { event: "infoDelivery", info: null }, { event: "infoDelivery", info: { duration: "5000", playerState: 5, videoData: { video_id: id(1), isLive: false } } }, cued(id(2), 5000)]) one.say(noise);
   assert.equal(stub.open, 2, "none of these is an answer");
+  videos.set(id(1), { seconds: 80 }); videos.set(id(2), { seconds: 45 });
   two.say(cued(id(2), 45)); one.say(cued(id(1), 80));
   assert.deepEqual(await Promise.all(answers), [{ state: "read", seconds: 80 }, { state: "read", seconds: 45 }]);
 });
@@ -133,18 +148,89 @@ test("risk review 4: a length waits for the flag and for the loaded video; with 
   const after = await clocked(t, id(1));
   assert.equal(await after(1000), undefined, "the video is not loaded yet");
   stub.made[0].say({ event: "infoDelivery", info: { playerState: 5 } });
-  assert.deepEqual(await after(0), { state: "read", seconds: 183 });
+  videos.set(id(1), { seconds: 183 });
+  assert.equal(await after(0), undefined, "one answer is not enough");
+  await after(1_000);
+  assert.deepEqual(await after(300), { state: "read", seconds: 183 });
   videos.set(id(2), { says: [{ event: "initialDelivery", info: { duration: 183, playerState: 5 } }, { event: "onReady" }] });
   let bare: VideoLength | undefined; void read(id(2)).then(length => { bare = length; });
   await after(14_990); assert.equal(bare, undefined);
   await after(20); assert.deepEqual(bare, { state: "failed", problem: "unread" });
 });
 
+test("AC6a, risk review 2.1: 183 seconds and \"not live\", then \"live\", is a live stream, before the second look and after it", async t => {
+  videos.set(id(1), { seconds: 183 });
+  const after = await clocked(t, id(1));
+  assert.equal(await after(1), undefined, "the first answer is never taken");
+  stub.made[0].say({ event: "infoDelivery", info: { videoData: { video_id: id(1), isLive: true } } });
+  assert.deepEqual(await after(0), { state: "failed", problem: "live" });
+  // The flag turns only with the second answer, or just after it.
+  videos.set(id(2), { seconds: 183, then: [cued(id(2), 183, true)] }); videos.set(id(3), { seconds: 183, then: [cued(id(3), 183), cued(id(3), 183, true)] });
+  const got: VideoLength[] = []; for (const n of [2, 3]) void read(id(n)).then(length => { got.push(length); });
+  await after(1); await after(1_000); await after(300);
+  assert.deepEqual(got, Array(2).fill({ state: "failed", problem: "live" }));
+});
+
+test("AC6a, risk review 2.1: a length that grows between two answers is a live stream; the same length twice, 1 to 2 seconds apart, is taken", async t => {
+  videos.set(id(1), { seconds: 183, grows: 1 }); videos.set(id(2), { seconds: 183.2, grows: 1.3 }); videos.set(id(3), { seconds: 183 });
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const got = new Map<number, VideoLength>(), turns = async (ms: number) => { t.mock.timers.tick(ms); for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
+  for (const n of [1, 2, 3]) void read(id(n)).then(length => { got.set(n, length); });
+  await turns(1); await turns(999);
+  assert.equal(got.size, 0, "no answer in the first second");
+  await turns(1); await turns(300);
+  assert.deepEqual([got.get(1), got.get(2)], Array(2).fill({ state: "failed", problem: "live" }));
+  assert.deepEqual(got.get(3), { state: "read", seconds: 183 });
+  // The second answer has to say it all again: a length alone is not one.
+  videos.set(id(4), { seconds: 183, then: [{ event: "infoDelivery", info: { duration: 183, playerState: 5 } }] });
+  void read(id(4)).then(length => { got.set(4, length); });
+  await turns(1); await turns(1_000); await turns(13_990); assert.equal(got.get(4), undefined);
+  await turns(20); assert.deepEqual(got.get(4), { state: "failed", problem: "unread" });
+});
+
+test("risk review 2.2: no timer, listener or frame is left behind: an answer, an error, a live stream, no answer, a row removed, a frame that loads twice", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const { setTimeout: later, clearTimeout: dropLater, setInterval: every, clearInterval: dropEvery } = globalThis, running = new Set<unknown>(), heard = new Set<unknown>();
+  const listen = window.addEventListener.bind(window), unlisten = window.removeEventListener.bind(window);
+  const drop = (stop: (id: never) => void) => (handle: unknown) => { running.delete(handle); stop(handle as never); };
+  Object.assign(globalThis, {
+    setTimeout: (run: () => void, ms: number) => { const handle: unknown = later(() => { running.delete(handle); run(); }, ms); running.add(handle); return handle; },
+    setInterval: (run: () => void, ms: number) => { const handle: unknown = every(run, ms); running.add(handle); return handle; }, clearTimeout: drop(dropLater as never), clearInterval: drop(dropEvery as never),
+  });
+  window.addEventListener = ((name: string, run: never) => { if (name === "message") heard.add(run); listen(name as never, run); }) as never;
+  window.removeEventListener = ((name: string, run: never) => { heard.delete(run); unlisten(name as never, run); }) as never;
+  const turns = async (ms: number) => { t.mock.timers.tick(ms); for (let turn = 0; turn < 10; turn++) await Promise.resolve(); };
+  try {
+    const reload = () => stub.frames.at(-1)!.dispatchEvent(new window.Event("load"));
+    const cases: [string, Answer, (control: AbortController) => Promise<void>, string][] = [
+      ["an answer", { seconds: 80 }, async () => { await turns(1_000); await turns(300); }, "read"],
+      ["an error", { error: 150 }, async () => undefined, "closed"],
+      ["a live stream at 0", { live: true }, async () => { for (let look = 0; look < 3; look++) { await turns(1_000); await turns(300); } }, "live"],
+      ["no answer", { silent: true }, async () => { await turns(15_000); }, "unread"],
+      ["the row removed, with no answer yet", { silent: true }, async control => { control.abort(); await turns(0); }, "unread"],
+      ["the row removed between the two answers", { seconds: 80 }, async control => { control.abort(); await turns(0); }, "unread"],
+      ["two loads, then no answer", { silent: true }, async () => { reload(); assert.equal(running.size, 2, "one timer for the greeting and one for the 15 seconds"); await turns(15_000); }, "unread"],
+      ["a load between the two answers", { seconds: 80 }, async () => { reload(); await turns(15_000); }, "unread"],
+    ];
+    for (const [name, answer, act, expected] of cases) {
+      const control = new AbortController(); let got: VideoLength | undefined;
+      videos.set(id("one"), answer);
+      void readYoutubeLength(id("one"), control.signal).then(length => { got = length; });
+      await turns(0); await turns(1); assert.ok(name === "an error" || running.size > 0, name);
+      await act(control);
+      assert.equal(got?.state === "failed" ? got.problem : got?.state, expected, name);
+      assert.deepEqual([running.size, heard.size, stub.open, window.document.querySelectorAll("iframe").length], [0, 0, 0, 0], name);
+      const said = stub.posted.length; await turns(60_000); assert.equal(stub.posted.length, said, `${name}: nothing goes on afterwards`);
+    }
+  } finally { Object.assign(globalThis, { setTimeout: later, clearTimeout: dropLater, setInterval: every, clearInterval: dropEvery }); window.addEventListener = listen as never; window.removeEventListener = unlisten as never; }
+});
+
 test("AC6a, risk review 5: a live stream, 0 seconds also after a cue, is told so in seconds; nothing is ever played", async t => {
   videos.set(id(1), { live: true });
   const after = await clocked(t, id(1));
-  await after(1); assert.equal(await after(3_900), undefined, "it waits for a late length first");
-  assert.deepEqual(await after(200), { state: "failed", problem: "live" });
+  await after(1);
+  for (let look = 0; look < 3; look++) { assert.equal(await after(1_000), undefined, "it waits for a late length first"); await after(300); }
+  assert.deepEqual(await after(0), { state: "failed", problem: "live" });
   t.mock.timers.reset();
   const others: Answer[] = [{ seconds: 80 }, { late: 90 }, { error: 150 }, { error: 5 }, { says: [cued(id(4), 60, true)] }];
   others.forEach((answer, index) => videos.set(id(index), answer));
@@ -247,6 +333,19 @@ test("AC3, AC9, risk review 3: 59.7 and 60.4 seconds are 2:00 and can be sent fr
     await act(async () => { form.send().click(); });
     assert.deepEqual(form.sent[0].body.clips.map(clip => clip.durationSeconds), [59.7, 60.4]);
     await form.press("Edit clip 1"); assert.deepEqual([form.line(1), form.line(2)], ["Length 0:59", "Length 1:00"]);
+    await form.done();
+  }
+});
+
+test("AC2, AC9, risk review 2.3: 119.9996 seconds are 1:59 and cannot be sent from either form", async () => {
+  videos.set(id("near"), { seconds: 119.9996 });
+  const card = sentBefore([{ url: link("near") }]), { video } = card as Extract<PlayerVideoCardData, { state: "video" }>;
+  for (const element of [step(card), h(SubmissionForm, { path: "/api/player/video/new-footage", video, onDone: () => undefined })]) {
+    const form = await mount(element);
+    await until(() => form.send().textContent === "Send for review", "the length is read");
+    assert.equal(form.send().disabled, true); assert.match(form.total(), /1:59 of 2:00/); assert.match(form.host.textContent!, /1:59 of 2:00 minimum: add 0:01 more/);
+    await act(async () => { form.send().click(); });
+    assert.equal(form.sent.length, 0);
     await form.done();
   }
 });

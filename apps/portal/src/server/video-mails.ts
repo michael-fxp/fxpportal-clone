@@ -1,6 +1,6 @@
 import { playerDate } from "@/lib/dates";
 import { todayIn } from "@/lib/payment-plan";
-import { MAX_REVISIONS, footageSeconds } from "@/lib/video";
+import { MAX_REVISIONS, footageSeconds, wholeSeconds } from "@/lib/video";
 import type { VideoClip } from "@/lib/video";
 import { footageReceivedMail, videoReadyMail } from "@/lib/video-mail";
 import { recipients, sendOnce } from "./mail-once";
@@ -17,7 +17,7 @@ const nowOf = (deps: PlayerMailDeps) => (deps.now ?? Date.now)();
 
 /** The footage total when the portal has every clip's length, else null (the email then leaves the row out). Counted as the form counts it, so a full video adds its timestamps only. */
 export function totalFootageSeconds(clips: readonly VideoClip[]): number | null {
-  return !clips.length || clips.some(clip => !clip.durationSeconds) ? null : footageSeconds(clips);
+  return !clips.length || clips.some(clip => !clip.durationSeconds) ? null : wholeSeconds(footageSeconds(clips));
 }
 
 /**

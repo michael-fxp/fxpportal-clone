@@ -380,7 +380,7 @@ export function footageReadiness(photos: readonly Row[], clips: readonly Row[], 
   if (photosMin) items.push({ id: "photos", done: photoCount >= photosMin, label: photoCount >= photosMin ? `${plural(photoCount, "photo")} added` : `${plural(photosMin - photoCount, "more photo")} needed` });
   if (clipsMin) items.push({ id: "clips", done: clipCount >= clipsMin, label: clipCount >= clipsMin ? `${plural(clipCount, "clip")} added` : "At least 1 clip needed" });
   // Issue #367: at least 2:00 of footage in total before Send.
-  if (clipsMin) { const total = footageTotal(clips); items.push({ id: "footage-total", done: total >= FOOTAGE_MIN_SECONDS, label: total >= FOOTAGE_MIN_SECONDS ? `${minutesSeconds(total)} of footage` : `${footageTotalText(total)}: add ${minutesSeconds(FOOTAGE_MIN_SECONDS - total)} more` }); }
+  if (clipsMin) { const total = footageTotal(clips); items.push({ id: "footage-total", done: total >= FOOTAGE_MIN_SECONDS, label: total >= FOOTAGE_MIN_SECONDS ? `${minutesSeconds(total)} of footage` : `${footageTotalText(total)}: add ${minutesSeconds(Math.ceil(FOOTAGE_MIN_SECONDS - total))} more` }); }
   photos.forEach((row, index) => { const link = linkProblem(row, "photo"); if (link) items.push({ id: "photo-link-" + row.key, done: false, label: `Photo ${index + 1} ${LINK_ITEM[link]}` }); });
   clips.forEach((row, index) => {
     const errors = rowErrors(row, index, "clip"), link = linkProblem(row, "clip");

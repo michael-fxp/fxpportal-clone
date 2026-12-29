@@ -45,5 +45,6 @@ Status: proven locally on 2026-12-30 with both walks, and with `--real`. `links.
 - A made-up video ID needs 11 characters. With any other length the form says the video is not there and does not ask YouTube.
 - A POST to `/api/player/video` needs `durationSeconds` on each YouTube clip.
 - YouTube gives error 150 for a private, a deleted and a closed-embed video alike, so the form shows one message that names the three.
-- YouTube marks a stream as live only once it plays, and the form never plays it. A loaded video that stays at 0 seconds gets the live stream message after 4 seconds.
+- YouTube marks a stream as live only once it plays, and the form never plays it. A loaded video that stays at 0 seconds gets the live stream message after about 4 seconds.
+- A length counts only when two answers more than 1 second apart agree, so each link takes about 2 seconds. A length that grows between them is a live stream.
 - With `referrerpolicy="no-referrer"` YouTube refuses every video with error 153. The frame needs `origin`.

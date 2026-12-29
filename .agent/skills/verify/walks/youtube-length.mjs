@@ -31,7 +31,7 @@ sql(CLEAN);
 
 const ANSWERS = {
   [id("one")]: { seconds: 80 }, [id("two")]: { seconds: 45 }, [id("reel")]: { seconds: 135 }, [id("match")]: { seconds: 200 }, [id("half1")]: { seconds: 65 }, [id("half2")]: { seconds: 65 },
-  [id("gone")]: { error: 100 }, [id("closed")]: { error: 150 }, [id("live")]: { live: true }, [id("broken")]: { error: 5 }, [id("silent")]: { silent: true },
+  [id("gone")]: { error: 100 }, [id("closed")]: { error: 150 }, [id("live")]: { live: true }, [id("late")]: { seconds: 183, turnsLive: true }, [id("grows")]: { seconds: 183, grows: 1 }, [id("broken")]: { error: 5 }, [id("silent")]: { silent: true },
   ...Object.fromEntries(Array.from({ length: 80 }, (_, n) => [id(`c${n}`), { seconds: 2 }])),
 };
 const sessions = [];
@@ -129,7 +129,7 @@ async function form(sender, live) {
   await paste(part, 3, link(id("one")).replace("youtu.be/", "www.youtube.com/watch?v=")); await kind(part, 3, "Single clip"); await says(part, 3, "Length 1:20");
   expect("AC4 the same video twice counts once and is read once", (await total()).includes("1:40 of 2:00 minimum") && (await total()).includes("adds no time") && sender.asked.length === 1, sender.asked.join(", "));
 
-  for (const [name, video, text] of [["removed or private (error 100)", "gone", "We could not find this YouTube video."], ["a live stream", "live", "A live stream has none until it ends"], ["embedding off (error 150)", "closed", "Embedding is turned off"], ["a player error", "broken", "Check your connection and try again."]]) {
+  for (const [name, video, text] of [["removed or private (error 100)", "gone", "We could not find this YouTube video."], ["a live stream", "live", "A live stream has none until it ends"], ["a stream that says 3:03 and not live, then live", "late", "A live stream has none until it ends"], ["a stream whose length grows", "grows", "A live stream has none until it ends"], ["embedding off (error 150)", "closed", "Embedding is turned off"], ["a player error", "broken", "Check your connection and try again."]]) {
     await paste(part, 3, link(id(video)));
     const ok = await says(part, 3, text), sum = await total(); await next.click();
     expect(`${video === "closed" ? "AC15a" : video === "broken" ? "AC16" : "AC6a"} ${name}: a message, no time, and Next stays`, ok && sum.includes("1:40 of 2:00") && await part.getByRole("heading", { name: "Clips", exact: true }).isVisible() && await length(part, 3).getByRole("button").evaluate(node => node === document.activeElement), (await length(part, 3).locator("p").innerText()));
@@ -155,7 +155,7 @@ async function form(sender, live) {
 
   for (const path of ["/api/player/video", "/api/player/video/new-footage"]) {
     const row = path.endsWith("new-footage") ? "AC9" : "AC2", session = path.endsWith("new-footage") ? live : sender;
-    for (const [name, clips, text] of [["one clip of 1:30", [single(id("one"), 90)], "add up to 1:30."], ["twelve Shorts of 0:05", Array.from({ length: 12 }, (_, n) => single(id(`c${n}`), 5)), "add up to 1:00."], ["a clip with no length (AC7)", [single(id("one"))], "we do not have the length"],
+    for (const [name, clips, text] of [["one clip of 1:30", [single(id("one"), 90)], "add up to 1:30."], ["119.9996 seconds", [single(id("one"), 119.9996)], "add up to 1:59."], ["twelve Shorts of 0:05", Array.from({ length: 12 }, (_, n) => single(id(`c${n}`), 5)), "add up to 1:00."], ["a clip with no length (AC7)", [single(id("one"))], "we do not have the length"],
       ["times past the end (AC5)", [{ url: link(id("match")), title: "Match", timestamps: "0:00 - 3:21", linkKind: "full", durationSeconds: 200 }], "3:20 long"], ["one video twice (AC4)", [single(id("one"), 80), single(id("one"), 80)], "add up to 1:20."]]) {
       const sent = await post(session, path, clips);
       expect(`${row} ${path} refuses ${name}`, sent.status === 400 && sent.error.includes(text), `HTTP ${sent.status}: ${sent.error}`);
