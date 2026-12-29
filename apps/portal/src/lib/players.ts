@@ -139,7 +139,7 @@ export type Player = {
    */
   primaryPositions?: string[]; secondaryPositions?: string[];
   /**
-   * Issue #876: the positions of GHL's "Position/s" while Primary and Secondary Position are both empty; unset otherwise. Apart from `positions`, which a new-flow player's match reads
+   * Issue #876: the positions of GHL's "Position/s" while Primary and Secondary Position name none; unset otherwise. Apart from `positions`, which a new-flow player's match reads
    * before their plan's. The Players list and Player Detail show them as the player's positions, with an unknown split (`withListedPositions`).
    */
   listedPositions?: string[];
@@ -226,12 +226,12 @@ export const isFreeAgent = (club: string) => !club.trim() || /^(n\/?a|none|nil|n
 /** A field's value as typed: text trimmed, a list joined by spaces, anything else empty. */
 const typedText = (value: unknown) => (Array.isArray(value) ? value.map(String).join(" ") : typeof value === "string" || typeof value === "number" ? String(value) : "").trim();
 
-type Found = { href: string; host: string; label: string };
+type Found = { href: string; host: string; label: string; /** The link as typed. */ typed: string };
 /**
  * A field's safe links: each link `findLinks` finds in the text as typed. Never the whole value read as one URL, which would swallow words and other links after a
  * leading `https://` (QA G1) or join "a,https://b" (QA G2).
  */
-const linksIn = (value: unknown): Found[] => findLinks(typedText(value)).map(link => ({ href: link.href, host: link.host, label: linkHost(link.host).label }));
+const linksIn = (value: unknown): Found[] => findLinks(typedText(value)).map(link => ({ href: link.href, host: link.host, label: linkHost(link.host).label, typed: link.text }));
 const onHost = (host: string, domain: string) => host === domain || host.endsWith(`.${domain}`);
 const VIDEO_LABELS = new Set(["YouTube", "Google Drive", "Veo", "Wyscout"]);
 const DOCUMENT = /\.(pdf|docx?|odt|rtf)(?:[?#]|$)/i;
@@ -246,13 +246,17 @@ const LINK_PICK = {
   cv: (links: Found[]) => links.find(link => link.label === "Google Drive" || ["docs.google.com", "dropbox.com", "onedrive.live.com", "1drv.ms", "sharepoint.com"].some(domain => onHost(link.host, domain)) || DOCUMENT.test(new URL(link.href).pathname)) ?? links[0],
 } satisfies Record<string, (links: Found[]) => Found | undefined>;
 const pickLink = (kind: keyof typeof LINK_PICK, value: unknown) => LINK_PICK[kind](linksIn(value))?.href ?? "";
+/** Issue #876: whether the CV link the portal shows from this CV Link field was typed with `https://` (`cvUrl` has `https://` added to a bare domain, so it cannot tell). */
+export const cvLinkIsHttps = (value: unknown) => /^https:\/\//i.test(LINK_PICK.cv(linksIn(value))?.typed ?? "");
+/** Whether a position text names a position on the list. */
+const namesPosition = (positions: readonly string[]) => prefillPositions(positions).codes.length > 0;
 
 export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
   const text = (key: FieldKey) => toList(customValue(contact, defs[key]));
   const primaryPositions = [...new Set(text("primaryPosition").map(cleanPosition).filter(Boolean))];
   const secondaryPositions = [...new Set(text("secondaryPosition").map(cleanPosition).filter(code => code && !primaryPositions.includes(code)))];
   const positions = [...primaryPositions, ...secondaryPositions];
-  const typed = positions.length ? null : prefillPositions(customValue(contact, defs.positions ?? [])), listedPositions = typed ? [...typed.codes, ...typed.unknown] : [];
+  const typed = namesPosition(positions) ? null : prefillPositions(customValue(contact, defs.positions ?? [])), listedPositions = typed ? [...typed.codes, ...typed.unknown] : [];
   const level = customValue(contact, [{ id: PLAYING_LEVEL_FIELD_ID }]);
   const countries = parsePassportCountries(customValue(contact, defs.passportCountry));
   const name = titleCase((contact.contactName || `${contact.firstName ?? ""} ${contact.lastName ?? ""}`).trim()) || "Unnamed player";
@@ -271,10 +275,14 @@ export function mapPlayer(contact: GhlContact, defs: FieldDefs): Player {
   };
 }
 
-/** Issue #876: the player as staff see them: `listedPositions` in place of no positions, with an unknown split. Matching a player who has a plan leaves them out. */
+/** Issue #876: THE positions of a snapshot, for staff and for matching a migrated player: Primary and Secondary Position, else "Position/s" where those name none and it does. */
+export const shownPositions = ({ positions, listedPositions = [] }: { positions: string[]; listedPositions?: string[] }) =>
+  (!namesPosition(positions) && (namesPosition(listedPositions) || !positions.length) ? listedPositions : positions);
+/** The player as staff see them (`shownPositions`); positions from "Position/s" have an unknown split. Matching a player who has a plan leaves them out. */
 export function withListedPositions<T extends Pick<Player, "positions" | "primaryPositions" | "secondaryPositions" | "listedPositions">>(player: T): T {
-  if (player.positions.length || !player.listedPositions?.length) return player;
-  const rest = { ...player, positions: player.listedPositions };
+  const positions = shownPositions(player);
+  if (positions === player.positions || !positions.length) return player;
+  const rest = { ...player, positions };
   delete rest.primaryPositions; delete rest.secondaryPositions;
   return rest;
 }

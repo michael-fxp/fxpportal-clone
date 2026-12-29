@@ -1,7 +1,7 @@
 import { migratedContactSql } from "@/lib/player-stage";
 import { MIGRATED_LOCKS, isReadOnlyMembership, migratedLockReasons, readOnlyLine } from "@/lib/migrated-access";
 import type { MigratedLockReason, ReadOnlyMembership } from "@/lib/migrated-access";
-import { migratedCvSql } from "./migrated-fit";
+import { ghlCvFieldsSql, migratedCvApproved, portalCvSql } from "./migrated-fit";
 import { profileHasVideo } from "./own-contact";
 import { playerTier } from "@/lib/levels";
 import { storedBalance } from "@/lib/ghl-balance";
@@ -14,20 +14,20 @@ import type { GhlBalance } from "@/lib/ghl-balance";
  */
 const log = (event: string) => console.error(JSON.stringify({ event }));
 
-type MigratedRow = { contact_id: string; status: string; cv_approved: number; youtube: number; level: string | null; plan_level: string | null };
+type MigratedRow = { contact_id: string; status: string; portal_cv: number; ghl_cv_fields: string | null; youtube: number; level: string | null; plan_level: string | null };
 /** The account's migrated contact and the facts behind its locks, or null (not a migrated player). */
 async function migratedFacts(database: D1Database, accountId: string): Promise<{ contactId: string; status: string; cvApproved: boolean; videoLinked: boolean; levelKnown: boolean } | null> {
   const row = await database.prepare(`SELECT c.contact_id, c.status, ${LEVEL_SQL} AS level,
       (SELECT p.playing_level FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_account_id = l.account_id AND s.flow_version = 2
         ORDER BY s.submitted_at DESC, s.rowid DESC LIMIT 1) AS plan_level,
-      ${migratedCvSql("c")} AS cv_approved,
+      ${portalCvSql("c")} AS portal_cv, ${ghlCvFieldsSql("c")} AS ghl_cv_fields,
       EXISTS (SELECT 1 FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = c.contact_id) AS youtube
     FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
     WHERE l.account_id = ? AND ${migratedContactSql("c")}`).bind(accountId).first<MigratedRow>();
   if (!row) return null;
   // Decision 1 of the build notes: a GHL highlight video link in the contact copy counts as linked, as it counts as done for the video step (#474).
   const videoLinked = row.youtube === 1 || await profileHasVideo(database, row.contact_id).catch(() => { log("migrated_video_read_failed"); return false; });
-  return { contactId: row.contact_id, status: row.status, cvApproved: row.cv_approved === 1, videoLinked, levelKnown: playerTier(row.level, row.plan_level) !== null };
+  return { contactId: row.contact_id, status: row.status, cvApproved: migratedCvApproved(row), videoLinked, levelKnown: playerTier(row.level, row.plan_level) !== null };
 }
 
 /**

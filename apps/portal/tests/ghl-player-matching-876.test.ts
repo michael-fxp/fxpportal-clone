@@ -12,7 +12,7 @@ import { parsePlayerQuery } from "../src/lib/player-query";
 import { PLAYING_LEVEL_FIELD_ID, levelLabel, mapPlayer, matchFieldDefs } from "../src/lib/players";
 import { resetFieldCache } from "../src/server/ghl";
 import { playerCopyFirst, resetCopyRefreshes } from "../src/server/ghl-copy";
-import { requesterFacts } from "../src/server/opportunity-request-queue";
+import { requestPreview, requesterFacts } from "../src/server/opportunity-request-queue";
 import { adminPlayerRequests, fitContext, playerOpportunities, playerRequestRoute } from "../src/server/opportunity-requests";
 import { paidHome } from "../src/server/paid-home";
 import { getPlayerDetail } from "../src/server/player-detail";
@@ -122,7 +122,6 @@ const POSITIONS: [string, Setup][] = [
   ["Position/s as text", { values: { ...without("pp"), po: "Striker, Winger" } }],
   ["Position/s as a list", { values: { ...without("pp"), po: ["ST", "CB (3/4)"] } }],
   ["the CV answers the player sent", { values: without("pp"), answers: { sent: { position: "ST, RW" }, draft: { position: "GK" } } }],
-  ["the CV answers' draft", { values: without("pp"), answers: { draft: { position: "ST" } } }],
   ["Position/s when Primary Position names no position", { values: { ...COMPLETE, pp: "Unsure", po: "ST" } }],
 ];
 for (const [name, setup] of POSITIONS) withWorld(`AC 2, 10: positions from ${name} fit a striker role`, setup, async w => {
@@ -130,6 +129,16 @@ for (const [name, setup] of POSITIONS) withWorld(`AC 2, 10: positions from ${nam
   assert.ok((await w.fits()).includes("de"));
   assert.ok(!(await w.fits()).includes("gk"));
 });
+withWorld("AC 2: only the CV answers the player sent name a position, and only a known one: text from a draft or an unknown word never reaches staff",
+  { values: without("pp"), answers: { sent: { position: "DOB 2005-07-03, Winger" }, draft: { position: "ST, DOB 2005-07-03" } } }, async w => {
+    assert.deepEqual((await w.player()).positions, ["LW", "RW"]);
+    await w.run("UPDATE player_cv_answers SET submitted_answers = NULL");
+    assert.deepEqual([(await w.player()).positions, await w.fits()], [[], []], "a draft is not an answer");
+    await w.run("INSERT INTO opportunity_requests(id, opportunity_id, account_id, status, created_at, status_at) VALUES ('r-1','de','p-1','requested','2026-12-20T00:00:00Z','2026-12-20T00:00:00Z')");
+    const preview = await requestPreview({ ...w.deps, hostedCv: async () => false }, "r-1");
+    assert.deepEqual(preview?.positions, []);
+    assert.doesNotMatch(JSON.stringify(preview), /2005-07-03/);
+  });
 withWorld("AC 2: with no position anywhere nothing fits", { values: without("pp") }, async w => { assert.deepEqual([(await w.player()).positions, await w.fits()], [[], []]); });
 
 const AGES: [string, Setup, number | null][] = [
@@ -184,6 +193,11 @@ const LINKS: [string, unknown, boolean][] = [
   ["no link", "", true], ["http://", "http://files.example.test/cv.pdf", true], ["a bare domain", "drive.google.com/file/d/abc/view", true], ["words", "on its way", true], ["javascript:", "javascript:alert(1)", true],
 ];
 for (const [name, link, locked] of LINKS) withWorld(`AC 8: a GHL CV link that is ${name} ${locked ? "keeps" : "lifts"} the Approved CV lock in all places`, { values: { ...COMPLETE, cv: link } }, async w => { assert.deepEqual(await cvLocks(w), all(locked)); });
+const OTHER_FIELD = "https://drive.google.com/file/d/abc/view";
+for (const [name, values, locked] of [
+  ["a bare CV Link with the same link as https:// in another field", { cv: "drive.google.com/file/d/abc/view", cc: OTHER_FIELD }, true], ["no CV Link, with an https:// link in another field", { cv: "", cc: OTHER_FIELD, vh: OTHER_FIELD }, true],
+  ["a bare CV Link beside an https:// link that is not the CV", { cv: "drive.google.com/file/d/abc/view and https://example.test/blog" }, true], ["an https:// CV Link with the bare link in another field", { cv: OTHER_FIELD, cc: "drive.google.com/file/d/abc/view" }, false],
+] as [string, Values, boolean][]) withWorld(`AC 8: only the CV Link field counts: ${name} ${locked ? "keeps" : "lifts"} the lock`, { values: { ...COMPLETE, ...values } }, async w => { assert.deepEqual(await cvLocks(w), all(locked)); });
 withWorld("AC 8: an approved portal CV still lifts the lock with no link; one in review does not", { values: without("cv") }, async w => {
   await w.run("INSERT INTO player_cvs(contact_id,player_account_id,player_name,source,status,created_at,updated_at) VALUES ('c-1','p-1','Gil','own','for_review','t','t')");
   assert.deepEqual(await cvLocks(w), all(true));
@@ -314,6 +328,88 @@ for (const how of ["sync", "background", "staff"] as const) {
     await check("after an unrelated save in Edit player");
   });
 }
+
+/* ---------- The sync's limits (review of PR #881) ---------- */
+
+/** Makes the player a paid, live new-flow player with a plan. */
+async function onPlan(w: World, level: string) {
+  await w.run(`INSERT INTO onboarding_submissions(id,player_email,ghl_contact_id,answers_json,files_json,status,submitted_at,flow_version,player_account_id) VALUES ('s-2','c-1@example.test','c-1','{}','[]','funds_received','2026-12-01T00:00:00Z',2,'p-1')`);
+  await w.run(`INSERT INTO payment_plans (submission_id, public_code, reference, package, windows, payment_option, bt_price_minor, standard_price_minor, saving_minor, offer_expires_on, country, settlement_currency, payer_name, payer_email, payer_whatsapp, playing_level, profile_json, created_at, updated_at)
+    VALUES ('s-2', 'GIL001', 'REF-s-2', 'one_window', '[]', 'full', 250000, 263000, 13000, '2026-12-31', 'PH', 'EUR', 'Payer', 'p@example.test', '+63900', ?, ?, 't', 't')`, level, JSON.stringify({ dateOfBirth: BORN, passports: "Germany", positions: ["ST"] }));
+}
+withWorld("AC 5: the regular sync changes only the names and email of a flow-2 player: the level and positions they match on stay", {}, async w => {
+  await onPlan(w, "Semi Pro");
+  const read = async () => { const context = await w.context(); return { context: context.player, staff: (await w.staff()).player, fits: (await playerOpportunities(w.database, "p-1", context, w.deps)).fits.map(card => card.id).sort(), copies: await w.copies() }; };
+  const before = await read();
+  assert.deepEqual(before.fits, ["de", "th"]);
+  w.set({ [PLAYING_LEVEL_FIELD_ID]: "Amateur", pp: "GK", po: "GK" });
+  ghl.contacts[0].lastName = "Renamed";
+  assert.equal((await w.refreshes.sync()).refreshed, 1);
+  assert.deepEqual(await read(), before);
+  assert.equal((await w.database.prepare("SELECT last_name FROM player_contacts").first<{ last_name: string }>())?.last_name, "Renamed");
+});
+withWorld("a flow-2 player's own Primary Position text still leads in the staff facts, as before, when Position/s names a position", { values: { ...COMPLETE, pp: "Unsure", po: "ST" } }, async w => {
+  await onPlan(w, "Semi Pro");
+  assert.deepEqual((await w.staff()).player.positions, ["Unsure"]);
+});
+
+withWorld("Players and matching read positions the same way with no contact copy: Position/s from the sync, and Position/s behind a Primary Position that names none", { values: without("pp") }, async w => {
+  await w.run("UPDATE player_contacts SET contact_json = '{}'");
+  w.set({ po: "ST" });
+  await w.refreshes.sync();
+  assert.deepEqual([(await w.listed()).positions, (await w.player()).positions, (await w.fits()).sort()], [["ST"], ["ST"], ["de", "th"]]);
+  w.set({ pp: "Unsure", po: "RW" });
+  await w.refreshes.sync();
+  assert.deepEqual([(await w.listed()).positions, (await w.player()).positions], [["RW"], ["RW"]]);
+});
+
+const GONE: [string, Values, Values, { positions: string[]; level: string }][] = [
+  ["Secondary Position", { sp: "RW" }, { pp: "ST" }, { positions: ["ST", "RW"], level: "Semi Pro" }],
+  ["Primary Position, with a new Secondary Position", {}, { sp: "RW" }, { positions: ["ST", "RW"], level: "Semi Pro" }],
+  ["both positions, with a new Position/s", {}, { po: "GK" }, { positions: ["ST"], level: "Semi Pro" }],
+  ["the Application Playing Level, with a new Level text", {}, { lt: "Amateur" }, { positions: ["ST"], level: "Semi Pro" }],
+];
+for (const [name, seeded, now, kept] of GONE) for (const gone of ["omits", "has a blank"] as const) for (const copy of ["with", "without"] as const) {
+  // Without a contact copy nothing says which level field the level came from, so GHL's text is the level.
+  if (copy === "without" && "lt" in now) continue;
+  withWorld(`the sync never clears a value of the portal's copies: GHL ${gone} ${name} (${copy} a contact copy)`, { values: { ...COMPLETE, ...seeded } }, async w => {
+    if (copy === "without") await w.run("UPDATE player_contacts SET contact_json = '{}'");
+    const before = await w.copies(), blank = Object.fromEntries(["pp", "sp", "po", "lt", PLAYING_LEVEL_FIELD_ID].map(key => [key, ""]));
+    ghl.contacts[0].customFields = Object.entries({ ...(gone === "omits" ? {} : blank), ...now }).map(([id, value]) => ({ id, value }));
+    await w.refreshes.sync();
+    const listed = await w.listed(), player = await w.player();
+    assert.deepEqual([listed.positions, player.positions, listed.level, player.tier], [kept.positions, kept.positions, kept.level, kept.level]);
+    const after = await w.copies();
+    for (const [key, value] of Object.entries(before.contact.custom ?? {})) if (value) assert.deepEqual(after.contact.custom[key], value, key);
+  });
+}
+
+for (const [name, second] of [["a newer change", { pp: "RW", [PLAYING_LEVEL_FIELD_ID]: "Entry Pro" }], ["the values the portal already has", {}]] as [string, Values][])
+  withWorld(`a sync that read GHL earlier never writes over a later one that found ${name}`, {}, async w => {
+    // The first run reads GHL (GK, Amateur), then waits before its first write.
+    let release = () => undefined as void, reached = () => undefined as void;
+    const held = new Promise<void>(resolve => { release = resolve; }), read = new Promise<void>(resolve => { reached = resolve; });
+    const slow = new Proxy(w.database, { get: (target, key) => {
+      if (key === "batch") return async (statements: D1PreparedStatement[]) => { reached(); await held; return target.batch(statements); };
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+    w.set({ pp: "GK", [PLAYING_LEVEL_FIELD_ID]: "Amateur" });
+    const first = runSync(slow, "cron", async () => configFor(ghl));
+    await read;
+    await new Promise(resolve => setTimeout(resolve, 5));
+    w.set({ ...COMPLETE, ...second });
+    await w.refreshes.sync();
+    const newer = await w.copies();
+    release();
+    assert.equal((await first).status, "done");
+    assert.deepEqual(await w.copies(), newer);
+    // The guard holds back only the older read: the next run writes as usual.
+    w.set({ pp: "CB" });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    await w.refreshes.sync();
+    assert.deepEqual((await w.player()).positions, ["CB"]);
+  });
 
 /* ---------- Player Detail (AC 13) ---------- */
 

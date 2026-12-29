@@ -1,3 +1,4 @@
+import { hasGhlCvLink } from "@/lib/migrated-fit";
 import type { MigratedFitRow } from "@/lib/migrated-fit";
 import { migratedContactSql } from "@/lib/player-stage";
 
@@ -6,23 +7,20 @@ import { migratedContactSql } from "@/lib/player-stage";
 /** The column as JSON, `{}` when it is empty or broken: `json_extract` fails the whole query on one bad row. */
 const safe = (column: string) => `CASE WHEN json_valid(${column}) THEN ${column} ELSE '{}' END`;
 const custom = (c: string, key: string) => `json_extract(${safe(`${c}.contact_json`)}, '$.custom."contact.${key}"')`;
-const answers = (c: string, column: "submitted_answers" | "answers") =>
-  `json((SELECT json_object('position', json_extract(${safe(`x.${column}`)}, '$.position'), 'dateOfBirth', json_extract(${safe(`x.${column}`)}, '$.personal.dob')) FROM player_cv_answers x WHERE x.contact_id = ${c}.contact_id))`;
-
-/** What `migratedFit` falls back to, as one JSON column: never the whole contact copy or the whole CV answers. */
+const answer = (column: "submitted_answers" | "answers", path: string) => `json_extract(${safe(`x.${column}`)}, '$.${path}')`;
+/** What `migratedFit` falls back to, as one JSON column: never the whole contact copy or the whole CV answers, and nothing a player typed in a draft but the date of birth. */
 export const migratedFitSql = (c: string) => `json_object('dateOfBirth', json_extract(${safe(`${c}.contact_json`)}, '$.dateOfBirth'),
-    'primary', ${custom(c, "primary_position")}, 'secondary', ${custom(c, "secondary_position")}, 'listed', ${custom(c, "positions")}, 'submitted', ${answers(c, "submitted_answers")}, 'draft', ${answers(c, "answers")})`;
+    'primary', ${custom(c, "primary_position")}, 'secondary', ${custom(c, "secondary_position")}, 'listed', ${custom(c, "positions")},
+    'submitted', json((SELECT json_object('position', ${answer("submitted_answers", "position")}, 'dateOfBirth', ${answer("submitted_answers", "personal.dob")}) FROM player_cv_answers x WHERE x.contact_id = ${c}.contact_id)),
+    'draft', json((SELECT json_object('dateOfBirth', ${answer("answers", "personal.dob")}) FROM player_cv_answers x WHERE x.contact_id = ${c}.contact_id)))`;
 
-/**
- * Owner decision, 29 Dec 2026: a CV link on a migrated player's own GHL contact counts as an approved CV when it was typed with `https://`. The link is read, never opened.
- * `list_json.cvUrl` is the link the portal shows; a bare domain is stored there with `https://` added, so the value as typed in the copy decides when the copy has it.
- */
-export const ghlCvLinkSql = (c: string) => {
-  const url = `json_extract(${safe(`${c}.list_json`)}, '$.cvUrl')`;
-  return `COALESCE(${url} LIKE 'https://_%' AND COALESCE((SELECT max(instr(e.value, ${url}) > 0) FROM json_each(${safe(`${c}.contact_json`)}, '$.custom') e WHERE instr(e.value, substr(${url}, 9)) > 0), 1), 0)`;
-};
-/** THE CV rule of a migrated player's Apply lock: a CV approved in the portal, or the link above. */
-export const migratedCvSql = (c: string) => `(EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = ${c}.contact_id AND v.status = 'approved') OR ${ghlCvLinkSql(c)})`;
+/** A CV approved in the portal: with `hasGhlCvLink`, THE CV rule of a migrated player's Apply lock (`migratedCvApproved`). */
+export const portalCvSql = (c: string) => `EXISTS (SELECT 1 FROM player_cvs v WHERE v.contact_id = ${c}.contact_id AND v.status = 'approved')`;
+/** The contact's fields named like a CV, with their values, as one JSON column for `hasGhlCvLink`. Every label of `FIELD_LABELS.cvUrl` has "CV" in it; JavaScript picks the field. */
+export const ghlCvFieldsSql = (c: string) => `(SELECT json_group_array(json_object('id', f.id, 'name', f.name, 'fieldKey', f.field_key,
+    'value', json_extract(${safe(`${c}.contact_json`)}, '$.custom."' || CASE WHEN f.field_key <> '' THEN f.field_key ELSE f.id END || '"')))
+  FROM (SELECT id, name, field_key FROM ghl_fields WHERE (name LIKE '%cv%' OR field_key LIKE '%cv%') AND instr(field_key, '"') = 0 ORDER BY id) f)`;
+export const migratedCvApproved = (row: { portal_cv: number; ghl_cv_fields: string | null }) => row.portal_cv === 1 || hasGhlCvLink(row.ghl_cv_fields);
 
 /** The row of a migrated player's own contact, by their login link (issue #722: the link proves whose contact it is); null for any other account. */
 export const accountFitRow = (database: D1Database, accountId: string): Promise<MigratedFitRow | null> =>

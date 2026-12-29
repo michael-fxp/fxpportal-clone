@@ -29,16 +29,21 @@ const PEOPLE = {
   owing: { name: "Otis Owing", dob: born(21), values: { ...FULL, tp: "2500", ap: "1000" } }, nolevel: { name: "Lev Nolevel", dob: born(21), values: omit(LEVEL) }, novideo: { name: "Vic Novideo", dob: born(21), values: omit("vh") },
   gaps: { name: "Gus Gaps", values: {} }, range: { name: "Ria Range", dob: born(21), values: FULL }, plain: { name: "Pia Plain", dob: born(21), values: { ...FULL, po: "Goalkeeper", [LEVEL]: "Amateur" } },
   sibling: { name: "Sia Sibling", dob: born(21), values: FULL }, own: { name: "Oto Own", values: { [LEVEL]: "Semi Pro" } },
+  bare: { name: "Bea Bare", dob: born(21), values: { ...FULL, cv: "files.example.test/cv.pdf", cc: "https://files.example.test/cv.pdf" } }, draft: { name: "Dee Draft", dob: born(21), values: omit("po") },
+  second: { name: "Sam Second", dob: born(21), values: { ...omit("po"), pp: "ST", sp: "RW" } }, nocopy: { name: "Nora Nocopy", dob: born(21), values: omit("po") },
 };
 const idOf = key => `verify876-${key}`, asFields = values => Object.entries(values).map(([id, value]) => ({ id: id === LEVEL ? id : `verify876-${id}`, value }));
 const contacts = new Map(Object.entries(PEOPLE).map(([key, person]) => [idOf(key), { id: idOf(key), type: "player", firstName: person.name.split(" ")[0], lastName: person.name.split(" ")[1], email: `${idOf(key)}@example.test`,
   tags: ["pro_pathway", person.status === "completed" ? "program_completed" : "shortlist_completed"], ...(person.dob ? { dateOfBirth: person.dob } : {}), customFields: asFields(person.values) }]));
 const inGhl = (key, changes) => { const contact = contacts.get(idOf(key)), rest = contact.customFields.filter(field => !asFields(changes).some(changed => changed.id === field.id)); contact.customFields = [...rest, ...asFields(changes)]; };
+/** While set, a contact search is answered with what GHL had when it was asked, but only after this resolves: a slow read. */
+let slowRead = null;
 const stub = createServer((request, response) => {
   let body = ""; request.on("data", part => { body += part; }); request.on("end", () => {
     const answer = (value, status = 200) => { response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(value)); }, path = request.url.split("?")[0];
     if (path.startsWith("/locations/")) return answer({ customFields: FIELDS });
-    if (path === "/contacts/search") { const { page = 1, pageLimit = 100 } = JSON.parse(body || "{}"), all = [...contacts.values()]; return answer({ contacts: all.slice((page - 1) * pageLimit, page * pageLimit), total: all.length }); }
+    if (path === "/contacts/search") { const { page = 1, pageLimit = 100 } = JSON.parse(body || "{}"), all = [...contacts.values()]; const found = { contacts: structuredClone(all.slice((page - 1) * pageLimit, page * pageLimit)), total: all.length };
+      if (slowRead) { const { asked, release } = slowRead; slowRead = null; asked(); return release.then(() => answer(found)); } return answer(found); }
     const found = request.method === "GET" && contacts.get(decodeURIComponent(path.replace("/contacts/", "")));
     return found ? answer({ contact: found }) : answer({ message: "unknown" }, 400);
   });
@@ -61,7 +66,7 @@ const player = ([key, { name, status = "active" }]) => `INSERT INTO account(id,n
 const role = (id, country, division, position, passport, min, max, on = today) => `INSERT INTO opportunities(id,country,level_tier,position,kind,opportunity_on,passport,age_min,age_max,created_at,updated_at,division,positions_json,status,timing)
   VALUES ('verify876-${id}','${country}','Semi Pro','${position}','trial','${on}','${passport}',${min},${max},'${AT}','${AT}','${division}','["${position}"]','open','January 2027')`;
 await sql(`${CLEAN}; INSERT OR IGNORE INTO player_seed(id, apply_id, applied_by, applied_at) VALUES (1,'verify876','verify876','${AT}'); ${Object.entries(PEOPLE).map(player).join("; ")};
-  INSERT INTO player_cv_answers(contact_id,answers,submitted_answers,updated_at) VALUES ('verify876-answers','{}','{"position":"ST, RW","personal":{"dob":"${born(20)}"}}','${AT}');
+  INSERT INTO player_cv_answers(contact_id,answers,submitted_answers,updated_at) VALUES ('verify876-answers','{}','{"position":"ST, RW","personal":{"dob":"${born(20)}"}}','${AT}'), ('verify876-draft','{"position":"ST, DOB 2005-07-03"}',NULL,'${AT}');
   INSERT INTO onboarding_submissions(id,status,files_json,answers_json,player_email,submitted_at,ghl_contact_id,player_account_id,flow_version) VALUES ('verify876-own','approved','[]','{}','guardian876@example.test','${AT}','verify876-sibling','verify876-own',1);
   ${role("de", "DE", "Verify Regional", "ST", "eu", 18, 24, "2026-12-01")}; ${role("th", "TH", "Verify Thai", "ST", "any", null, null)}; ${role("old", "SE", "Verify Veterans", "ST", "any", 30, null)}; ${role("gk", "SE", "Verify Keepers", "GK", "any", 18, 24)};
   UPDATE payment_plans SET playing_level = 'Semi Pro', profile_json = '{"dateOfBirth":"${born(21)}","passports":"Germany","positions":["ST"]}' WHERE submission_id = 'seed-sub-funds-received';
@@ -87,7 +92,7 @@ const copy = key => { const row = read(`SELECT list_json, contact_json FROM play
 const listRow = async key => { await visit(admin, `/players?tab=all&q=${encodeURIComponent(PEOPLE[key].name)}`); return (await admin.page.locator("tbody tr", { hasText: PEOPLE[key].name }).first().innerText()).replace(/\s+/g, " "); };
 const syncAll = async () => { const answer = await admin.page.request.post(`${base}/api/players/sync/cron`, { headers: { "x-fxp-cron": readFileSync(join(stateDir(), "cron.secret"), "utf8").trim() } }); return answer.status(); };
 
-let admin;
+let admin, /** Puts the seeded flow-2 player's contact row back. */ restore = "";
 try {
   admin = await as(ADMIN_EMAIL, 1280);
   // The first copy of each player: the staff refresh, as "Sync with GHL" sends it.
@@ -125,7 +130,7 @@ try {
   const own = await as(`${idOf("own")}@example.test`, 390); view = await seen(own);
   expect("AC14 a sibling's contact on the player's registration supplies nothing", view.fits.length === 0 && !(view.tile > 0), `${view.fits.length} roles; Home ${view.tile}`);
 
-  for (const [key, reason] of [["http", "cv_missing"], ["nocv", "cv_missing"], ["paused", "membership_paused"], ["done", "membership_completed"], ["owing", "balance_outstanding"], ["nolevel", "level_missing"], ["novideo", "video_missing"]]) {
+  for (const [key, reason] of [["bare", "cv_missing"], ["http", "cv_missing"], ["nocv", "cv_missing"], ["paused", "membership_paused"], ["done", "membership_completed"], ["owing", "balance_outstanding"], ["nolevel", "level_missing"], ["novideo", "video_missing"]]) {
     const session = await as(`${idOf(key)}@example.test`, 390), answer = await post(session, "/api/player/opportunities/requests", { opportunityId: "verify876-th", confirmed: true }), body = await answer.json();
     expect(`${reason === "cv_missing" ? "AC8" : "AC9"} ${PEOPLE[key].name}: the API answers 409 with ${reason} alone`, answer.status() === 409 && same(body.reasons?.map(item => item.reason), [reason]), `${answer.status()} ${body.reasons?.map(item => item.reason)}`);
     if (reason !== "cv_missing") continue;
@@ -136,10 +141,16 @@ try {
   }
   expect("AC9 no refused player has a request", read("SELECT 1 FROM opportunity_requests WHERE account_id LIKE 'verify876%'").length === 1);
 
-  const flow2 = await as("pay-funds-received@example.test", 390); view = await seen(flow2);
+  const flow2 = await as("pay-funds-received@example.test", 390); await visit(flow2, "/player/home"); // The first Home of a fresh seed opens the onboarding step.
+  view = await seen(flow2);
   expect("AC5 a flow-2 player still matches by the plan: Home and Fits me", same([...view.fits].sort(), ["de", "th"]) && view.tile === 2, `${view.fits.join(", ")}; Home ${view.tile}`);
   await capture(flow2, `${out}/7-flow-2-fits-me`, { fullPage: true });
   expect("AC5 and still requests", (await post(flow2, "/api/player/opportunities/requests", { opportunityId: "verify876-th", confirmed: true })).status() === 200 && read(`SELECT 1 FROM opportunity_requests WHERE account_id = '${LIVE}' AND opportunity_id = 'verify876-th'`).length === 1);
+
+  // A request from before the match changed, by a player whose only position is in a CV draft.
+  await sql(`INSERT INTO opportunity_requests(id,opportunity_id,account_id,status,created_at,status_at) VALUES ('verify876-draft','verify876-th','verify876-draft','requested','${AT}','${AT}')`);
+  const drafted = await admin.page.request.get(`${base}/api/opportunity-requests/verify876-draft`), draftBody = await drafted.text();
+  expect("AC2 a CV draft gives staff no position and none of its text", drafted.status() === 200 && draftBody.includes('"positions":[]') && !draftBody.includes("2005-07-03"), drafted.status());
 
   await visit(admin, `/players/${idOf("gaps")}`); await capture(admin, `${out}/8-detail-gaps`);
   const LABELS = ["Passport not recorded", "No positions", "Date of birth missing", "Level not set"], alert = admin.page.locator(".fxp-alert", { hasText: "Missing for opportunity matching" });
@@ -156,6 +167,30 @@ try {
   expect("AC11 the sync shows the new level and positions in the Players list", line.includes("Entry Pro") && line.includes("ST") && !line.includes("GK"), line);
   const after = copy("plain"); expect("AC11 and changes nothing else of the copy", same({ ...after.list, level: before.list.level, listedPositions: before.list.listedPositions }, before.list) && same({ ...after.custom, "contact.positions": before.custom["contact.positions"], "contact.application_playing_level": before.custom["contact.application_playing_level"] }, before.custom));
   const plain = await as(`${idOf("plain")}@example.test`, 390); view = await seen(plain); expect("AC11 and matching follows", same([...view.fits].sort(), ["de", "th"]) && view.tile === 2, view.fits.join(", "));
+
+  // What the regular sync must leave alone: a field GHL no longer has, a player with no contact copy, and the level and positions of a new-flow player.
+  const liveContact = read(`SELECT ghl_contact_id AS id FROM onboarding_submissions WHERE id = 'seed-sub-funds-received'`)[0].id, quoted = value => (value === null ? "NULL" : `'${String(value).replaceAll("'", "''")}'`);
+  const seedRow = read(`SELECT first_name, last_name, email, list_json, contact_json, contact_copied_at FROM player_contacts WHERE contact_id = '${liveContact}'`)[0];
+  if (!seedRow) throw new Error("The seeded flow-2 player has no contact row; launch again without --no-seed.");
+  restore = `UPDATE player_contacts SET ${Object.entries(seedRow).map(([column, value]) => `${column} = ${quoted(value)}`).join(", ")} WHERE contact_id = '${liveContact}'`;
+  await sql(`UPDATE player_contacts SET contact_json = '{}' WHERE contact_id = '${idOf("nocopy")}';
+    UPDATE player_contacts SET (list_json, contact_json, contact_copied_at) = (SELECT list_json, contact_json, contact_copied_at FROM player_contacts WHERE contact_id = '${idOf("full")}') WHERE contact_id = '${liveContact}'`);
+  const flowCopy = () => read(`SELECT list_json, contact_json FROM player_contacts WHERE contact_id = '${liveContact}'`)[0], flowBefore = flowCopy();
+  contacts.set(liveContact, { ...contacts.get(idOf("full")), id: liveContact, customFields: asFields({ ...FULL, po: "Goalkeeper", [LEVEL]: "Amateur" }) });
+  contacts.get(idOf("second")).customFields = asFields({ pp: "ST" }); inGhl("nocopy", { po: "Striker" });
+  expect("the next regular sync answers 200", await syncAll() === 200);
+  expect("AC5 the sync leaves a flow-2 player's level and positions, though GHL has others", same(flowCopy(), flowBefore));
+  view = await seen(flow2); expect("AC5 and they match as before it", same([...view.fits].sort(), ["de", "th"]), view.fits.join(", "));
+  const kept2 = copy("second"); line = await listRow("second");
+  expect("a Secondary Position and a level GHL no longer has stay in both copies", line.includes("ST") && line.includes("RW") && line.includes("Semi Pro") && same([kept2.custom["contact.secondary_position"], kept2.custom["contact.application_playing_level"]], ["RW", "Semi Pro"]), line);
+  line = await listRow("nocopy"); const nocopy = await as(`${idOf("nocopy")}@example.test`, 390); view = await seen(nocopy);
+  expect("AC10, AC11 with no contact copy, Players and matching both have the synced Position/s", line.includes("ST") && same([...view.fits].sort(), ["de", "th"]) && view.tile === 2, `${line}; ${view.fits.join(", ")}; Home ${view.tile}`);
+
+  // A sync that read GHL before a later one, and writes after it.
+  let release, asked; const read1 = new Promise(done => { asked = done; }); slowRead = { asked, release: new Promise(done => { release = done; }) };
+  inGhl("plain", { po: "Goalkeeper", [LEVEL]: "Amateur" }); const slowSync = syncAll(); await read1;
+  inGhl("plain", { po: "Striker, Left Winger", [LEVEL]: "Mid-Level Pro" }); const quick = await syncAll(), newer = copy("plain"); release();
+  expect("an earlier read that writes last does not bring back its level and positions", quick === 200 && await slowSync === 200 && same(copy("plain"), newer) && newer.custom["contact.application_playing_level"] === "Mid-Level Pro", JSON.stringify([newer.list.level, newer.list.listedPositions]));
 
   // A range set in the portal (GHL is read-only here, so GHL keeps its own level) through the three refreshes and an unrelated save.
   const RANGE = "Entry Semi Pro to High Semi Pro", saved = () => read(`SELECT * FROM player_level_ranges WHERE contact_id = '${idOf("range")}'`);
@@ -179,7 +214,7 @@ try {
   const noise = sessions.flatMap(({ log }) => [...log.network.map(line => `${log.width}: ${line}`), ...log.pageErrors.map(line => `${log.width}: ${line}`)]);
   writeFileSync(join(out, "results.json"), JSON.stringify({ results, network: noise }, null, 2));
   await Promise.all(sessions.map(session => session.close())); stub.close();
-  if (!process.argv.includes("--keep")) await sql(`${CLEAN}; DELETE FROM ghl_fields WHERE id = '${LEVEL}'${seeded ? "" : "; DELETE FROM player_seed WHERE apply_id = 'verify876'"}`);
+  if (!process.argv.includes("--keep")) await sql(`${restore && `${restore}; `}${CLEAN}; DELETE FROM ghl_fields WHERE id = '${LEVEL}'${seeded ? "" : "; DELETE FROM player_seed WHERE apply_id = 'verify876'"}`);
 }
 const failed = results.filter(result => !result.ok).length;
 console.log(`${results.length - failed} of ${results.length} passed. Evidence: ${out}`);

@@ -24,7 +24,7 @@ import type { OpportunityRecord } from "./journey-admin";
 import { anonymisedAccountSql, contactAnonymisedSql } from "./anonymised-contact";
 import { ownContactSql } from "./contact-ownership";
 import { completedAccountSql } from "./migrated-access";
-import { migratedCvSql, migratedFitSql } from "./migrated-fit";
+import { ghlCvFieldsSql, migratedCvApproved, migratedFitSql, portalCvSql } from "./migrated-fit";
 import { onboardStateOf } from "./onboard-by";
 import { ADMIN_REQUEST_COLUMNS, ADMIN_REQUEST_FROM, GUARDIAN_SQL, MATCHED_SQL, STAFF_LOCK_LINES, adminRequest, mismatchCountSql, readDecisions, readPause, readRequestLock } from "./opportunity-requests";
 import type { AdminRequest, AdminRequestDb, LockReason, RequestPause } from "./opportunity-requests";
@@ -55,7 +55,7 @@ export type RequesterFacts = {
 type FactsRow = {
   id: string; contact_id: string | null; anonymised: number; cv_removed: number; list_json: string | null; level_from: string | null; level_to: string | null; completed: number; not_fully_paid: number; mismatches: number; paused_at: string | null;
   submission_id: string | null; submission_status: string | null; playing_level: string | null; profile_json: string | null; offer_zone: string | null; offer_expires_on: string | null; profile_live_at: string | null;
-  migrated_status: string | null; migrated_json: string | null; migrated_fit: string | null; migrated_ledger: number; cv_approved: number; youtube: number;
+  migrated_status: string | null; migrated_json: string | null; migrated_fit: string | null; migrated_ledger: number; portal_cv: number; ghl_cv_fields: string | null; youtube: number;
 };
 /**
  * The contact whose stored copy is the player's profile: their login link's, else the newest registration's that is provably their own (issue #722: a match by guardian details can point
@@ -77,7 +77,7 @@ const FACTS_SQL = `WITH ids AS (SELECT DISTINCT value AS id FROM json_each(?1)),
     t.id AS submission_id, t.status AS submission_status, tp.playing_level, tp.profile_json, tp.offer_zone, tp.offer_expires_on, tx.profile_live_at,
     m.status AS migrated_status, m.list_json AS migrated_json, CASE WHEN m.contact_id IS NOT NULL THEN ${migratedFitSql("m")} END AS migrated_fit,
     EXISTS (SELECT 1 FROM payments pay JOIN onboarding_submissions os ON os.id = pay.submission_id WHERE os.player_account_id = ids.id OR (os.player_account_id IS NULL AND os.ghl_contact_id = m.contact_id)) AS migrated_ledger,
-    ${migratedCvSql("m")} AS cv_approved,
+    ${portalCvSql("m")} AS portal_cv, CASE WHEN m.contact_id IS NOT NULL THEN ${ghlCvFieldsSql("m")} END AS ghl_cv_fields,
     EXISTS (SELECT 1 FROM player_videos v JOIN player_video_youtube y ON y.video_id = v.id WHERE v.ghl_contact_id = m.contact_id) AS youtube
   FROM known ids LEFT JOIN player_contacts c ON c.contact_id = ids.contact_id LEFT JOIN player_level_ranges lr ON lr.contact_id = ids.contact_id AND NOT ids.anonymised
     LEFT JOIN onboarding_submissions t ON t.id = (SELECT n.id FROM onboarding_submissions n JOIN payment_plans np ON np.submission_id = n.id WHERE n.player_account_id = ids.id AND n.flow_version = 2
@@ -88,6 +88,8 @@ const FACTS_SQL = `WITH ids AS (SELECT DISTINCT value AS id FROM json_each(?1)),
 type ReadDeps = { database: D1Database; zone?: string; now?: () => number };
 const snapshot = (contactId: string, json: string | null, nowMs: number) => rowToPlayer({ contact_id: contactId, first_name: "", last_name: "", list_json: json ?? "{}" }, new Date(nowMs));
 const storedLevel = (json: string | null): LevelTier | null => { try { return levelTier((JSON.parse(json ?? "{}") as { level?: string }).level); } catch { return null; } };
+/** Primary and Secondary Position as stored, without `Position/s` (`rowToPlayer` puts it in their place). */
+const storedPositions = (json: string | null): string[] => { try { const { positions } = JSON.parse(json ?? "{}") as { positions?: unknown }; return Array.isArray(positions) ? positions.map(String) : []; } catch { return []; } };
 const balanceOf = (json: string | null) => { try { return ghlBalanceState(storedBalance((JSON.parse(json ?? "{}") as { balance?: unknown }).balance)); } catch { return null; } };
 
 /** The facts of every player on a page of requests, in at most two reads whatever their number (never `requestLock` or `migratedOwing` per row). */
@@ -102,11 +104,11 @@ export async function requesterFacts(deps: ReadDeps, accountIds: readonly string
     const gone = row.anonymised === 1, lead = planProfile(gone ? null : row.profile_json), copy = row.contact_id && !gone ? snapshot(row.contact_id, row.list_json, nowMs) : null;
     const passports = copy?.passportCountry.length ? copy.passportCountry : lead.passports, today = todayIn(row.offer_zone || zone, nowMs);
     const migrated = row.migrated_status !== null, owes = (balances.get(row.id)?.owingMinor ?? 0) > 0 || owing.has(row.id);
-    const missing = migrated ? migratedLockReasons({ status: row.migrated_status!, cvApproved: row.cv_approved === 1, videoLinked: row.youtube === 1 || !!snapshot("", row.migrated_json, nowMs).videoUrl,
+    const missing = migrated ? migratedLockReasons({ status: row.migrated_status!, cvApproved: migratedCvApproved(row), videoLinked: row.youtube === 1 || !!snapshot("", row.migrated_json, nowMs).videoUrl,
       levelKnown: playerTier(storedLevel(row.migrated_json), row.playing_level) !== null }).filter(reason => reason !== "membership_completed") : [];
     const late = !!row.submission_id && onboardStateOf({ id: row.submission_id, status: row.submission_status ?? "", offer_expires_on: row.offer_expires_on, offer_zone: row.offer_zone, profile_live_at: row.profile_live_at }, zone, nowMs).overdue;
     // `Position/s` alone counts for a migrated player only (issue #876); anyone else keeps the plan's positions.
-    const main = copy && !copy.listedPositions ? copy.positions : [];
+    const main = gone ? [] : storedPositions(row.list_json);
     const player: FitPlayer = migrated && !gone ? migratedFit({ list_json: row.migrated_json, fit_json: row.migrated_fit }, today).player
       : { positions: main.length ? main : lead.positions, passport: getPassportRegion(passports), tier: gone ? null : playerTier(copy?.level, row.playing_level), age: ageOn(lead.dateOfBirth, today) ?? copy?.age ?? null };
     return [row.id, {
