@@ -84,6 +84,8 @@ The script accepts only a localhost URL, seeds with `--local` only, aborts every
 
 CV Review (plan 0102): `--seed` also makes one made-up player per CV status (`scripts/manual-cv-data.ts`) and puts a generated one-page sample PDF in the local R2 (`--local`). The script signs in as these players in separate browser contexts with the same block, and opens the sample PDF in the browser PDF viewer from a local file. Add `--manual cv-review` (or `user-management`, `onboarding`) to capture one manual only. Put your own `.wrangler/state` back after the capture.
 
+API docs: `GET /docs` (admins only) serves the OpenAPI 3.1 spec, generated from the route files into `src/data/openapi.json`. A scheduled job regenerates it every night at 11 PM (Asia/Manila) and merges it to `main`; run `pnpm openapi` to refresh it sooner.
+
 Roles/workspaces: [`src/lib/hubs.ts`](src/lib/hubs.ts). Navigation: [`src/lib/nav.ts`](src/lib/nav.ts).
 
 ## Core workflows

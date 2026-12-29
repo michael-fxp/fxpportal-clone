@@ -1,6 +1,6 @@
 {
   "name": "@fxp/portal",
-  "version": "1.28.1",
+  "version": "1.29.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -54,6 +54,7 @@
     "video:player": "tsx scripts/video-player.ts",
     "video:stub": "tsx scripts/verify/ghl-read-stub.ts",
     "payments:seed": "tsx scripts/payment-flow-seed.ts",
+    "openapi": "tsx scripts/openapi.ts",
     "funds-reviewer:bootstrap": "tsx scripts/funds-reviewer-bootstrap.ts"
   },
   "dependencies": {
