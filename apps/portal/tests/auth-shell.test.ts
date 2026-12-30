@@ -146,7 +146,11 @@ test("sign in: a refusal is an alert directly under Sign in, in the form's words
   assert.equal(notice.getAttribute("role"), "alert");
   assert.equal(notice.querySelector(".auth-notice__title")?.textContent, "Couldn’t sign you in");
   assert.equal(notice.querySelector(".auth-notice__body")?.textContent, "Check your email and password and try again.");
+  assert.equal(signIn.getAttribute("aria-disabled"), null);
   assert.equal(signIn.disabled, false);
+  await form.press(signIn);
+  assert.equal(requests.length, 2, "a refused action can be pressed again");
+  await act(async () => { release(refuse(401)); await new Promise(resolve => setTimeout(resolve, 0)); });
   await form.unmount();
 });
 
@@ -168,6 +172,19 @@ test("sign in: too many attempts names the wait, and no connection says offline,
   await form.unmount();
 });
 
+test("sign in: Enter then a press, before and after the screen redraws, sends one request", async () => {
+  let release: (response: Response) => void = () => undefined;
+  answer = () => new Promise<Response>(resolve => { release = resolve; });
+  const form = await mount(h(LoginForm));
+  await form.fill("input[name=email]", "player@example.test"); await form.fill("input[name=password]", "a-password");
+  await act(async () => { form.$<HTMLFormElement>("form").requestSubmit(); form.$<HTMLFormElement>("form").requestSubmit(); });
+  await form.press(form.button("Signing in…"));
+  await form.press(form.button("Send me a new link"));
+  assert.equal(requests.length, 1);
+  await act(async () => { release(refuse(401)); await new Promise(resolve => setTimeout(resolve, 0)); });
+  await form.unmount();
+});
+
 test("sign in: success stays busy and goes to the portal", async () => {
   answer = () => Response.json({ ok: true });
   const form = await mount(h(LoginForm));
@@ -176,6 +193,8 @@ test("sign in: success stays busy and goes to the portal", async () => {
   assert.deepEqual(assigned, ["/"]);
   assert.equal(form.button("Signing in…").getAttribute("aria-disabled"), "true");
   assert.equal(requests[0]!.path, "/api/auth/sign-in/email");
+  await form.press(form.button("Signing in…"));
+  assert.equal(requests.length, 1, "leaving: a later press sends nothing");
   await form.unmount();
 });
 
@@ -278,6 +297,21 @@ test("the new-link form alone: a failed call is an alert, not the public answer"
   await form.unmount();
 });
 
+test("the new-link form: two fast submits send one request, the button says so and is usable after", async () => {
+  let release: (response: Response) => void = () => undefined;
+  answer = () => new Promise<Response>(resolve => { release = resolve; });
+  const form = await mount(h(NewLinkForm));
+  await form.fill("input[name=newLinkEmail]", "nobody@example.test");
+  await act(async () => { form.$<HTMLFormElement>("form").requestSubmit(); form.$<HTMLFormElement>("form").requestSubmit(); });
+  const action = form.button("Sending…");
+  assert.equal(action.getAttribute("aria-disabled"), "true");
+  await form.press(action);
+  assert.equal(requests.length, 1);
+  await act(async () => { release(Response.json({ status: true })); await new Promise(resolve => setTimeout(resolve, 0)); });
+  assert.equal(form.button("Send me a new link").getAttribute("aria-disabled"), null);
+  await form.unmount();
+});
+
 test("change password: field errors on the fields, a refusal as an alert under Save password, success goes home", async () => {
   const form = await mount(h(ChangePasswordForm));
   await form.fill("input[name=newPassword]", "short"); await form.fill("input[name=confirmPassword]", "short");
@@ -296,6 +330,10 @@ test("change password: field errors on the fields, a refusal as an alert under S
   answer = () => Response.json({ success: true });
   await form.submit();
   assert.deepEqual(assigned, ["/"]);
+  const sent = requests.length, saving = form.button("Saving…");
+  assert.equal(saving.getAttribute("aria-disabled"), "true", "off until the next page");
+  await form.press(saving);
+  assert.equal(requests.length, sent);
   await form.unmount();
 });
 
@@ -344,5 +382,51 @@ test("launch: the limit names the wait, Opens soon is a status under Send code, 
   answer = () => { throw new TypeError("offline"); };
   await form.submit();
   assert.equal(noticeAfter(form.button("Send code"))?.querySelector(".auth-notice__body")?.textContent, OFFLINE);
+  await form.unmount();
+});
+
+test("launch: the 6th digit and Verify send one request; a new code is one request and Verify waits; the password stays off while leaving", async () => {
+  let release: (response: Response) => void = () => undefined;
+  const hold = () => new Promise<Response>(resolve => { release = resolve; });
+  const reply = async (response: Response) => act(async () => { release(response); await new Promise(resolve => setTimeout(resolve, 10)); });
+  const form = await mount(h(LaunchFlow));
+  await form.fill("input[name=email]", "player@example.test");
+  answer = hold;
+  await act(async () => { form.$<HTMLFormElement>("form").requestSubmit(); form.$<HTMLFormElement>("form").requestSubmit(); });
+  assert.equal(form.button("Sending…").getAttribute("aria-disabled"), "true");
+  assert.equal(requests.length, 1, "Send code");
+  await reply(Response.json({ cooldownSeconds: 0 }));
+
+  requests.length = 0; answer = hold;
+  await form.fill("#launch-code-1", "123456");
+  await form.settle();
+  await form.press(form.button("Checking…"));
+  await form.submit();
+  assert.equal(requests.length, 1, "Verify");
+  assert.equal(form.button("Send me a new code").disabled, true);
+  await reply(refuse(400));
+
+  requests.length = 0; answer = hold;
+  await form.press(form.button("Send me a new code"));
+  const again = form.button("Send me a new code");
+  assert.equal(again.getAttribute("aria-disabled"), "true");
+  assert.equal(again.getAttribute("aria-busy"), "true");
+  assert.equal(form.button("Verify").disabled, true, "Verify waits");
+  assert.ok(form.$<HTMLFieldSetElement>("fieldset.ds-otp").disabled);
+  await form.press(again);
+  assert.equal(requests.length, 1, "Send me a new code");
+  await reply(Response.json({ cooldownSeconds: 60 }));
+
+  answer = () => Response.json({});
+  await form.fill("#launch-code-1", "654321");
+  await form.settle();
+  await form.fill("input[name=password]", "long-enough-1"); await form.fill("input[name=confirmPassword]", "long-enough-1");
+  requests.length = 0;
+  await form.submit();
+  assert.deepEqual(assigned, ["/"]);
+  const saving = form.button("Saving…");
+  assert.equal(saving.getAttribute("aria-disabled"), "true");
+  await form.press(saving);
+  assert.equal(requests.length, 1, "Set password");
   await form.unmount();
 });
