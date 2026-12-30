@@ -4,14 +4,18 @@
    the shell stacks as masthead, a 240px photo band, the card and the footer. Controls are 48px tall stacked and 44px in the split, 48px on a coarse pointer (a finger).
    Every colour pair is checked in tests/player-contrast.test.tsx. */
 /* ds-allow-hardcode:start. The sizes of the two owner designs (desktop and mobile); the repo has no size tokens for these. */
-/* PasswordField (anywhere: the shell, Settings, the Users form): the show and copy buttons sit in the control's right edge. */
+/* PasswordField (anywhere: the shell, Settings, the Users form): the show, copy and regenerate buttons sit in the control's right edge, in that order from the right. */
 /* auth-bundle:start */
 .auth-password__control{position:relative}
-.auth-password__control .auth-password-toggle.btn,.auth-password__control .auth-password-copy.btn{position:absolute;top:50%;right:8px;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;color:var(--muted);background:transparent;border:0;border-radius:6px;transform:translateY(-50%)}
-.auth-password__control .auth-password-copy.btn{right:44px}
+.auth-password__control .auth-password-toggle.btn,.auth-password__control .auth-password-copy.btn,.auth-password__control .auth-password-regenerate.btn{position:absolute;top:50%;right:8px;display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;color:var(--muted);background:transparent;border:0;border-radius:6px;transform:translateY(-50%)}
+.auth-password__control .auth-password-copy.btn,.auth-password__control .auth-password-regenerate.btn{right:44px}
+.auth-password--copy .auth-password__control .auth-password-regenerate.btn{right:80px}
 .auth-password .auth-password__control input{padding-right:48px}
-.auth-password--copy .auth-password__control input{padding-right:88px}
+.auth-password--copy .auth-password__control input,.auth-password--regenerate .auth-password__control input{padding-right:88px}
+.auth-password--copy.auth-password--regenerate .auth-password__control input{padding-right:124px}
 .auth-password-toggle.btn:hover,.auth-password-copy.btn:hover{background:var(--soft);color:var(--ink)}
+.auth-password-regenerate.btn:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.auth-password-regenerate.btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* Signed out, --font is the :root stack with "Geist Auth" for "Geist" (font-display: optional, see base.css), so a late Geist never moves the card (#735). A screen
    behind a session (`signedIn`) keeps the portal's own Geist. */
@@ -73,10 +77,12 @@
 .auth-shell[data-theme] .ds-otp__box{height:var(--auth-control-h);border-radius:8px;background:var(--auth-input-bg)}
 
 /* The password field in the shell: the show button sits inside the control's right edge, as tall as the control (at least 44px square). */
-.auth-shell[data-theme] .auth-password__control .auth-password-toggle.btn,.auth-shell[data-theme] .auth-password__control .auth-password-copy.btn{top:0;right:0;width:var(--auth-control-h);height:var(--auth-control-h);min-width:44px;min-height:44px;border-radius:8px;transform:none}
-.auth-shell[data-theme] .auth-password__control .auth-password-copy.btn{right:var(--auth-control-h)}
+.auth-shell[data-theme] .auth-password__control .auth-password-toggle.btn,.auth-shell[data-theme] .auth-password__control .auth-password-copy.btn,.auth-shell[data-theme] .auth-password__control .auth-password-regenerate.btn{top:0;right:0;width:var(--auth-control-h);height:var(--auth-control-h);min-width:44px;min-height:44px;border-radius:8px;transform:none}
+.auth-shell[data-theme] .auth-password__control .auth-password-copy.btn,.auth-shell[data-theme] .auth-password__control .auth-password-regenerate.btn{right:var(--auth-control-h)}
+.auth-shell[data-theme] .auth-password--copy .auth-password__control .auth-password-regenerate.btn{right:calc(var(--auth-control-h) * 2)}
 .auth-shell[data-theme] .auth-password .auth-password__control input{padding-right:var(--auth-control-h)}
-.auth-shell[data-theme] .auth-password--copy .auth-password__control input{padding-right:calc(var(--auth-control-h) * 2)}
+.auth-shell[data-theme] .auth-password--copy .auth-password__control input,.auth-shell[data-theme] .auth-password--regenerate .auth-password__control input{padding-right:calc(var(--auth-control-h) * 2)}
+.auth-shell[data-theme] .auth-password--copy.auth-password--regenerate .auth-password__control input{padding-right:calc(var(--auth-control-h) * 3)}
 
 /* "Or" with a line on each side. */
 .auth-divider{display:flex;align-items:center;gap:12px;color:var(--muted)}

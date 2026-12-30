@@ -23,6 +23,7 @@ import { inviteApprovedPlayer } from "../src/server/player-invite";
 import { validAnswers } from "./onboarding-fixtures";
 import { patchUser } from "../src/server/user-admin";
 import { applyMigrationFile, openPortalDb, TEST_SECRET } from "./portal-db";
+import { generatePassword } from "../src/lib/generated-password";
 
 /*
  * Plan 0081: staging holds made-up accounts and rows; GHL data enters only through the search seed. The wipe, seed, check and cutover scripts run here for real against wrangler's local D1 and R2, through the same
@@ -223,7 +224,7 @@ test("staging creates real-email accounts and permits their sign-in without forc
     const auth = createAccountAuth(database, { APP_URL: LOCAL, environment: "staging", BETTER_AUTH_SECRET: TEST_SECRET });
     const signIn = (email: string) => auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email, password: SEED_PASSWORD }) }));
     const login = await signIn("boss@example.test"), cookie = login.headers.getSetCookie().find(line => line.includes("session_token="))!.split(";")[0];
-    const created = await auth.api.createUser({ headers: new Headers({ cookie }), body: { email: "real@gmail.com", name: "Real", role: "staff" } });
+    const created = await auth.api.createUser({ headers: new Headers({ cookie }), body: { email: "real@gmail.com", name: "Real", role: "staff", password: generatePassword() } });
     await database.prepare("UPDATE account SET status='active',emailVerified=1,must_change_password=0 WHERE id=?").bind(created.user.id).run();
     await setPassword(database, created.user.id, SEED_PASSWORD);
     assert.equal((await signIn("real@gmail.com")).status, 200);

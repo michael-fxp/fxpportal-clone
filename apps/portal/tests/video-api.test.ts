@@ -20,6 +20,7 @@ import type { VideoActivity } from "../src/lib/video";
 import { POST as inviteUser } from "../src/app/api/users/route";
 import { approvedCv, applyMigrationFile, carryOverPasswords, openPortalDb } from "./portal-db";
 import { attachItems } from "./video-items";
+import { generatePassword } from "../src/lib/generated-password";
 
 /*
  * The staff side of plan 0076 through the real route handlers, with real session cookies from a local D1. A guard on global fetch records anything that tries to leave the process,
@@ -393,7 +394,7 @@ test("a newly invited staff member has Highlight Editors unticked, whether the l
   try {
     await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
       const admin = await signedIn(database, "boss", "admin");
-      const invited = await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "new@example.test", name: "New", role: "staff" } }));
+      const invited = await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "new@example.test", name: "New", role: "staff", password: generatePassword() } }));
       assert.equal(invited.status, 201);
       const { id } = await invited.json() as { id: string };
       assert.deepEqual((await database.prepare("SELECT hub FROM user_hub_access WHERE user_id=? ORDER BY hub").bind(id).all<{ hub: string }>()).results.map(row => row.hub), ["administration", "creatives", "recruitment"]);

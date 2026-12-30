@@ -391,7 +391,7 @@ test("preflight exits 1 on a missing key, a missing resource, a Worker without i
   for (const env of ["staging", "production"] as const) {
     const without = await preflight(env, base(fakeAccount(env).run, { fetch: fakeFetch({ "/api/health": { status: 200, body: JSON.stringify({ ready: true, version: pkg.version, environment: env, appUrl: PORTAL_APP_URL[env] }) } }), readEnvFile: (app, target) => app === "portal" ? read(app, target).replace("\nDEFAULT_INVITE_PASSWORD=encrypted:d", "") : read(app, target) }));
     assert.equal(without.code, 1, `${env} without DEFAULT_INVITE_PASSWORD fails`);
-    assert.match(without.markdown, new RegExp(`\\| portal DEFAULT_INVITE_PASSWORD \\| FAIL \\| missing in \\.env\\.${env} \\(required\\): inviting or resetting a staff account fails`));
+    assert.match(without.markdown, new RegExp(`\\| portal DEFAULT_INVITE_PASSWORD \\| FAIL \\| missing in \\.env\\.${env} \\(required\\): an account invited or reset before issue #900 can still hold it`));
   }
   const noChatKey = await preflight("production", base(fakeAccount("production").run, { readEnvFile: (app, env) => app === "portal-chat" ? `DOTENV_PUBLIC_KEY_${env.toUpperCase()}=02` : read(app, env) }));
   assert.equal(noChatKey.code, 1, "issue #527: production without CHAT_SIGNING_KEY fails");

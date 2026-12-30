@@ -4647,7 +4647,7 @@
         "tags": [
           "users"
         ],
-        "summary": "GET /api/users",
+        "summary": "Admin only: the Users table, searched, filtered, sorted and paged.",
         "operationId": "getApiUsers",
         "responses": {
           "default": {
@@ -4659,7 +4659,7 @@
         "tags": [
           "users"
         ],
-        "summary": "POST /api/users",
+        "summary": "Admin only: invite an Admin, Staff or Closer. Body: `email`, `name`, `role`, `hubs` and `password`, write-only, the generated starting password (16 characters); it is never returned.",
         "operationId": "postApiUsers",
         "responses": {
           "default": {
@@ -4839,7 +4839,7 @@
         "tags": [
           "users"
         ],
-        "summary": "POST /api/users/{id}/reset-password",
+        "summary": "Admin only: reset an Admin, Staff or Closer password. Body: `password`, write-only, the generated starting password (16 characters); it is never returned. Signs the user out.",
         "operationId": "postApiUsersIdResetPassword",
         "parameters": [
           {

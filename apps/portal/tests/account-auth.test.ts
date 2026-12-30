@@ -6,12 +6,15 @@ import { getPlatformProxy } from "wrangler";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword, ITERATIONS, verifyPassword } from "../src/server/password";
 import { defaultPassword } from "../src/server/default-password";
-import { resetDefaultPassword } from "../src/server/reset-default-password";
+import { adminPasswordReset } from "../src/server/admin-password-reset";
+import { generatePassword } from "../src/lib/generated-password";
 import { HUB_KEYS } from "../src/lib/hubs";
 import { carryOverPasswords } from "./portal-db";
 
-/** The made-up default invite password of the tests (tests/setup-env.ts). */
+/** The made-up shared default of the tests (tests/setup-env.ts). Since issue #900 no new or reset account holds it. */
 const DEFAULT_PASSWORD = defaultPassword();
+/** The passwords the admin's browser would send: one for the invite, one for each reset. */
+const HIRE_PASSWORD = generatePassword(), RESET_PASSWORD = generatePassword();
 
 test("account migration and opaque-session/invitation/reset lifecycle", async () => {
   const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: resolve("wrangler.jsonc"), persist: false });
@@ -117,27 +120,28 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal(staffLogin.status, 200);
     await database.batch(["closers", "recruitment"].map(hub => database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES ('invite',?)").bind(hub)));
     assert.deepEqual((await auth.api.getSession({ headers: new Headers({ cookie: staffLogin.headers.get("set-cookie")!.split(";")[0] }) }))?.user.hubs, ["recruitment"], "the Closers hub is not held by staff (plan 0031), even if a row is left over");
-    // Invited accounts start on the default password and must change it. No mail adapter is needed.
+    // Invited accounts start on the password generated for them and must change it. No mail adapter is needed.
     const adminCookie = (await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).headers.get("set-cookie")!.split(";")[0];
-    const created = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email: "NewHire@Example.test", name: "New Hire", role: "staff" } });
+    const created = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email: "NewHire@Example.test", name: "New Hire", role: "staff", password: HIRE_PASSWORD } });
     await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('hire-invite',?,datetime('now','+7 days'))").bind(created.user.id).run();
     const hire = await database.prepare("SELECT status,emailVerified,must_change_password,password_reset_required,role FROM account WHERE id=?").bind(created.user.id).first<{ status: string; emailVerified: number; must_change_password: number; password_reset_required: number; role: string }>();
     assert.deepEqual(hire, { status: "invited", emailVerified: 0, must_change_password: 1, password_reset_required: 0, role: "staff" });
     assert.equal((await post("sign-in/email", { email: "newhire@example.test", password: "wrong-password-1" })).status, 401);
-    const hireLogin = await post("sign-in/email", { email: "newhire@example.test", password: DEFAULT_PASSWORD }); assert.equal(hireLogin.status, 200);
+    assert.equal((await post("sign-in/email", { email: "newhire@example.test", password: DEFAULT_PASSWORD })).status, 401, "the shared default does not open a new account");
+    const hireLogin = await post("sign-in/email", { email: "newhire@example.test", password: HIRE_PASSWORD }); assert.equal(hireLogin.status, 200);
     const hireCookie = hireLogin.headers.get("set-cookie")!.split(";")[0];
     // The session reaches /change-password only: every other caller (staff pages and APIs) sees none until the password changes.
     assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }) }), null, "no session for staff pages and APIs while the password must change");
     const hireSession = await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }), allowPasswordChange: true });
     assert.equal(hireSession?.user.mustChangePassword, true); assert.equal(hireSession?.user.status, "invited");
     assert.equal((await post("change-password", { newPassword: "short" }, hireCookie)).status, 400, "too short");
-    assert.equal((await post("change-password", { newPassword: DEFAULT_PASSWORD }, hireCookie)).status, 400, "cannot keep the default");
+    assert.equal((await post("change-password", { newPassword: HIRE_PASSWORD }, hireCookie)).status, 400, "cannot keep the password it was given");
     assert.equal((await post("change-password", { newPassword: "A-brand-new-pass1" })).status, 401, "needs a session");
     assert.equal((await post("change-password", { newPassword: "A-brand-new-pass1" }, hireCookie)).status, 200, "first change needs no current password");
     const after = await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }) });
     assert.equal(after?.user.status, "active"); assert.equal(after?.user.mustChangePassword, false);
     assert.equal((await database.prepare("SELECT accepted_at FROM invitations WHERE id='hire-invite'").first<{ accepted_at: string | null }>())?.accepted_at !== null, true);
-    assert.equal((await post("sign-in/email", { email: "newhire@example.test", password: DEFAULT_PASSWORD })).status, 401, "default password stops working");
+    assert.equal((await post("sign-in/email", { email: "newhire@example.test", password: HIRE_PASSWORD })).status, 401, "the starting password stops working");
     const hireCookie2 = (await post("sign-in/email", { email: "newhire@example.test", password: "A-brand-new-pass1" })).headers.get("set-cookie")!.split(";")[0];
     assert.equal((await post("change-password", { newPassword: "Another-new-pass2" }, hireCookie2)).status, 401, "later changes need the current password");
     assert.equal((await post("change-password", { currentPassword: "wrong-wrong-1", newPassword: "Another-new-pass2" }, hireCookie2)).status, 401);
@@ -154,7 +158,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
       { newPassword: "x".repeat(257), confirmPassword: "x".repeat(257) },
       { newPassword: settingsPassword },
       { newPassword: settingsPassword, confirmPassword: "different-password" },
-      { newPassword: DEFAULT_PASSWORD, confirmPassword: DEFAULT_PASSWORD },
+      { newPassword: reset.newPassword, confirmPassword: reset.newPassword },
     ]) assert.equal((await post(settingsPath, invalid, adminCookie)).status, 400);
     assert.equal(await verifyPassword(reset.newPassword, (await database.prepare("SELECT password FROM credential WHERE userId='admin'").first<{ password: string }>())!.password), true, "invalid requests do not change the password");
     assert.equal((await post(settingsPath, settingsBody, adminCookie)).status, 200);
@@ -163,7 +167,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal((await post("sign-in/email", { email: "admin@example.test", password: reset.newPassword })).status, 401);
     assert.equal((await post("sign-in/email", { email: "admin@example.test", password: settingsPassword })).status, 200);
     // Admin resets preserve permissions/status, invalidate credentials and require a new password.
-    const resetDefault = (id: string, cookie = "", origin = "http://localhost:3000") => resetDefaultPassword(database, auth, new Request(`http://localhost:3000/api/users/${id}/reset-password`, { method: "POST", headers: { cookie, origin } }), id);
+    const resetDefault = (id: string, cookie = "", origin = "http://localhost:3000") => adminPasswordReset(database, auth, new Request(`http://localhost:3000/api/users/${id}/reset-password`, { method: "POST", headers: { cookie, origin, "content-type": "application/json" }, body: JSON.stringify({ password: RESET_PASSWORD }) }), id);
     const beforeReset = await database.prepare("SELECT role,status,emailVerified FROM account WHERE id=?").bind(created.user.id).first();
     const beforeHubs = (await database.prepare("SELECT hub FROM user_hub_access WHERE user_id=?").bind(created.user.id).all()).results;
     assert.equal((await resetDefault(created.user.id)).status, 401);
@@ -177,20 +181,21 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     await database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES ('reset-before-admin',?,'reset',9999999999,1)").bind(created.user.id).run();
     assert.equal((await resetDefault(created.user.id, adminCookie)).status, 200);
     const resetAccount = await database.prepare("SELECT c.password password_hash,a.must_change_password,a.password_reset_required FROM account a JOIN credential c ON c.userId=a.id WHERE a.id=?").bind(created.user.id).first<{ password_hash: string; must_change_password: number; password_reset_required: number }>();
-    assert.notEqual(resetAccount!.password_hash, DEFAULT_PASSWORD);
-    assert.equal(await verifyPassword(DEFAULT_PASSWORD, resetAccount!.password_hash), true);
+    assert.notEqual(resetAccount!.password_hash, RESET_PASSWORD);
+    assert.equal(await verifyPassword(RESET_PASSWORD, resetAccount!.password_hash), true);
+    assert.equal(await verifyPassword(DEFAULT_PASSWORD, resetAccount!.password_hash), false, "a reset no longer sets the shared default");
     assert.equal(resetAccount!.must_change_password, 1); assert.equal(resetAccount!.password_reset_required, 0);
     assert.deepEqual(await database.prepare("SELECT role,status,emailVerified FROM account WHERE id=?").bind(created.user.id).first(), beforeReset);
     assert.deepEqual((await database.prepare("SELECT hub FROM user_hub_access WHERE user_id=?").bind(created.user.id).all()).results, beforeHubs);
     assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: hireCookie2 }) }), null);
     assert.equal((await database.prepare("SELECT count(*) n FROM auth_tokens WHERE account_id=?").bind(created.user.id).first<{ n: number }>())!.n, 0);
-    assert.equal((await database.prepare("SELECT count(*) n FROM audit_events WHERE affected_user_id=? AND action='user.password_reset_to_default'").bind(created.user.id).first<{ n: number }>())!.n, 1);
+    assert.equal((await database.prepare("SELECT count(*) n FROM audit_events WHERE affected_user_id=? AND action='user.password_reset'").bind(created.user.id).first<{ n: number }>())!.n, 1);
     assert.equal((await post("sign-in/email", { email: "newhire@example.test", password: "Another-new-pass2" })).status, 401);
-    const resetLogin = await post("sign-in/email", { email: "newhire@example.test", password: DEFAULT_PASSWORD });
+    const resetLogin = await post("sign-in/email", { email: "newhire@example.test", password: RESET_PASSWORD });
     assert.equal(resetLogin.status, 200);
     const resetCookie = resetLogin.headers.get("set-cookie")!.split(";")[0];
-    // An active account reset to the default is held the same way: no session for staff pages and APIs until it changes the password.
-    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: resetCookie }) }), null, "an active account on the default password gets no staff session");
+    // An active account an admin reset is held the same way: no session for staff pages and APIs until it changes the password.
+    assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: resetCookie }) }), null, "an active account on a reset password gets no staff session");
     const resetSession = await auth.api.getSession({ headers: new Headers({ cookie: resetCookie }), allowPasswordChange: true });
     assert.equal(resetSession!.user.mustChangePassword, true); assert.equal(resetSession!.user.status, "active");
     assert.equal((await post(settingsPath, settingsBody, resetCookie)).status, 403, "Settings cannot bypass required change");
@@ -199,13 +204,13 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     await database.prepare("UPDATE account SET status='disabled' WHERE id='old-coach'").run();
     assert.equal((await resetDefault("old-coach", adminCookie)).status, 200);
     assert.equal((await database.prepare("SELECT status FROM account WHERE id='old-coach'").first<{ status: string }>())!.status, "disabled");
-    assert.equal((await post("sign-in/email", { email: "old-coach@example.test", password: DEFAULT_PASSWORD })).status, 401);
-    // A revoked or expired invitation cannot be used, even with the right default password.
+    assert.equal((await post("sign-in/email", { email: "old-coach@example.test", password: RESET_PASSWORD })).status, 401);
+    // A revoked or expired invitation cannot be used, even with the right password.
     for (const [email, setup] of [["revoked@example.test", "revoked_at=CURRENT_TIMESTAMP"], ["expired@example.test", "expires_at='2000-01-01 00:00:00'"]] as const) {
-      const other = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email, name: "Other", role: "staff" } });
+      const other = await noEmail.api.createUser({ headers: new Headers({ cookie: adminCookie }), body: { email, name: "Other", role: "staff", password: HIRE_PASSWORD } });
       await database.prepare(`INSERT INTO invitations(id,user_id,expires_at) VALUES (?,?,datetime('now','+7 days'))`).bind(`inv-${email}`, other.user.id).run();
       await database.prepare(`UPDATE invitations SET ${setup} WHERE id=?`).bind(`inv-${email}`).run();
-      assert.equal((await post("sign-in/email", { email, password: DEFAULT_PASSWORD })).status, 401, email);
+      assert.equal((await post("sign-in/email", { email, password: HIRE_PASSWORD })).status, 401, email);
     }
     assert.equal((await post("sign-in/email", { email: "admin@example.test", password: settingsPassword })).status, 200);
     for (let attempt = 0; attempt < 10; attempt++) await post("sign-in/email", { email: "absent@example.test", password: "wrong" });

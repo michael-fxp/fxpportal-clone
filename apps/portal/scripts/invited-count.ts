@@ -1,7 +1,7 @@
 /**
- * Read-only. The accounts still on the shared default password: `must_change_password=1`, either invited (`status='invited'`) or active and reset to the default by an
- * admin (`status='active'`). Until v0.187.2 that password was in the code and production showed it to signed-out visitors, so the owner decides from this list which
- * accounts to re-invite or reset.
+ * Read-only. The accounts that must still change their starting password: `must_change_password=1`, either invited (`status='invited'`) or active and reset by an admin
+ * (`status='active'`). One made before issue #900 is on the shared default password; a later one has a password generated for it alone. Until v0.187.2 the shared default was
+ * in the code and production showed it to signed-out visitors, so the owner decides from this list which accounts to re-invite or reset.
  *
  *   pnpm --filter @fxp/portal invited:count --env staging|production
  *
@@ -14,7 +14,7 @@ import { isEntry, runMain } from "./lib/staging-target";
 import { d1Rows, releaseDatabases, wranglerRunner } from "./lib/release-target";
 import type { Runner } from "./lib/release-target";
 
-/** The statuses reported, in this order: an invited account, and an active one an admin reset to the default. */
+/** The statuses reported, in this order: an invited account, and an active one an admin reset. */
 export const STATUSES = ["invited", "active"] as const;
 /** The one query: status and id only, oldest first. Read-only. */
 export const INVITED_SQL = "SELECT status, id FROM account WHERE must_change_password=1 AND status IN ('invited','active') ORDER BY createdAt, id";
@@ -25,7 +25,7 @@ export async function invitedCount(run: Runner, env: ReleaseEnv, onError?: (mess
   if (rows === null) return null;
   const idsOf = (status: string) => rows.filter(row => row.status === status).map(row => String(row.id));
   return [
-    `Accounts still on the default password (${env}): ${rows.length}`,
+    `Accounts that must still change their starting password (${env}): ${rows.length}`,
     ...STATUSES.flatMap(status => { const ids = idsOf(status); return [`${status}: ${ids.length}`, ...ids.map(id => `- ${id}`)]; }),
   ];
 }
