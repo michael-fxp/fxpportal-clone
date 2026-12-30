@@ -7,7 +7,7 @@ import { refusePasswordInUrl } from "@/server/password-url";
 
 export const dynamic = "force-dynamic";
 
-/** Shown at first sign-in to accounts that still have the default password. */
+/** Shown at first sign-in to accounts that still have their starting password. */
 export default async function ChangePassword({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await refusePasswordInUrl("/change-password", searchParams);
   const current = await session({ allowPasswordChange: true });

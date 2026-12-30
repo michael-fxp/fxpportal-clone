@@ -80,6 +80,20 @@ test("Confirm sends the shown password and nothing else; Regenerate and the butt
   await page.unmount();
 });
 
+test("while the reset is sent, Escape and the close button do not close the modal, so the new password is never lost", async () => {
+  const page = await open(), password = page.password().value;
+  let finish!: (response: Response) => void;
+  server.answer = () => new Promise<Response>(resolve => { finish = resolve; });
+  await page.submit();
+  await act(async () => { document.activeElement?.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }) as unknown as Event); });
+  if (page.button("Close")) await page.press("Close");
+  assert.ok(page.dialog(), "the modal stays open while busy");
+  assert.deepEqual(page.cancelled, []);
+  await act(async () => { finish(Response.json({ success: true })); });
+  assert.equal(page.password().value, password, "the password is shown after the reset");
+  await page.unmount();
+});
+
 test("Cancel, Escape and the close button before Confirm send nothing and close the modal; the shown value is thrown away", async () => {
   for (const close of ["Cancel", "Escape", "Close"]) {
     const page = await open();

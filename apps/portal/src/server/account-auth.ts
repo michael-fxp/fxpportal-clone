@@ -4,6 +4,7 @@ import { DASH_BLOCKED_PATHS, dashEnabled } from "./better-auth-dash";
 import { accountIdFor, createLibrary, INVALID_SIGN_IN, isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
 import type { Library } from "./better-auth";
 import { setPasswordStatement, storedPassword } from "./credentials";
+import { defaultPasswordIfSet } from "./default-password";
 import { hasSessionCookie } from "./session-cookie";
 import { requireSameOrigin } from "./security";
 import { recordSignIn } from "./sign-in-sessions";
@@ -208,6 +209,8 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         if (!settingsChange && !current.user.mustChangePassword && (typeof body.currentPassword !== "string" || body.currentPassword.length > 256 || !(await verifyPassword(body.currentPassword, stored)))) return Response.json({ error: "Current password is incorrect." }, { status: 401 });
         // Issue #900: the password the account holds now is refused, whichever it is (the one generated for it, the shared default of an older invite, or its own).
         if (await verifyPassword(body.newPassword, stored)) return Response.json({ error: "Choose a password different from the current one." }, { status: 400 });
+        // The shared default stays refused for every account: every admin knows it (players get the same rule in launch.ts).
+        if (body.newPassword === defaultPasswordIfSet()) return Response.json({ error: "Choose a password different from the default." }, { status: 400 });
         const hash = await hashPassword(body.newPassword);
         await database.batch([
           database.prepare("UPDATE account SET must_change_password=0,password_reset_required=0,status='active',emailVerified=1,updatedAt=CURRENT_TIMESTAMP WHERE id=?").bind(current.user.id),

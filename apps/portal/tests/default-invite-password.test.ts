@@ -31,8 +31,10 @@ test("no default password value is in the code: every reader goes through the se
   }
 });
 
-test("issue #900: no invite, reset, change-password or Users page code reads the shared default any more", () => {
-  for (const file of ["src/server/account-auth.ts", "src/server/admin-password-reset.ts", "src/app/api/users/route.ts", "src/app/(app)/users/page.tsx", "src/app/(app)/users/new/page.tsx", "src/components/users-page.tsx", "src/components/invite-form.tsx", "src/components/admin-password-reset-modal.tsx"]) {
+test("issue #900: no invite, reset or Users page code reads the shared default any more; account-auth only refuses it as a new password", () => {
+  // The change-password step still refuses the shared default (every admin knows it): defaultPasswordIfSet for that one check, never defaultPassword() to start an account.
+  assert.doesNotMatch(readFileSync("src/server/account-auth.ts", "utf8"), /defaultPassword\(|DEFAULT_INVITE_PASSWORD/);
+  for (const file of ["src/server/admin-password-reset.ts", "src/app/api/users/route.ts", "src/app/(app)/users/page.tsx", "src/app/(app)/users/new/page.tsx", "src/components/users-page.tsx", "src/components/invite-form.tsx", "src/components/admin-password-reset-modal.tsx"]) {
     assert.doesNotMatch(readFileSync(file, "utf8"), /default-password|defaultPassword|DEFAULT_INVITE_PASSWORD/, file);
   }
 });

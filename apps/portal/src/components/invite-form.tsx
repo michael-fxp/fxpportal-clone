@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Button, FormField, Input, ModalFooter, PasswordField, PasswordForm } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { DEFAULT_STAFF_HUB_KEYS } from "@/lib/hubs";
@@ -11,10 +11,12 @@ import { useGeneratedPassword } from "./use-generated-password";
  * Invite form. It shows the password generated for this one account (read only, with Regenerate and Copy) and keeps showing it after the account is created, so the admin can
  * pass it on (issue #900). Nothing shows it again after that. Pass `onInvited` / `onCancel` when it is shown in a modal: `onInvited` runs when the admin closes the result with Done.
  */
-export function InviteForm({ onInvited, onCancel }: { onInvited?: (name: string) => void; onCancel?: () => void }) {
+export function InviteForm({ onInvited, onCancel, onBusyChange }: { onInvited?: (name: string) => void; onCancel?: () => void; onBusyChange?: (busy: boolean) => void }) {
   const [role, setRole] = useState<Role>("staff"), [hubs, setHubs] = useState<HubKey[]>([...DEFAULT_STAFF_HUB_KEYS]);
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [created, setCreated] = useState<string | null>(null);
   const { password, regenerate, field } = useGeneratedPassword();
+  // While the invite is sent the modal must not close: the account would be made with a password nobody saw.
+  useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,7 +48,7 @@ export function InviteForm({ onInvited, onCancel }: { onInvited?: (name: string)
       <RoleHubFields role={role} onRoleChange={setRole} hubs={hubs} onHubsChange={setHubs} />
       <PasswordField {...field} onRegenerate={regenerate} regenerateDisabled={busy} />
       <ModalFooter>
-        {onCancel && <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>}
+        {onCancel && <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>}
         <Button type="submit" disabled={busy || !password}>{busy ? "Inviting…" : "Invite account"}</Button>
       </ModalFooter>
       {message && <Alert tone="error">{message}</Alert>}

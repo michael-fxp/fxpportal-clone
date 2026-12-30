@@ -35,7 +35,7 @@ export function AdminPasswordResetModal({ user, onDone, onCancel }: { user: User
   );
 
   return (
-    <Modal open tone="danger" title="Reset password" description={`Reset the password for ${user.name} (${user.email})? They will be signed out everywhere and must choose a new password at next sign-in. Account status and access stay unchanged; disabled accounts and expired invitations remain blocked.`} onClose={onCancel}>
+    <Modal open tone="danger" title="Reset password" description={`Reset the password for ${user.name} (${user.email})? They will be signed out everywhere and must choose a new password at next sign-in. Account status and access stay unchanged; disabled accounts and expired invitations remain blocked.`} onClose={busy ? () => undefined : onCancel}>
       <PasswordForm className="fxp-stack" onSubmit={submit}>
         <PasswordField {...field} onRegenerate={regenerate} regenerateDisabled={busy} />
         <ModalFooter>

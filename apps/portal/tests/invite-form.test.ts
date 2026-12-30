@@ -14,7 +14,7 @@ const { InviteForm } = await import("../src/components/invite-form");
 const HELP = "Give this password to the user. They choose their own at first sign-in. You cannot see it again after you close this window.";
 const created = () => Response.json({ id: "new-1", status: "invited" }, { status: 201 });
 
-async function open(props: { onInvited?: (name: string) => void; onCancel?: () => void } = {}) {
+async function open(props: { onInvited?: (name: string) => void; onCancel?: () => void; onBusyChange?: (busy: boolean) => void } = {}) {
   server.sent.length = 0; copied.length = 0; server.answer = async () => created();
   const page = await mount(React.createElement(InviteForm, props));
   return { ...page, invite: async (name: string) => { page.fill("name", name); page.fill("email", "sam@example.test"); await page.submit(); } };
@@ -62,14 +62,18 @@ test("Regenerate replaces the value with another that passes the rule; Copy writ
 
 test("the invite sends the shown password; Regenerate is off while it is sent; the result keeps the same password with Copy until Done", async () => {
   const done: string[] = [];
-  const page = await open({ onInvited: name => done.push(name), onCancel: () => undefined }), password = page.password().value;
+  const busy: boolean[] = [];
+  const page = await open({ onInvited: name => done.push(name), onCancel: () => undefined, onBusyChange: value => busy.push(value) }), password = page.password().value;
   let finish!: (response: Response) => void;
   server.answer = () => new Promise<Response>(resolve => { finish = resolve; });
   await page.invite("Sam Example");
   assert.deepEqual(server.sent, [{ url: "/api/users", method: "POST", body: { name: "Sam Example", email: "sam@example.test", role: "staff", hubs: server.sent[0]!.body.hubs, password } }]);
   assert.equal(page.button("Regenerate password")!.disabled, true, "off while the invite is sent");
   assert.equal(page.button("Inviting…")!.disabled, true);
+  assert.equal(page.button("Cancel")!.disabled, true, "Cancel is off while the invite is sent");
+  assert.equal(busy.at(-1), true, "the modal is told the form is busy, so it does not close");
   await act(async () => { finish(created()); });
+  assert.equal(busy.at(-1), false);
 
   assert.match(page.text(), /Account created for Sam Example/);
   assert.equal(page.password().value, password, "the same password as in the form");

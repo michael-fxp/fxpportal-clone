@@ -42,7 +42,7 @@ export function UsersPage() {
   const [q, setQ] = useState(""), [role, setRole] = useState(""), [status, setStatus] = useState("");
   const [page, setPage] = useState(1), [pageSize, setPageSize] = useState(25), [sort, setSort] = useState<TableSort>({ key: "createdAt", direction: "desc" });
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
-  const [inviting, setInviting] = useState(false), [editing, setEditing] = useState<Row | null>(null), [confirming, setConfirming] = useState<{ row: Row; action: UserAction } | null>(null), [resetting, setResetting] = useState<Row | null>(null), [notice, setNotice] = useState("");
+  const [inviting, setInviting] = useState(false), [editing, setEditing] = useState<Row | null>(null), [confirming, setConfirming] = useState<{ row: Row; action: UserAction } | null>(null), [resetting, setResetting] = useState<Row | null>(null), [inviteBusy, setInviteBusy] = useState(false), [notice, setNotice] = useState("");
   const reload = () => setRetry(value => value + 1);
   function finish(message: string) { setInviting(false); setEditing(null); setConfirming(null); setResetting(null); setNotice(message); reload(); }
   useEffect(() => {
@@ -83,8 +83,8 @@ export function UsersPage() {
           ]} />}
           loading={loading} error={error} onRetry={reload} emptyMessage="No users match your search or filters." />
       </Card>
-      {inviting && <Modal open size="lg" title="Invite user" description="Create an account. It starts with the password shown below, made for this account only, and they must change it at first sign-in." onClose={() => setInviting(false)}>
-        <InviteForm onInvited={name => finish(`Account created for ${name}. They must change the password at first sign-in.`)} onCancel={() => setInviting(false)} />
+      {inviting && <Modal open size="lg" title="Invite user" description="Create an account. It starts with the password shown below, made for this account only, and they must change it at first sign-in." onClose={() => { if (!inviteBusy) setInviting(false); }}>
+        <InviteForm onInvited={name => finish(`Account created for ${name}. They must change the password at first sign-in.`)} onCancel={() => setInviting(false)} onBusyChange={setInviteBusy} />
       </Modal>}
       {editing && <Modal open size="lg" title="Edit user" description="Update name, email, role and workspace access." onClose={() => setEditing(null)}>
         <EditUserForm user={editing} onSaved={name => finish(`Changes saved for ${name}.`)} onCancel={() => setEditing(null)} />

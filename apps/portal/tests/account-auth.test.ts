@@ -136,6 +136,7 @@ test("account migration and opaque-session/invitation/reset lifecycle", async ()
     assert.equal(hireSession?.user.mustChangePassword, true); assert.equal(hireSession?.user.status, "invited");
     assert.equal((await post("change-password", { newPassword: "short" }, hireCookie)).status, 400, "too short");
     assert.equal((await post("change-password", { newPassword: HIRE_PASSWORD }, hireCookie)).status, 400, "cannot keep the password it was given");
+    assert.equal((await post("change-password", { newPassword: DEFAULT_PASSWORD }, hireCookie)).status, 400, "cannot pick the shared default every admin knows");
     assert.equal((await post("change-password", { newPassword: "A-brand-new-pass1" })).status, 401, "needs a session");
     assert.equal((await post("change-password", { newPassword: "A-brand-new-pass1" }, hireCookie)).status, 200, "first change needs no current password");
     const after = await auth.api.getSession({ headers: new Headers({ cookie: hireCookie }) });
