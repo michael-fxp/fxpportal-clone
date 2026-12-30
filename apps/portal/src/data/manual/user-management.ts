@@ -26,13 +26,10 @@ const managedCreate = (label: string) => [
   "Go to Users.",
   "Click Invite user.",
   `Type the name and the login email. Set the role to ${label}.`,
-  "The Password field has a password that the portal made for this account only. The password is hidden. To see it, click the Show password button.",
-  "To get a different password, click Regenerate.",
   "Click the button that creates the account.",
-  "The window has the password one more time, hidden. Click Copy, then give the password to the user.",
-  "Click Done. After this, the portal cannot show the password again.",
+  "Give the user the default password. The Invite user window shows this value.",
   "The account starts with the status Invited.",
-  "The user must change this password at the first sign-in.",
+  "The user must change the default password at the first sign-in.",
   "After the change, the status of the account becomes Active.",
   "The portal does not accept a login email that another account uses.",
 ];
@@ -44,12 +41,8 @@ const managedResend = [
   "The portal sends a password reset email to the user. The new invitation is valid for 7 days.",
   "The portal cancels the older invitations of this user.",
   "If email delivery is not available, the portal shows an error and sends no email.",
-  "To give a new password, open the row menu in Users. Click Reset password.",
-  "The window has a new password for this account only. The password is hidden. To see it, click the Show password button. To get a different password, click Regenerate.",
-  "Click Reset password. The window has the password one more time, hidden.",
-  "Click Copy, then give the password to the user. Click Done.",
-  "Reset password signs the user out. The user must change the password at the next sign-in. The status does not change.",
-  "If the user loses the password, do Reset password again. The portal cannot show an old password.",
+  "To give the default password again, open the row menu in Users. Click Reset to default password.",
+  "Reset to default password signs the user out. The user must change the password at the next sign-in. The status does not change.",
 ];
 
 const managedEdit = [
@@ -89,7 +82,7 @@ const deactivate = [
 export const userManagement: ManualSection = {
   id: "user-management",
   title: "User management",
-  lastChecked: "30 Dec 2026",
+  lastChecked: "19 Nov 2026",
   intro: [
     `The portal has five roles: ${(["admin", "staff", "closer", "player", "parent"] as const).map(role => roleLabels[role]).join(", ")}.`,
     "Only an admin can open Users and manage accounts.",
@@ -170,7 +163,7 @@ export const userManagement: ManualSection = {
         "The player can also click Send me a new link on the sign-in page.",
         "You can also click Resend invitation on the account page.",
         "If email delivery is not available, the portal shows an error and sends no email.",
-        "Reset password is not available for players.",
+        "Reset to default password is not available for players.",
       ],
       edit: [
         "Go to Users.",
@@ -277,7 +270,7 @@ const inviteDays = STAFF_INVITE_SECONDS / 86400;
 
 /** The screenshot (and for staff invitations, the email facts) of each role step (plan 0101). Steps with no entry have text only. */
 const extras: Partial<Record<`${Role}:${(typeof MANUAL_SUBSECTIONS)[number][0]}`, { image?: ManualImage; facts?: ManualStep["facts"] }>> = {
-  "admin:create": { image: image("invite-user", "The Invite user window with the name, login email, role and the password field. The password is blurred.", "The Invite user window. The password is blurred.") },
+  "admin:create": { image: image("invite-user", "The Invite user window with the name, login email, role and the default password field. The password is blurred.", "The Invite user window. The default password is blurred.") },
   "admin:resendInvite": { image: image("account-page", "The account page of a user with the status Invited and the Resend invitation button.") },
   "admin:edit": { image: image("edit-user", "The Edit user window with the display name, login email, role and workspace access.") },
   "admin:deactivate": { image: image("disable-user", "The Disable account window that asks you to confirm.") },

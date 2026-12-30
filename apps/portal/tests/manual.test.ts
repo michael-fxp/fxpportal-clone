@@ -69,14 +69,7 @@ test("every role has one part with all five subsections, no empty step, labels f
   const player = userManagement.roles.find(part => part.role === "player")!.create.join(" ");
   assert.match(player, /cannot make a player account with Invite user/);
   assert.match(player, /one time only\. It works until the place held date at 23:59 player time\. It works at least 72 hours/);
-  // Issue #900: the invite and the reset each state the generated password, Regenerate, the one more showing and the forced change.
-  for (const role of ["admin", "staff", "closer"]) {
-    const part = userManagement.roles.find(item => item.role === role)!;
-    for (const step of [/made for this account only/, /click Regenerate/, /cannot show the password again/, /must change this password at the first sign-in/]) assert.match(part.create.join(" "), step, `${role} create`);
-    for (const step of [/Click Reset password\./, /new password for this account only/, /click Regenerate/, /signs the user out/, /cannot show an old password/]) assert.match(part.resendInvite.join(" "), step, `${role} reset`);
-    assert.doesNotMatch([...part.create, ...part.resendInvite].join(" "), /default password/i, role);
-  }
-  assert.match(userManagement.roles.find(part => part.role === "player")!.resendInvite.join(" "), /Reset password is not available for players\./);
+  for (const role of ["admin", "staff", "closer"]) assert.match(userManagement.roles.find(part => part.role === role)!.create.join(" "), /must change the default password at the first sign-in/);
 });
 
 test("the page does not show the default password value", () => {

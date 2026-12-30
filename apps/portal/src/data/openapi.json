@@ -3215,7 +3215,7 @@
         "tags": [
           "player"
         ],
-        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false` until the form opens); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off. The contact is the session's ow…",
+        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false`, with the balance, until the player is paid in full); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off.…",
         "operationId": "getApiPlayerShortlist",
         "responses": {
           "default": {
@@ -3227,7 +3227,7 @@
         "tags": [
           "player"
         ],
-        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false` until the form opens); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off. The contact is the session's ow…",
+        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false`, with the balance, until the player is paid in full); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off.…",
         "operationId": "putApiPlayerShortlist",
         "responses": {
           "default": {
@@ -4647,7 +4647,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Admin only: the Users table, searched, filtered, sorted and paged.",
+        "summary": "GET /api/users",
         "operationId": "getApiUsers",
         "responses": {
           "default": {
@@ -4659,7 +4659,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Admin only: invite an Admin, Staff or Closer. Body: `email`, `name`, `role`, `hubs` and `password`, write-only, the generated starting password (16 characters); it is never returned.",
+        "summary": "POST /api/users",
         "operationId": "postApiUsers",
         "responses": {
           "default": {
@@ -4839,7 +4839,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Admin only: reset an Admin, Staff or Closer password. Body: `password`, write-only, the generated starting password (16 characters); it is never returned. Signs the user out.",
+        "summary": "POST /api/users/{id}/reset-password",
         "operationId": "postApiUsersIdResetPassword",
         "parameters": [
           {

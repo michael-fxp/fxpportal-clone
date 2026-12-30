@@ -9,7 +9,7 @@ import { NoticeUnder } from "./auth-feedback";
 type Field = "newPassword" | "confirmPassword";
 const SERVER = { title: "Password not saved", text: "Could not change the password." };
 
-/** First sign-in with the starting password (generated for the account, or the shared default of an older invite): choose a new one. What the visitor is told is one `notice` under the button; what is wrong with a field is `fieldErrors`. */
+/** First sign-in with the default password: choose a new one. What the visitor is told is one `notice` under the button; what is wrong with a field is `fieldErrors`. */
 export function ChangePasswordForm() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<AuthFeedback<"save"> | null>(null);

@@ -7,8 +7,7 @@ import { createLibrary } from "../src/server/better-auth";
 import { clearPasswordStatements, setPassword } from "../src/server/credentials";
 import { defaultPassword } from "../src/server/default-password";
 import { hashPassword, tokenHash, verifyPassword } from "../src/server/password";
-import { adminPasswordReset } from "../src/server/admin-password-reset";
-import { generatePassword } from "../src/lib/generated-password";
+import { resetDefaultPassword } from "../src/server/reset-default-password";
 import { patchUser } from "../src/server/user-admin";
 import { POST as inviteUser } from "../src/app/api/users/route";
 import { applyMigrationFile, openPortalDb, carryOverPasswords } from "./portal-db";
@@ -295,31 +294,30 @@ test("malformed JSON at sign-in is recorded and refused, as before", async () =>
   assert.equal(await count(database, "SELECT count(*) n FROM sign_in_sessions WHERE status='failure'"), 1);
 }));
 
-test("invited staff sign in with the password made for them and can only change it; that password is refused as the new one; Settings waits; an admin's reset forces it again", async () => inPortal(async database => {
+test("invited staff sign in with the default password and can only change it; the default is refused as the new one; Settings waits; an admin's reset to default forces it again", async () => inPortal(async database => {
   await seed(database, "boss", { role: "admin" });
-  const a = auth(database), admin = cookieOf(await signIn(a, "boss")), invitePassword = generatePassword(), resetPassword = generatePassword();
-  const created = await a.api.createUser({ headers: new Headers({ cookie: admin }), body: { email: "New.Staff@example.test", name: "New Staff", role: "staff", password: invitePassword } });
+  const a = auth(database), admin = cookieOf(await signIn(a, "boss"));
+  const created = await a.api.createUser({ headers: new Headers({ cookie: admin }), body: { email: "New.Staff@example.test", name: "New Staff", role: "staff" } });
   await database.prepare("INSERT INTO invitations(id,user_id,expires_at) VALUES ('inv',?,datetime('now','+7 days'))").bind(created.user.id).run();
   assert.equal(await count(database, "SELECT count(*) n FROM account WHERE id=? AND password_hash IS NULL", created.user.id), 1, "the frozen column stays empty for new accounts");
-  assert.equal((await post(a, "sign-in/email", { email: "new.staff@example.test", password: DEFAULT_PASSWORD })).status, 401, "the shared default does not open it");
-  const staff = cookieOf(await post(a, "sign-in/email", { email: "new.staff@example.test", password: invitePassword }));
+  const staff = cookieOf(await post(a, "sign-in/email", { email: "new.staff@example.test", password: DEFAULT_PASSWORD }));
   assert.equal(await a.api.getSession({ headers: new Headers({ cookie: staff }) }), null, "no staff session until the password changes");
   assert.equal((await a.api.getSession({ headers: new Headers({ cookie: staff }), allowPasswordChange: true }))?.user.mustChangePassword, true);
   assert.equal((await post(a, "settings/change-password", { newPassword: "a-new-password-22", confirmPassword: "a-new-password-22" }, staff)).status, 403);
-  assert.equal((await post(a, "change-password", { newPassword: invitePassword }, staff)).status, 400);
+  assert.equal((await post(a, "change-password", { newPassword: DEFAULT_PASSWORD }, staff)).status, 400);
   assert.equal((await post(a, "change-password", { newPassword: "a-new-password-22" }, staff)).status, 200);
   const after = await a.api.getSession({ headers: new Headers({ cookie: staff }) });
   assert.deepEqual([after?.user.status, after?.user.mustChangePassword, after?.user.role], ["active", false, "staff"], "the role is what it was created with");
   // The admin's reset.
-  const request = () => new Request(`${LOCAL}/api/users/x/reset`, { method: "POST", headers: { origin: LOCAL, cookie: admin, "content-type": "application/json" }, body: JSON.stringify({ password: resetPassword }) });
-  assert.equal((await adminPasswordReset(database, a, request(), created.user.id)).status, 200);
+  const request = new Request(`${LOCAL}/api/users/x/reset`, { method: "POST", headers: { origin: LOCAL, cookie: admin } });
+  assert.equal((await resetDefaultPassword(database, a, request, created.user.id)).status, 200);
   assert.equal(await a.api.getSession({ headers: new Headers({ cookie: staff }) }), null, "signs them out");
   await database.prepare("DELETE FROM auth_rate_limits").run();
-  const again = cookieOf(await post(a, "sign-in/email", { email: "new.staff@example.test", password: resetPassword }));
+  const again = cookieOf(await post(a, "sign-in/email", { email: "new.staff@example.test", password: DEFAULT_PASSWORD }));
   assert.equal((await a.api.getSession({ headers: new Headers({ cookie: again }), allowPasswordChange: true }))?.user.mustChangePassword, true);
   await seed(database, "player-1", { role: "player" });
-  assert.equal((await adminPasswordReset(database, a, request(), "player-1")).status, 409);
-  await assert.rejects(a.api.createUser({ headers: new Headers({ cookie: admin }), body: { email: "x@example.test", name: "X", role: "superuser", password: invitePassword } }), /Invalid role/);
+  assert.equal((await resetDefaultPassword(database, a, request, "player-1")).status, 409);
+  await assert.rejects(a.api.createUser({ headers: new Headers({ cookie: admin }), body: { email: "x@example.test", name: "X", role: "superuser" } }), /Invalid role/);
   assert.equal(await count(database, "SELECT count(*) n FROM account WHERE email='x@example.test'"), 0, "no account left behind");
 }));
 
@@ -382,11 +380,10 @@ test("0002: a failed invite leaves no account behind; an invalid role leaves non
   const invite = (body: unknown) => inviteUser(new Request(`${LOCAL}/api/users`, { method: "POST", headers: { origin: LOCAL, cookie, "content-type": "application/json" }, body: JSON.stringify(body) }));
   global[context] = { env: { DB: failing, APP_URL: LOCAL }, cf: {}, ctx: { waitUntil: () => undefined } };
   try {
-    assert.equal((await invite({ email: "new@example.test", name: "New", role: "staff", password: generatePassword() })).status, 400);
-    assert.equal(batches, 2, "the invite got as far as the failing batch");
+    assert.equal((await invite({ email: "new@example.test", name: "New", role: "staff" })).status, 400);
     assert.equal(await count(database, "SELECT count(*) n FROM account WHERE email='new@example.test'"), 0, "no orphan");
     assert.equal(await count(database, "SELECT count(*) n FROM credential c LEFT JOIN account a ON a.id=c.userId WHERE a.id IS NULL"), 0, "no orphan credential");
-    assert.equal((await invite({ email: "bad@example.test", name: "Bad", role: "superuser", password: generatePassword() })).status, 400);
+    assert.equal((await invite({ email: "bad@example.test", name: "Bad", role: "superuser" })).status, 400);
     assert.equal(await count(database, "SELECT count(*) n FROM account WHERE email='bad@example.test'"), 0);
   } finally { global[context] = previous; }
 }));

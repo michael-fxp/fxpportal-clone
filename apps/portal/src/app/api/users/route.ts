@@ -3,13 +3,12 @@ import { audit, hubStatements, listUsers } from "@/server/users";
 import { db } from "@/server/db";
 import { withGhlUserNames } from "@/server/editor-ghl-user";
 import { requireSameOrigin } from "@/server/security";
-import { GENERATED_PASSWORD_REFUSED, generatedPasswordSchema } from "@/lib/generated-password";
 import { MANAGED_ROLES, validateHubs } from "@/lib/hubs";
 import { z } from "zod";
 import { can } from "@/lib/permissions";
 import { searchText } from "@/lib/search-term";
 
-const body = z.object({ email: z.string().email(), name: z.string().min(1).max(120), role: z.enum(MANAGED_ROLES), hubs: z.array(z.string()).optional(), password: generatedPasswordSchema });
+const body = z.object({ email: z.string().email(), name: z.string().min(1).max(120), role: z.enum(MANAGED_ROLES), hubs: z.array(z.string()).optional() });
 
 async function admin(request: Request) {
   const auth = await getAuth(), current = await auth.api.getSession({ headers: request.headers });
@@ -17,7 +16,6 @@ async function admin(request: Request) {
   return current.user;
 }
 
-/** Admin only: the Users table, searched, filtered, sorted and paged. */
 export async function GET(request: Request) {
   try {
     await admin(request);
@@ -29,18 +27,14 @@ export async function GET(request: Request) {
   } catch (error) { return error instanceof Response ? error : Response.json({ error: "Unable to load users" }, { status: 500 }); }
 }
 
-/** Admin only: invite an Admin, Staff or Closer. Body: `email`, `name`, `role`, `hubs` and `password`, write-only, the generated starting password (16 characters); it is never returned. */
 export async function POST(request: Request) {
   try {
     requireSameOrigin(request);
-    const actor = await admin(request), parsed = body.safeParse(await request.json().catch(() => null));
-    // One fixed answer for a missing or refused password: no part of the request is repeated.
-    if (!parsed.success) return Response.json({ error: parsed.error.issues.some(issue => issue.path[0] === "password") ? GENERATED_PASSWORD_REFUSED : "Enter a display name, a login email and a role." }, { status: 400 });
-    const input = parsed.data;
+    const actor = await admin(request), input = body.parse(await request.json());
     const hubs = validateHubs(input.role, input.hubs);
     const database = await db(), email = input.email.toLowerCase();
     if (await database.prepare("SELECT id FROM account WHERE email=?").bind(email).first()) return Response.json({ error: "A user with this login email already exists." }, { status: 409 });
-    const auth = await getAuth(), created = await auth.api.createUser({ headers: request.headers, body: { email, name: input.name, role: input.role, password: input.password, data: { status: "invited" } } }), id = created.user.id;
+    const auth = await getAuth(), created = await auth.api.createUser({ headers: request.headers, body: { email, name: input.name, role: input.role, data: { status: "invited" } } }), id = created.user.id;
     try {
       await database.batch([
         database.prepare("UPDATE account SET role=?,status='invited',emailVerified=0 WHERE id=?").bind(input.role, id),

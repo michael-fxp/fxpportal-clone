@@ -6,7 +6,7 @@ import { envValue } from "@/server/runtime-env";
 import { playerShortlistRoute } from "@/server/shortlist-form";
 
 /**
- * Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false` until the form opens); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off.
+ * Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false`, with the balance, until the player is paid in full); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off.
  * The contact is the session's own (`resolveOwnContact`), never from the request.
  */
 async function handle(request: Request) {

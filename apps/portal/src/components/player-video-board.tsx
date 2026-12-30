@@ -17,7 +17,7 @@ import { DeliveredFiles } from "./editor-deliverables";
 import { FootageStrip, footageKind } from "./video-card-modal";
 import { WithdrawButton } from "./withdraw-button";
 import { useJourneyLive } from "./journey-live";
-import { ShortlistFormCard } from "./shortlist-form-card";
+import { ShortlistCards } from "./shortlist-form-card";
 import { TooFewClips } from "./too-few-clips";
 import { VIDEO_WITHDRAW_CONFIRM } from "@/lib/withdrawals";
 import { FILMING_GUIDE_PATH, GUIDE_CAPTION, GUIDE_LOCKED_NOTE, GUIDE_RULES, GUIDE_TICK, GUIDE_TICK_FAILED, GUIDE_TITLE, YOUTUBE_CLIP_ERROR, filmingGuideState, youtubeVideoId } from "@/lib/filming-guide";
@@ -838,8 +838,8 @@ export function CompletedVideo({ video, oldLink }: { video: PlayerVideo | null; 
 
 /** The modal's body for the card: a portal video at its status, or a GHL video link (`complete`). Only what the server sent: no ID, editor or staff note exists here; the editor's files only from Player Review on (issue #699). */
 export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: PlayerVideoCardData; onDone: () => void; /** On Home: the footage form keeps its part in `?part=`. */ partInUrl?: boolean }) {
-  // Issues #819 and #875: once the footage is sent, or GHL has the video, and `shortlist_v1` is on, the Shortlist form is the next step; the approved video's YouTube upload and link are part of it.
-  const next = "shortlist" in card && card.shortlist && <ShortlistFormCard {...card.shortlist} nextStep />;
+  // Issues #819 and #875: once the footage is sent, or GHL has the video, and `shortlist_v1` is on, the Shortlist form is the next step; the approved video's YouTube upload and link are part of it. Issue #897: locked, with the payment to make, until the player is paid in full.
+  const next = "shortlist" in card && card.shortlist && <ShortlistCards data={card.shortlist} nextStep onSaved={onDone} />;
   if (card.state === "complete") return <div className="video-player-card"><p>Your highlight video is complete.</p>{next}<OpenLink href={card.videoUrl} label="Open video" /></div>;
   if (card.state !== "video") return null;
   const { video, support } = card, text = STATUS_TEXT[video.status], editable = PLAYER_EDITABLE.includes(video.status), used = MAX_REVISIONS - video.revisionsLeft;
@@ -965,7 +965,7 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
         ? <p>Your CV goes with your footage: <OpenLink href={cvUrl} label="Open CV" /></p>
         : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
       {card.state === "form" && <TooFewClips markedAt={card.tooFewClipsAt} onDone={onChanged} />}
-      {card.state === "form" && card.shortlist && <ShortlistFormCard {...card.shortlist} nextStep />}
+      {card.state === "form" && card.shortlist && <ShortlistCards data={card.shortlist} nextStep onSaved={() => void onChanged()} />}
       {card.state === "form" && <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} partInUrl onDone={() => void onChanged()} />}
       {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} partInUrl onDone={() => void onChanged()} />}
     </section>

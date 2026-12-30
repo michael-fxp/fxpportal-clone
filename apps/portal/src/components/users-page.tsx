@@ -5,7 +5,6 @@ import { ActionMenu, Alert, Avatar, Card, FormField, Icon, Modal, RecordDataTabl
 import type { DataTableColumn, TableSort } from "@fxp/design-system";
 import { canUseCloserDashboard, hubLabel, roleLabels, STAFF_HUB_KEYS } from "@/lib/hubs";
 import { isHighlightEditor } from "@/lib/permissions";
-import { AdminPasswordResetModal } from "./admin-password-reset-modal";
 import { InviteForm } from "./invite-form";
 import { actionCopy, ConfirmUserAction, EditUserForm } from "./user-actions";
 import type { UserAction, UserRow } from "./user-actions";
@@ -37,14 +36,14 @@ const columns: DataTableColumn<Row>[] = [
   { key: "status", header: "Status", sortable: true, render: row => <span className="ds-table-status" data-status={row.status}>{row.status.charAt(0).toUpperCase() + row.status.slice(1)}</span> },
 ];
 
-export function UsersPage() {
+export function UsersPage({ defaultPassword }: { defaultPassword: string }) {
   const [data, setData] = useState<{ rows: Row[]; total: number }>({ rows: [], total: 0 });
   const [q, setQ] = useState(""), [role, setRole] = useState(""), [status, setStatus] = useState("");
   const [page, setPage] = useState(1), [pageSize, setPageSize] = useState(25), [sort, setSort] = useState<TableSort>({ key: "createdAt", direction: "desc" });
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [retry, setRetry] = useState(0);
-  const [inviting, setInviting] = useState(false), [editing, setEditing] = useState<Row | null>(null), [confirming, setConfirming] = useState<{ row: Row; action: UserAction } | null>(null), [resetting, setResetting] = useState<Row | null>(null), [inviteBusy, setInviteBusy] = useState(false), [notice, setNotice] = useState("");
+  const [inviting, setInviting] = useState(false), [editing, setEditing] = useState<Row | null>(null), [confirming, setConfirming] = useState<{ row: Row; action: UserAction } | null>(null), [notice, setNotice] = useState("");
   const reload = () => setRetry(value => value + 1);
-  function finish(message: string) { setInviting(false); setEditing(null); setConfirming(null); setResetting(null); setNotice(message); reload(); }
+  function finish(message: string) { setInviting(false); setEditing(null); setConfirming(null); setNotice(message); reload(); }
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
@@ -77,14 +76,14 @@ export function UsersPage() {
           selectable rowActions={row => <ActionMenu label={`Actions for ${row.name}`} items={[
             { label: "Edit", onSelect: () => setEditing(row) },
             ...(row.role === "player" || row.role === "parent" || row.role === "partner" ? (row.status === "invited" ? [{ label: "Resend invite", onSelect: () => setConfirming({ row, action: "resend-invite" }) }] : [])
-              : [{ label: "Reset password", onSelect: () => setResetting(row) }]),
+              : [{ label: "Reset to default password", onSelect: () => setConfirming({ row, action: "reset-password" }) }]),
             { label: actionCopy(row, "revoke").title, onSelect: () => setConfirming({ row, action: "revoke" }) },
             { label: "Disable", tone: "danger", disabled: row.status === "disabled", onSelect: () => setConfirming({ row, action: "disable" }) },
           ]} />}
           loading={loading} error={error} onRetry={reload} emptyMessage="No users match your search or filters." />
       </Card>
-      {inviting && <Modal open size="lg" title="Invite user" description="Create an account. It starts with the password below, made for this account only, and they must change it at first sign-in." onClose={() => { if (!inviteBusy) setInviting(false); }}>
-        <InviteForm onInvited={name => finish(`Account created for ${name}. They must change the password at first sign-in.`)} onCancel={() => setInviting(false)} onBusyChange={setInviteBusy} />
+      {inviting && <Modal open size="lg" title="Invite user" description="Create an account. It starts with the default password shown below, and they must change it at first sign-in." onClose={() => setInviting(false)}>
+        <InviteForm defaultPassword={defaultPassword} onInvited={name => finish(`Account created for ${name}. They sign in with the default password and must change it at first sign-in.`)} onCancel={() => setInviting(false)} />
       </Modal>}
       {editing && <Modal open size="lg" title="Edit user" description="Update name, email, role and workspace access." onClose={() => setEditing(null)}>
         <EditUserForm user={editing} onSaved={name => finish(`Changes saved for ${name}.`)} onCancel={() => setEditing(null)} />
@@ -92,7 +91,6 @@ export function UsersPage() {
       {confirming && <Modal open tone={confirming.action === "resend-invite" ? "brand" : "danger"} title={actionCopy(confirming.row, confirming.action).title} description={actionCopy(confirming.row, confirming.action).body} onClose={() => setConfirming(null)}>
         <ConfirmUserAction user={confirming.row} action={confirming.action} onDone={finish} onCancel={() => setConfirming(null)} />
       </Modal>}
-      {resetting && <AdminPasswordResetModal user={resetting} onDone={finish} onCancel={() => setResetting(null)} />}
     </div>
   );
 }

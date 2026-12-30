@@ -94,6 +94,23 @@ export function credentialsOf({ target = "local", as, emailFile, passwordFile })
   throw new Error(`--as ${as}: use admin or player:<seed state>`);
 }
 
+/**
+ * Issue #897: the Shortlist form is open only to a player who is paid in full. The SQL that confirms the last payment of these seeded plans (submission IDs), and the SQL that puts their rows back. `sql`: the walk's
+ * own runner. To prove the payment itself, use the plan page's calls (`walks/shortlist-locked.mjs`).
+ */
+export function paidInFull(sql, plans) {
+  const quoted = value => (value === null ? "NULL" : `'${String(value).replaceAll("'", "''")}'`), at = quoted(new Date().toISOString());
+  const rows = sql(`SELECT s.id, s.status, p.funds_received_at AS funds, e.submission_id AS extras, e.club_outreach_started_at AS outreach FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id
+    LEFT JOIN payment_plan_extras e ON e.submission_id = s.id WHERE s.id IN (${plans.map(quoted).join(",")})`);
+  if (rows.length !== plans.length) throw new Error(`Not every plan is there: ${plans.join(", ")}`);
+  return {
+    pay: rows.map(({ id }) => `UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ${quoted(id)}; UPDATE payment_plans SET funds_received_at = COALESCE(funds_received_at, ${at}) WHERE submission_id = ${quoted(id)};
+      INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (${quoted(id)}, ${at}) ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at`).join("; "),
+    undo: rows.map(({ id, status, funds, extras, outreach }) => `UPDATE onboarding_submissions SET status = ${quoted(status)} WHERE id = ${quoted(id)}; UPDATE payment_plans SET funds_received_at = ${quoted(funds)} WHERE submission_id = ${quoted(id)};
+      ${extras ? `UPDATE payment_plan_extras SET club_outreach_started_at = ${quoted(outreach)} WHERE submission_id = ${quoted(id)}` : `DELETE FROM payment_plan_extras WHERE submission_id = ${quoted(id)}`}`).join("; "),
+  };
+}
+
 // ---------- browser session ----------
 export const playwright = () => createRequire(join(PORTAL, "package.json"))("@playwright/test");
 

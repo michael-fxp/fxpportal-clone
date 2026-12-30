@@ -5,7 +5,7 @@ import { PLAYER_OPPORTUNITIES, STAGE_TOTAL } from "@/lib/player-stage";
 import type { HomeWelcomeVideo } from "@/lib/player-tasks";
 import type { PaidHome } from "@/server/paid-home";
 import { SettleDateCard } from "./settle-date-card";
-import { ShortlistHomeCards } from "./shortlist-form-card";
+import { ShortlistCards } from "./shortlist-form-card";
 import { WelcomeVideoCard } from "./welcome-video";
 import { PayRestCard } from "./pay-rest-card";
 import { NextWindowCard } from "./next-window-card";
@@ -34,8 +34,8 @@ export function PaidHomeView({ home, preview, header, welcomeVideo = null }: { h
         : <ActionCard eyebrow="One thing today" title={home.oneThing.title} alert={home.oneThing.alert} action={<a className={actionCardButtonClass} href={home.oneThing.action.href}>{home.oneThing.action.label}</a>} />)}
       {home.nextWindow && <NextWindowCard card={home.nextWindow} />}
       {home.settle && !home.settle.canSet && <SettleDateCard card={home.settle} />}
-      {/* Issues #702 and #769: the Shortlist form and, once submitted with something owed, the balance. */}
-      {home.shortlist && <ShortlistHomeCards data={home.shortlist} />}
+      {/* Issues #702 and #897: the Shortlist form and, while it is locked, what is left to pay. */}
+      {home.shortlist && <ShortlistCards data={home.shortlist} />}
       {/* Issue #502: a migrated player's "To unlock Apply" card: only the missing items (approved CV, linked video), each with its link. */}
       {home.unlock && home.unlock.length > 0 && <UnlockCard eyebrow={UNLOCK_TITLE} items={home.unlock} note={home.unlockNote} />}
       {(home.window || home.opportunities !== null) && (

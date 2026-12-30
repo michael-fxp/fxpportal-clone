@@ -6,9 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { createDraftSaver } from "../src/lib/draft-saver";
 import type { DraftReply, DraftStatus } from "../src/lib/draft-saver";
-import { SECOND_PAY_HREF } from "../src/lib/payment-target";
 import { settleRemainingQuestion } from "../src/lib/shortlist";
-import { NEW_VIDEO_LINK, SHORTLIST_CARD, parseShortlistAnswers } from "../src/lib/shortlist-form";
+import { NEW_VIDEO_LINK, SHORTLIST_CARD, SHORTLIST_NOT_OPEN, parseShortlistAnswers } from "../src/lib/shortlist-form";
 import type { ShortlistAnswers, ShortlistCardData, ShortlistView } from "../src/lib/shortlist-form";
 import type { PlayerVideo } from "../src/lib/video";
 import { youtubeFiles } from "../src/lib/video-deliverables";
@@ -17,24 +16,25 @@ import { ReadinessHomeView } from "../src/components/readiness-home";
 import { ShortlistAdminCard, notShortlistedWhy } from "../src/components/shortlist-admin-card";
 import { BALANCE_CHECKING, BALANCE_PAY, ShortlistBalanceCard } from "../src/components/shortlist-balance-card";
 import { ShortlistForm, ShortlistFormPage } from "../src/components/shortlist-form";
-import { ShortlistFormCard, ShortlistHomeCards } from "../src/components/shortlist-form-card";
+import { ShortlistCards, ShortlistFormCard } from "../src/components/shortlist-form-card";
 import { PaidHomeView } from "../src/components/paid-home";
 import { copiedProfile } from "../src/server/ghl-copy";
 import type { OwnContact } from "../src/server/own-contact";
 import { paidHome } from "../src/server/paid-home";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { anonymisePlayer, exportPlayerData } from "../src/server/privacy";
-import { adminShortlist, contactYoutube, shownVideo, youtubeLinksFor } from "../src/server/shortlist";
+import { GRANDFATHER_DONE_KEY, adminShortlist, contactYoutube, shownVideo, youtubeLinksFor } from "../src/server/shortlist";
 import {
   ALREADY_SUBMITTED, DRAFT_MAX_BYTES, DRAFT_RATE_LIMIT, PLAYER_CHANGED, VIDEO_CHANGED, adminShortlistForm, adminShortlistFormRoute, formKeyOf, ownShortlistCard, playerShortlistDraftRoute, playerShortlistRoute, readShortlistDraft,
-  readShortlistForm, saveShortlistDraft, shortlistCard,
+  readShortlistForm, saveShortlistDraft, saveShortlistForm, shortlistCard,
 } from "../src/server/shortlist-form";
 import { decidePlayerVideo, seedVideoSql } from "../src/server/videos";
+import { payInFull } from "./paid-in-full";
 import { openPortalDb } from "./portal-db";
 
 /*
- * Issue #769: approving the highlights video opens the Shortlist form, whatever is owed, and the form saves drafts. The seeded Split player (payment 1 in, €1,250.00 still to pay,
- * a plan under the #758 video rule) with a portal video, on local D1. Made-up players and links.
+ * Issue #769: approving the highlights video opens the Shortlist form and the form saves drafts; issue #897: once the player is paid in full. The seeded Split player (both payments
+ * in, or with `owing` €1,250.00 still to pay, a plan under the #758 video rule) with a portal video, on local D1. Made-up players and links.
  */
 Object.assign(globalThis, { React });
 const NOW = Date.parse("2026-11-18T10:00:00Z"), ORIGIN = "http://localhost:3000";
@@ -54,8 +54,8 @@ const count = async (database: D1Database, sql: string, ...values: unknown[]) =>
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
 const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = () => undefined; console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
 
-/** `video`: the status of the portal video (default approved). `youtube`: a link saved on the old step. */
-async function world(input: { video?: "player_review" | "done"; youtube?: string; flag?: boolean } = {}) {
+/** `video`: the status of the portal video (default approved). `youtube`: a link saved on the old step. `owing`: the second payment is not in. */
+async function world(input: { owing?: boolean; video?: "player_review" | "done"; youtube?: string; flag?: boolean } = {}) {
   const opened = await openPortalDb(), { database } = opened, at = new Date(NOW).toISOString();
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified) VALUES ('admin-1','Admin One','a1@example.test','admin','active',1), ('ed','Eddie','ed@example.test','staff','active',1), ('other','Other Player','other@example.test','player','active',1)").run();
   await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
@@ -63,6 +63,7 @@ async function world(input: { video?: "player_review" | "done"; youtube?: string
   await database.prepare(`INSERT INTO payment_plan_extras(submission_id, second_due_after_video, profile_live_at) VALUES (?, 1, ?)
     ON CONFLICT(submission_id) DO UPDATE SET second_due_after_video = 1, profile_live_at = excluded.profile_live_at`).bind(SUBMISSION, at).run();
   await database.prepare("INSERT INTO ghl_fields(id, field_key, name, data_type, updated_at) VALUES ('f-club', 'contact.current_club', 'Current Club', 'TEXT', ?)").bind(at).run();
+  if (!input.owing) await payInFull(database, SUBMISSION);
   const copy = { id: CONTACT, firstName: "Made", lastName: "Up", email: "made-up@example.test", custom: {} };
   await database.prepare("UPDATE player_contacts SET contact_json = ?, contact_copied_at = ? WHERE contact_id = ?").bind(JSON.stringify(copy), at, CONTACT).run();
   await database.exec(seedVideoSql({ statuses: [input.video ?? "done"], contactId: CONTACT, suffix: "v", playerName: "Pay Split", editorId: "ed" }).replaceAll("\n", " "));
@@ -93,8 +94,13 @@ async function world(input: { video?: "player_review" | "done"; youtube?: string
   const type = async (answers: unknown, writer = "tab1") => draft({ formKey: (await view()).formKey, writer, seq: ++seq, answers });
   const card = () => shortlistCard(deps, ACCOUNT, CONTACT);
   const staff = () => adminShortlistForm(database, CONTACT, ACCOUNT);
+  /** The form as a player who still owed could send it before issue #897. */
+  const sentBefore = async () => {
+    const result = await saveShortlistForm(deps, { contactId: CONTACT, accountId: ACCOUNT, actorId: ACCOUNT, admin: false, playerName: "Made Up" }, await shownVideo(database, CONTACT), VALID);
+    assert.ok(result.ok);
+  };
   const replaceVideo = () => database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v2', ?, 'Made Up', 'done', '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z')").bind(CONTACT).run();
-  return { ...opened, database, deps, form, admin, draft, view, type, card, staff, replaceVideo, tick: (ms: number) => { clock += ms; } };
+  return { ...opened, database, deps, form, admin, draft, view, type, card, staff, sentBefore, replaceVideo, tick: (ms: number) => { clock += ms; } };
 }
 const errorOf = async (response: Response) => ((await response.json()) as { error: string }).error;
 /** A database whose batch number `nth` waits for `release`: that write is decided after what happens in between. */
@@ -199,29 +205,25 @@ test("AC3, AC4, AC12: no submit without a valid YouTube link; the form and staff
   try { assert.equal((await before.view()).answers.videoHighlight, OLD_LINK); } finally { await before.proxy.dispose(); }
 });
 
-/* ---------- Whatever is owed ---------- */
+/* ---------- While a balance is left ---------- */
 
-test("AC1, AC6, AC7, AC17, AC18: the approval starts #758's date; a submit with a balance says so with the amount, the date and Pay now; paid, the player is shortlisted", async () => {
-  const s = await world({ video: "player_review" });
+test("AC1, AC6, AC7, AC17, AC18: the approval starts #758's date; a form sent with a balance is locked with the amount, the date and Pay now; paid, the player is shortlisted", async () => {
+  const s = await world({ video: "player_review", owing: true });
   try {
-    assert.deepEqual(await s.card(), { form: null }, "issue #819: open since the footage was sent");
+    assert.deepEqual(await s.card(), { form: null, locked: true, balance: { kind: "second", owing: "€1,250", dueOn: null, checking: false } }, "issue #897");
     await quietly(() => decidePlayerVideo(s.database, CONTACT, { kind: "player", id: ACCOUNT }, { decision: "approve" }, new Date(NOW).toISOString()));
     assert.ok(await count(s.database, "SELECT COUNT(*) n FROM payment_plan_extras WHERE submission_id = ? AND video_approved_at IS NOT NULL", SUBMISSION), "#758 counts from the approval, with no form sent");
-    assert.deepEqual(await s.card(), { form: null });
-
-    assert.equal((await s.form("PUT", VALID)).status, 200);
+    await s.sentBefore();
     const card = await s.card();
     assert.deepEqual(card?.balance, { kind: "second", owing: "€1,250", dueOn: "2026-11-25", checking: false });
-    assert.equal(card?.owing, true);
+    assert.equal(card?.locked, true);
     const admin = await adminShortlist(s.deps, CONTACT);
     assert.equal(admin?.shortlisted, false);
     assert.match(notShortlistedWhy(admin!), /paid|balance/i);
 
-    const shown = render(createElement(ShortlistHomeCards, { data: card! }));
-    assert.ok(shown.includes("Submitted. You&#x27;ll be shortlisted once your balance is paid") && shown.includes("€1,250 left to pay") && shown.includes("Due 25/11/2026"));
-    assert.ok(shown.includes(`href="${SECOND_PAY_HREF}"`) && !shown.includes("settle"), "no settle date question");
-    const page = render(createElement(ShortlistFormPage, { view: await s.view(), balance: card!.balance }));
-    assert.ok(page.includes("Submitted. You&#x27;ll be shortlisted once your balance is paid") && page.includes("€1,250 left to pay"));
+    const shown = render(createElement(ShortlistCards, { data: card! }));
+    assert.ok(shown.includes(SHORTLIST_NOT_OPEN) && shown.includes("€1,250 left to pay") && shown.includes("Due 25/11/2026"));
+    assert.ok(shown.includes(BALANCE_PAY) && !shown.includes("settle"), "no settle date question");
 
     await s.database.prepare("INSERT INTO plan_payments (id, submission_id, seq, uploaded_at, created_at) VALUES ('proof-2', ?, 2, ?, ?)").bind(SUBMISSION, "2026-11-19T10:00:00Z", "2026-11-19T10:00:00Z").run();
     const checking = (await s.card())!.balance!;
@@ -229,18 +231,17 @@ test("AC1, AC6, AC7, AC17, AC18: the approval starts #758's date; a submit with 
     const waiting = render(createElement(ShortlistBalanceCard, { balance: checking }));
     assert.ok(waiting.includes(BALANCE_CHECKING) && !waiting.includes(BALANCE_PAY) && !waiting.includes("href="), "no new ask");
 
-    await s.database.prepare("UPDATE payment_plan_extras SET club_outreach_started_at = ? WHERE submission_id = ?").bind("2026-11-20T10:00:00Z", SUBMISSION).run();
+    await payInFull(s.database, SUBMISSION);
     assert.equal((await adminShortlist(s.deps, CONTACT))?.shortlisted, true, "with no further action");
     assert.deepEqual(await s.card(), { form: { submittedAt: new Date(NOW).toISOString(), grandfatheredAt: null } });
   } finally { await s.proxy.dispose(); }
 });
 
 test("AC18: Home has one pay button for the second payment: an overdue instalment keeps the one thing today's, and the card keeps the amount", async () => {
-  const s = await world();
+  const s = await world({ owing: true });
   const home = () => quietly(() => paidHome(s.deps, { id: ACCOUNT, name: "Made Up" }, { positions: [], passports: [] }, undefined));
   try {
     await s.database.prepare("UPDATE payment_plan_extras SET video_approved_at = ? WHERE submission_id = ?").bind(new Date(NOW).toISOString(), SUBMISSION).run();
-    await s.form("PUT", VALID);
     const due = await home();
     assert.equal(due.shortlist?.balance?.kind, "second");
     assert.equal(due.shortlist?.noPay, undefined);
@@ -248,23 +249,22 @@ test("AC18: Home has one pay button for the second payment: an overdue instalmen
     const late = await home();
     assert.equal(late.oneThing?.action.label, "Pay now");
     assert.equal(late.shortlist?.noPay, true);
-    const html = render(createElement(ShortlistHomeCards, { data: late.shortlist! }));
+    const html = render(createElement(ShortlistCards, { data: late.shortlist! }));
     assert.ok(html.includes("€1,250 left to pay") && !html.includes(BALANCE_PAY));
   } finally { await s.proxy.dispose(); }
 });
 
-test("#762 and AC18: Home names the second payment on one card with one button, before and after the submit, and asks for nothing while a deposit is being checked", async () => {
-  const s = await world();
+test("#762 and AC18: Home names the second payment on one card with one button, before and after the approval, and asks for nothing while a deposit is being checked", async () => {
+  const s = await world({ owing: true, video: "player_review" });
   const home = () => quietly(() => paidHome(s.deps, { id: ACCOUNT, name: "Made Up" }, { positions: [], passports: [] }, undefined));
   const buttons = async () => {
     const html = render(createElement(PaidHomeView, { home: await home() }));
     return { rest: html.split("Pay the rest now").length - 1, now: html.split(BALANCE_PAY).length - 1, amounts: html.split(/€1,250(?:\.00)? left/).length - 1 };
   };
   try {
-    assert.deepEqual(await buttons(), { rest: 1, now: 0, amounts: 1 }, "before the submit: the pay card");
+    assert.deepEqual(await buttons(), { rest: 0, now: 1, amounts: 1 }, "before the approval: the locked form's balance card, not the pay card too (issue #897)");
     await s.database.prepare("UPDATE payment_plan_extras SET video_approved_at = ? WHERE submission_id = ?").bind(new Date(NOW).toISOString(), SUBMISSION).run();
-    await s.form("PUT", VALID);
-    assert.deepEqual(await buttons(), { rest: 0, now: 1, amounts: 1 }, "submitted and asked for: the balance card");
+    assert.deepEqual(await buttons(), { rest: 0, now: 1, amounts: 1 }, "asked for: the same card");
     await s.database.prepare("INSERT INTO airwallex_deposits(deposit_id, event_id, state, submission_id, seq, amount_minor, currency, reference_text, received_at, updated_at) VALUES ('dep', 'evt', 'received', ?, 2, 125000, 'EUR', 'x', ?, ?)")
       .bind(SUBMISSION, new Date(NOW).toISOString(), new Date(NOW).toISOString()).run();
     assert.deepEqual(await buttons(), { rest: 0, now: 0, amounts: 1 });
@@ -296,6 +296,7 @@ test("AC8: half-typed and invalid answers are saved and read back anywhere, with
 test("AC9: staff see a draft as not submitted with what is missing; the player is not shortlisted; the first submit sends the notice once and ends the draft", async () => {
   const s = await world();
   try {
+    await s.database.prepare("INSERT INTO portal_settings(key, value, updated_at) VALUES (?, 'done', ?)").bind(GRANDFATHER_DONE_KEY, "2026-11-01T00:00:00Z").run();
     await s.type({ ...VALID, videoHighlight: "" });
     const form = await s.staff(), data = (await adminShortlist(s.deps, CONTACT))!;
     assert.deepEqual([form.state, form.answers, form.draft?.missing], [null, null, ["videoHighlight"]]);
@@ -445,6 +446,7 @@ test("a player never receives a link another account gave: the contact's new acc
     assert.equal((await s.type({ ...VALID, videoHighlight: OLD_LINK })).status, 200);
     await s.replaceVideo();
     await s.database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('other', ?, 'test')").bind(CONTACT).run();
+    await s.database.prepare("INSERT INTO shortlist_payment_checks(account_id, submission_id, checked_at, checked_by) VALUES ('other', '', '2026-11-18T10:00:00.000Z', 'admin-1')").run();
     const response = await s.form("GET", undefined, { id: "other", role: "player", status: "active" });
     const body = await response.text(), view = (JSON.parse(body) as { view: ShortlistView }).view;
     assert.deepEqual([response.status, view.answers.videoHighlight, view.newVideo], [200, "", undefined]);
@@ -527,6 +529,6 @@ test("AC2, AC15: the approved video's card and the readiness Home show the form 
   assert.ok(on.includes(SHORTLIST_CARD.action) && on.includes('href="/player/shortlist"'));
   assert.ok(!on.includes("Upload your video to YouTube") && !board().includes(SHORTLIST_CARD.action));
   const readiness = { score: 75, rows: [], next: undefined };
-  const home = render(createElement(ReadinessHomeView, { readiness, plan: null, shortlist: createElement(ShortlistHomeCards, { data: { form: null } }) }));
+  const home = render(createElement(ReadinessHomeView, { readiness, plan: null, shortlist: createElement(ShortlistCards, { data: { form: null } }) }));
   assert.ok(home.includes(SHORTLIST_CARD.action));
 });

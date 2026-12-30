@@ -30,7 +30,7 @@ const forms: [string, React.ReactElement][] = [
   ["reset, new password", element(ResetPasswordForm, { linkToken: "made-up" })],
   ["accept invitation", element(ResetPasswordForm, { acceptInvite: true, linkToken: "made-up" })],
   ["reset, ask for a link", element(ResetPasswordForm, { linkToken: null })],
-  ["invite", element(InviteForm)],
+  ["invite", element(InviteForm, { defaultPassword: "made-up" })],
 ];
 
 for (const [name, form] of forms) {

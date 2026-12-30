@@ -87,11 +87,10 @@ export function chatKeyEqualCheck(portal: OpenedSettings, chat: OpenedSettings):
 }
 /**
  * Settings an app must have in every environment's committed file, with what breaks without them. Checked by name only, never a value.
- * DEFAULT_INVITE_PASSWORD: the shared password staff accounts started with before issue #900 (it was hard-coded until v0.187.2, and production showed it to signed-out visitors).
- * It stays required while an account invited or reset before then can still hold it.
+ * DEFAULT_INVITE_PASSWORD: the shared password of a newly invited staff account (it was hard-coded until v0.187.2, and production showed it to signed-out visitors).
  */
 export const REQUIRED_KEYS: Partial<Record<EnvApp, Record<string, string>>> = {
-  portal: { DEFAULT_INVITE_PASSWORD: "an account invited or reset before issue #900 can still hold it, and the staging seed needs it; add it in apps/portal with `dotenvx set DEFAULT_INVITE_PASSWORD <value> -f .env.<env>`" },
+  portal: { DEFAULT_INVITE_PASSWORD: "inviting or resetting a staff account fails and /users does not load; add it in apps/portal with `dotenvx set DEFAULT_INVITE_PASSWORD <value> -f .env.<env>`" },
 };
 /** Each required setting of the app in the target environment's file: set passes, missing fails with what breaks. */
 export function requiredKeyChecks(app: EnvApp, env: ReleaseEnv, names: readonly string[]): Check[] {

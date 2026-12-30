@@ -286,12 +286,12 @@ test("change password: field errors on the fields, a refusal as an alert under S
   await form.submit();
   assert.equal(describedBy(form.$("input[name=confirmPassword]"))[0]?.textContent, "The new passwords do not match.");
   await form.fill("input[name=confirmPassword]", "long-enough-1");
-  answer = () => Response.json({ error: "Choose a password different from the current one." }, { status: 400 });
+  answer = () => Response.json({ error: "Choose a password different from the default." }, { status: 400 });
   await form.submit();
   const notice = noticeAfter(form.button("Save password"))!;
   assert.equal(notice.getAttribute("role"), "alert");
   assert.equal(notice.querySelector(".auth-notice__title")?.textContent, "Password not saved");
-  assert.equal(notice.querySelector(".auth-notice__body")?.textContent, "Choose a password different from the current one.");
+  assert.equal(notice.querySelector(".auth-notice__body")?.textContent, "Choose a password different from the default.");
   answer = () => Response.json({ success: true });
   await form.submit();
   assert.deepEqual(assigned, ["/"]);
