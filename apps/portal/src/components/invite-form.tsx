@@ -8,7 +8,7 @@ import { RoleHubFields } from "./role-hub-fields";
 import { useGeneratedPassword } from "./use-generated-password";
 
 /**
- * Invite form. It shows the password generated for this one account (read only, with Regenerate and Copy) and keeps showing it after the account is created, so the admin can
+ * Invite form. It holds the password generated for this one account (read only, masked until shown, with Regenerate and Copy) and keeps it after the account is created, so the admin can
  * pass it on (issue #900). Nothing shows it again after that. Pass `onInvited` / `onCancel` when it is shown in a modal: `onInvited` runs when the admin closes the result with Done.
  */
 export function InviteForm({ onInvited, onCancel, onBusyChange }: { onInvited?: (name: string) => void; onCancel?: () => void; onBusyChange?: (busy: boolean) => void }) {

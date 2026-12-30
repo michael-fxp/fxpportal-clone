@@ -6,7 +6,7 @@ Admin lists, searches, invites and edits portal accounts (admin, staff, closer).
 
 - `users-list` table: User, Role, Workspace access, Closer dashboard, Email address, Date added, Status.
 - `users-search` `Search users` box (⌘K) filters the table.
-- `users-invite` `+` → `Invite user` modal (also `/users/new`): a read-only `Password` field with a generated 16-character value, `Regenerate password`, `Copy password`, show/hide; the result keeps the password until `Done` (issue #900). No email is sent. Blur the password in evidence.
+- `users-invite` `+` → `Invite user` modal (also `/users/new`): a read-only `Password` field with a generated 16-character value, `Regenerate password`, `Copy password`, `Show password` (masked when it opens and in the result); the result keeps the password until `Done` (issue #900). No email is sent. Blur the password in evidence.
 - `users-reset` row `…` → `Reset password` (Admin, Staff and Closer rows only): the same field in a modal, `Reset password` confirms, then the same password until `Done`.
 - `users-edit` row `…` → `/users/[id]`, role and hubs (`MANAGED_ROLES`: admin, staff, closer).
 

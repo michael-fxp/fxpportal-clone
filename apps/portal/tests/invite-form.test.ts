@@ -8,7 +8,7 @@ import { copied, mount, server } from "./generated-password-dom";
 
 /*
  * Issue #900: the Invite user form (the Users modal and /users/new) shows a password generated in the admin's browser for this one account, in place of the shared default.
- * It is read only, with show/hide, Regenerate and Copy, and stays on the result screen until Done. Fictional data only.
+ * It is read only and masked until shown, with show/hide, Regenerate and Copy, and stays on the result screen until Done. Fictional data only.
  */
 const { InviteForm } = await import("../src/components/invite-form");
 const HELP = "Give this password to the user. They choose their own at first sign-in. You cannot see it again after you close this window.";
@@ -20,11 +20,11 @@ async function open(props: { onInvited?: (name: string) => void; onCancel?: () =
   return { ...page, invite: async (name: string) => { page.fill("name", name); page.fill("email", "sam@example.test"); await page.submit(); } };
 }
 
-test("the form opens with a generated password in a read-only Password field, shown, never offered to a password manager and never part of a plain submit", async () => {
+test("the form opens with a generated password in a read-only Password field, masked, never offered to a password manager and never part of a plain submit", async () => {
   const page = await open(), field = page.password();
   assert.equal(field.value.length, 16);
   assert.deepEqual(checkGeneratedPassword(field.value), { ok: true });
-  assert.equal(field.type, "text", "visible by default");
+  assert.equal(field.type, "password", "masked by default");
   assert.equal(field.readOnly, true);
   assert.equal(field.getAttribute("autocomplete"), "off");
   assert.equal(field.getAttribute("name"), null, "a submit before the script runs cannot carry it");
@@ -41,31 +41,36 @@ test("the page the server renders holds no password: the value is made in the br
   assert.match(/<button\b[^>]*>(?:<[^>]*>)*Invite account/.exec(html)![0], /\sdisabled=""/, "nothing can be sent before the password is there");
 });
 
-test("Regenerate replaces the value with another that passes the rule; Copy writes exactly the shown value; hide masks it and show brings it back unchanged", async () => {
+test("the value stays masked through Regenerate and Copy writes it; show reveals it, stays on through Regenerate, and hide masks it again", async () => {
   const page = await open(), first = page.password().value;
   await page.press("Regenerate password");
   const second = page.password().value;
   assert.notEqual(second, first);
   assert.deepEqual(checkGeneratedPassword(second), { ok: true });
+  assert.equal(page.password().type, "password", "a regenerated value stays masked");
 
   await page.press("Copy password");
-  assert.deepEqual(copied, [second]);
+  assert.deepEqual(copied, [second], "Copy writes the real value while it is masked");
   assert.ok(page.button("Copied"), "Copy turns to a tick");
 
   await page.press("Show password");
-  assert.equal(page.password().type, "password", "masked");
-  assert.equal(page.password().value, second);
-  await page.press("Show password");
   assert.deepEqual([page.password().type, page.password().value], ["text", second]);
+  await page.press("Regenerate password");
+  const third = page.password().value;
+  assert.notEqual(third, second);
+  assert.equal(page.password().type, "text", "the admin chose show");
+  await page.press("Show password");
+  assert.deepEqual([page.password().type, page.password().value], ["password", third]);
   await page.unmount();
 });
 
-test("the invite sends the shown password; Regenerate is off while it is sent; the result keeps the same password with Copy until Done", async () => {
+test("the invite sends the field's password; Regenerate is off while it is sent; the result keeps the same password, masked again, with show/hide and Copy until Done", async () => {
   const done: string[] = [];
   const busy: boolean[] = [];
   const page = await open({ onInvited: name => done.push(name), onCancel: () => undefined, onBusyChange: value => busy.push(value) }), password = page.password().value;
   let finish!: (response: Response) => void;
   server.answer = () => new Promise<Response>(resolve => { finish = resolve; });
+  await page.press("Show password");
   await page.invite("Sam Example");
   assert.deepEqual(server.sent, [{ url: "/api/users", method: "POST", body: { name: "Sam Example", email: "sam@example.test", role: "staff", hubs: server.sent[0]!.body.hubs, password } }]);
   assert.equal(page.button("Regenerate password")!.disabled, true, "off while the invite is sent");
@@ -79,8 +84,13 @@ test("the invite sends the shown password; Regenerate is off while it is sent; t
   assert.equal(page.password().value, password, "the same password as in the form");
   assert.equal(page.password().readOnly, true);
   assert.equal(page.button("Regenerate password"), undefined, "Regenerate is gone");
+  assert.equal(page.password().type, "password", "the result opens masked, even after show in the form");
   await page.press("Copy password");
   assert.deepEqual(copied, [password]);
+  await page.press("Show password");
+  assert.deepEqual([page.password().type, page.password().value], ["text", password]);
+  await page.press("Show password");
+  assert.equal(page.password().type, "password");
   assert.equal(page.button("Invite another"), undefined);
   assert.deepEqual(done, [], "the modal stays until Done");
   await page.press("Done");

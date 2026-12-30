@@ -83,7 +83,7 @@ export function UsersPage() {
           ]} />}
           loading={loading} error={error} onRetry={reload} emptyMessage="No users match your search or filters." />
       </Card>
-      {inviting && <Modal open size="lg" title="Invite user" description="Create an account. It starts with the password shown below, made for this account only, and they must change it at first sign-in." onClose={() => { if (!inviteBusy) setInviting(false); }}>
+      {inviting && <Modal open size="lg" title="Invite user" description="Create an account. It starts with the password below, made for this account only, and they must change it at first sign-in." onClose={() => { if (!inviteBusy) setInviting(false); }}>
         <InviteForm onInvited={name => finish(`Account created for ${name}. They must change the password at first sign-in.`)} onCancel={() => setInviting(false)} onBusyChange={setInviteBusy} />
       </Modal>}
       {editing && <Modal open size="lg" title="Edit user" description="Update name, email, role and workspace access." onClose={() => setEditing(null)}>
