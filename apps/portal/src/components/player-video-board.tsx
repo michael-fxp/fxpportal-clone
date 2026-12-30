@@ -2,7 +2,7 @@
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { FormEvent } from "react";
-import { Alert, Button, ChoiceGroup, Icon, FileSlot, FootageLength, FootageRow, FootageSection, FootageSummaryRow, FootageThumbnail, FormField, GuideVideoGate, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider } from "@fxp/design-system";
+import { Alert, Button, ChoiceGroup, Icon, FileSlot, FootageLength, FootageRow, FootageSection, FootageSummaryRow, FootageThumbnail, FormField, GuideVideoGate, focusFirstProblem, focusFootageRow, Input, KanbanBoard, MediaThumbnail, Modal, PrepPanel, ReadinessList, ReviewCard, ShowMore, StatusBadge, TextareaField, WizardActions, mediaProvider, useBusyAction } from "@fxp/design-system";
 import type { FileSlotState, PrepItem, ReadinessItem, StatusTone } from "@fxp/design-system";
 import { CLIPS_MAX, CLIP_TITLE_MAX, FOOTAGE_MIN_SECONDS, LABEL_MAX, LABEL_STATE_TEXT, LINK_KINDS, LINK_KIND_LABEL, MAX_REVISIONS, NOTE_MAX, PHOTOS_MAX, PHOTOS_MIN, PLAYER_CARD_ID, PLAYER_REVISION_STATE_LABEL, PLAYER_CARD_TITLE, PLAYER_EDITABLE, PLAYER_VIDEO_LABEL, TIMESTAMPS_MAX, clipNeeds, footageLinkProblem, footageSeconds, footageTotalText, minutesSeconds, pastEnd, pastEndMessage, repeatedClips, playerBoardColumns, playerBoardStatus, timestampSeconds } from "@/lib/video";
 import { CLIP_ACCEPT, CLIP_TYPE_LABEL, ONE_MINUTE, PHOTO_ACCEPT, PHOTO_TYPE_LABEL, footageIdOf, maxBytesOf } from "@/lib/video-files";
@@ -458,20 +458,18 @@ const GUIDE_ICONS = { best: "star", label: "t-shirt", youtube: "youtube-logo" } 
  * reload. Returns the gate's state for the form and the element to show.
  */
 function useFilmingGuide(gate: FilmingGuideGate | undefined) {
-  const [watchedAt, setWatchedAt] = useState(gate?.watchedAt ?? null), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const state = filmingGuideState(gate ? { videoUrl: gate.videoUrl, watchedAt } : null);
-  async function markWatched() {
-    if (busy) return;
-    setBusy(true); setError("");
+  const [watchedAt, setWatchedAt] = useState(gate?.watchedAt ?? null), [error, setError] = useState("");
+  const state = filmingGuideState(gate ? { videoUrl: gate.videoUrl, watchedAt } : null), action = useBusyAction();
+  const markWatched = () => action.run(async () => {
+    setError("");
     try {
       const response = await fetch(FILMING_GUIDE_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ watched: true }) });
       const body = await response.json().catch(() => ({})) as { watchedAt?: string | null; error?: string };
       if (response.ok && body.watchedAt) setWatchedAt(body.watchedAt);
       else setError(body.error || GUIDE_TICK_FAILED);
     } catch { setError(GUIDE_TICK_FAILED); }
-    finally { setBusy(false); }
-  }
-  return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={busy} error={error} onConfirm={() => void markWatched()} /> : null };
+  });
+  return { state, panel: gate ? <FilmingGuidePanel videoUrl={gate.videoUrl} done={state === "open"} busy={action.busy} error={error} onConfirm={() => void markWatched()} /> : null };
 }
 
 /** The gate's markup (pure, for the markup tests): screen 06's title, video, numbered rules and tick. The step's eyebrow and step bar are the wizard's own header. */
@@ -569,7 +567,7 @@ const focusPart = (section: HTMLElement | null) => requestAnimationFrame(() => s
  * locked, and the instructions can be hidden once the player has gone past Photos.
  */
 export function SubmissionForm({ video, label = "", applicationVideo = "", guide, onDone, partInUrl = false, path = SUBMIT_PATH }: { /** Issue #490: `/api/player/video/new-footage` for new footage from a live player. */ path?: string; video?: PlayerVideo; /** Issue #367: the CV label, read only. */ label?: string; /** Issue #334: the Application's video link, clip 1 of a new form. */ applicationVideo?: string;
-  /** Issue #228: the filming guide gate of a new form (the card's `guide`). Ignored for footage sent before: a resubmission is never gated. */ guide?: FilmingGuideGate; onDone: () => void; partInUrl?: boolean }) {
+  /** Issue #228: the filming guide gate of a new form (the card's `guide`). Ignored for footage sent before: a resubmission is never gated. */ guide?: FilmingGuideGate; onDone: () => unknown; partInUrl?: boolean }) {
   const [photos, setPhotos] = useState(() => startRows((video?.photos ?? []).map(url => rowOf(url)), PHOTOS_MIN));
   const [typedClips, setClips] = useState(() => startRows((video?.clips ?? []).map(clip => rowOf(clip.url, clip)), 1));
   // Issue #877: YouTube's embed player reads the length of each link, here only. A form with no YouTube link never contacts YouTube.
@@ -589,7 +587,7 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
   // Saving starts once the kept draft is in state, so the empty first rows never replace it (also under React's development double mount).
   const [restored, setRestored] = useState(!draft);
   const focusNext = useRef<((section: HTMLElement | null) => void) | null>(null);
-  const form = useRef<HTMLFormElement>(null), action = useVideoAction(path, () => { if (keepDraft) writeDraft(null); onDone(); });
+  const form = useRef<HTMLFormElement>(null), action = useVideoAction(path, () => { if (keepDraft) writeDraft(null); return onDone(); });
   const sections: Record<FootagePart, RefObject<HTMLElement | null>> = { photos: useRef(null), clips: useRef(null), details: useRef(null), review: useRef(null) };
   // Issue #228: while the guide is not watched and ticked, the whole form is locked (a new form only) and stays on Photos, where the guide is (issue #821).
   const filming = useFilmingGuide(video ? undefined : guide), locked = filming.state === "locked", part = locked ? "photos" : chosen, off = action.busy || locked;
@@ -735,20 +733,20 @@ export function SubmissionForm({ video, label = "", applicationVideo = "", guide
         <WizardActions showBack={at > 0} onBack={() => go(FOOTAGE_PARTS[at - 1])}
           nextLabel={locked ? GUIDE_NEXT : part === "review" ? (uploading ? "Uploading…" : reading ? "Checking lengths…" : action.busy ? "Sending…" : "Send for review") : `Next: ${PART_STEPS[at + 1].title}`}
           // Issue #367: Send stays off until the clips add up to 2:00 (the server refuses less too).
-          nextProps={part === "review" ? { disabled: action.busy || uploading > 0 || reading > 0 || failed || short, "aria-busy": action.busy || undefined } : undefined} />
+          busy={action.busy} nextProps={part === "review" ? { disabled: uploading > 0 || reading > 0 || failed || short } : undefined} />
         <Notice text={failed ? failedNotice([uploadState(photos).failed && "Photos", uploadState(clips).failed && "Clips"].filter(Boolean).join(" and ")) : action.problem} />
       </div>
     </form>
   );
 }
 
-function ApproveButton({ onDone }: { onDone: () => void }) {
+function ApproveButton({ onDone }: { onDone: () => unknown }) {
   const action = useVideoAction(DECISION_PATH, onDone);
-  return <div className="video-card__form"><Button type="button" size="small" disabled={action.busy} onClick={() => void action.run({ decision: "approve" })}>Approve video</Button><Notice text={action.problem} /></div>;
+  return <div className="video-card__form"><Button type="button" size="small" busy={action.busy} onClick={() => void action.run({ decision: "approve" })}>Approve video</Button><Notice text={action.problem} /></div>;
 }
 
 /** The revision request: the note, and optional clips the player forgot (plan 0096), up to `CLIPS_MAX` on the whole video. */
-function RevisionForm({ left, existingClips, onDone }: { left: number; existingClips: number; onDone: () => void }) {
+function RevisionForm({ left, existingClips, onDone }: { left: number; existingClips: number; onDone: () => unknown }) {
   const [note, setNote] = useState(""), [clips, setClips] = useState<Row[]>([]), [tried, setTried] = useState(false), action = useVideoAction(DECISION_PATH, onDone);
   const form = useRef<HTMLFormElement>(null), { uploading, failed } = uploadState(clips), room = Math.max(0, CLIPS_MAX - existingClips);
   // The server needs the note, so the checklist starts with it; then what any added clip still needs, or how many clips are in.
@@ -772,7 +770,7 @@ function RevisionForm({ left, existingClips, onDone }: { left: number; existingC
       <FootageList kind="clip" title="Add clips (optional)" intro={room ? "Forgot a clip? Add it here." : `Your video already has ${CLIPS_MAX} clips, the most it can have.`} rows={clips} setRows={setClips} min={0} max={room} limit={CLIPS_MAX} showErrors={tried} disabled={action.busy} />
       <div className="footage-form__send">
         <ReadinessList items={readiness} readyText="Ready to request" />
-        <Button type="submit" variant="secondary" disabled={action.busy || uploading > 0 || failed}>{uploading ? "Uploading…" : action.busy ? "Sending…" : "Request a revision"}</Button>
+        <Button type="submit" variant="secondary" busy={action.busy} disabled={uploading > 0 || failed}>{uploading ? "Uploading…" : action.busy ? "Sending…" : "Request a revision"}</Button>
         <Notice text={failed ? UPLOAD_FAILED_NOTICE : action.problem} />
       </div>
     </form>
@@ -837,7 +835,7 @@ export function CompletedVideo({ video, oldLink }: { video: PlayerVideo | null; 
 }
 
 /** The modal's body for the card: a portal video at its status, or a GHL video link (`complete`). Only what the server sent: no ID, editor or staff note exists here; the editor's files only from Player Review on (issue #699). */
-export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: PlayerVideoCardData; onDone: () => void; /** On Home: the footage form keeps its part in `?part=`. */ partInUrl?: boolean }) {
+export function PlayerVideoDetail({ card, onDone, partInUrl = false }: { card: PlayerVideoCardData; onDone: () => unknown; /** On Home: the footage form keeps its part in `?part=`. */ partInUrl?: boolean }) {
   // Issues #819 and #875: once the footage is sent, or GHL has the video, and `shortlist_v1` is on, the Shortlist form is the next step; the approved video's YouTube upload and link are part of it.
   const next = "shortlist" in card && card.shortlist && <ShortlistFormCard {...card.shortlist} nextStep />;
   if (card.state === "complete") return <div className="video-player-card"><p>Your highlight video is complete.</p>{next}<OpenLink href={card.videoUrl} label="Open video" /></div>;
@@ -888,7 +886,7 @@ function PlayerVideoModal({ card, status, onChanged, onClose }: { card: PlayerVi
   return (
     <Modal open size="lg" title={PLAYER_CARD_TITLE} onClose={onClose}
       eyebrow={<StatusBadge tone={statusTone(status)}>{PLAYER_VIDEO_LABEL[status]}</StatusBadge>}>
-      <PlayerVideoDetail key={status} card={card} onDone={() => void onChanged()} />
+      <PlayerVideoDetail key={status} card={card} onDone={onChanged} />
     </Modal>
   );
 }
@@ -902,11 +900,11 @@ function focusCard() {
 }
 
 export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCardData; onChanged: () => unknown }) {
-  const [open, setOpen] = useState(false), [sending, setSending] = useState(false);
+  const [open, setOpen] = useState(false), [formOpen, setFormOpen] = useState(false);
   const status = playerBoardStatus(card);
   // The card left the board (it cannot in a real run, but a reload may say so): its modal has nothing to show. Likewise the form goes once footage is in.
   useEffect(() => { if (open && !status) setOpen(false); }, [open, status]);
-  useEffect(() => { if (sending && card.state !== "form") setSending(false); }, [sending, card.state]);
+  useEffect(() => { if (formOpen && card.state !== "form") setFormOpen(false); }, [formOpen, card.state]);
   const columns = playerBoardColumns(card).map(column => ({ ...column, cards: column.cards.map(item => ({ ...item, onOpen: () => setOpen(true) })) }));
   const cvUrl = "cvUrl" in card ? card.cvUrl : "";
   return (
@@ -921,13 +919,13 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
       {card.state === "form" && (
         <div className="video-card__form">
           <p>Upload or link 2 or 3 photos and at least 2 minutes of video clips. An admin checks them before an editor starts.</p>
-          <Button type="button" icon="upload" onClick={() => setSending(true)}>Send your footage</Button>
+          <Button type="button" icon="upload" onClick={() => setFormOpen(true)}>Send your footage</Button>
         </div>
       )}
       <KanbanBoard label="Your video" columns={columns} emptyText="Nothing here." pannable />
-      {sending && card.state === "form" && (
-        <Modal open size="lg" title="Send your footage" onClose={() => setSending(false)}>
-          <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} onDone={() => { setSending(false); void (async () => { await onChanged(); focusCard(); })(); }} />
+      {formOpen && card.state === "form" && (
+        <Modal open size="lg" title="Send your footage" onClose={() => setFormOpen(false)}>
+          <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} onDone={async () => { await onChanged(); setFormOpen(false); focusCard(); }} />
         </Modal>
       )}
       {open && status && <PlayerVideoModal card={card} status={status} onChanged={onChanged} onClose={() => { setOpen(false); focusCard(); }} />}
@@ -938,7 +936,7 @@ export function PlayerVideoBoardView({ card, onChanged }: { card: PlayerVideoCar
 /** The tab's loader: the player's own video from the session's contact, as `PlayerVideoCard` loaded it before. */
 export function PlayerVideoBoard() {
   const { data, problem, load } = useBoard<PlayerVideoCardData>("/api/player/video", "Your video could not be loaded.");
-  if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
+  if (!data) return <BoardState problem={problem} onRetry={() => load()} />;
   return <PlayerVideoBoardView card={data} onChanged={load} />;
 }
 
@@ -966,44 +964,44 @@ export function PlayerVideoStepView({ card, onChanged }: { card: PlayerVideoCard
         : card.state === "form" && <p className="muted">No CV on file yet. You can still send your footage.</p>)}
       {card.state === "form" && <TooFewClips markedAt={card.tooFewClipsAt} onDone={onChanged} />}
       {card.state === "form" && card.shortlist && <ShortlistFormCard {...card.shortlist} nextStep />}
-      {card.state === "form" && <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} partInUrl onDone={() => void onChanged()} />}
-      {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} partInUrl onDone={() => void onChanged()} />}
+      {card.state === "form" && <SubmissionForm label={card.label} applicationVideo={card.applicationVideo} guide={card.guide} partInUrl onDone={onChanged} />}
+      {(card.state === "video" || card.state === "complete") && <PlayerVideoDetail key={status ?? "complete"} card={card} partInUrl onDone={onChanged} />}
     </section>
   );
 }
 
 /** The step's loader: the player's own video, as the board loads it. `onChanged` runs after a reload, so the wizard can refresh its step states. */
-export function PlayerVideoStep({ onChanged }: { onChanged?: () => void }) {
+export function PlayerVideoStep({ onChanged }: { onChanged?: () => unknown }) {
   const { data, problem, load } = useBoard<PlayerVideoCardData>("/api/player/video", "Your video could not be loaded.");
-  if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
-  return <PlayerVideoStepView card={data} onChanged={async () => { await load(); onChanged?.(); }} />;
+  if (!data) return <BoardState problem={problem} onRetry={() => load()} />;
+  return <PlayerVideoStepView card={data} onChanged={async () => { await load(); await onChanged?.(); }} />;
 }
 
 /**
  * Issue #230: "Upload extra clips" from a club feedback card, on the video step (`?step=video&extra=<feedback id>`). The same clip rows, upload route and R2 folder as the footage form;
  * the clips go to the admin's review on the player record, and the feedback's action is done (it leaves Home's "One thing today").
  */
-export function ExtraClipsForm({ feedbackId, onChanged }: { feedbackId: string | null; onChanged?: () => void }) {
-  const [rows, setRows] = useState<Row[]>(() => [newRow()]), [showErrors, setShowErrors] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [sent, setSent] = useState(0);
+export function ExtraClipsForm({ feedbackId, onChanged }: { feedbackId: string | null; onChanged?: () => unknown }) {
+  const [rows, setRows] = useState<Row[]>(() => [newRow()]), [showErrors, setShowErrors] = useState(false), [error, setError] = useState(""), [sent, setSent] = useState(0), action = useBusyAction();
   const { uploading, failed } = uploadState(rows), ready = listReady(rows, "clip", 1) && !uploading && !failed;
   async function send(event: FormEvent) {
     event.preventDefault();
     setShowErrors(true); setError("");
     if (!ready) { setError(failed ? UPLOAD_FAILED_NOTICE : uploading ? "Wait for the uploads to finish." : "Add at least one clip, and fill in what each clip still needs."); return; }
-    setBusy(true);
-    try {
-      const response = await fetch(EXTRA_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ feedbackId, clips: clipBody(rows) }) });
-      const body = await response.json().catch(() => ({})) as { error?: string; count?: number };
-      if (!response.ok) setError(body.error ?? EXTRA_FAILED);
-      else { setSent(body.count ?? filled(rows).length); onChanged?.(); }
-    } catch { setError(EXTRA_FAILED); }
-    finally { setBusy(false); }
+    await action.run(async () => {
+      try {
+        const response = await fetch(EXTRA_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ feedbackId, clips: clipBody(rows) }) });
+        const body = await response.json().catch(() => ({})) as { error?: string; count?: number };
+        if (!response.ok) setError(body.error ?? EXTRA_FAILED);
+        else { setSent(body.count ?? filled(rows).length); await onChanged?.(); }
+      } catch { setError(EXTRA_FAILED); }
+    });
   }
   if (sent) return <section className="footage-form extra-clips" aria-label="Extra clips"><Alert tone="success">{plural(sent, "clip")} sent. The team reviews them and shares them with clubs.</Alert></section>;
   return (
     <form className="footage-form extra-clips" aria-label="Extra clips" onSubmit={send} noValidate>
-      <FootageList kind="clip" rows={rows} setRows={setRows} min={1} max={EXTRA_CLIPS_MAX} title="Extra clips" intro="Clubs asked to see more. Add the clips they asked for; the team reviews them first." showErrors={showErrors} disabled={busy} />
-      <div><Button type="submit" loading={busy} disabled={busy}>Send extra clips</Button></div>
+      <FootageList kind="clip" rows={rows} setRows={setRows} min={1} max={EXTRA_CLIPS_MAX} title="Extra clips" intro="Clubs asked to see more. Add the clips they asked for; the team reviews them first." showErrors={showErrors} disabled={action.busy} />
+      <div><Button type="submit" loading={action.busy}>Send extra clips</Button></div>
       {error && <Alert tone="error">{error}</Alert>}
     </form>
   );

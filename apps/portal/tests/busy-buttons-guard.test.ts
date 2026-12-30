@@ -9,7 +9,6 @@ const read = sourceReader(new URL("../src/", import.meta.url).pathname);
 /** Files that send with no press, or that are outside the scope of issue #898. Each needs its reason; a file with a button in the flow does not belong here. */
 const ALLOWED: Record<string, string> = {
   "components/player-wizard.tsx": "My details are correct shows its result at once and saves in the background (#757, decision 10)",
-  "components/use-shortlist-draft.ts": "the Shortlist draft saves itself, with no press (decision 10)",
   "components/web-vitals-reporter.tsx": "page timings, sent with no press",
   "components/upgrade-offer-prompt.tsx": "records that the offer was seen, with no press",
   "components/portal-shell.tsx": "the staff frame: not audited (scope, Out)",
@@ -29,9 +28,6 @@ const ALLOWED: Record<string, string> = {
 
 /** Still to do: the files of the slices that are not built yet. A slice removes its files from this list; the last slice removes the list. */
 const TODO = [
-  // Slice 4, player steps.
-  "components/welcome-video.tsx", "components/cv-card.tsx", "components/withdraw-button.tsx", "components/cv-answers-form.tsx", "components/too-few-clips.tsx", "components/player-video-board.tsx",
-  "components/video-card-modal.tsx", "components/shortlist-form.tsx", "components/settle-date-card.tsx",
   // Slice 5, staff.
   "components/onboarding-form.tsx", "components/player-approval-detail.tsx", "components/payment-link-button.tsx", "components/payment-plan-review.tsx", "components/cv-review-detail.tsx",
   "components/cv-attach-panel.tsx", "components/video-boards.tsx",

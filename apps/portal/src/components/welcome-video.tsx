@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Alert, Button, FeatureVideo, Item, Modal } from "@fxp/design-system";
+import { Alert, Button, FeatureVideo, Item, Modal, useBusyAction } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import type { HomeWelcomeVideo } from "@/lib/player-tasks";
 import { useRouter } from "@/lib/router";
@@ -32,17 +32,17 @@ export function WelcomeVideoCard({ video }: { video: HomeWelcomeVideo | null }) 
 
 function HomeWelcome({ video }: { video: HomeWelcomeVideo }) {
   const router = useRouter();
-  const [justClosed, setJustClosed] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [watching, setWatching] = useState(false);
-  async function close() {
-    setBusy(true); setError("");
+  const [justClosed, setJustClosed] = useState(false), [error, setError] = useState(""), [watching, setWatching] = useState(false);
+  const closing = useBusyAction();
+  const close = () => closing.run(async () => {
+    setError("");
     try {
       const response = await fetch("/api/player/welcome-video/close", { method: "POST" });
       // The refresh reloads the layout too, which holds the unpaid Home: coming back to it then shows the link, not the card.
-      if (response.ok) { setJustClosed(true); router.refresh(); }
+      if (response.ok) { setJustClosed(true); await router.refreshed(); }
       else setError(await failureMessage(response, CLOSE_FAILED));
     } catch { setError(CLOSE_FAILED); }
-    setBusy(false);
-  }
+  });
   if (video.closed || justClosed) return (
     <div className="home-welcome-video">
       <Button type="button" variant="clear" size="small" icon="play-circle" onClick={() => setWatching(true)}>{WATCH_LABEL}</Button>
@@ -53,7 +53,7 @@ function HomeWelcome({ video }: { video: HomeWelcomeVideo }) {
   );
   return (
     <div className="home-welcome-video">
-      <FeatureVideo title={VIDEO_TITLE} meta={<Button type="button" variant="clear" size="small" disabled={busy} onClick={() => void close()}>Close</Button>}>
+      <FeatureVideo title={VIDEO_TITLE} meta={<Button type="button" variant="clear" size="small" busy={closing.busy} onClick={() => void close()}>Close</Button>}>
         <WelcomePlayer url={video.url} />
       </FeatureVideo>
       {error && <Alert tone="error">{error}</Alert>}

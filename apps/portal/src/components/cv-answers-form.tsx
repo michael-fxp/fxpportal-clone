@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, DatePicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, PropertyList, PropertyRow, StartChoice, TextareaField, UploadDropzone } from "@fxp/design-system";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, ActionGroup, Alert, Button, CheckChips, CountryPicker, DatePicker, Dropdown, FormField, Icon, Input, MediaThumbnail, PositionPicker, PropertyList, PropertyRow, StartChoice, TextareaField, UploadDropzone, useBusyAction } from "@fxp/design-system";
 import { CV_ACCEPT, CV_PROMPT, CV_TYPE_LABEL, checkCvFile } from "@/lib/cv";
 import { ABOUT_ME_COPY, ABOUT_ME_MAX, ABOUT_ME_STORED_MAX, CV_FEET, CV_LANGUAGE_LEVELS, CV_LIMITS, CV_PHOTO_PATH, CV_SECTIONS, cvHasAnswers, cvSectionOf, cvSectionsDone, hasProfilePrefill } from "@/lib/cv-answers";
 import type { CvLanguageLevel } from "@/lib/cv-answers";
@@ -77,22 +77,24 @@ export const sectionOf = cvSectionOf;
 /**
  * Create CV with us (issue #164): the player's CV form, in the generator's sections. Every change autosaves (debounced PUT with the revision); a 409 reloads the latest answers.
  * Send to team flushes any pending save first, then sends the revision it got back, so the team always gets the latest answers. Errors show under each field.
- * Fields come from `@fxp/design-system`. `onSubmitted` reloads the page's data (the CV moves to For Review and the form locks).
+ * Fields come from `@fxp/design-system`. `onSubmitted` reloads the page's data (the CV moves to For Review and the form locks); Send to team stays off until it has (issue #898).
  */
-export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onSubmitted?: () => void; intro?: string; /** Issue #235: offer "Upload my CV" or "Start blank" first. */ startChoice?: boolean }) {
+export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onSubmitted?: () => unknown; intro?: string; /** Issue #235: offer "Upload my CV" or "Start blank" first. */ startChoice?: boolean }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null), [problem, setProblem] = useState("");
-  const [errors, setErrors] = useState<Errors>({}), [notice, setNotice] = useState(""), [status, setStatus] = useState(""), [sending, setSending] = useState(false);
-  const [open, setOpen] = useState<string[]>([...CV_SECTIONS]), [photoBusy, setPhotoBusy] = useState(false), [photoError, setPhotoError] = useState("");
+  const [errors, setErrors] = useState<Errors>({}), [notice, setNotice] = useState(""), [status, setStatus] = useState("");
+  const [open, setOpen] = useState<string[]>([...CV_SECTIONS]), [photoError, setPhotoError] = useState("");
+  // Issue #898: one action per button. Some run side by side (a photo upload and Send to team), and the top bar stays until the last one ends.
+  const reading = useBusyAction(), aiReading = useBusyAction(), openingUpload = useBusyAction(), keeping = useBusyAction(), uploadingPhoto = useBusyAction(), sending = useBusyAction(), retrying = useBusyAction();
   const answers = useRef<CvAnswers | null>(null), revision = useRef(0), timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined), saving = useRef<Promise<boolean> | null>(null), dirty = useRef(false);
   // Issue #235: values filled from an uploaded CV wait for the player: no autosave runs until they press Save (owner decision 7).
-  const [mode, setMode] = useState<Mode>(startChoice ? "choose" : "form"), [cvFiles, setCvFiles] = useState<File[]>([]), [reading, setReading] = useState(false), [uploadError, setUploadError] = useState("");
+  const [mode, setMode] = useState<Mode>(startChoice ? "choose" : "form"), [cvFiles, setCvFiles] = useState<File[]>([]), [uploadError, setUploadError] = useState("");
   const [imported, setImported] = useState<Imported | null>(null), [refused, setRefused] = useState(""), holding = useRef(false);
   // Issue #334: GHL values not on the lists (shown in the pickers until that field is edited), the pre-call CV import's status, and its notice when it filled fields mid-edit.
   const [unmapped, setUnmapped] = useState<Unmapped>(NO_UNMAPPED), [intakeStatus, setIntakeStatus] = useState(""), [filledNote, setFilledNote] = useState("");
   // Issue #817: what was there before the details an AI model read, by field. These fields wait for the player: every save leaves them out until the player confirms them (AC11).
   const waiting = useRef<CvImportPrevious>({}), isWaiting = () => Object.keys(waiting.current).length > 0;
-  // Issue #817: the blank facts a model could look for in the pre-call CV if the player asks, whether it is reading now, and what came of it.
-  const [aiOffer, setAiOffer] = useState<readonly CvImportField[]>([]), [aiReading, setAiReading] = useState(false), [aiNote, setAiNote] = useState("");
+  // Issue #817: the blank facts a model could look for in the pre-call CV if the player asks, and what came of it.
+  const [aiOffer, setAiOffer] = useState<readonly CvImportField[]>([]), [aiNote, setAiNote] = useState("");
   // Issue #455 PR 3: the answer paths filled from GHL, labelled "from application" until that field is edited (or its list changes).
   const [prefilled, setPrefilled] = useState<ReadonlySet<string>>(() => new Set());
   // Each load has a number: an import answer for an older load (a 409 reload) is stale. `modeNow`, `sendingNow` and `mounted` are read by that late answer.
@@ -249,10 +251,10 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
    * Issue #817: the player asked for the pre-call CV to be read with AI. What comes back fills only fields that are blank when it arrives, and waits for the player whatever else happens
    * meanwhile: an edit made while it was reading (or after) is autosaved without it.
    */
-  async function readIntakeWithAi() {
+  const readIntakeWithAi = () => aiReading.run(async () => {
     const gen = loadGen.current, controller = new AbortController(), key = loaded?.intakeCv?.key;
     importAbort.current?.abort(); importAbort.current = controller;
-    setAiReading(true); setAiNote("");
+    setAiNote("");
     const current = () => intakeAnswerCurrent({ gen, currentGen: loadGen.current, mode: modeNow.current, sending: sendingNow.current, mounted: mounted.current, aborted: controller.signal.aborted });
     try {
       const response = await fetch(INTAKE_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ai: true }), signal: controller.signal });
@@ -270,19 +272,16 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       setLoaded(existing => existing && { ...existing, answers: merged.answers });
       setImported(now => ({ filled: CV_IMPORT_FIELDS.filter(field => merged.filled.includes(field) || now?.filled.includes(field)), previous: { ...now?.previous, ...previous }, wasDirty: now?.wasDirty ?? false, alone }));
     } catch { if (current()) setAiNote("Unable to connect. Please try again."); }
-    finally {
-      if (importAbort.current === controller) importAbort.current = null;
-      if (mounted.current) setAiReading(false);
-    }
-  }
+    finally { if (importAbort.current === controller) importAbort.current = null; }
+  });
 
   /** Issue #235: sends the PDF; the facts found fill only the blank fields, unsaved. A scan is refused with a message and the player goes on with the form (owner decision 3). */
-  async function readCv() {
+  const readCv = () => reading.run(async () => {
     const file = cvFiles[0];
     if (!file) { setUploadError(uploadError || "Choose your CV as a PDF file."); return; }
     const checked = await checkCvFile(file);
     if (!checked.ok) { setUploadError(checked.message); return; }
-    setReading(true); setUploadError("");
+    setUploadError("");
     try {
       const form = new FormData();
       form.append("file", file);
@@ -306,16 +305,15 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       }
       setRefused(""); goTo("form");
     } catch { setUploadError("Unable to connect. Please try again."); }
-    finally { setReading(false); }
-  }
+  });
 
   /** The player keeps the filled values: they are saved now, and autosave runs again. */
-  async function keepImported() {
+  const keepImported = () => keeping.run(async () => {
     clearTimeout(timer.current);
     holding.current = false; waiting.current = {}; dirty.current = true;
     // An AI read may have answered while this saved: its details still wait.
     if (await save()) showWaiting();
-  }
+  });
 
   /**
    * Issue #334: "Clear the filled details" puts back exactly the values from before the import, only in the filled fields, without a reload (no load, no new import).
@@ -335,11 +333,11 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   }
 
   /** Issue #334: "Upload a CV PDF" from the form. Unsaved edits are saved first (held details stay held, so the next PDF can replace them). */
-  async function openUpload() {
+  const openUpload = () => openingUpload.run(async () => {
     clearTimeout(timer.current);
     if (dirty.current && !holding.current) await save();
     setUploadError(""); setCvFiles([]); goTo("upload");
-  }
+  });
   const set = <K extends keyof CvAnswers>(key: K, value: CvAnswers[K]) => change(current => ({ ...current, [key]: value }), key);
   const setPersonal = (key: keyof CvAnswers["personal"], value: string) => change(current => ({ ...current, personal: { ...current.personal, [key]: value } }), `personal.${key}`);
   const setContact = (key: keyof CvAnswers["contact"], value: string) => change(current => ({ ...current, contact: { ...current.contact, [key]: value } }), `contact.${key}`);
@@ -349,20 +347,19 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
     setErrors(current => { if (!(list in current)) return current; const rest = { ...current }; delete rest[list]; return rest; });
   }
 
-  async function uploadPhoto(files: File[]) {
+  const uploadPhoto = (files: File[]) => uploadingPhoto.run(async () => {
     const file = files[0];
     if (!file) return;
-    setPhotoBusy(true); setPhotoError("");
+    setPhotoError("");
     try {
       const response = await fetch("/api/player/cv/photo", { method: "POST", headers: { "content-type": file.type }, body: file });
       if (!response.ok) { setPhotoError(await failureMessage(response, "Your photo could not be uploaded.")); return; }
       set("photoFileId", (await response.json() as { id: string }).id);
     } catch { setPhotoError("Unable to connect. Please try again."); }
-    finally { setPhotoBusy(false); }
-  }
+  });
 
-  async function send() {
-    setSending(true); setNotice("");
+  const send = () => sending.run(async () => {
+    setNotice("");
     // Issue #334: Send to team makes a pre-call import still running stale.
     sendingNow.current = true; importAbort.current?.abort(); setIntakeStatus("");
     try {
@@ -375,17 +372,17 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       if (!(await save())) return;
       setImported(null);
       const response = await fetch("/api/player/cv/answers/submit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ revision: revision.current }) });
-      if (response.ok) { setErrors({}); setUnmapped(NO_UNMAPPED); setFilledNote(""); onSubmitted?.(); return; }
+      if (response.ok) { setErrors({}); setUnmapped(NO_UNMAPPED); setFilledNote(""); await onSubmitted?.(); return; }
       const body = await response.clone().json().catch(() => ({})) as { errors?: Errors };
       if (body.errors) { setErrors(body.errors); setOpen(current => [...new Set([...current, ...Object.keys(body.errors!).map(sectionOf)])]); }
       if (response.status === 409) await load();
       setNotice(await failureMessage(response, "Your answers could not be sent."));
     } catch { setNotice("Unable to connect. Please try again."); }
-    finally { setSending(false); sendingNow.current = false; }
-  }
+    finally { sendingNow.current = false; }
+  });
 
-  if (!loaded) return problem ? <Alert tone="error" title="Your CV form could not be loaded">{problem} <Button type="button" variant="secondary" size="small" onClick={() => void load()}>Try again</Button></Alert> : <p className="muted" role="status">Loading your CV form…</p>;
-  const value = loaded.answers, locked = !loaded.editable || sending, err = (path: string) => errors[path];
+  if (!loaded) return problem ? <Alert tone="error" title="Your CV form could not be loaded">{problem} <Button type="button" variant="secondary" size="small" onClick={() => void retrying.run(load)}>Try again</Button></Alert> : <p className="muted" role="status">Loading your CV form…</p>;
+  const value = loaded.answers, locked = !loaded.editable || sending.busy, err = (path: string) => errors[path];
   const text = (label: string, path: string, current: string, onChange: (next: string) => void, options: { required?: boolean; max: number; type?: string; help?: string; placeholder?: string; autoComplete?: string }) => (
     <FormField label={label} required={options.required} markOptional={!options.required} error={err(path)} help={options.help} source={prefilled.has(path) ? FROM_APPLICATION : undefined}>
       <Input name={path} type={options.type ?? "text"} value={current} maxLength={options.max} disabled={locked} placeholder={options.placeholder} autoComplete={options.autoComplete ?? "off"} onChange={event => onChange(event.target.value)} />
@@ -420,13 +417,13 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
   if (loaded.editable && mode === "upload") return (
     <div className="cv-form">
       <p className="cv-card__text">Upload your current CV as a PDF. We read the facts from it to fill in the form, and you fill the gaps. Your CV is still made on the FUTXPERFORM template, and the file you upload is seen only by the FUTXPERFORM team.</p>
-      <UploadDropzone id="cv-import" label="Your current CV" accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} prompt={CV_PROMPT} help="One PDF file, up to 10 MB. A scan or a photo cannot be read." value={cvFiles} onChange={next => { setUploadError(""); setCvFiles(next); }} onReject={setUploadError} singleFileName disabled={reading} />
+      <UploadDropzone id="cv-import" label="Your current CV" accept={CV_ACCEPT} typeLabel={CV_TYPE_LABEL} maxFiles={1} maxBytes={MAX_RECEIPT_BYTES} prompt={CV_PROMPT} help="One PDF file, up to 10 MB. A scan or a photo cannot be read." value={cvFiles} onChange={next => { setUploadError(""); setCvFiles(next); }} onReject={setUploadError} singleFileName disabled={reading.busy} />
       <ActionGroup label="Upload my CV">
-        <Button type="button" icon="upload" loading={reading} onClick={() => void readCv()}>Read my CV</Button>
+        <Button type="button" icon="upload" loading={reading.busy} onClick={() => void readCv()}>Read my CV</Button>
         {/* Issue #334: with answers already in (prefilled or typed), the way back keeps them. */}
-        <Button type="button" variant="secondary" disabled={reading} onClick={() => { setUploadError(""); goTo("form"); }}>{cvHasAnswers(loaded.answers) ? "Back to form" : "Start blank instead"}</Button>
+        <Button type="button" variant="secondary" disabled={reading.busy} onClick={() => { setUploadError(""); goTo("form"); }}>{cvHasAnswers(loaded.answers) ? "Back to form" : "Start blank instead"}</Button>
       </ActionGroup>
-      {reading && <p className="muted" role="status">Reading your CV…</p>}
+      {reading.busy && <p className="muted" role="status">Reading your CV…</p>}
       {uploadError && <Alert tone="error">{uploadError}</Alert>}
     </div>
   );
@@ -439,16 +436,16 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       {/* Issue #334: the start choice can be skipped (a prefilled form), so the form itself offers the PDF upload. */}
       {loaded.editable && (
         <div className="cv-card__actions">
-          <Button type="button" variant="secondary" size="small" icon="upload" disabled={locked} onClick={() => void openUpload()}>Upload a CV PDF</Button>
+          <Button type="button" variant="secondary" size="small" icon="upload" loading={openingUpload.busy} disabled={locked} onClick={() => void openUpload()}>Upload a CV PDF</Button>
         </div>
       )}
       {intakeStatus && <p className="muted" role="status">{intakeStatus}</p>}
       {filledNote && <Alert tone="info">{filledNote}</Alert>}
       {/* Issue #817: the pre-call CV goes to an AI model only when the player presses this. */}
-      {loaded.editable && (aiReading || offered.length > 0) && (
+      {loaded.editable && (aiReading.busy || offered.length > 0) && (
         <div className="cv-form__ai">
-          <p className="cv-card__text">{aiReading ? "Reading your CV…" : cvAiOfferText(offered)}</p>
-          <div className="cv-card__actions"><Button type="button" variant="secondary" size="small" icon="sparkle" loading={aiReading} disabled={locked} onClick={() => void readIntakeWithAi()}>Read my CV with AI</Button></div>
+          <p className="cv-card__text">{aiReading.busy ? "Reading your CV…" : cvAiOfferText(offered)}</p>
+          <div className="cv-card__actions"><Button type="button" variant="secondary" size="small" icon="sparkle" loading={aiReading.busy} disabled={locked} onClick={() => void readIntakeWithAi()}>Read my CV with AI</Button></div>
         </div>
       )}
       {aiNote && <Alert tone="info">{aiNote}</Alert>}
@@ -460,7 +457,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
           {stillNeeded.length > 0 && <p>Still needed: {stillNeeded.join(", ")}.</p>}
           {imported.filled.length > 0 && (
             <ActionGroup label="Details from your CV">
-              <Button type="button" size="small" variant="secondary" icon="check" disabled={locked} onClick={() => void keepImported()}>Save these answers</Button>
+              <Button type="button" size="small" variant="secondary" icon="check" loading={keeping.busy} disabled={locked} onClick={() => void keepImported()}>Save these answers</Button>
               <Button type="button" size="small" variant="secondary" disabled={locked} onClick={clearImported}>Clear the filled details</Button>
             </ActionGroup>
           )}
@@ -479,8 +476,8 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
               onChange={codes => set("position", codes.join(", "))} />
           </div>
           {/* One label: the drop zone labels its own file input, so no FormField wrapper (it added a second "Photo" label). */}
-          <UploadDropzone id="cv-photo" label="Photo *" accept={PHOTO_ACCEPT} typeLabel={PHOTO_TYPE_LABEL} maxFiles={1} maxBytes={MAX_IMAGE_BYTES} value={[]} onChange={next => { setPhotoError(""); void uploadPhoto(next); }} onReject={setPhotoError} error={err("photoFileId") || photoError} help="A clear photo of you, face visible. JPG, PNG or WebP, up to 10 MB. The team crops it for the CV." disabled={locked || photoBusy} />
-          {photoBusy && <p className="muted" role="status">Uploading your photo…</p>}
+          <UploadDropzone id="cv-photo" label="Photo *" accept={PHOTO_ACCEPT} typeLabel={PHOTO_TYPE_LABEL} maxFiles={1} maxBytes={MAX_IMAGE_BYTES} value={[]} onChange={next => { setPhotoError(""); void uploadPhoto(next); }} onReject={setPhotoError} error={err("photoFileId") || photoError} help="A clear photo of you, face visible. JPG, PNG or WebP, up to 10 MB. The team crops it for the CV." disabled={locked || uploadingPhoto.busy} />
+          {uploadingPhoto.busy && <p className="muted" role="status">Uploading your photo…</p>}
           {value.photoFileId && (
             <div className="cv-form__photo">
               <MediaThumbnail kind="photo" url={CV_PHOTO_PATH + value.photoFileId} label="Your CV photo" />
@@ -593,7 +590,7 @@ export function CvAnswersForm({ onSubmitted, intro, startChoice = false }: { onS
       </Accordion>
       {loaded.editable && (
         <div className="cv-card__actions">
-          <Button type="button" icon="sparkle" motion="twinkle" loading={sending} onClick={() => void send()}>Send to team</Button>
+          <Button type="button" icon="sparkle" motion="twinkle" loading={sending.busy} onClick={() => void send()}>Send to team</Button>
           {status && <span className="muted" role="status" aria-live="polite">{status}</span>}
         </div>
       )}

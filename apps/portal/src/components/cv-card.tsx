@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { NavLink } from "./nav-link";
-import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ReasonModal, StatusBadge, UploadDropzone } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, Card, ButtonGroupItem, ButtonGroupLink, buttonClass, Icon, ReasonModal, StatusBadge, UploadDropzone, useBusyAction } from "@fxp/design-system";
 import { CV_ACCEPT, CV_NOTE_MAX, CV_OWN_FILE, CV_PROMPT, CV_STATUS_LABEL, CV_STATUS_TONE, CV_TYPE_LABEL, cvAwaitsPlayer, cvCan, cvFlow } from "@/lib/cv";
 import type { CvAction, CvStatus, PlayerCv } from "@/lib/cv";
 import { failureMessage } from "@/lib/http";
@@ -43,26 +43,25 @@ export function CvDropzone({ id, label, help = "One PDF file, up to 10 MB.", fil
 /** Plan 0113: under Open CV of an approved CV, so the player knows partners see it only once the team checked it. */
 export const CV_PARTNER_HINT = "Clubs can open this link after the FUTXPERFORM team checks your CV.";
 
-export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: PlayerCv | null; oldLink: string; /** The approved CV's public link, copied from the PDF modal. */ publicLink?: string; onChanged?: () => void }) {
+export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: PlayerCv | null; oldLink: string; /** The approved CV's public link, copied from the PDF modal. */ publicLink?: string; onChanged?: () => unknown }) {
   const status: CvStatus = cv?.status ?? "not_started", replacing = !cv && Boolean(oldLink);
   const [step, setStep] = useState<Step>(status === "own_failed" ? "choose" : replacing ? "start" : "choose");
   const [pdfOpen, setPdfOpen] = useState(false), openPdf = () => setPdfOpen(true);
   // Issue #164: the PDF the player is shown in Sent to Player; the decision and the file link carry it, so a replaced PDF is a 409.
   const shownFile = status === "ready_for_player" && cv?.pdfRef ? `${FILE_ROUTE}?ref=${cv.pdfRef}` : FILE_ROUTE;
-  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [revising, setRevising] = useState(false), [reviseError, setReviseError] = useState("");
+  const [error, setError] = useState(""), [revising, setRevising] = useState(false), [reviseError, setReviseError] = useState("");
+  const answering = useBusyAction();
 
-  /** Calls a player route. The answer is ignored on success: `onChanged` reloads what the page shows. */
-  async function send(path: string, init: RequestInit, fallback: string, setFailure: (message: string) => void = setError) {
-    setBusy(true); setFailure("");
+  /** Sends the player's answer. `onChanged` then reloads what the page shows: the buttons stay off until it has (issue #898). `saved` runs after that. */
+  const decision = (body: Record<string, unknown>, setFailure: (message: string) => void = setError, saved?: () => void) => answering.run(async () => {
+    setFailure("");
     try {
-      const response = await fetch(path, { method: "POST", ...init });
-      if (!response.ok) { setFailure(await failureMessage(response, fallback)); return false; }
-      onChanged?.();
-      return true;
-    } catch { setFailure("Unable to connect. Please try again."); return false; }
-    finally { setBusy(false); }
-  }
-  const decision = (body: Record<string, unknown>, setFailure?: (message: string) => void) => send("/api/player/cv/decision", { headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, pdfRef: cv?.pdfRef }) }, "Your answer could not be saved.", setFailure);
+      const response = await fetch("/api/player/cv/decision", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, pdfRef: cv?.pdfRef }) });
+      if (!response.ok) { setFailure(await failureMessage(response, "Your answer could not be saved.")); return; }
+      await onChanged?.();
+      saved?.();
+    } catch { setFailure("Unable to connect. Please try again."); }
+  });
 
   // Issue #653: which buttons and which form the card shows come from the CV lifecycle table (`CV_RULES`); the words stay with the status.
   const can = (action: CvAction) => cvCan("player", status, cvFlow(cv?.portalFlow), action), formOpen = cvFormOpen(cv);
@@ -118,12 +117,12 @@ export function CvCard({ cv, oldLink, publicLink = "", onChanged }: { cv: Player
           <p className="cv-card__text">Your CV is ready. Have a look, then approve it or ask for a change.</p>
           <PdfLink onOpen={openPdf} className="cv-card__open" href={shownFile}>Open my CV</PdfLink>
           <div className="cv-card__actions">
-            {can("approve") && <Button type="button" loading={busy} onClick={() => decision({ action: "approve" })} icon="check-circle">Approve</Button>}
-            {can("ask_change") && <Button type="button" variant="secondary" disabled={busy} onClick={() => { setReviseError(""); setRevising(true); }} icon="edit">Ask for a change</Button>}
+            {can("approve") && <Button type="button" loading={answering.busy} onClick={() => void decision({ action: "approve" })} icon="check-circle">Approve</Button>}
+            {can("ask_change") && <Button type="button" variant="secondary" disabled={answering.busy} onClick={() => { setReviseError(""); setRevising(true); }} icon="edit">Ask for a change</Button>}
           </div>
           {error && <Alert tone="error">{error}</Alert>}
-          {revising && <ReasonModal open title="Ask for a change" label="What should change?" placeholder="Say what should be different in your CV." maxLength={CV_NOTE_MAX} confirmLabel="Send" busy={busy} error={reviseError}
-            onClose={() => setRevising(false)} onSubmit={note => { void decision({ action: "revise", note }, setReviseError).then(done => { if (done) setRevising(false); }); }} />}
+          {revising && <ReasonModal open title="Ask for a change" label="What should change?" placeholder="Say what should be different in your CV." maxLength={CV_NOTE_MAX} confirmLabel="Send" busy={answering.busy} error={reviseError}
+            onClose={() => setRevising(false)} onSubmit={note => void decision({ action: "revise", note }, setReviseError, () => setRevising(false))} />}
         </>
       )}
 

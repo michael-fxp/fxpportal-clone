@@ -2,7 +2,7 @@
 import { GUIDE_STAFF_LABEL, filmingGuideText } from "@/lib/filming-guide";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityFeed, Alert, Button, DetailGrid, Dropdown, FormField, Icon, MediaCarousel, MediaStrip, MediaThumbnail, Modal, ModalActions, ModalFooter, ModalSection, PropertyList, PropertyRow, StatusBadge, TaskStatusCard, TextareaField } from "@fxp/design-system";
+import { ActivityFeed, Alert, Button, DetailGrid, Dropdown, FormField, Icon, MediaCarousel, MediaStrip, MediaThumbnail, Modal, ModalActions, ModalFooter, ModalSection, PropertyList, PropertyRow, StatusBadge, TaskStatusCard, TextareaField, useBusyAction } from "@fxp/design-system";
 import type { DetailGridItem, StatusTone } from "@fxp/design-system";
 import { EDITOR_BOARD_LABEL } from "@/lib/nav";
 import { failureMessage } from "@/lib/http";
@@ -24,22 +24,24 @@ import type { DeliverablesMode } from "./editor-deliverables";
  * `VideoDetail` and `VideoActivityPane` fetch nothing, so the markup tests render them directly; `VideoCardModal` adds the dialog and the history's loading.
  */
 
-/** Posts one action and keeps its own notice. The typed answers stay in the form when it fails; the board reloads when it works. */
-export function useVideoAction(path: string, onDone: () => void, onRefused?: () => unknown) {
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
-  async function run(body?: unknown) {
-    setBusy(true); setProblem("");
+/**
+ * Posts one action and keeps its own notice. The typed answers stay in the form when it fails; the board reloads when it works.
+ * Issue #898: `busy` stays on until `onDone` has reloaded, or until the next page shows.
+ */
+export function useVideoAction(path: string, onDone: () => unknown, onRefused?: () => unknown) {
+  const action = useBusyAction(), [problem, setProblem] = useState("");
+  const run = (body?: unknown) => action.run(async () => {
+    setProblem("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
       if (!response.ok) { setProblem(await failureMessage(response, "The video could not be updated. Try again.")); await onRefused?.(); return; }
       // Issue #769: an approval with `shortlist_v1` on answers `form`. Issue #758: with it off, one with a second payment to make answers `payment`.
       const next = (await response.json().catch(() => null)) as { form?: boolean; payment?: boolean } | null;
-      if (next?.form || next?.payment) { window.location.assign(next.form ? SHORTLIST_FORM_HREF : SECOND_PAY_HREF); return; }
-      onDone();
+      if (next?.form || next?.payment) { window.location.assign(next.form ? SHORTLIST_FORM_HREF : SECOND_PAY_HREF); return "leaving"; }
+      await onDone();
     } catch { setProblem("The video could not be updated. Try again."); }
-    finally { setBusy(false); }
-  }
-  return { busy, problem, run };
+  });
+  return { busy: action.busy, problem, run };
 }
 export const Notice = ({ text }: { text: string }) => (text ? <Alert tone="error">{text}</Alert> : null);
 
