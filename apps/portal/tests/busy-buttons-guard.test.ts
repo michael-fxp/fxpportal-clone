@@ -26,20 +26,16 @@ const ALLOWED: Record<string, string> = {
   "components/editor-deliverables.tsx": "the editor's deliverables: not in the staff table",
 };
 
-/** Still to do: the files of the slices that are not built yet. A slice removes its files from this list; the last slice removes the list. */
-const TODO = [];
-
 test("every onboarding page is found, so the guard reads the real screens", () => {
   assert.deepEqual(ONBOARDING_PAGES.filter(page => read(page) === undefined), []);
 });
 
 test("no onboarding screen sends a request or changes the page without useBusyAction", () => {
   const found = busyFindings(ONBOARDING_PAGES, read);
-  const open = found.filter(finding => !(finding.file in ALLOWED) && !TODO.includes(finding.file));
+  const open = found.filter(finding => !(finding.file in ALLOWED));
   assert.deepEqual(open.map(finding => `${finding.file}: ${finding.problem}`), [], "wrap the button's work in useBusyAction().run() from @fxp/design-system and pass `busy` to the button");
   const files = new Set(found.map(finding => finding.file));
   assert.deepEqual(Object.keys(ALLOWED).filter(file => !files.has(file)), [], "an allowed file that no longer needs its entry: remove it");
-  assert.deepEqual(TODO.filter(file => !files.has(file)), [], "a file that is done: remove it from the still-to-do list");
 });
 
 test("a new button that sends without the helper is found and named; with the helper it passes", () => {
