@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ActionStack, Alert, Button, Checkbox, ChoiceGroup, DatePicker, FormActions, FormField, TextareaField, UploadDropzone, useBusyAction } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Checkbox, ChoiceGroup, DatePicker, FormActions, FormField, TextareaField, UploadDropzone } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
 import { TERMS_VERSION, sentTickLabel } from "@/lib/payment-plan";
@@ -55,8 +55,7 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
   submitLabel?: string; title?: string | null; accounts: readonly BankAccountBlock[]; reference: string; termsPath: string;
   /** Issue #300: an outlined submit where another button is the screen's one primary action (the second payment under "You're in"). */ secondary?: boolean;
 }) {
-  const [file, setFile] = useState<File | undefined>(), [error, setError] = useState(""), [sendError, setSendError] = useState("");
-  const action = useBusyAction();
+  const [file, setFile] = useState<File | undefined>(), [error, setError] = useState(""), [sendError, setSendError] = useState(""), [busy, setBusy] = useState(false);
   const [currency, setCurrency] = useState((accounts.find(account => account.primary) ?? accounts[0])?.currency ?? ""), [ticked, setTicked] = useState(false);
   const amount = accounts.find(account => account.currency === currency)?.amounts?.[0] ?? "";
   async function choose(files: File[]) {
@@ -64,17 +63,15 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
     setError(checked && !checked.ok ? checked.message : ""); setSendError("");
     setFile(next && checked?.ok ? next : undefined);
   }
-  const send = () => action.run(async () => {
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
     if (!file) { setSendError(RECEIPT_MESSAGES.missing.replace("payment receipt", "proof of payment")); return; }
     if (!ticked) { setSendError(SENT_TICK_MISSING); return; }
-    setSendError("");
+    setBusy(true); setSendError("");
     const problem = await sendProof(file, currency, false, undefined, PLAYER_PAYMENT_TARGET.proofUrl);
-    if (!problem) { location.reload(); return "leaving"; }
-    setSendError(problem);
-  });
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void send();
+    if (!problem) { location.reload(); return; }
+    setSendError(problem); setBusy(false);
   }
   return (
     <form className="pay-form" noValidate onSubmit={submit} aria-label="Proof of payment">
@@ -84,7 +81,7 @@ export function ProofForm({ submitLabel = "Upload proof of payment", title = "Up
         prompt="Drag your proof of payment here, or choose a file" help="PDF, PNG, JPG or WebP · Up to 10 MB" value={file ? [file] : []} onChange={files => void choose(files)} error={error} />
       <SentTick amount={amount || "the amount due"} reference={reference} termsPath={termsPath} checked={ticked} onChange={value => { setTicked(value); setSendError(""); }} invalid={sendError === SENT_TICK_MISSING} />
       <ActionStack notice={sendError ? <Alert tone="error" title="Proof not sent">{sendError}</Alert> : undefined}>
-        <FormActions align="start" submitLabel={action.busy ? "Sending…" : submitLabel} busy={action.busy} submitVariant={secondary ? "secondary" : "primary"} />
+        <FormActions align="start" submitLabel={busy ? "Sending…" : submitLabel} busy={busy} submitVariant={secondary ? "secondary" : "primary"} />
       </ActionStack>
     </form>
   );
@@ -98,27 +95,26 @@ export function ScrollIfTargeted({ id }: { id: string }) {
 
 /** Sign out, since this page has no portal shell. */
 export function SignOutLink() {
-  const action = useBusyAction();
-  const signOut = () => action.run(async () => {
+  async function signOut() {
     await fetch("/api/auth/sign-out", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => undefined);
     location.assign("/login");
-    return "leaving" as const;
-  });
-  return <p><Button variant="clear" size="small" busy={action.busy} onClick={() => void signOut()}>Sign out</Button></p>;
+  }
+  return <p><Button variant="clear" size="small" onClick={() => void signOut()}>Sign out</Button></p>;
 }
 
 /** Issue #185: the player's one request to reopen an expired offer. On success the page reloads and shows "Request received" (the server keeps the state). */
 export function ReopenRequestButton() {
-  const action = useBusyAction(), [error, setError] = useState("");
-  const ask = () => action.run(async () => {
-    setError("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function ask() {
+    setBusy(true); setError("");
     try {
       const response = await fetch("/api/player/payment/reopen", { method: "POST" });
-      if (response.ok) { location.reload(); return "leaving"; }
+      if (response.ok) { location.reload(); return; }
       setError(((await response.json().catch(() => ({}))) as { error?: string }).error || "Your request could not be sent. Try again.");
     } catch { setError("We could not reach the server. Check your connection and try again."); }
-  });
-  return <ActionStack notice={error ? <Alert tone="error">{error}</Alert> : undefined}><Button type="button" loading={action.busy} onClick={() => void ask()} icon="refresh" motion="spin">Request to reopen</Button></ActionStack>;
+    setBusy(false);
+  }
+  return <ActionStack notice={error ? <Alert tone="error">{error}</Alert> : undefined}><Button type="button" loading={busy} onClick={ask} icon="refresh" motion="spin">Request to reopen</Button></ActionStack>;
 }
 
 /**
@@ -127,27 +123,26 @@ export function ReopenRequestButton() {
  */
 export function DueDateRequest({ min }: { min: string }) {
   const [open, setOpen] = useState(false), [date, setDate] = useState(""), [reason, setReason] = useState("");
-  const action = useBusyAction(), [error, setError] = useState(""), [fields, setFields] = useState<Record<string, string>>({});
-  const send = () => action.run(async () => {
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [fields, setFields] = useState<Record<string, string>>({});
+  async function submit(event: FormEvent) {
+    event.preventDefault();
     const missing: Record<string, string> = {};
     if (!date) missing.date = "Choose the date you need.";
     if (!reason.trim()) missing.reason = "Tell us why you need a different date.";
     setFields(missing); setError("");
     if (Object.keys(missing).length) return;
+    setBusy(true);
     try {
       const response = await fetch("/api/player/payment/due-date", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ date, reason }) });
-      if (response.ok) { location.reload(); return "leaving"; }
+      if (response.ok) { location.reload(); return; }
       const answer = (await response.json().catch(() => ({}))) as { error?: string; fields?: Record<string, string> };
       setFields(answer.fields ?? {}); setError(answer.error || "Your request could not be sent. Try again.");
     } catch { setError("We could not reach the server. Check your connection and try again."); }
-  });
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void send();
+    setBusy(false);
   }
   if (!open) return <button type="button" className="link" onClick={() => setOpen(true)}>Need a different date?</button>;
   return (
-    <form className="fxp-stack" onSubmit={submit} noValidate>
+    <form className="fxp-stack" onSubmit={event => void submit(event)} noValidate>
       <FormField label="Date you need" required error={fields.date}>
         <DatePicker name="date" value={date} min={min} placeholder="Choose a date" required aria-invalid={!!fields.date || undefined} onChange={setDate} />
       </FormField>
@@ -156,8 +151,8 @@ export function DueDateRequest({ min }: { min: string }) {
       </FormField>
       <ActionStack notice={error ? <Alert tone="error" title="Not sent">{error}</Alert> : undefined}>
         <div className="fxp-row">
-          <Button variant="clear" type="button" onClick={() => setOpen(false)} disabled={action.busy}>Cancel</Button>
-          <Button type="submit" loading={action.busy}>Send request</Button>
+          <Button variant="clear" type="button" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button type="submit" loading={busy}>Send request</Button>
         </div>
       </ActionStack>
     </form>

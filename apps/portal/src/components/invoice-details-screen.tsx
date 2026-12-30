@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ActionStack, Alert, Card, Checkbox, Dropdown, FormActions, FormField, Icon, Input, SourceTag, SummaryGrid, useBusyAction } from "@fxp/design-system";
+import { ActionStack, Alert, Card, Checkbox, Dropdown, FormActions, FormField, Icon, Input, SourceTag, SummaryGrid } from "@fxp/design-system";
 import type { SummaryItem } from "@fxp/design-system";
 import { INVOICE_CONFIRM_TEXT, INVOICE_COUNTRY_HINT, INVOICE_SOURCE_LABEL, INVOICE_SUMMARY_NOTE, INVOICE_TERMS_REQUIRED, INVOICE_TERMS_TEXT, invoiceComplete, invoiceScreenCopy } from "@/lib/invoice";
 import type { InvoicePrefill, InvoiceSource } from "@/lib/invoice";
@@ -28,27 +28,25 @@ export function InvoiceDetailsScreen({ prefill, invoicing }: { prefill: InvoiceP
   useEffect(() => { if (focusForm) form.current?.querySelector<HTMLInputElement>("input[name='legalName']")?.focus(); }, [focusForm]);
   const edit = () => { setEditing(true); setFocusForm(true); };
   const termsNeeded = prefill.termsNeeded === true, [terms, setTerms] = useState(false);
-  const [confirm, setConfirm] = useState(false), [errors, setErrors] = useState<Record<string, string>>({}), [error, setError] = useState("");
-  const action = useBusyAction();
+  const [confirm, setConfirm] = useState(false), [errors, setErrors] = useState<Record<string, string>>({}), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const set = (name: keyof Fields) => (value: string) => {
     setFields(current => ({ ...current, [name]: value })); setErrors(current => ({ ...current, [name]: "" }));
     setSources(current => { const next = { ...current }; delete next[name]; return next; });
   };
-  const send = () => action.run(async () => {
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
     if (termsNeeded && !terms) { setErrors(current => ({ ...current, terms: INVOICE_TERMS_REQUIRED })); setError(INVOICE_TERMS_REQUIRED); return; }
     if (!confirm) { setErrors(current => ({ ...current, confirm: "Tick the box to confirm your details." })); setError("Tick the box to confirm your details."); return; }
-    setError("");
+    setBusy(true); setError("");
     try {
       const response = await fetch("/api/player/invoice-details", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...fields, confirm: true, ...(termsNeeded ? { terms: TERMS_VERSION } : {}) }) });
-      if (response.ok) { location.reload(); return "leaving"; }
+      if (response.ok) { location.reload(); return; }
       const body = await response.json().catch(() => ({})) as { error?: string; fields?: Record<string, string> };
       setErrors(body.fields ?? {}); setError(body.error || "Your details could not be saved. Try again.");
       if (Object.keys(body.fields ?? {}).some(key => key !== "confirm" && key !== "terms")) setEditing(true);
     } catch { setError("We could not reach the server. Check your connection and try again."); }
-  });
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    void send();
+    finally { setBusy(false); }
   }
   const text = (name: keyof Fields, label: string, autoComplete: string, type = "text") => (
     <FormField label={label} required error={errors[name] || undefined} source={source(name)}>
@@ -93,7 +91,7 @@ export function InvoiceDetailsScreen({ prefill, invoicing }: { prefill: InvoiceP
             onChange={event => { setTerms(event.target.checked); setErrors(current => ({ ...current, terms: "" })); }} />
         )}
         <ActionStack notice={error ? <Alert tone="error" title="Not sent yet">{error}</Alert> : undefined}>
-          <FormActions align="start" submitLabel={action.busy ? "Sending…" : copy.submit} busy={action.busy} submitIcon={action.busy ? undefined : "check-circle"} submitMotion="pop" />
+          <FormActions align="start" submitLabel={busy ? "Sending…" : copy.submit} busy={busy} submitIcon={busy ? undefined : "check-circle"} submitMotion="pop" />
         </ActionStack>
       </form>
     </Card>

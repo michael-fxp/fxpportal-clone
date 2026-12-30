@@ -2,7 +2,7 @@
 import { GUIDE_STAFF_LABEL, filmingGuideText } from "@/lib/filming-guide";
 import { useCallback, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityFeed, Alert, Button, DetailGrid, Dropdown, FormField, Icon, MediaCarousel, MediaStrip, MediaThumbnail, Modal, ModalActions, ModalFooter, ModalSection, PropertyList, PropertyRow, StatusBadge, TaskStatusCard, TextareaField, useBusyAction } from "@fxp/design-system";
+import { ActivityFeed, Alert, Button, DetailGrid, Dropdown, FormField, Icon, MediaCarousel, MediaStrip, MediaThumbnail, Modal, ModalActions, ModalFooter, ModalSection, PropertyList, PropertyRow, StatusBadge, TaskStatusCard, TextareaField } from "@fxp/design-system";
 import type { DetailGridItem, StatusTone } from "@fxp/design-system";
 import { EDITOR_BOARD_LABEL } from "@/lib/nav";
 import { failureMessage } from "@/lib/http";
@@ -24,24 +24,22 @@ import type { DeliverablesMode } from "./editor-deliverables";
  * `VideoDetail` and `VideoActivityPane` fetch nothing, so the markup tests render them directly; `VideoCardModal` adds the dialog and the history's loading.
  */
 
-/**
- * Posts one action and keeps its own notice. The typed answers stay in the form when it fails; the board reloads when it works.
- * Issue #898: `busy` stays on until `onDone` has reloaded, or until the next page shows.
- */
-export function useVideoAction(path: string, onDone: () => unknown, onRefused?: () => unknown) {
-  const action = useBusyAction(), [problem, setProblem] = useState("");
-  const run = (body?: unknown) => action.run(async () => {
-    setProblem("");
+/** Posts one action and keeps its own notice. The typed answers stay in the form when it fails; the board reloads when it works. */
+export function useVideoAction(path: string, onDone: () => void, onRefused?: () => unknown) {
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState("");
+  async function run(body?: unknown) {
+    setBusy(true); setProblem("");
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
       if (!response.ok) { setProblem(await failureMessage(response, "The video could not be updated. Try again.")); await onRefused?.(); return; }
       // Issue #769: an approval with `shortlist_v1` on answers `form`. Issue #758: with it off, one with a second payment to make answers `payment`.
       const next = (await response.json().catch(() => null)) as { form?: boolean; payment?: boolean } | null;
-      if (next?.form || next?.payment) { window.location.assign(next.form ? SHORTLIST_FORM_HREF : SECOND_PAY_HREF); return "leaving"; }
-      await onDone();
+      if (next?.form || next?.payment) { window.location.assign(next.form ? SHORTLIST_FORM_HREF : SECOND_PAY_HREF); return; }
+      onDone();
     } catch { setProblem("The video could not be updated. Try again."); }
-  });
-  return { busy: action.busy, problem, run };
+    finally { setBusy(false); }
+  }
+  return { busy, problem, run };
 }
 export const Notice = ({ text }: { text: string }) => (text ? <Alert tone="error">{text}</Alert> : null);
 
@@ -79,18 +77,18 @@ export function FootageStrip({ photos, clips }: { photos: readonly string[]; cli
   );
 }
 
-function MissingFilesForm({ video, onDone }: { video: AdminVideo; onDone: () => unknown }) {
+function MissingFilesForm({ video, onDone }: { video: AdminVideo; onDone: () => void }) {
   const [note, setNote] = useState(""), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/review`, onDone);
   return (
     <form className="video-card__form" onSubmit={event => { event.preventDefault(); void action.run({ decision: "missing", note }); }}>
       <FormField label="What is missing"><TextareaField value={note} maxLength={NOTE_MAX} rows={2} onChange={event => setNote(event.target.value)} /></FormField>
-      <Button type="submit" size="small" variant="secondary" busy={action.busy}>Mark files missing</Button>
+      <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Mark files missing</Button>
       <Notice text={action.problem} />
     </form>
   );
 }
 
-function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => unknown }) {
+function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => void }) {
   const action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
   return (
     <div className="video-card__form">
@@ -101,7 +99,7 @@ function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: re
           <NavLink className="player-link" href={`/cv-review/${encodeURIComponent(video.contactId)}`}>Open CV Review <Icon name="arrow-right" size={16} /></NavLink>
           <Button type="button" size="small" icon="clock" disabled>Waiting for the CV</Button>
         </>
-        : <Button type="button" size="small" busy={action.busy} disabled={!editors.length} onClick={() => void action.run({})}>Next</Button>}
+        : <Button type="button" size="small" disabled={action.busy || !editors.length} onClick={() => void action.run({})}>Next</Button>}
       <Notice text={action.problem} />
       {!editors.length && <Alert tone="info">{NO_EDITORS}</Alert>}
     </div>
@@ -109,7 +107,7 @@ function AssignForm({ video, editors, onDone }: { video: AdminVideo; editors: re
 }
 
 /** The Editor row's picker (plan 0106): a ghost dropdown that reads as the current editor, and Change editor once another editor is chosen. Same request as before. */
-function ChangeEditorForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => unknown }) {
+function ChangeEditorForm({ video, editors, onDone }: { video: AdminVideo; editors: readonly VideoEditor[]; onDone: () => void }) {
   const current = video.assignedEditorId ?? "";
   const [editorId, setEditorId] = useState(current), action = useVideoAction(`/api/videos/${encodeURIComponent(video.id)}/assign`, onDone, onDone);
   const options = editors.filter(editor => editor.id !== video.assignedEditorId);
@@ -119,7 +117,7 @@ function ChangeEditorForm({ video, editors, onDone }: { video: AdminVideo; edito
     <form className="video-card__form video-card__form--inline" onSubmit={event => { event.preventDefault(); void action.run({ action: "reassign", editorId, expectedEditorId: video.assignedEditorId, expectedStatus: video.status }); }}>
       <div className="video-card__picker">
         <Dropdown variant="ghost" aria-label="Change editor" options={choices} value={editorId} onChange={setEditorId} disabled={action.busy || !options.length} />
-        {editorId !== current && options.some(editor => editor.id === editorId) && <Button type="submit" size="small" variant="secondary" busy={action.busy}>Change editor</Button>}
+        {editorId !== current && options.some(editor => editor.id === editorId) && <Button type="submit" size="small" variant="secondary" disabled={action.busy}>Change editor</Button>}
       </div>
       <Notice text={action.problem} />
       <p className="video-card__help">{options.length ? "The current stage and original deadline stay the same." : "No other eligible editors. Add Highlight Editors access to an active staff member in Users."}</p>
@@ -127,16 +125,16 @@ function ChangeEditorForm({ video, editors, onDone }: { video: AdminVideo; edito
   );
 }
 
-function FinalCheckForm({ video, onDone }: { video: AdminVideo; onDone: () => unknown }) {
+function FinalCheckForm({ video, onDone }: { video: AdminVideo; onDone: () => void }) {
   const [note, setNote] = useState(""), path = `/api/videos/${encodeURIComponent(video.id)}/check`;
   const pass = useVideoAction(path, onDone), back = useVideoAction(path, onDone);
   return (
     <div className="video-card__form">
-      <Button type="button" size="small" busy={pass.busy} disabled={back.busy} onClick={() => void pass.run({ decision: "pass" })}>Pass to player</Button>
+      <Button type="button" size="small" disabled={pass.busy || back.busy} onClick={() => void pass.run({ decision: "pass" })}>Pass to player</Button>
       <Notice text={pass.problem} />
       <form className="video-card__form" onSubmit={event => { event.preventDefault(); void back.run({ decision: "return", note }); }}>
         <FormField label="What the editor should change"><TextareaField value={note} maxLength={NOTE_MAX} rows={2} onChange={event => setNote(event.target.value)} /></FormField>
-        <Button type="submit" size="small" variant="secondary" busy={back.busy} disabled={pass.busy}>Return to editor</Button>
+        <Button type="submit" size="small" variant="secondary" disabled={pass.busy || back.busy}>Return to editor</Button>
         <Notice text={back.problem} />
       </form>
     </div>
@@ -147,19 +145,19 @@ function FinalCheckForm({ video, onDone }: { video: AdminVideo; onDone: () => un
  * Issue #367 (decision Q3, assumed): the player's suggested on-screen label, for the admin doing the footage check. While it waits: Approve label (the label becomes the suggestion)
  * and Decline (the label goes back to the CV's). Once decided: who and when, from the activity log's columns. Each button's notice sits under it.
  */
-export function LabelSuggestionRow({ video, onDone }: { video: AdminVideo; onDone: () => unknown }) {
+export function LabelSuggestionRow({ video, onDone }: { video: AdminVideo; onDone: () => void }) {
   const path = `/api/videos/${encodeURIComponent(video.id)}/label`, approve = useVideoAction(path, onDone, onDone), decline = useVideoAction(path, onDone, onDone);
   const suggestion = video.labelSuggestion;
   if (!suggestion) return null;
-  const tone = suggestion.state === "approved" ? "success" : suggestion.state === "declined" ? "warning" : "info";
+  const busy = approve.busy || decline.busy, tone = suggestion.state === "approved" ? "success" : suggestion.state === "declined" ? "warning" : "info";
   return (
     <div className="video-card__form video-label-suggestion">
       <p><span>{suggestion.text}</span> <StatusBadge tone={tone}>{LABEL_STATE_TEXT[suggestion.state]}</StatusBadge></p>
       {suggestion.state === "suggested" && video.status !== "done"
         ? <>
           <div className="video-label-suggestion__actions">
-            <Button type="button" size="small" icon="check" busy={approve.busy} disabled={decline.busy} onClick={() => void approve.run({ decision: "approve" })}>Approve label</Button>
-            <Button type="button" size="small" variant="secondary" icon="close" busy={decline.busy} disabled={approve.busy} onClick={() => void decline.run({ decision: "decline" })}>Decline</Button>
+            <Button type="button" size="small" icon="check" disabled={busy} onClick={() => void approve.run({ decision: "approve" })}>Approve label</Button>
+            <Button type="button" size="small" variant="secondary" icon="close" disabled={busy} onClick={() => void decline.run({ decision: "decline" })}>Decline</Button>
           </div>
           <Notice text={approve.problem || decline.problem} />
           <p className="video-card__help">Approve uses this text on the video. Decline keeps the label from the CV.</p>
@@ -173,7 +171,7 @@ export function LabelSuggestionRow({ video, onDone }: { video: AdminVideo; onDon
 export type VideoCardView = { kind: "admin"; video: AdminVideo; editors: readonly VideoEditor[] } | { kind: "editor"; video: EditorVideo };
 
 /** The forms of the video's step for this viewer, or null when there is nothing to do. The admin board has the admin's steps, the editor board the editor's, as before plan 0089. */
-function videoActions(view: VideoCardView, onDone: () => unknown) {
+function videoActions(view: VideoCardView, onDone: () => void) {
   const { video } = view;
   if (view.kind === "admin") {
     if (video.status === "admin_review") return <><AssignForm video={view.video} editors={view.editors} onDone={onDone} /><MissingFilesForm video={view.video} onDone={onDone} /></>;
@@ -224,7 +222,7 @@ export function VideoMedia({ video }: { video: EditorVideo }) {
 }
 
 /** The admin card's body: Details, Media, Actions, in that order (Activity follows, plan 0098). Pure: it takes the video as the board has it and fetches nothing. The editor's is `EditorTaskBody`. */
-export function VideoDetail({ view, onDone }: { view: Extract<VideoCardView, { kind: "admin" }>; onDone: () => unknown }) {
+export function VideoDetail({ view, onDone }: { view: Extract<VideoCardView, { kind: "admin" }>; onDone: () => void }) {
   const { video } = view, admin = view.video;
   // A Missing Files video's note is the move's note too, so it shows once, as Missing.
   const missing = admin.status === "files_missing" ? admin.missingFilesNote : null;
@@ -324,8 +322,8 @@ export function EditorTaskBody({ video, task }: { video: EditorVideo; task: Edit
 export function editorTaskFooter(video: EditorVideo, task: EditorTask, onClose: () => void): ReactNode {
   const { start, send, deliverables } = task;
   const cancel = <Button type="button" variant="secondary" onClick={onClose}>{deliverablesMode(video.status) === "view" ? "Close" : "Cancel"}</Button>;
-  if (video.status === "ready_for_editing") return <><ModalActions>{cancel}<Button type="button" busy={start.busy} onClick={() => void start.run()}>Start editing</Button></ModalActions><Notice text={start.problem} /></>;
-  if (editing(video.status)) return <><ModalActions>{cancel}<Button type="button" busy={send.busy} disabled={deliverables.busy || !deliverables.ready} onClick={() => void send.run({})}>Send for final check</Button></ModalActions><Notice text={send.problem} /></>;
+  if (video.status === "ready_for_editing") return <><ModalActions>{cancel}<Button type="button" disabled={start.busy} onClick={() => void start.run()}>Start editing</Button></ModalActions><Notice text={start.problem} /></>;
+  if (editing(video.status)) return <><ModalActions>{cancel}<Button type="button" disabled={send.busy || deliverables.busy || !deliverables.ready} onClick={() => void send.run({})}>Send for final check</Button></ModalActions><Notice text={send.problem} /></>;
   return <ModalActions>{cancel}</ModalActions>;
 }
 

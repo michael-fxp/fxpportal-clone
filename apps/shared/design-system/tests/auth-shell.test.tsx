@@ -55,10 +55,8 @@ test("the primary action submits, with a trailing arrow (wide and narrow shells 
   assert.match(secondary, /^<button type="button" class="auth-action auth-action--secondary"><svg[^>]*class="auth-action__icon"[^>]*>.*<\/svg><span class="auth-action__label">Send me a new link<\/span><\/button>$/);
 });
 
-test("a loading action is off (aria-disabled, so it keeps the focus) and aria-busy; an idle one is neither", () => {
-  assert.match(renderToStaticMarkup(h(AuthAction, { variant: "primary", loading: true }, "Signing in…")), /<button type="submit" class="auth-action auth-action--primary" aria-disabled="true" aria-busy="true">/);
-  assert.match(renderToStaticMarkup(h(AuthAction, { variant: "primary", loading: true, disabled: true }, "Signing in…")), /class="auth-action auth-action--primary" aria-disabled="true" aria-busy="true">/, "loading wins over disabled");
-  assert.match(renderToStaticMarkup(h(AuthAction, { variant: "secondary", disabled: true }, "Send me a new link")), /class="auth-action auth-action--secondary" disabled="">/, "an action that only waits for another is disabled as before");
+test("a loading action is disabled and aria-busy; an idle one is neither", () => {
+  assert.match(renderToStaticMarkup(h(AuthAction, { variant: "primary", loading: true }, "Signing in…")), /<button type="submit" class="auth-action auth-action--primary" disabled="" aria-busy="true">/);
   assert.doesNotMatch(renderToStaticMarkup(h(AuthAction, { variant: "primary" }, "Sign in")), /disabled|aria-busy/);
 });
 
@@ -98,7 +96,7 @@ test("the main action is the onboarding's brushed-gold button, in the bundle the
   for (const [state, body] of [["", "position:relative"], ["::after", "content:\"\""], [":is(:active,.is-pressed)", "transform:translateY(1px)"]] as const) assert.ok(bundle.includes(pair(state) + body), `brushed${state}`);
   assert.ok(bundle.includes(`${scope}.auth-action--primary,${scope}.btn.btn-primary{text-transform:uppercase;letter-spacing:.06em;font-weight:800}`));
   assert.doesNotMatch(css, /\.auth-action--primary[^{]*:hover\{background/, "no flat hover over the brush");
-  assert.match(css, /\.auth-action--secondary:not\(:disabled,\[aria-disabled=true\]\):active\{transform:translateY\(1px\)/);
+  assert.match(css, /\.auth-action--secondary:not\(:disabled\):active\{transform:translateY\(1px\)/);
 });
 
 test("the film grain goes under reduced motion and reduced transparency; every control and link shows a focus ring", () => {

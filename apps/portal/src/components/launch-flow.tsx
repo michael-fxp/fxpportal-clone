@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AuthAction, AuthCard, AuthForm, AuthFormLinks, Button, FormField, Input, OtpInput, PasswordField, useBusyAction } from "@fxp/design-system";
+import { AuthAction, AuthCard, AuthForm, AuthFormLinks, Button, FormField, Input, OtpInput, PasswordField } from "@fxp/design-system";
 import { authFailure, browserOffline, waitSeconds } from "@/lib/auth-answer";
 import type { AuthFeedback } from "@/lib/auth-answer";
 import { CODE_LENGTH, CODE_TTL_MINUTES, LAUNCH_SUPPORT, OPENS_SOON_ANSWER, PASSWORD_MIN, RESEND_COOLDOWN_SECONDS, SENT_ANSWER, SENT_HINT } from "@/lib/launch";
@@ -22,9 +22,7 @@ const refused = (at: At, status: number, answer: Answer, title: string, fallback
  */
 export function LaunchFlow() {
   const [step, setStep] = useState<Step>("email"), [email, setEmail] = useState(""), [code, setCode] = useState("");
-  // Issue #898: the three steps share one action. "Send me a new code" sits beside Verify, so it has its own and each waits for the other.
-  const action = useBusyAction(), resend = useBusyAction(), busy = action.busy || resend.busy;
-  const [wait, setWait] = useState(0);
+  const [busy, setBusy] = useState(false), [wait, setWait] = useState(0);
   const [notice, setNotice] = useState<AuthFeedback<At> | null>(null), [fieldErrors, setFieldErrors] = useState<Partial<Record<Field, string>>>({});
   useEffect(() => {
     if (wait <= 0) return;
@@ -42,10 +40,11 @@ export function LaunchFlow() {
   }
 
   /** Send code (step 1) and Send me a new code (step 2): the same call and the same answer for every email. */
-  const sendCode = (again: boolean) => (again ? resend : action).run(async () => {
+  async function sendCode(again: boolean) {
     const at: At = again ? "resend" : "send";
-    setNotice(null); setFieldErrors({});
+    setBusy(true); setNotice(null); setFieldErrors({});
     const result = await post(at, "/api/launch/send-code", { email });
+    setBusy(false);
     if (!result) return;
     const { ok, status, answer } = result;
     // Issue #503, Pilot mode: an email that is not a ticked player stays on this step with "Account activation opens soon."
@@ -59,22 +58,20 @@ export function LaunchFlow() {
     const seconds = status === 429 ? waitSeconds({ status, retryAfter: answer.retryAfter }) : undefined;
     if (seconds && seconds <= RESEND_COOLDOWN_SECONDS) setWait(seconds);
     setNotice(refused(at, status, answer, "Code not sent", "We could not send a code. Try again."));
-  });
+  }
 
   async function verify(value = code) {
     setNotice(null);
     if (value.length !== CODE_LENGTH) { setFieldErrors({ code: `Enter all ${CODE_LENGTH} digits of the code.` }); return; }
-    setFieldErrors({});
-    // The 6th digit and a press on Verify both come here: `run` sends one request.
-    await action.run(async () => {
-      const result = await post("verify", "/api/launch/verify-code", { email, code: value });
-      if (!result) return;
-      const { ok, status, answer } = result;
-      if (ok) { setStep("password"); return; }
-      // The boxes empty after every refusal, so the next try starts at the first box.
-      setCode(""); requestAnimationFrame(() => document.getElementById("launch-code-1")?.focus());
-      setNotice(refused("verify", status, answer, answer.locked ? "Code locked" : answer.resend ? "Code no longer works" : "Wrong code", "That code did not work."));
-    });
+    setFieldErrors({}); setBusy(true);
+    const result = await post("verify", "/api/launch/verify-code", { email, code: value });
+    setBusy(false);
+    if (!result) return;
+    const { ok, status, answer } = result;
+    if (ok) { setStep("password"); return; }
+    // The boxes empty after every refusal, so the next try starts at the first box.
+    setCode(""); requestAnimationFrame(() => document.getElementById("launch-code-1")?.focus());
+    setNotice(refused("verify", status, answer, answer.locked ? "Code locked" : answer.resend ? "Code no longer works" : "Wrong code", "That code did not work."));
   }
 
   async function setPassword(event: React.FormEvent<HTMLFormElement>) {
@@ -83,21 +80,21 @@ export function LaunchFlow() {
     const errors: Partial<Record<Field, string>> = newPassword.length < PASSWORD_MIN ? { password: `Use a password of at least ${PASSWORD_MIN} characters.` } : newPassword !== confirmPassword ? { confirmPassword: "The passwords do not match." } : {};
     setNotice(null); setFieldErrors(errors);
     if (Object.keys(errors).length) return;
-    await action.run(async () => {
-      const result = await post("password", "/api/launch/set-password", { newPassword, confirmPassword });
-      if (!result) return;
-      const { ok, status, answer } = result;
-      if (ok) { setNotice({ at: "password", tone: "success", title: "Password set", text: "Opening your portal…" }); location.assign(answer.redirectTo === "/player/home" ? "/player/home" : "/"); return "leaving"; }
-      if (answer.restart) { setStep("email"); setCode(""); setWait(0); }
-      setNotice(refused(answer.restart ? "send" : "password", status, answer, answer.restart ? "Start again" : "Password not set", "We could not set your password. Try again."));
-    });
+    setBusy(true);
+    const result = await post("password", "/api/launch/set-password", { newPassword, confirmPassword });
+    if (!result) { setBusy(false); return; }
+    const { ok, status, answer } = result;
+    if (ok) { setNotice({ at: "password", tone: "success", title: "Password set", text: "Opening your portal…" }); location.assign(answer.redirectTo === "/player/home" ? "/player/home" : "/"); return; }
+    if (answer.restart) { setStep("email"); setCode(""); setWait(0); }
+    setNotice(refused(answer.restart ? "send" : "password", status, answer, answer.restart ? "Start again" : "Password not set", "We could not set your password. Try again."));
+    setBusy(false);
   }
 
   if (step === "email") return (
     <AuthCard title="Activate your account" description="Enter the email you use with FUTXPERFORM. We will email you a 6-digit code.">
       <AuthForm aria-labelledby="auth-title" onSubmit={event => { event.preventDefault(); void sendCode(false); }}>
         <FormField label="Email address"><Input name="email" type="email" required autoComplete="email" inputMode="email" maxLength={254} placeholder="name@futxperform.com" value={email} onChange={event => setEmail(event.currentTarget.value)} disabled={busy} /></FormField>
-        <AuthAction variant="primary" icon="paper-plane" loading={action.busy} disabled={resend.busy || !email.trim()}>{action.busy ? "Sending…" : "Send code"}</AuthAction>
+        <AuthAction variant="primary" icon="paper-plane" loading={busy} disabled={busy || !email.trim()}>{busy ? "Sending…" : "Send code"}</AuthAction>
         <NoticeUnder at="send" notice={notice} />
         <AuthFormLinks><a href="/login">Already set a password? Sign in</a></AuthFormLinks>
       </AuthForm>
@@ -110,9 +107,9 @@ export function LaunchFlow() {
         <OtpInput label="6-digit code" idPrefix="launch-code" value={code} onChange={setCode} onComplete={value => void verify(value)} disabled={busy} invalid={!!fieldErrors.code || (notice?.at === "verify" && notice.tone === "error")}
           describedBy={fieldErrors.code ? "launch-code-error" : undefined} autoFocus />
         {fieldErrors.code && <p id="launch-code-error" className="field-error" role="alert">{fieldErrors.code}</p>}
-        <AuthAction variant="primary" icon="check" loading={action.busy} disabled={resend.busy || code.length !== CODE_LENGTH}>{action.busy ? "Checking…" : "Verify"}</AuthAction>
+        <AuthAction variant="primary" icon="check" loading={busy} disabled={busy || code.length !== CODE_LENGTH}>{busy ? "Checking…" : "Verify"}</AuthAction>
         <NoticeUnder at="verify" notice={notice} />
-        <AuthAction variant="secondary" icon="refresh" loading={resend.busy} disabled={action.busy || wait > 0} onClick={() => void sendCode(true)}>{wait > 0 ? `Send me a new code (${wait}s)` : "Send me a new code"}</AuthAction>
+        <AuthAction variant="secondary" icon="refresh" disabled={busy || wait > 0} onClick={() => void sendCode(true)}>{wait > 0 ? `Send me a new code (${wait}s)` : "Send me a new code"}</AuthAction>
         <NoticeUnder at="resend" notice={notice} />
         <AuthFormLinks><Button type="button" variant="clear" onClick={() => { setStep("email"); setCode(""); setNotice(null); setFieldErrors({}); }}>Use another email</Button><a href={`mailto:${LAUNCH_SUPPORT}`}>Need help?</a></AuthFormLinks>
       </AuthForm>
@@ -124,7 +121,7 @@ export function LaunchFlow() {
         <PasswordField label="New password" name="password" minLength={PASSWORD_MIN} maxLength={256} required autoComplete="new-password" error={fieldErrors.password} disabled={busy} />
         <PasswordField label="Confirm password" name="confirmPassword" minLength={PASSWORD_MIN} maxLength={256} required autoComplete="new-password" error={fieldErrors.confirmPassword} disabled={busy} />
         <p className="muted">At least {PASSWORD_MIN} characters. This step times out after 15 minutes.</p>
-        <AuthAction variant="primary" loading={action.busy}>{action.busy ? "Saving…" : "Set password & enter portal"}</AuthAction>
+        <AuthAction variant="primary" loading={busy}>{busy ? "Saving…" : "Set password & enter portal"}</AuthAction>
         <NoticeUnder at="password" notice={notice} />
       </AuthForm>
     </AuthCard>

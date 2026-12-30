@@ -156,9 +156,9 @@ test.describe("signed-out screens", () => {
       await shot(page, `change-${width}-idle`);
       await page.getByLabel("New password", { exact: true }).fill("long-enough-1");
       await page.getByLabel("Confirm new password").fill("long-enough-1");
-      await answer(page, "/api/auth/change-password", 400, { error: "Choose a password different from the default." });
+      await answer(page, "/api/auth/change-password", 400, { error: "Choose a password different from the current one." });
       await press(page, "Save password");
-      await noticeSeen(page, "Choose a password different from the default.");
+      await noticeSeen(page, "Choose a password different from the current one.");
       await shot(page, `change-${width}-server-error`);
     });
 

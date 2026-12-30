@@ -24,8 +24,6 @@ test("no component takes useRouter from next/navigation: the wrapper starts the 
   assert.match(wrapper, /replace: \(\.\.\.args[^)]*\) => \{ if \(elsewhere\(args\[0\]\)\) startTopLoader\(\); router\.replace\(\.\.\.args\); \}/);
 });
 
-test("Save registration runs through useBusyAction and answers \"leaving\" after the full page load to the record (issue #898)", () => {
-  const form = readFileSync(join(src, "components/onboarding-form.tsx"), "utf8");
-  assert.match(form, /const send = \(\) => action\.run\(async \(\) => \{/);
-  assert.match(form, /location\.replace\([^\n]+\n\s+return "leaving";/);
+test("Save registration starts the bar before the full page load to the record", () => {
+  assert.match(readFileSync(join(src, "components/onboarding-form.tsx"), "utf8"), /startTopLoader\(\);\n\s+location\.replace\(/);
 });

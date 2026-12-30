@@ -61,7 +61,7 @@ export function Wizard({ steps, step, completed = -1, onNavigate, onBack, onCont
       <StepHeading id={id + "-title"} headingRef={heading} title={current.title} description={current.description} badge={"STEP " + (step + 1)} />
       {children}
       {error && <p className="notice" role="alert">{error}</p>}
-      <WizardActions showBack={step > 0} onBack={onBack} onSaveDraft={onSaveDraft} nextLabel={last ? submitLabel : "Continue"} busy={busy} />
+      <WizardActions showBack={step > 0} onBack={onBack} onSaveDraft={onSaveDraft} nextLabel={last ? submitLabel : "Continue"} nextProps={{ disabled: busy, "aria-busy": busy || undefined }} />
       <DraftStatus>{draftStatus}</DraftStatus>
     </form>
   );

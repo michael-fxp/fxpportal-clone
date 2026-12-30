@@ -4,11 +4,12 @@ import { DASH_BLOCKED_PATHS, dashEnabled } from "./better-auth-dash";
 import { accountIdFor, createLibrary, INVALID_SIGN_IN, isMissingSecret, librarySecret, SECRET_NAME } from "./better-auth";
 import type { Library } from "./better-auth";
 import { setPasswordStatement, storedPassword } from "./credentials";
+import { defaultPasswordIfSet } from "./default-password";
 import { hasSessionCookie } from "./session-cookie";
 import { requireSameOrigin } from "./security";
 import { recordSignIn } from "./sign-in-sessions";
 import type { SignInCfMetadata } from "./sign-in-sessions";
-import { defaultPassword, defaultPasswordIfSet } from "./default-password";
+import type { GeneratedPassword } from "../lib/generated-password";
 import { effectiveHubs, MANAGED_ROLES } from "../lib/hubs";
 import { STAFF_INVITE_SECONDS, STAFF_RESET_SECONDS, staffAuthMail } from "../lib/staff-auth-mail";
 import type { HubKey } from "../lib/hubs";
@@ -124,16 +125,16 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     await deliverMail({ to: account.email, ...staffAuthMail({ kind, link: target.href }) });
     return { status: true };
   }
-  /** Admin-only. The account starts with the default password and must change it at first sign-in; no email is needed. */
-  async function createUser({ headers, body }: { headers: Headers; body: { email: string; name: string; role: string; data?: { status?: string } } }) {
+  /** Admin-only. The account starts with the password generated for it (issue #900) and must change it at first sign-in; no email is needed. */
+  async function createUser({ headers, body }: { headers: Headers; body: { email: string; name: string; role: string; password: GeneratedPassword; data?: { status?: string } } }) {
     const current = await getSession({ headers });
     if (!current || !can(current.user, "users.manage")) throw new Response("Forbidden", { status: 403 });
     if (!(MANAGED_ROLES as readonly string[]).includes(body.role)) throw new Error("Invalid role.");
     if (!stagingEmailAllowed(environment, body.email)) throw new Error(STAGING_EMAIL_MESSAGE);
-    const id = crypto.randomUUID(), password = defaultPassword();
+    const id = crypto.randomUUID();
     await database.batch([
       database.prepare("INSERT INTO account(id,name,email,emailVerified,role,status,password_reset_required,must_change_password) VALUES (?,?,?,0,?,'invited',0,1)").bind(id, body.name, body.email.trim().toLowerCase(), body.role),
-      setPasswordStatement(database, id, await hashPassword(password)),
+      setPasswordStatement(database, id, await hashPassword(body.password)),
     ]);
     return { user: { id } };
   }
@@ -204,10 +205,11 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
         if (typeof body.newPassword !== "string" || body.newPassword.length < 8 || body.newPassword.length > 256) return Response.json({ error: "Use a new password of at least 8 characters." }, { status: 400 });
         if (settingsChange && (typeof body.confirmPassword !== "string" || body.confirmPassword !== body.newPassword)) return Response.json({ error: "The new passwords do not match." }, { status: 400 });
         // Settings accepts the authenticated session; the existing change flow still verifies the current password.
-        if (!settingsChange && !current.user.mustChangePassword) {
-          if (typeof body.currentPassword !== "string" || body.currentPassword.length > 256 || !(await verifyPassword(body.currentPassword, await storedPassword(database, current.user.id)))) return Response.json({ error: "Current password is incorrect." }, { status: 401 });
-          if (body.newPassword === body.currentPassword) return Response.json({ error: "Choose a password different from the current one." }, { status: 400 });
-        }
+        const stored = await storedPassword(database, current.user.id);
+        if (!settingsChange && !current.user.mustChangePassword && (typeof body.currentPassword !== "string" || body.currentPassword.length > 256 || !(await verifyPassword(body.currentPassword, stored)))) return Response.json({ error: "Current password is incorrect." }, { status: 401 });
+        // Issue #900: the password the account holds now is refused, whichever it is (the one generated for it, the shared default of an older invite, or its own).
+        if (await verifyPassword(body.newPassword, stored)) return Response.json({ error: "Choose a password different from the current one." }, { status: 400 });
+        // The shared default stays refused for every account: every admin knows it (players get the same rule in launch.ts).
         if (body.newPassword === defaultPasswordIfSet()) return Response.json({ error: "Choose a password different from the default." }, { status: 400 });
         const hash = await hashPassword(body.newPassword);
         await database.batch([

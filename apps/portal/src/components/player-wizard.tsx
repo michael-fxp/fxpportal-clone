@@ -88,7 +88,7 @@ function OnboardingStep({ detail, step }: { detail?: Detail; step: WizardStep })
   );
 }
 
-function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep; onChanged: () => unknown }) {
+function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep; onChanged: () => void }) {
   const status: CvStatus = detail?.cv?.status ?? "not_started", waiting = CV_WAITING[status];
   if (!detail) return null;
   return (
@@ -99,7 +99,7 @@ function CvStep({ detail, step, onChanged }: { detail?: Detail; step: WizardStep
   );
 }
 
-function VideoStep({ detail, step, onChanged, extraClips }: { detail?: Detail; step: WizardStep; onChanged: () => unknown; extraClips?: string | null }) {
+function VideoStep({ detail, step, onChanged, extraClips }: { detail?: Detail; step: WizardStep; onChanged: () => void; extraClips?: string | null }) {
   const status = detail?.journey?.video ?? null, held = detail?.journey?.tasks?.fundsReceived === false, waiting = status ? held ? VIDEO_HELD : VIDEO_WAITING[status] : undefined;
   return (
     <>
@@ -203,7 +203,7 @@ export const HEADLINES: Record<WizardStepId, string> = {
  * A locked step says what opens it; Opportunities, and the Shortlist form while it is off, say "Coming soon" (Q4). `nextOpenStep` says when Continue shows (Q6).
  */
 export function PlayerWizardView({ detail, failure = "", steps, selected, onSelect, onChanged = () => undefined, confirm = NO_CONFIRM, payment, extraClips, welcomeVideo = null, shortlist, shortlistStep }: {
-  detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => unknown; confirm?: DetailsConfirm;
+  detail?: Detail; failure?: string; steps: readonly WizardStep[]; selected: WizardStepId; onSelect: (id: WizardStepId) => void; onChanged?: () => void; confirm?: DetailsConfirm;
   /** The new flow's step 1 (UI refresh): the payment receipt, "You're in" or the second payment, rendered by the page. */ payment?: ReactNode;
   /** Issue #230: the club feedback card (`?extra=`) whose "Upload extra clips" opened the video step. */ extraClips?: string | null;
   /** Issue #761: set only where the step list is the player's Home; the card then shows above the step. */ welcomeVideo?: HomeWelcomeVideo | null;
@@ -320,7 +320,7 @@ export function PlayerWizard({ detail, failure, steps, payment, welcomeVideo, sh
   }, [cvNext, selected]);
   return (
     <EarlyCvAnswers.Provider value={cvAnswers}>
-      <PlayerWizardView detail={shownDetail} failure={failure} steps={shownSteps} selected={selected} onSelect={select} onChanged={() => router.refreshed()} confirm={confirm} payment={payment} extraClips={params.get("extra")} welcomeVideo={welcomeVideo} shortlist={shortlist} shortlistStep={shortlistStep} />
+      <PlayerWizardView detail={shownDetail} failure={failure} steps={shownSteps} selected={selected} onSelect={select} onChanged={() => router.refresh()} confirm={confirm} payment={payment} extraClips={params.get("extra")} welcomeVideo={welcomeVideo} shortlist={shortlist} shortlistStep={shortlistStep} />
     </EarlyCvAnswers.Provider>
   );
 }

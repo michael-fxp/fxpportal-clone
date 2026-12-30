@@ -3,7 +3,7 @@ import test from "node:test";
 import { DEFAULT_STAFF_HUB_KEYS } from "../src/lib/hubs";
 import { createAccountAuth } from "../src/server/account-auth";
 import { hashPassword } from "../src/server/password";
-import { defaultPassword } from "../src/server/default-password";
+import { generatePassword } from "../src/lib/generated-password";
 import { GET as listPlayers } from "../src/app/api/players/route";
 import { GET as playerFacets } from "../src/app/api/players/facets/route";
 import { POST as runWorkflow } from "../src/app/api/players/[id]/workflow/route";
@@ -23,8 +23,8 @@ import { POST as cvStatus } from "../src/app/api/cv-review/[id]/status/route";
 import { openPortalDb, carryOverPasswords } from "./portal-db";
 import { validAnswers } from "./onboarding-fixtures";
 
-/** The made-up default invite password of the tests (tests/setup-env.ts). */
-const DEFAULT_PASSWORD = defaultPassword();
+/** The password the admin's browser sends with an invite or a reset (issue #900). */
+const GENERATED_PASSWORD = generatePassword();
 
 /*
  * Route-level checks for the closer role (plan 0026). Each test calls the Next route handler itself, with the Worker's bindings
@@ -68,11 +68,11 @@ function adminRoutes(cookie: string): Record<string, () => Promise<Response>> {
     "player suggestions": () => playerFacets(request("/api/players/facets", { cookie })),
     "player workflow": () => runWorkflow(request("/api/players/c1/workflow", { method: "POST", cookie, body: { action: "complete" } }), params("c1")),
     "users list": () => listUsers(request("/api/users", { cookie })),
-    "invite a user": () => inviteUser(request("/api/users", { method: "POST", cookie, body: { email: "new@example.test", name: "New", role: "closer" } })),
+    "invite a user": () => inviteUser(request("/api/users", { method: "POST", cookie, body: { email: "new@example.test", name: "New", role: "closer", password: GENERATED_PASSWORD } })),
     "read a user": () => readUser(request("/api/users/staff-a", { cookie }), params("staff-a")),
     "change a user": () => patchUser(request("/api/users/staff-a", { method: "PATCH", cookie, body: { role: "closer" } }), params("staff-a")),
     "set the approver flag": () => setApprover(request("/api/users/staff-a/player-approver", { method: "PUT", cookie, body: { enabled: true } }), params("staff-a")),
-    "reset a password": () => resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie }), params("staff-a")),
+    "reset a password": () => resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie, body: { password: GENERATED_PASSWORD } }), params("staff-a")),
     "revoke sessions": () => revokeSessions(request("/api/users/staff-a/sessions", { method: "DELETE", cookie }), params("staff-a")),
     "CV Review move": () => cvStatus(request("/api/cv-review/c1/status", { method: "POST", cookie, body: { to: "approved" } }), params("c1")),
     "CV Review upload": () => cvUpload(request("/api/cv-review/c1/file", { method: "POST", cookie, body: {} }), params("c1")),
@@ -176,13 +176,13 @@ test("an admin invites a closer; the closer signs in on the default password, se
     await withBindings({ DB: database, PORTAL_FILES: files }, async () => {
       const admin = await signedIn(database, "admin-a", "admin");
       const auth = createAccountAuth(database, { APP_URL: LOCAL });
-      const invited = await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "cy@example.test", name: "Cy Closer", role: "closer", hubs: ["recruitment"] } }));
+      const invited = await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "cy@example.test", name: "Cy Closer", role: "closer", hubs: ["recruitment"], password: GENERATED_PASSWORD } }));
       assert.equal(invited.status, 201, "the invite is accepted and any hub list is ignored for a closer");
       const id = (await invited.json() as { id: string }).id;
       assert.equal((await database.prepare("SELECT count(*) n FROM user_hub_access WHERE user_id=?").bind(id).first<{ n: number }>())?.n, 0, "a closer has the Closers hub from the role, with no stored rows");
 
-      const first = await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: DEFAULT_PASSWORD }) }));
-      assert.equal(first.status, 200, "the default password signs the closer in");
+      const first = await auth.handler(new Request(`${LOCAL}/api/auth/sign-in/email`, { method: "POST", headers: { "content-type": "application/json", origin: LOCAL }, body: JSON.stringify({ email: "cy@example.test", password: GENERATED_PASSWORD }) }));
+      assert.equal(first.status, 200, "the password sent with the invite signs the closer in");
       const invitedCookie = first.headers.get("set-cookie")!.split(";")[0];
       assert.equal(await auth.api.getSession({ headers: new Headers({ cookie: invitedCookie }) }), null, "no staff session until the password changes");
       const pending = await auth.api.getSession({ headers: new Headers({ cookie: invitedCookie }), allowPasswordChange: true });

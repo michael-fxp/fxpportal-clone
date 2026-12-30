@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Button, Modal, PropertyList, PropertyRow, ReasonModal, useBusyAction } from "@fxp/design-system";
+import { Button, Modal, PropertyList, PropertyRow, ReasonModal } from "@fxp/design-system";
 import { longDateTime } from "@/lib/dates";
 
 /** What the server knows of the player's open request (null: none). */
@@ -20,23 +20,23 @@ const SUGGESTIONS = [
  * opens what was sent, so a second request is not possible here (the server refuses one too).
  */
 export function PlanChangeRequestButton({ request: initial }: { request: PlanChangeRequestState }) {
-  const [request, setRequest] = useState(initial), [open, setOpen] = useState(false), [error, setError] = useState("");
-  const action = useBusyAction();
-  const send = (message: string) => action.run(async () => {
-    setError("");
+  const [request, setRequest] = useState(initial), [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  async function send(message: string) {
+    setBusy(true); setError("");
     try {
       const response = await fetch("/api/player/payment/plan-change-request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ message }) });
       const data = await response.json().catch(() => ({})) as { request?: PlanChangeRequestState; error?: string };
       if (response.ok && data.request) { setRequest(data.request); return; }
       setError(data.error || "Your request could not be sent. Try again.");
     } catch { setError("We could not reach the server. Check your connection and try again."); }
-  });
+    finally { setBusy(false); }
+  }
   return <>
     <Button type="button" variant="secondary" size="small" icon={request ? "clock" : "edit"} className="plan-change-request" aria-haspopup="dialog" onClick={() => { setError(""); setOpen(true); }}>
       {request ? CHANGE_REQUESTED : REQUEST_PLAN_CHANGE}
     </Button>
     {open && !request && (
-      <ReasonModal open title={REQUEST_PLAN_CHANGE} label="I'd like to change my plan:" maxLength={1000} confirmLabel="Send request" busy={action.busy} error={error} suggestions={SUGGESTIONS}
+      <ReasonModal open title={REQUEST_PLAN_CHANGE} label="I'd like to change my plan:" maxLength={1000} confirmLabel="Send request" busy={busy} error={error} suggestions={SUGGESTIONS}
         description="Your plan can only be changed by the team. Tell us what you'd like to change and we'll contact you. Your plan stays as it is until then."
         onSubmit={message => void send(message)} onClose={() => setOpen(false)} />
     )}

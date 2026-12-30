@@ -13,6 +13,7 @@ import { POST as inviteUser } from "../src/app/api/users/route";
 import { PATCH as patchUser } from "../src/app/api/users/[id]/route";
 import { POST as resetPassword } from "../src/app/api/users/[id]/reset-password/route";
 import { openPortalDb, carryOverPasswords } from "./portal-db";
+import { generatePassword } from "../src/lib/generated-password";
 
 /*
  * Role scoping for the player role (plan 0067, from the design of plan 0059): the real route handlers, a real session cookie from a local D1, no GHL call and no network.
@@ -141,12 +142,12 @@ test("the player role is never assigned by hand: invite and role change refuse i
       const admin = await signedIn(database, "admin-a", "admin");
       await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('staff-a','Sam','staff-a@example.test','staff','active',1,0)").run();
       await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_hash,password_reset_required) VALUES ('pl','Pia','pia@example.test','player','invited',0,NULL,1)").run();
-      assert.equal((await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "x@example.test", name: "X", role: "player" } }))).status, 400);
+      assert.equal((await inviteUser(request("/api/users", { method: "POST", cookie: admin, body: { email: "x@example.test", name: "X", role: "player", password: generatePassword() } }))).status, 400);
       assert.equal((await patchUser(request("/api/users/staff-a", { method: "PATCH", cookie: admin, body: { role: "player" } }), params("staff-a"))).status, 400);
       assert.equal((await database.prepare("SELECT role FROM account WHERE id='staff-a'").first<{ role: string }>())?.role, "staff");
-      assert.equal((await resetPassword(request("/api/users/pl/reset-password", { method: "POST", cookie: admin }), params("pl"))).status, 409);
+      assert.equal((await resetPassword(request("/api/users/pl/reset-password", { method: "POST", cookie: admin, body: { password: generatePassword() } }), params("pl"))).status, 409);
       assert.equal((await database.prepare("SELECT password_hash FROM account WHERE id='pl'").first<{ password_hash: string | null }>())?.password_hash, null);
-      assert.equal((await resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie: admin }), params("staff-a"))).status, 200, "staff are unchanged");
+      assert.equal((await resetPassword(request("/api/users/staff-a/reset-password", { method: "POST", cookie: admin, body: { password: generatePassword() } }), params("staff-a"))).status, 200, "staff are unchanged");
     });
   } finally { await proxy.dispose(); }
 });

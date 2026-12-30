@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
-import { ActionStack, Alert, Button, Card, StatusBadge, useBusyAction } from "@fxp/design-system";
+import { ActionStack, Alert, Button, Card, StatusBadge } from "@fxp/design-system";
 import { CV_IMPORT_FAILURE_LABEL } from "@/lib/cv-ghl-import";
 import type { CvImportFailure } from "@/lib/cv-ghl-import";
 import { checkCvFile, cvNoFileNotice } from "@/lib/cv";
@@ -25,15 +25,15 @@ export type CvAttachTarget = { contactId: string; name: string; hasLink: boolean
 export function CvAttachPanel({ target }: { target: CvAttachTarget }) {
   const router = useRouter();
   useCrumbTitle(target.name);
-  const [files, setFiles] = useState<File[]>([]), [copies, setCopies] = useState<File[]>([]), action = useBusyAction(), [error, setError] = useState(""), [done, setDone] = useState(false);
-  const attach = () => action.run(async () => {
+  const [files, setFiles] = useState<File[]>([]), [copies, setCopies] = useState<File[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState(""), [done, setDone] = useState(false);
+  async function attach() {
     const file = files[0], partner = copies[0];
     if (!file) { setError(current => cvNoFileNotice(current, "Choose the approved CV as a PDF file.")); return; }
     const checked = await checkCvFile(file);
     if (!checked.ok) { setError(checked.message); return; }
     const copy = partner ? await checkCvFile(partner) : checked;
     if (!copy.ok) { setError(`Partner copy: ${copy.message}`); return; }
-    setError("");
+    setBusy(true); setError("");
     try {
       const body = new FormData();
       body.append("file", file);
@@ -41,9 +41,10 @@ export function CvAttachPanel({ target }: { target: CvAttachTarget }) {
       const response = await fetch(`/api/cv-review/${encodeURIComponent(target.contactId)}/attach`, { method: "POST", body });
       if (!response.ok) { setError(await failureMessage(response, "The CV could not be attached. Try again.")); return; }
       setDone(true); setFiles([]); setCopies([]);
-      await router.refreshed();
+      router.refresh();
     } catch { setError("Unable to connect. Please try again."); }
-  });
+    finally { setBusy(false); }
+  }
   const why = target.failedReason ? `The import from GHL failed: ${CV_IMPORT_FAILURE_LABEL[target.failedReason]}.` : target.hasLink ? "GHL has an approved CV link that has not been imported yet." : "GHL has no approved CV link for this player.";
   return (
     <div className="cv-review cv-review--action-first">
@@ -57,11 +58,11 @@ export function CvAttachPanel({ target }: { target: CvAttachTarget }) {
           <p className="cv-card__text">{why} Upload the player's approved CV as one PDF. It becomes their approved CV straight away: Download CV and Share card open on their Me page. The player is not emailed or notified.</p>
           {target.canAttach && !target.blocked && !done && (
             <>
-              <CvDropzone id="cv-attach" label="Approved CV" files={files} onFiles={next => { setError(""); setFiles(next); }} onRefused={setError} disabled={action.busy} />
-              <CvDropzone id="cv-attach-partner" label="Partner copy (optional)" help={PARTNER_COPY_HELP} files={copies} onFiles={next => { setError(""); setCopies(next); }} onRefused={setError} disabled={action.busy} />
+              <CvDropzone id="cv-attach" label="Approved CV" files={files} onFiles={next => { setError(""); setFiles(next); }} onRefused={setError} disabled={busy} />
+              <CvDropzone id="cv-attach-partner" label="Partner copy (optional)" help={PARTNER_COPY_HELP} files={copies} onFiles={next => { setError(""); setCopies(next); }} onRefused={setError} disabled={busy} />
               <Alert tone="info" title="Is the CV a picture or a scan?">{PICTURE_CV_WARNING}</Alert>
               <ActionStack notice={error && <Alert tone="error">{error}</Alert>}>
-                <Button type="button" icon="upload" loading={action.busy} onClick={() => void attach()}>Attach approved CV</Button>
+                <Button type="button" icon="upload" loading={busy} disabled={busy} onClick={() => void attach()}>Attach approved CV</Button>
               </ActionStack>
             </>
           )}

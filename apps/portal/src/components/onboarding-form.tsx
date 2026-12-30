@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { Button, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, useBusyAction } from "@fxp/design-system";
+import { Button, DashboardHeader, DatePicker, DraftStatus, Dropdown, EmailLookupField, FormActions, FormField, FormSection, Input, MoneyInput, PhoneField, TextareaField, localIsoDate, startTopLoader } from "@fxp/design-system";
 import { LazyConfirmModal } from "./lazy-confirm-modal";
 import type { EmailMatch } from "@fxp/design-system";
 import { CURRENCY_VALUES, DRAFT_KEY, DRAFT_VERSION, FORM_SECTION, PARENT_NAME_MAX, PAYMENT_NOTES_MAX, PAYMENT_PLANS, PAYMENT_SECTION, PROGRAMS, RESPONDENT_ROLES, emptyAnswers, latestPaymentDate, parseDraft, validateAll } from "@/lib/onboarding";
@@ -63,7 +63,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   const errorsRef = useRef(errors);
   useEffect(() => { errorsRef.current = errors; });
   const [formError, setFormError] = useState(""), [formLink, setFormLink] = useState(""), [draftStatus, setDraftStatus] = useState("");
-  const action = useBusyAction();
+  const [busy, setBusy] = useState(false);
   const [restored, setRestored] = useState(false), [focusTick, setFocusTick] = useState(0);
   const [confirmClear, setConfirmClear] = useState(false), [resetKey, setResetKey] = useState(0);
   const root = useRef<HTMLDivElement>(null);
@@ -71,7 +71,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   // click outside put the copy back (so derived values go back too).
   const [editing, setEditing] = useState<ModalId | null>(null);
   const snapshot = useRef<{ answers: OnboardingAnswers; setup: SetupAnswers; errors: FieldErrors; filled: ReadonlySet<string>; payerTyped: ReadonlySet<string> } | null>(null);
-  // Set once the registration is saved and the page is leaving: no draft is written again.
+  // Set once the registration is saved and the page is leaving: no draft is written again and the button stays busy until the next page loads.
   const saved = useRef(false);
   // Skip the next autosave right after Clear form so clearing does not immediately rewrite an empty draft to localStorage.
   const skipNextSave = useRef(false);
@@ -254,7 +254,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (action.busy) return;
+    if (busy) return;
     // Check the whole form at once; show every problem, then move to the first one on the page.
     const checked = validateAll(sentAnswers(answers, setup, newFlow)), checkedSetup = newFlow ? validateSetup(setup, businessToday ?? localIsoDate(), Date.now(), { firstName: answers.firstName, lastName: answers.lastName, email: answers.playerEmail.trim().toLowerCase(), phoneCountry: answers.phoneCountry, whatsappNational: answers.whatsappNational }, book, lines) : undefined;
     if (!checked.ok || (checkedSetup && !checkedSetup.ok)) {
@@ -266,31 +266,35 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     void send();
   }
 
-  /** Issue #898: the button stays off and the top bar stays on until the saved record shows. */
-  const send = () => action.run(async () => {
-    setFormError(""); setFormLink("");
-    let response: Response;
-    // multipart/form-data: the browser sets the content type and boundary itself.
-    const body = onboardingBody({ answers, setup, newFlow, replaces });
-    try { response = await fetch("/api/onboarding", { method: "POST", body }); }
-    catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
-    const data = await response.json().catch(() => ({})) as { ok?: boolean; id?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
-    if (response.ok && data.ok) {
-      try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
-      saved.current = true;
-      // Replace, so Back does not return to the form. The API always sends the id; without one the role's list is still a way on.
-      location.replace(data.id ? `${detailBase}/${encodeURIComponent(data.id)}` : detailBase === "/approvals" ? "/approvals" : "/closers/players");
-      return "leaving";
+  async function send() {
+    setBusy(true); setFormError(""); setFormLink("");
+    try {
+      let response: Response;
+      // multipart/form-data: the browser sets the content type and boundary itself.
+      const body = onboardingBody({ answers, setup, newFlow, replaces });
+      try { response = await fetch("/api/onboarding", { method: "POST", body }); }
+      catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
+      const data = await response.json().catch(() => ({})) as { ok?: boolean; id?: string; error?: string; fields?: FieldErrors; duplicate?: { reviewPath?: string } };
+      if (response.ok && data.ok) {
+        try { localStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+        saved.current = true;
+        // Replace, so Back does not return to the form. The API always sends the id; without one the role's list is still a way on.
+        startTopLoader();
+        location.replace(data.id ? `${detailBase}/${encodeURIComponent(data.id)}` : detailBase === "/approvals" ? "/approvals" : "/closers/players");
+        return;
+      }
+      if (response.status === 401) { setFormError("Your session has ended. Sign in again, then submit."); return; }
+      // The same player is already registered (pending or approved): the message names the status and the closer, and an admin also gets the link to that submission.
+      if (response.status === 409 && data.duplicate) { setFormError(data.error || "This player is already registered."); setFormLink(data.duplicate.reviewPath ?? ""); return; }
+      if (response.status === 403) { setFormError("Only admins and closers can onboard players."); return; }
+      if ((response.status === 400 || response.status === 413 || response.status === 415) && data.fields && Object.keys(data.fields).length) showErrors(data.fields);
+      setFormError(response.status === 429 ? "Too many submissions this hour. Try again later."
+        : response.status === 413 && !data.fields ? "The request is too large."
+        : data.error || "The application could not be sent. Try again.");
+    } finally {
+      if (!saved.current) setBusy(false);
     }
-    if (response.status === 401) { setFormError("Your session has ended. Sign in again, then submit."); return; }
-    // The same player is already registered (pending or approved): the message names the status and the closer, and an admin also gets the link to that submission.
-    if (response.status === 409 && data.duplicate) { setFormError(data.error || "This player is already registered."); setFormLink(data.duplicate.reviewPath ?? ""); return; }
-    if (response.status === 403) { setFormError("Only admins and closers can onboard players."); return; }
-    if ((response.status === 400 || response.status === 413 || response.status === 415) && data.fields && Object.keys(data.fields).length) showErrors(data.fields);
-    setFormError(response.status === 429 ? "Too many submissions this hour. Try again later."
-      : response.status === 413 && !data.fields ? "The request is too large."
-      : data.error || "The application could not be sent. Try again.");
-  });
+  }
 
   type TextName = "parentName";
   const text = (name: TextName, label: string, options: { type?: string; placeholder?: string; maxLength?: number; autoComplete?: string; wide?: boolean; required?: boolean; inputMode?: "decimal"; max?: string }) => (
@@ -356,9 +360,8 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   // The save row: under the payment details on a correction, below the last card in the closer setup.
   const actions = (
     <>
-      {/* `disabled` until the draft is restored: before the page's code runs, only a native `disabled` stops the browser from sending the form itself. */}
-      <FormActions align="start" divided submitLabel={action.busy ? "Saving…" : "Save registration"} busy={action.busy} submitProps={{ disabled: !restored }}
-        aside={<><DraftStatus>{draftStatus}</DraftStatus><Button type="button" variant="clear" size="small" disabled={action.busy} onClick={() => setConfirmClear(true)}>Clear form</Button></>} />
+      <FormActions align="start" divided submitLabel={busy ? "Saving…" : "Save registration"} busy={busy || !restored}
+        aside={<><DraftStatus>{draftStatus}</DraftStatus><Button type="button" variant="clear" size="small" disabled={busy} onClick={() => setConfirmClear(true)}>Clear form</Button></>} />
       {formError && <p className="notice" role="alert">{formError}{formLink && <> <a className="link" href={formLink}>Open it in Approvals</a></>}</p>}
     </>
   );

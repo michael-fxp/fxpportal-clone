@@ -10,7 +10,7 @@ Every signed-out screen of the portal is one shell (`AuthLayout` in the design s
 - `auth-reset` `/reset-password?token=…`: New password, Confirm password, `Set new password`. A short password or a mismatch is a field error; a refused or used token is an alert under the button.
 - `auth-invite` `/accept-invite?token=…`: the card title is "<First name>, welcome to FUTXPERFORM", `Set password`. A new player or a parent of a player under 18 also has a Privacy Policy tick (issue #791): "I have read and agree to the Privacy Policy." (player 18 or over), "I am the player’s parent or guardian. …" (player under 18, or no date of birth) or "I am the parent or guardian. …" (parent login). `Set password` without it is a field error under the tick. A parent's invite with no linked player (removed, or the player is disabled) shows "This link is not connected to a player yet." and no form. Staff and partner invites and reset links have no tick; an invite link opened on `/reset-password?token=…` has it. Each tick is a row in `account_consents`. A used link answers "Invalid or expired link" under the button and opens `Send me a new link` below it.
 - `auth-expired` `/accept-invite` with a dead token: the title "Link expired", the alert "Invalid or expired link", then Email for a new link and `Send me a new link`.
-- `auth-change` `/change-password` for an account that must change its default password: `Save password`.
+- `auth-change` `/change-password` for an account that must change its starting password (the one generated at its invite or reset, issue #900): `Save password`.
 - `auth-launch` `/launch` (launch mode Pilot or Everyone): email → 6-digit code → password; "Send me a new code" waits 60 seconds; a wrong code is an alert under `Verify`.
 - `auth-states` the states each screen can show: idle, busy (the button says what it is doing and is `aria-busy`), field error, server error, rate limited ("Too many attempts. Try again in 15 minutes."), link sent, link expired, offline ("You are offline. Check your connection and try again.").
 - `auth-widths` the shell at 1440, 1280, 1024, 768, 390 and 320 px.
@@ -18,7 +18,7 @@ Every signed-out screen of the portal is one shell (`AuthLayout` in the design s
 ## How to get to it (user POV)
 
 - Open any portal URL while signed out, or `/login`. The set-password link in a player's email opens `/accept-invite`; the reset email opens `/reset-password?token=…`; `/launch` is the activation page for imported players.
-- `/change-password` shows after the first sign-in of an account that still has the default password.
+- `/change-password` shows after the first sign-in of an account that still has its starting password.
 - Under 1000 px (a phone, a narrow window) the photo is a band under the brand and the statement is not shown.
 
 ## Driving it with Playwright

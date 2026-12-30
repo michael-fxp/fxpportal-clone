@@ -19,7 +19,7 @@
  * - The browser aborts every request that is not a GET, except the sign-in. So no click can save data, send an email or write to GHL.
  * - Both browser contexts (admin and player) use the same block. The R2 upload is `--local` only.
  * - Emails are never sent: the script calls the template functions with made-up input and opens the HTML from a temporary file.
- * - The default password field and anything marked `data-manual-blur` is replaced and blurred before each capture.
+ * - Every password field and anything marked `data-manual-blur` is replaced and blurred before each capture.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";

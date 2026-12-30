@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { AuthAction, AuthForm, PasswordField, useBusyAction } from "@fxp/design-system";
+import { AuthAction, AuthForm, PasswordField } from "@fxp/design-system";
 import { authFailure, browserOffline } from "@/lib/auth-answer";
 import type { AuthFeedback } from "@/lib/auth-answer";
 import { failureMessage } from "@/lib/http";
@@ -9,9 +9,9 @@ import { NoticeUnder } from "./auth-feedback";
 type Field = "newPassword" | "confirmPassword";
 const SERVER = { title: "Password not saved", text: "Could not change the password." };
 
-/** First sign-in with the default password: choose a new one. What the visitor is told is one `notice` under the button; what is wrong with a field is `fieldErrors`. */
+/** First sign-in with the starting password (generated for the account, or the shared default of an older invite): choose a new one. What the visitor is told is one `notice` under the button; what is wrong with a field is `fieldErrors`. */
 export function ChangePasswordForm() {
-  const action = useBusyAction(), { busy } = action;
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<AuthFeedback<"save"> | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<Field, string>>>({});
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -21,14 +21,12 @@ export function ChangePasswordForm() {
     setNotice(null); setFieldErrors(errors);
     if (Object.keys(errors).length) return;
     if (browserOffline()) { setNotice(authFailure("save", "offline", SERVER)); return; }
-    await action.run(async () => {
-      try {
-        const response = await fetch("/api/auth/change-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ newPassword: next }) });
-        if (!response.ok) { setNotice(authFailure("save", response, { title: SERVER.title, text: await failureMessage(response, SERVER.text) })); return; }
-        location.assign("/");
-        return "leaving";
-      } catch { setNotice(authFailure("save", "offline", SERVER)); }
-    });
+    setBusy(true);
+    try {
+      const response = await fetch("/api/auth/change-password", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ newPassword: next }) });
+      if (!response.ok) { setNotice(authFailure("save", response, { title: SERVER.title, text: await failureMessage(response, SERVER.text) })); setBusy(false); return; }
+      location.assign("/");
+    } catch { setNotice(authFailure("save", "offline", SERVER)); setBusy(false); }
   }
   return (
     <AuthForm aria-labelledby="auth-title" noValidate onSubmit={submit}>

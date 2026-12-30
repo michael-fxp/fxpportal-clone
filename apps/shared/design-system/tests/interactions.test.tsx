@@ -348,7 +348,7 @@ test("wizard: progress, heading badge, disabled future stops, Back hidden on ste
   const last = renderToStaticMarkup(createElement(Wizard, { ...props, step: 2, error: "Fix this", draftStatus: "Draft saved", busy: true }, null));
   assert.match(last, />Send it<\/button>/);
   assert.match(last, /role="alert">Fix this</);
-  assert.match(last, /<button class="btn btn-primary" aria-disabled="true" aria-busy="true" type="submit"/, "off and busy, with the focus kept (issue #898)");
+  assert.match(last, /<button class="btn btn-primary" disabled="" aria-busy="true" type="submit"/);
   assert.match(last, /role="status">Draft saved</);
 });
 
@@ -592,7 +592,7 @@ test("form section: a labelled region with heading, description and fields; the 
   assert.match(renderToStaticMarkup(createElement(FormActions, {})), /^<div class="form-actions">/, "at the end by default");
   assert.match(renderToStaticMarkup(createElement(FormActions, { align: "start" })), /^<div class="form-actions form-actions--start">/, "align start moves the buttons to the start");
   const busy = renderToStaticMarkup(createElement(FormActions, { busy: true }));
-  assert.match(busy, /class="btn btn-primary" aria-disabled="true" aria-busy="true" type="submit"/, "off and busy, with the focus kept (issue #898)");
+  assert.match(busy, /class="btn btn-primary" disabled="" aria-busy="true" type="submit"/);
 });
 
 test("CardNotices stacks its notices in one block", async () => {

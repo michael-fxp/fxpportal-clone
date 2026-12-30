@@ -50,4 +50,3 @@ Each file has an H1 and one paragraph, then four H2s in this order: `Sub-feature
 - [Clip links](./clip-links.md): single clip or full video for each link, in the footage form, a revision request and extra clips, and what staff see (#823); the length of each YouTube video, read in the browser (#877). Proven.
 - [Too few clips](./too-few-clips.md): "I don't have enough clips yet" on the video step, the mark staff see, and what removes it (#822). Proven.
 - [Shortlist form after the video](./shortlist-after-video.md): the button on the video step after a send or with a GHL highlight link, the submitted card, and who does not get it (#875, #857). Proven.
-- [Busy buttons](./busy-buttons.md): a button that sends turns off, keeps the focus and holds the top bar; one request for many presses; the error and next-page cases, for players and staff (#898). Proven.

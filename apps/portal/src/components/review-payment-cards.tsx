@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Alert, Button, Dropdown, FactGrid, FormField, Input, LockedRates, Modal, ModalFooter, PaymentRow, ReviewBlock, buttonClass, useBusyAction } from "@fxp/design-system";
+import { Alert, Button, Dropdown, FactGrid, FormField, Input, LockedRates, Modal, ModalFooter, PaymentRow, ReviewBlock, buttonClass } from "@fxp/design-system";
 import type { PaymentFact, RecordField } from "@fxp/design-system";
 import { longDate, longDay } from "@/lib/dates";
 import { ADDRESS_LIMITS, EMPTY_BILLING, billingLine } from "@/lib/billing";
@@ -61,7 +61,7 @@ export const BILLING_NONE = "None given. The payer types the address on the invo
  * "Edit billing details" (`onSaveBilling` answers the error, or null when saved).
  */
 export function InvoicesLetterCard({ api, invoicing, onSaveBilling }: { api: ReviewApi; invoicing: boolean; onSaveBilling?: (billing: BillingDetails) => Promise<BillingSaveError | null> }) {
-  const { review, busy, run, working, act, notice } = api, { vat, invoiceDetails } = review, waiting = vat.state === "potential" && !vat.decision;
+  const { review, busy, act, notice } = api, { vat, invoiceDetails } = review, waiting = vat.state === "potential" && !vat.decision;
   const [editingBilling, setEditingBilling] = useState(false);
   const fields: RecordField[] = [
     { label: "Invoice details", value: invoiceDetails ? `${invoiceDetails.legalName}, ${invoiceDetails.street}, ${invoiceDetails.postcode} ${invoiceDetails.city}, ${invoiceDetails.countryName}` : "Not sent yet. The player sees the invoice details screen after the payment.", hint: invoiceDetails?.email },
@@ -89,7 +89,7 @@ export function InvoicesLetterCard({ api, invoicing, onSaveBilling }: { api: Rev
           <PaymentRow key={invoice.paymentId} title={invoice.seq === 1 ? "First payment" : "Second payment"} meta={invoice.error ? `Last error: ${invoice.error}` : undefined} method={invoice.statusLabel} facts={facts(invoice)}
             actions={review.reviewer && (invoice.pdf || invoice.canRetry) ? <>
               {invoice.pdf && <Button variant="secondary" size="small" type="button" onClick={() => window.open(`/api/approvals/${encodeURIComponent(review.id)}/invoices/${encodeURIComponent(invoice.paymentId)}`, "_blank", "noopener")}>Open invoice PDF</Button>}
-              {invoice.canRetry && <Button variant="secondary" size="small" type="button" busy={working(`invoice:${invoice.paymentId}`)} disabled={busy} onClick={() => void run(`invoice:${invoice.paymentId}`, () => act({ action: "retry_invoice", paymentId: invoice.paymentId }, "Invoice retried.", "invoice"))}>Retry invoice</Button>}
+              {invoice.canRetry && <Button variant="secondary" size="small" type="button" disabled={busy} onClick={() => void act({ action: "retry_invoice", paymentId: invoice.paymentId }, "Invoice retried.", "invoice")}>Retry invoice</Button>}
             </> : undefined} />
         ))}
         {letter && <p className="muted">Acceptance Letter{review.letterRef ? <> <span className="fxp-figure">{review.letterRef}</span></> : ""}, as first made and sent.</p>}
@@ -104,16 +104,16 @@ export type BillingSaveError = { error: string; fields?: Partial<Record<keyof Bi
 
 /** Issue #686 (O4): the Edit billing details window. A failure shows under its buttons, and on each field it names; a save closes it (the card says "Saved"). */
 function BillingModal({ start, onSave, onClose }: { start: BillingDetails; onSave: (billing: BillingDetails) => Promise<BillingSaveError | null>; onClose: () => void }) {
-  const [values, setValues] = useState(start), [failed, setFailed] = useState<BillingSaveError | null>(null), action = useBusyAction();
+  const [values, setValues] = useState(start), [failed, setFailed] = useState<BillingSaveError | null>(null), [busy, setBusy] = useState(false);
   const set = (key: keyof BillingDetails) => (value: string) => setValues(current => ({ ...current, [key]: value }));
   const fieldError = (key: keyof BillingDetails) => failed?.fields?.[key];
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    void action.run(async () => {
-      setFailed(null);
-      const refused = await onSave(values);
-      if (refused) setFailed(refused); else onClose();
-    });
+    if (busy) return;
+    setBusy(true); setFailed(null);
+    const refused = await onSave(values);
+    setBusy(false);
+    if (refused) setFailed(refused); else onClose();
   }
   const text = (key: "street" | "city" | "postcode", label: string) => (
     <FormField label={label} error={fieldError(key)}>
@@ -121,7 +121,7 @@ function BillingModal({ start, onSave, onClose }: { start: BillingDetails; onSav
     </FormField>
   );
   return (
-    <Modal open onClose={() => { if (!action.busy) onClose(); }} title="Edit billing details" size="md" fullOnNarrow
+    <Modal open onClose={() => { if (!busy) onClose(); }} title="Edit billing details" size="md" fullOnNarrow
       description="The payer's address, if they gave it. Every field is optional. The payer confirms or changes it on the invoice details screen.">
       <form className="fxp-stack" noValidate aria-label="Edit billing details" onSubmit={submit}>
         {text("street", "Street address")}
@@ -133,8 +133,8 @@ function BillingModal({ start, onSave, onClose }: { start: BillingDetails; onSav
           <Dropdown name="billing-country" options={BILLING_COUNTRY_OPTIONS} value={values.country} aria-invalid={fieldError("country") ? true : undefined} onChange={set("country")} />
         </FormField>
         <ModalFooter>
-          <Button type="button" variant="secondary" disabled={action.busy} onClick={onClose}>Cancel</Button>
-          <Button type="submit" busy={action.busy}>{action.busy ? "Saving…" : "Save billing details"}</Button>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save billing details"}</Button>
         </ModalFooter>
         {failed && <Alert tone="error" title="Not saved">{failed.error}</Alert>}
       </form>
@@ -143,15 +143,15 @@ function BillingModal({ start, onSave, onClose }: { start: BillingDetails; onSav
 }
 
 /** Issue #307: the Welcome Pack sends, the warning when one went without it, and Resend (admins, after Funds received). Issue #690: one card with the latest send as its status. */
-export function WelcomePackCard({ api, onResend }: { api: ReviewApi; onResend: (recipient: "player" | "parent") => Promise<unknown> }) {
-  const { review, busy, run, working, notice } = api, pack = review.welcomePack, last = pack.sends.at(-1);
+export function WelcomePackCard({ api, onResend }: { api: ReviewApi; onResend: (recipient: "player" | "parent") => void }) {
+  const { review, busy, notice } = api, pack = review.welcomePack, last = pack.sends.at(-1);
   if (!pack.sends.length && !pack.canResend) return null;
   const status = pack.missing ? { label: "Not attached", tone: "warning" as const } : last ? last.status === "attached" ? { label: `Attached${last.versionLabel ? ` · version ${last.versionLabel}` : ""}`, tone: "success" as const } : { label: "Not attached", tone: "warning" as const } : { label: "Not sent yet" };
   return (
     <ReviewBlock title="Welcome Pack" status={status} notice={notice("welcomePack")}
       actions={pack.canResend ? <>
-        <Button variant="secondary" size="small" type="button" busy={working("pack:player")} disabled={busy} onClick={() => void run("pack:player", () => onResend("player"))}>Resend Welcome Pack to the player</Button>
-        {pack.parent && <Button variant="secondary" size="small" type="button" busy={working("pack:parent")} disabled={busy} onClick={() => void run("pack:parent", () => onResend("parent"))}>Resend Welcome Pack to the parent</Button>}
+        <Button variant="secondary" size="small" type="button" disabled={busy} onClick={() => onResend("player")}>Resend Welcome Pack to the player</Button>
+        {pack.parent && <Button variant="secondary" size="small" type="button" disabled={busy} onClick={() => onResend("parent")}>Resend Welcome Pack to the parent</Button>}
       </> : undefined}>
       <div className="fxp-stack">
         {pack.missing && <Alert tone="warning" title="Welcome Pack not attached">{pack.noVersion ? "No Welcome Pack is uploaded, so the welcome email went without it. Upload a version in Settings, then resend it." : "The welcome email went without the Welcome Pack. Resend it below."}</Alert>}

@@ -104,17 +104,16 @@ export function ChecklistRow({ number, title, description, status, action }: { n
 }
 
 /** Wizard footer: Back on the left, Save draft and the primary submit button on the right. */
-export function WizardActions({ onBack, showBack = false, onSaveDraft, nextLabel = "Continue", backLabel = "Back", nextProps, busy = false }: {
+export function WizardActions({ onBack, showBack = false, onSaveDraft, nextLabel = "Continue", backLabel = "Back", nextProps }: {
   onBack?: () => void; showBack?: boolean; onSaveDraft?: () => void; nextLabel?: string; backLabel?: string;
   nextProps?: ButtonHTMLAttributes<HTMLButtonElement>;
-  /** Turn the next button off and mark it busy while its request runs; it keeps the keyboard focus (issue #898). Say what it is doing in `nextLabel`. */ busy?: boolean;
 }) {
   return (
     <div className="wizard-actions">
       <Button type="button" variant="secondary" hidden={!showBack} onClick={onBack}>{backLabel}</Button>
       <div className="wizard-actions-right">
         {onSaveDraft && <Button type="button" variant="clear" size="small" onClick={onSaveDraft}>Save draft</Button>}
-        <Button type="submit" {...nextProps} busy={busy}>{nextLabel}</Button>
+        <Button type="submit" {...nextProps}>{nextLabel}</Button>
       </div>
     </div>
   );

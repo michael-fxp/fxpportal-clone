@@ -14,8 +14,6 @@ const window = new Window({ url: "https://portal.test/player/home" });
 type Call = { method: string; url: string; body?: unknown };
 const calls: Call[] = [];
 let saving: Promise<void> | undefined;
-/** Issue #898: the answers a test below holds back or refuses; unset, the server answers as usual. */
-let photo: Promise<Response> | undefined, submit: Promise<Response> | undefined, form: Promise<Response> | undefined;
 let intake: (asked: boolean) => Promise<Response> | Response, upload: () => Promise<Response> | Response = () => new Response("unset", { status: 500 }), revision = 0;
 const withCv = { intakeCv: { fileName: "made-up.pdf", key: "0123456789abcdef" } };
 let loaded: object = withCv;
@@ -28,9 +26,6 @@ Object.assign(globalThis, {
     calls.push({ method, url, body });
     if (url.endsWith("/import-intake")) return intake(Boolean(body));
     if (url.endsWith("/cv/upload")) return upload();
-    if (url.endsWith("/cv/photo")) return photo;
-    if (url.endsWith("/submit")) return submit ?? Response.json({});
-    if (method === "GET" && form) return form;
     if (method === "PUT") { await saving; return Response.json({ revision: ++revision }); }
     return Response.json({ answers: emptyCvAnswers(), revision: 0, editable: true, ...loaded });
   },
@@ -38,14 +33,13 @@ Object.assign(globalThis, {
 // After the globals: React DOM decides when it loads whether it can hear typing.
 const { createRoot } = await import("react-dom/client");
 const { AUTOSAVE_MS, CvAnswersForm } = await import("../src/components/cv-answers-form");
-const { TOP_LOADER_DELAY, topLoader } = await import("@fxp/design-system");
 
 const wait = (ms: number) => act(async () => { await new Promise(done => setTimeout(done, ms)); });
-async function mount(props: { onSubmitted?: () => unknown } = {}) {
+async function mount() {
   calls.length = 0; revision = 0; window.sessionStorage.clear();
   const container = document.createElement("div"), root = createRoot(container);
   document.body.appendChild(container);
-  await act(async () => root.render(React.createElement(CvAnswersForm, props)));
+  await act(async () => root.render(React.createElement(CvAnswersForm, {})));
   await wait(20);
   const input = (name: string) => container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
   const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent?.trim() === label);
@@ -135,126 +129,4 @@ test("finding 5, upload: an edit after the upload saves the rules' facts as befo
     await page.press("Save these answers"); assert.equal(saves().at(-1)!.personal.currentClub, "CD Muestra");
     await page.leave();
   } finally { loaded = withCv; }
-});
-
-/*
- * Issue #898: each button of the form that sends is off from the press, stays marked busy and focused while it works, and sends once. A working button keeps the keyboard focus
- * (`aria-disabled`, not `disabled`).
- */
-const off = (button: Element) => button.getAttribute("aria-disabled") === "true" && button.getAttribute("aria-busy") === "true";
-const pressTwice = async (button: HTMLButtonElement) => { button.focus(); await act(async () => { button.click(); button.click(); }); await wait(20); };
-const answer = async (to: PromiseWithResolvers<Response>, body: unknown, status = 200) => { await act(async () => to.resolve(Response.json(body, { status }))); await wait(20); };
-const to = (path: string) => calls.filter(call => call.url.endsWith(path) && call.method !== "GET");
-const choose = async (picker: HTMLInputElement, file: File) => {
-  await act(async () => { Object.defineProperty(picker, "files", { value: [file], configurable: true }); picker.dispatchEvent(new window.Event("change", { bubbles: true }) as unknown as Event); });
-  await wait(50);
-};
-
-test("#898: two fast presses of Read my CV send one file; an error turns it on again with the focus on it", async () => {
-  loaded = {};
-  const sent = Promise.withResolvers<Response>();
-  upload = () => sent.promise;
-  try {
-    const page = await mount();
-    await page.press("Upload a CV PDF");
-    await choose(page.container.querySelector<HTMLInputElement>("input[type=file]")!, new File(["%PDF-1.7 made up"], "cv.pdf", { type: "application/pdf" }));
-    const read = page.button("Read my CV")!;
-    await pressTwice(read);
-    assert.equal(to("/cv/upload").length, 1);
-    assert.ok(off(read));
-    await answer(sent, { error: "Your CV could not be read." }, 500);
-    assert.ok(!off(read)); assert.ok(document.activeElement === read);
-    assert.match(page.text(), /Your CV could not be read\./);
-    await page.leave();
-  } finally { loaded = withCv; }
-});
-
-test("#898: Upload a CV PDF and Save these answers are off while their save runs, and save once", async () => {
-  intake = () => Response.json({ facts: { foot: "Right" } });
-  const page = await mount(), kept = Promise.withResolvers<void>();
-  saving = kept.promise;
-  const keep = page.button("Save these answers")!;
-  await pressTwice(keep);
-  assert.ok(off(keep));
-  await act(async () => kept.resolve()); saving = undefined; await wait(20);
-  assert.equal(saves().length, 1);
-  assert.equal(page.button("Save these answers"), undefined, "saved: the banner is gone");
-
-  const before = Promise.withResolvers<void>();
-  await page.type("personal.pob", "Sevilla");
-  saving = before.promise;
-  const open = page.button("Upload a CV PDF")!;
-  await pressTwice(open);
-  assert.ok(off(open)); assert.equal(open.textContent?.trim(), "Loading…");
-  await act(async () => before.resolve()); saving = undefined; await wait(20);
-  assert.equal(saves().length, 2);
-  assert.ok(page.button("Read my CV"), "then the upload opens");
-  await page.leave();
-});
-
-test("#898: Read my CV with AI stays off for as long as the read runs, and asks once", async () => {
-  const read = Promise.withResolvers<Response>();
-  intake = asked => asked ? read.promise : Response.json({ facts: {}, aiOffer: FROM_AI });
-  const page = await mount(), button = page.button("Read my CV with AI")!;
-  await pressTwice(button);
-  assert.equal(asks().filter(call => call.body).length, 1);
-  assert.ok(off(button)); assert.ok(document.activeElement === button);
-  await answer(read, { error: "Your CV could not be read. Please try again." }, 500);
-  assert.ok(!off(button)); assert.ok(document.activeElement === button);
-  await page.leave();
-});
-
-test("#898: Send to team sends once and stays off until the new screen is drawn", async () => {
-  loaded = {};
-  const sent = Promise.withResolvers<Response>(), drawn = Promise.withResolvers<void>();
-  submit = sent.promise;
-  try {
-    const page = await mount({ onSubmitted: () => drawn.promise }), send = page.button("Send to team")!;
-    await pressTwice(send);
-    assert.equal(to("/submit").length, 1);
-    assert.ok(off(send));
-    await answer(sent, {});
-    assert.ok(off(send), "sent, but the page is not drawn yet");
-    assert.equal(page.input("personal.pob").disabled, true, "the fields wait too");
-    await act(async () => drawn.resolve()); await wait(20);
-    assert.ok(!off(send));
-    await page.leave();
-  } finally { loaded = withCv; submit = undefined; }
-});
-
-test("#898: the top bar stays for a photo still uploading after Send to team has ended", async () => {
-  loaded = {};
-  const uploading = Promise.withResolvers<Response>();
-  photo = uploading.promise;
-  try {
-    const page = await mount(), picker = page.container.querySelector<HTMLInputElement>("#cv-photo")!;
-    await choose(picker, new File(["made up"], "me.jpg", { type: "image/jpeg" }));
-    assert.equal(to("/cv/photo").length, 1);
-    assert.equal(picker.disabled, true);
-    await page.press("Send to team");
-    assert.equal(to("/submit").length, 1);
-    assert.ok(!off(page.button("Send to team")!), "Send to team has ended");
-    await wait(TOP_LOADER_DELAY + 50);
-    assert.equal(topLoader.working(), true);
-    await answer(uploading, { id: "made-up-photo" });
-    assert.equal(topLoader.working(), false);
-    await page.leave();
-  } finally { loaded = withCv; photo = undefined; }
-});
-
-test("#898: Try again loads the form again with the top bar", async () => {
-  const first = Promise.withResolvers<Response>(), second = Promise.withResolvers<Response>();
-  form = first.promise;
-  try {
-    const page = await mount();
-    await answer(first, {}, 500);
-    form = second.promise;
-    await page.press("Try again");
-    await wait(TOP_LOADER_DELAY + 50);
-    assert.equal(topLoader.working(), true);
-    await answer(second, { answers: emptyCvAnswers(), revision: 0, editable: true });
-    assert.equal(topLoader.working(), false);
-    assert.ok(page.button("Send to team"));
-    await page.leave();
-  } finally { form = undefined; }
 });
