@@ -182,9 +182,9 @@ export type PlayerVideoCardData =
   /** Issue #367: `label` is the on-screen label the CV gives now, shown read only in the footage form. */
   /** Issue #334 (decision 6): `applicationVideo`, the Application's video link when it passes the clip link rule, clip 1 of a new footage form. */
   /** Issue #228: `guide` while the filming guide setting has a value: the guide video and when this player finished it (null: the form stays locked). Absent: the gate is off. */
-  /** Issue #822: `tooFewClipsAt`, when the player said they have too few clips; `shortlist` is then the Shortlist form's card, while the form is open to them. */
+  /** Issue #822: `tooFewClipsAt`, when the player said they have too few clips; `shortlist` is then the Shortlist form's card. */
   | { state: "form"; cvUrl: string; label?: string; applicationVideo?: string; guide?: FilmingGuideGate; tooFewClipsAt?: string; shortlist?: ShortlistCardData }
-  /** Issues #769 and #875: `shortlist` is the Shortlist form's card on the player's video, a GHL link too, while the form is open to them. */
+  /** Issues #769 and #875: `shortlist` is the Shortlist form's card on the player's video, a GHL link too: open, or locked until they are paid in full (issue #897). */
   | { state: "complete"; cvUrl: string; videoUrl: string; shortlist?: ShortlistCardData }
   | { state: "video"; cvUrl: string; video: PlayerVideo; support?: string; shortlist?: ShortlistCardData; label?: string };
 

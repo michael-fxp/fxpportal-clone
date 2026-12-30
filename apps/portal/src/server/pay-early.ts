@@ -61,8 +61,8 @@ export async function readPayRest(database: D1Database, accountId: string, clock
 }
 
 /**
- * One button per payment on Home (issues #762 and #769). An overdue payment that is the one thing today has its own "Pay now", so neither card repeats it. Once the Shortlist form is
- * submitted and the video approved, its balance card names the same payment and replaces the pay card: by then the payment is asked for, and no choice to pay early is needed.
+ * One button per payment on Home (issues #762 and #769). An overdue payment that is the one thing today has its own "Pay now", so neither card repeats it. The locked Shortlist
+ * form (issue #897) has a balance card that names the same payment and replaces the pay card: its Pay now records the choice to pay early too.
  */
 export function onePayButton(pay: PayRest | null, shortlist: ShortlistCardData | null, oneThing?: LockReason): { payRest: PayRest | null; shortlist: ShortlistCardData | null } {
   const payNow = oneThing === "payment_overdue" || oneThing === "program_paused", payRest = payNow && pay?.button ? null : pay, balance = shortlist?.balance;

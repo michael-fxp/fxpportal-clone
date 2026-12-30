@@ -658,7 +658,9 @@ test("issue #769: with shortlist_v1 on, the video card carries the form's card a
     const cardOf = async () => { const seen = await read(pia); assert.equal(seen.state, "video"); return seen.state === "video" ? seen.shortlist : undefined; };
     assert.equal((await send(pia)).status, 200);
     await toPlayerReview(database, (await rowOf(database, "c-pia"))!.id, admin, carla);
-    assert.deepEqual(await cardOf(), flag === "on" ? { form: null } : undefined, "issue #819: there since the footage was sent");
+    assert.deepEqual(await cardOf(), flag === "on" ? { form: null, locked: true } : undefined, "issue #819: there since the footage was sent; issue #897: locked, with no price on record that an admin checked");
+    await database.prepare("INSERT INTO shortlist_payment_checks(account_id, submission_id, checked_at, checked_by) VALUES ('pia', 's-pia', '2026-12-01T00:00:00.000Z', 'ada')").run();
+    assert.deepEqual(await cardOf(), flag === "on" ? { form: null } : undefined, "the payment checked");
     const approved = await decision(pia, { decision: "approve" });
     assert.equal(approved.status, 200);
     const answer = await approved.json() as { form?: boolean; payment?: boolean };

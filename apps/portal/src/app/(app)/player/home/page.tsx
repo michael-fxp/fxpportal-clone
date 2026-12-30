@@ -16,7 +16,7 @@ import { PaidHomeView } from "@/components/paid-home";
 import { paidHome } from "@/server/paid-home";
 import { onePayButton, readPayRest } from "@/server/pay-early";
 import { ownShortlistCard, ownShortlistStep } from "@/server/shortlist-form";
-import { ShortlistHomeCards, ShortlistStep } from "@/components/shortlist-form-card";
+import { ShortlistCards, ShortlistStep } from "@/components/shortlist-form-card";
 import { playerIsLive, readLiveState, readMigratedLiveAt } from "@/server/player-stage";
 import { db } from "@/server/db";
 import { safePlayerWindowAlert } from "@/server/player-windows";
@@ -107,7 +107,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   // Issue #762: the getting-ready Home offers to pay the rest of a split plan; the live Home reads it with its other blocks (`paidHome`).
   const rest = !paid && showsReadiness(query, readiness) ? await readPayRest(flow!.database, player!.id, { zone: flow!.zone, nowMs: Date.now() }) : null;
   const { payRest, shortlist: shown } = onePayButton(rest, shortlist);
-  const shortlistCards = shown ? <ShortlistHomeCards data={shown} /> : null;
+  const shortlistCards = shown ? <ShortlistCards data={shown} /> : null;
   // Issues #795 and #796: the personal referral link and what it earned, under whichever plain Home this is. Null for a child under 18: nothing about it reaches their page.
   const referral = plain && player ? await ownReferral(player).catch(() => { console.error(JSON.stringify({ event: "home_referral_failed" })); return null; }) : null;
   // One price on Home: the next window card shows the referral card's.

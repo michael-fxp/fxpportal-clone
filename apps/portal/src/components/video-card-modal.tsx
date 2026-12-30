@@ -32,7 +32,7 @@ export function useVideoAction(path: string, onDone: () => void, onRefused?: () 
     try {
       const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body ?? {}) });
       if (!response.ok) { setProblem(await failureMessage(response, "The video could not be updated. Try again.")); await onRefused?.(); return; }
-      // Issue #769: an approval with `shortlist_v1` on answers `form`. Issue #758: with it off, one with a second payment to make answers `payment`.
+      // Issues #769 and #897: an approval by a player who is paid in full answers `form`. Issue #758: one with a second payment to make answers `payment`.
       const next = (await response.json().catch(() => null)) as { form?: boolean; payment?: boolean } | null;
       if (next?.form || next?.payment) { window.location.assign(next.form ? SHORTLIST_FORM_HREF : SECOND_PAY_HREF); return; }
       onDone();

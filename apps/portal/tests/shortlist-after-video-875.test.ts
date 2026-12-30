@@ -12,12 +12,13 @@ import { GET as videoCard, POST as sendFootage } from "../src/app/api/player/vid
 import { PUT as saveDraft } from "../src/app/api/player/shortlist/draft/route";
 import { GET as readShortlist, PUT as saveShortlist } from "../src/app/api/player/shortlist/route";
 import { postEntries } from "../src/server/payments-ledger";
-import { seedContactId, seedPlayerSql, seedSettingsSql } from "../src/server/payment-flow-seed";
+import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { resetFieldCache } from "../src/server/ghl";
 import { copiedProfile } from "../src/server/ghl-copy";
 import { ownVideoLink } from "../src/server/own-contact";
 import { VIDEO_CHANGED, VIDEO_FIRST, ownShortlistCard, ownShortlistStep, shortlistView } from "../src/server/shortlist-form";
 import { cookieFor, fakeGhl, ghlFetch, person, routeRequest, withBindings } from "./player-import-fixtures";
+import { payInFull } from "./paid-in-full";
 import { openPortalDb } from "./portal-db";
 
 /*
@@ -66,7 +67,7 @@ function changeBeforeWrite(database: D1Database, change: () => Promise<unknown>)
   return seen as D1Database;
 }
 
-/** A new-flow player who waits for funds and an older player with a price in the ledger (`oldPaid`: all of it is in). Each has a GHL contact with its D1 copy; `link` is its highlight video. */
+/** A new-flow player who is paid in full (issue #897) and an older player with a price in the ledger (`oldPaid`: all of it is in). Each has a GHL contact with its D1 copy; `link` is its highlight video. */
 async function world({ link = "", oldPaid = true, flag = true } = {}) {
   const opened = await openPortalDb(), { database, files } = opened;
   await database.prepare(`INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required,must_change_password) VALUES ('closer-1','Closer','closer@example.test','closer','active',1,0,0),
@@ -74,6 +75,7 @@ async function world({ link = "", oldPaid = true, flag = true } = {}) {
   for (const sql of [seedSettingsSql("2026-11-01T00:00:00Z"), seedPlayerSql(STATE, { passwordHash: "hash", now: AT, offerExpiresOn: "2026-11-30" })]) {
     await database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
   }
+  await payInFull(database, seedSubmissionId(STATE));
   for (const [table, column] of [["onboarding_submissions", "ghl_contact_id"], ["player_account_contacts", "contact_id"], ["player_contacts", "contact_id"]]) {
     await database.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${column} = ?`).bind(GHL_CONTACT, seedContactId(STATE)).run();
   }
