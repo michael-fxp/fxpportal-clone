@@ -12,7 +12,7 @@ import { videoDue } from "@/lib/payment-plan";
 import { playerWizardSteps } from "@/lib/player-wizard";
 import { formatPlayerId } from "@/lib/player-id";
 import { ledgerLines, loadInstallments, loadLedger } from "./payments-ledger";
-import { playerPlan, scheduleOf as planSchedule, secondPayment } from "./payment-flow";
+import { firstPaymentShort, playerPlan, scheduleOf as planSchedule, secondPayment } from "./payment-flow";
 import { depositWaitingSql } from "./payment-flow-jobs";
 import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
 import { readPlayerNumber, setSheetRow } from "./player-numbers";
@@ -121,6 +121,11 @@ async function checkedFor(database: D1Database, accountId: string, info: Payment
   const row = await database.prepare("SELECT submission_id FROM shortlist_payment_checks WHERE account_id = ?").bind(accountId).first<{ submission_id: string }>();
   return !!row && row.submission_id === (info.submissionId ?? "");
 }
+
+/** The payment part of the Shortlist rule (`paidForShortlist`) for a state already read. */
+const paidBy = async (database: D1Database, accountId: string, info: PaymentInfo) => paidForShortlist({ paymentState: info.state, checkedUnknown: await checkedFor(database, accountId, info) });
+/** Issue #897: paid in full, or an unknown payment an admin checked: what opens the Shortlist form (`shortlistFormAccess`), the same test as being shortlisted. */
+export const paidInFull = async (database: D1Database, accountId: string): Promise<boolean> => paidBy(database, accountId, await paymentState(database, accountId));
 
 /** The balance as the player and the lock see it. `canSet`: the settle-date question is open (some money in, a balance left, no agreed date). */
 export type BalanceView = {
@@ -242,26 +247,29 @@ const settleOf = (view: BalanceView, submissionId: string): SettleCard => ({ sub
 /**
  * Where the player stands by payment, or undefined (nothing to show). Paid in full, or an unknown payment an admin checked: the Shortlist form (issue #702, with its state).
  * A balance with the settle-date question open or an agreed date: the settle-date card, with the amount left. Unpaid or no price on record: nothing, so nobody is told a
- * shortlist is near who is not paid. Computed on every read; nothing is stored. Issue #769: only a player with no portal video waits for this to open the form.
+ * shortlist is near who is not paid. Computed on every read; nothing is stored. Only an older player with no portal video and no too-few-clips mark reads this one.
  */
 export async function formByPayment(deps: Deps, accountId: string): Promise<FormByPayment | undefined> {
   const database = deps.database, view = await balanceView(deps, accountId), { info } = view;
-  if (info.state === "clear" || (info.state === "unknown" && await checkedFor(database, accountId, info))) return { kind: "shortlist", form: await readFormState(database, accountId) };
+  if (await paidBy(database, accountId, info)) return { kind: "shortlist", form: await readFormState(database, accountId) };
   if (info.state !== "partial" || !info.submissionId || (!view.canSet && !view.agreedOn)) return undefined;
   return { kind: "settle", owingMinor: await owingMinor(database, info).catch(() => null), currency: info.currency, card: settleOf(view, info.submissionId) };
 }
 
 /**
- * Issue #769 (Q16): what a submitted player still owes, or null with nothing owing (or no price on record). A plain Split's second payment is paid on the payment step, with no
- * settle date question. Every other balance asks the settle date or shows the agreed one, as before. A waiting proof is being checked, with no new ask.
+ * Issue #769 (Q16): what the player still owes, or null with nothing owing (or no price on record). A plain Split's second payment is paid on the payment step, with no
+ * settle date question. Every other balance asks the settle date or shows the agreed one, as before. A waiting proof is being checked, with no new ask. Issue #897: so is a first
+ * payment until its funds are confirmed, unless the payment step asks for the rest of it.
  */
 export async function shortlistBalance(deps: Deps, accountId: string): Promise<ShortlistBalance | null> {
   const database = deps.database, view = await balanceView(deps, accountId), { info } = view;
   if (info.state !== "partial" && info.state !== "unpaid") return null;
+  // A bank deposit that has arrived and is not handled yet (as #762's pay card reads it) is being checked, like a proof.
+  const depositWaits = async (plan: Plan) => !await database.prepare(`SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND ${depositWaitingSql("s")}`).bind(plan.submission_id).first();
+  if (info.plan && info.state === "unpaid") return { kind: "first", checking: (info.plan.status === "proof_uploaded" && !(await firstPaymentShort(database, info.plan))) || await depositWaits(info.plan) };
   const minor = await owingMinor(database, info).catch(() => null), owing = owingText(minor, info.currency);
   const second = info.newFlow && info.plan ? await secondPayment(database, info.plan) : null;
-  // A proof, or a bank deposit that has arrived and is not handled yet (as #762's pay card reads it).
-  const checking = !!second?.uploadedAt || (!!second && !await database.prepare(`SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND ${depositWaitingSql("s")}`).bind(info.plan!.submission_id).first());
+  const checking = !!second?.uploadedAt || (!!second && await depositWaits(info.plan!));
   if (info.plan && second && !second.recordedAt && !planSchedule(info.plan)) return { kind: "second", owing, dueOn: second.dueOn, checking };
   const settle = view.canSet && info.submissionId ? { card: settleOf(view, info.submissionId), question: settleRemainingQuestion(minor, info.currency) } : null;
   return { kind: "other", owing, agreedOn: view.agreedOn, checking, settle };
@@ -404,8 +412,7 @@ async function shortlistBasis(deps: Deps, contactId: string, accountId: string, 
  * D1 only; whatever `shortlist_v1` is (the caller checks).
  */
 export async function shortlistedBeforeForm(database: D1Database, contactId: string, accountId: string, videoUrl: () => Promise<string>): Promise<boolean> {
-  const info = await paymentState(database, accountId);
-  if (!paidForShortlist({ paymentState: info.state, checkedUnknown: await checkedFor(database, accountId, info) })) return false;
+  if (!(await paidInFull(database, accountId))) return false;
   const live = await readLiveState(database, accountId);
   return live.newFlow ? !!live.liveAt : oldFlowLive(database, accountId, contactId, await videoUrl());
 }

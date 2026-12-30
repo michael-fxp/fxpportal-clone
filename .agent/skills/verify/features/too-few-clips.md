@@ -5,10 +5,10 @@ A player with too few clips presses "I don't have enough clips yet" on the video
 ## Sub-features
 
 - `clips-button` the button and its confirm step, above the footage form. The guide lock does not lock it.
-- `clips-marked` after the confirm: a note with the date in place of the button, the Shortlist form open, the footage form still there. The step is not done.
+- `clips-marked` after the confirm: a note with the date in place of the button, the Shortlist form's card (open when the player is paid in full, else locked, #897), the footage form still there. The step is not done.
 - `clips-guardian` a guardian can press it for a linked child. Every other account is refused by `POST /api/player/video/too-few-clips`.
 - `clips-staff` the Video column of the Players list, the header of Player Detail, and one `too_few_clips` notice for each active admin. All of it only after the first funds (the rule of #819 for footage): before that the mark is stored and staff see nothing.
-- `clips-balance` a player who sends the Shortlist form with no video is not asked for the balance, on the form or on Home.
+- `clips-balance` a marked player who still owes sees the Shortlist form locked with what is left to pay, on Home, the video step and the form's page (#897).
 - `clips-clear` a first send of footage clears the mark (`cleared_at`). Anonymising the player deletes the account's marks and the notices of those marks.
 - `clips-owner` a mark is its account's, whatever GHL contact the account has. Only the player's footage or an anonymise ends it. A highlight link in GHL hides it on the staff pages and completes the video step, but the mark stays. The next account of a contact starts with no mark. The walk does not cover this: `tests/too-few-clips-822.test.ts` and `tests/shortlist-form-702.test.ts` do.
 - `clips-shortlisted` a submitted Shortlist form with no video, in the form, the portal or GHL, does not make a player shortlisted: the admin card says "no highlights video yet". The tests cover this, not the walk.

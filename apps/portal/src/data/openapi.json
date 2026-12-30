@@ -3215,7 +3215,7 @@
         "tags": [
           "player"
         ],
-        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false` until the form opens); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off. The contact is the session's ow…",
+        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false`, with the balance, until the player is paid in full); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off.…",
         "operationId": "getApiPlayerShortlist",
         "responses": {
           "default": {
@@ -3227,7 +3227,7 @@
         "tags": [
           "player"
         ],
-        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false` until the form opens); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off. The contact is the session's ow…",
+        "summary": "Issue #702: the signed-in player's Shortlist form. GET reads it (`open: false`, with the balance, until the player is paid in full); PUT saves the answers (D1 only). 404 while `shortlist_v1` is off.…",
         "operationId": "putApiPlayerShortlist",
         "responses": {
           "default": {

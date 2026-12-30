@@ -10,7 +10,7 @@ import { CvReviewPage } from "../src/components/cv-review-page";
 import type { Mail } from "../src/lib/approval-notice";
 import { nextOpenStep, openingStep, wizardSteps } from "../src/lib/player-wizard";
 import { LINK_LATER_HELP, NEW_VIDEO_LINK, savedLine } from "../src/lib/shortlist-form";
-import type { ShortlistView, TeamSees } from "../src/lib/shortlist-form";
+import type { ShortlistView } from "../src/lib/shortlist-form";
 import { CV_NOT_APPROVED, CV_TEAM_APPROVED } from "../src/lib/video";
 import type { VideoSubmission } from "../src/lib/video";
 import { FOOTAGE_FILE_PATH } from "../src/lib/video-files";
@@ -34,8 +34,8 @@ import { getPlayerDetail } from "../src/server/player-detail";
 import { anonymisePlayer } from "../src/server/privacy";
 import { videoStatuses } from "../src/server/player-list-extras";
 import { logPlayerMailProblem } from "../src/server/player-mail-evidence";
-import { PLAYER_CHANGED, VIDEO_FIRST, adminShortlistForm, adminShortlistFormRoute, playerShortlistDraftRoute, playerShortlistRoute, shortlistCard } from "../src/server/shortlist-form";
-import { adminShortlist, youtubeLinksFor } from "../src/server/shortlist";
+import { PLAYER_CHANGED, VIDEO_FIRST, adminShortlistForm, adminShortlistFormRoute, playerShortlistRoute, saveShortlistDraft, saveShortlistForm, shortlistCard } from "../src/server/shortlist-form";
+import { adminShortlist, shownVideo, youtubeLinksFor } from "../src/server/shortlist";
 import { ShortlistAdminCard } from "../src/components/shortlist-admin-card";
 import { EDIT_AFTER_FUNDS } from "../src/lib/shortlist-form";
 import { accountReadiness } from "../src/server/staff-readiness";
@@ -44,6 +44,7 @@ import { footageReceivedMails } from "../src/server/video-mails";
 import { mediaCheck } from "../src/server/video-media-zip";
 import { assignEditor, decideVideoLabel, finalCheck, listAdminVideos, listEditingVideos, listVideoActivity, markFilesMissing, readPlayerVideo, startEditing, submitPlayerVideo } from "../src/server/videos";
 import { withdrawPlayerVideo } from "../src/server/withdrawals";
+import { payInFull } from "./paid-in-full";
 import { openPortalDb } from "./portal-db";
 import { PDFDocument } from "pdf-lib";
 
@@ -255,7 +256,7 @@ test("AC1, AC8: after the CV is sent, Home opens the video step and the CV step 
   assert.deepEqual([openingStep(answer), nextOpenStep(answer, "cv")], ["cv", undefined]);
 });
 
-test("AC6, AC7: the Shortlist form opens with the footage and is sent with no link; the approved video asks for it, on the card and in the form, and then it is required", async () => {
+test("AC6, AC7: the paid player's Shortlist form opens with the footage and is sent with no link; the approved video asks for it, on the card and in the form, and then it is required", async () => {
   const s = await world(), deps = { database: s.database, zone: "UTC", now: () => NOW };
   const profile = await copiedProfile(s.database, CONTACT);
   assert.ok(profile);
@@ -269,6 +270,8 @@ test("AC6, AC7: the Shortlist form opens with the footage and is sent with no li
     assert.deepEqual([early.status, ((await early.json()) as { error: string }).error], [404, VIDEO_FIRST]);
     assert.equal(await card(), null);
     await s.send();
+    assert.deepEqual(await card(), { form: null, locked: true, balance: { kind: "first", checking: true } }, "issue #897: not before the funds");
+    await payInFull(s.database, SUBMISSION);
     assert.deepEqual(await card(), { form: null });
     const open = await view();
     assert.equal(open.linkLater, true);
@@ -279,11 +282,9 @@ test("AC6, AC7: the Shortlist form opens with the footage and is sent with no li
     assert.equal(event!.d.includes("videoHighlight"), false, "an empty link is no change");
     const submitted = await card();
     assert.ok(submitted?.form?.submittedAt);
-    assert.deepEqual([submitted.newVideo, submitted.balance, submitted.owing], [undefined, undefined, undefined]);
+    assert.deepEqual([submitted.newVideo, submitted.balance, submitted.locked], [undefined, undefined, undefined]);
     assert.equal((await view()).newVideo, undefined);
 
-    // The video can be approved only after the funds.
-    await s.database.prepare("UPDATE onboarding_submissions SET status = 'funds_received' WHERE id = ?").bind(SUBMISSION).run();
     await s.setVideo("done");
     const asked = await card(), needs = await view();
     assert.equal(asked?.newVideo, true);
@@ -301,15 +302,18 @@ test("AC6, AC7: the Shortlist form opens with the footage and is sent with no li
   } finally { await s.proxy.dispose(); }
 });
 
-/** The player's own Shortlist form requests in `world()`. */
+/**
+ * The player's own Shortlist answers in `world()`, by the saves themselves: since issue #897 the routes refuse a player who is not paid in full, and the forms and drafts sent
+ * before that rule are still held back from staff.
+ */
 async function formOf(s: Awaited<ReturnType<typeof world>>, now = NOW + 1000) {
-  const deps = { database: s.database, zone: "UTC", now: () => now }, user = { id: ACCOUNT, role: "player", status: "active" };
-  const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: AT, ...(await copiedProfile(s.database, CONTACT))! };
-  const route = (method: string, body?: unknown) => playerShortlistRoute(json("/api/player/shortlist", method, body), { ...deps, own: async () => own }, user);
-  const formKey = async () => ((await (await route("GET")).json()) as { view: ShortlistView }).view.formKey;
+  const deps = { database: s.database, zone: "UTC", now: () => now }, video = () => shownVideo(s.database, CONTACT);
+  const who = { contactId: CONTACT, accountId: ACCOUNT, actorId: ACCOUNT, admin: false, playerName: (await copiedProfile(s.database, CONTACT))!.player.name };
+  const submitted = async (answers: object) => saveShortlistForm(deps, who, await video(), { ...FORM, ...answers });
   return {
-    submit: async (answers: object) => (await route("PUT", { ...FORM, ...answers, formKey: await formKey() })).status,
-    draft: async (answers: object) => (await playerShortlistDraftRoute(json("/api/player/shortlist/draft", "PUT", { formKey: await formKey(), writer: "tab", seq: 1, answers: { ...FORM, ...answers } }), { ...deps, own: async () => CONTACT }, user)).status,
+    submitted,
+    submit: async (answers: object) => { const result = await submitted(answers); return result.ok ? 200 : result.status; },
+    draft: async (answers: object) => { const result = await saveShortlistDraft(deps, who, await video(), { writer: "tab", seq: 1, answers: { ...FORM, ...answers } }); return result.ok ? 200 : result.status; },
     staff: () => adminShortlistForm(s.database, CONTACT, ACCOUNT),
     adminSave: async (edit: ShortlistView | null, answers: object) => {
       const response = await adminShortlistFormRoute(json(`/api/players/${CONTACT}/shortlist`, "PUT", { ...edit?.answers, ...answers, formKey: edit?.formKey, version: edit?.version }), deps, { id: "lore", role: "admin", status: "active" }, CONTACT);
@@ -322,12 +326,8 @@ test("#824: a save tells the player that the team can see the answers only once 
   const s = await world();
   try {
     await s.send();
-    const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: AT, ...(await copiedProfile(s.database, CONTACT))! }, deps = { database: s.database, zone: "UTC", now: () => NOW + 1000 };
-    const route = (method: string, body?: unknown) => playerShortlistRoute(json("/api/player/shortlist", method, body), { ...deps, own: async () => own }, { id: ACCOUNT, role: "player", status: "active" });
-    const save = async () => {
-      const { view } = (await (await route("GET")).json()) as { view: ShortlistView }, response = await route("PUT", { ...FORM, formKey: view.formKey });
-      return [response.status, ((await response.json()) as { teamSees?: TeamSees }).teamSees];
-    };
+    const deps = { database: s.database, zone: "UTC", now: () => NOW + 1000 }, form = await formOf(s);
+    const save = async () => { const result = await form.submitted({}); return result.ok ? [200, result.teamSees] : [result.status]; };
     const staffAnswers = async () => (await adminShortlistForm(s.database, CONTACT, ACCOUNT)).answers?.currentClub;
     assert.deepEqual([await save(), await staffAnswers()], [[200, "none"], undefined], "the first submit");
     assert.deepEqual([await save(), await staffAnswers()], [[200, "none"], undefined], "an edit");
@@ -346,14 +346,12 @@ test("#824: a player with a form sent under a paid registration who registers ag
     await s.send();
     assert.equal((await s.land()).status, 200);
     await s.setVideo("done");
-    const own: OwnContact = { status: "ready", contactId: CONTACT, copiedAt: AT, ...(await copiedProfile(s.database, CONTACT))! }, deps = { database: s.database, zone: "UTC", now: () => now };
-    const route = (method: string, body?: unknown) => playerShortlistRoute(json("/api/player/shortlist", method, body), { ...deps, own: async () => own }, { id: ACCOUNT, role: "player", status: "active" });
     /** What the player is told after a save, and what staff then read of it. */
     const save = async (answers: object) => {
-      const { view } = (await (await route("GET")).json()) as { view: ShortlistView }, response = await route("PUT", { ...FORM, videoHighlight: LINK, ...answers, formKey: view.formKey });
-      assert.equal(response.status, 200);
+      const result = await (await formOf(s, now)).submitted({ videoHighlight: LINK, ...answers });
+      assert.ok(result.ok);
       const staff = (await adminShortlistForm(s.database, CONTACT, ACCOUNT)).answers;
-      return [savedLine(((await response.json()) as { teamSees?: TeamSees }).teamSees), staff?.currentClub, staff?.videoHighlight, staff?.fullMatch];
+      return [savedLine(result.teamSees), staff?.currentClub, staff?.videoHighlight, staff?.fullMatch];
     };
     const all = "Saved. The team can see your answers.", some = "Saved. The team can see your answers. Video links may stay hidden until your payment is confirmed.";
     assert.deepEqual(await save({}), [all, "FC Madeup", LINK, ""]);

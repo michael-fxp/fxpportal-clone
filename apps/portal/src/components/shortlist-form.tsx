@@ -8,11 +8,10 @@ import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITIONS, POSITION_HEL
 import type { PositionCode } from "@/lib/field-lists";
 import { YOUTUBE_HINT, youtubeHowTo } from "@/lib/shortlist";
 import { SHORTLIST_FORM_NAME, SHORTLIST_WHY } from "@/lib/shortlist-copy";
-import { LINK_LATER_HELP, MAX_COUNTRY_PREFERENCES, NEW_VIDEO_LINK, SHORTLIST_DRAFT_ENDPOINT, SHORTLIST_OWING, answerRows, dayText, formStatusLine, parseShortlistAnswers, savedLine } from "@/lib/shortlist-form";
-import type { ShortlistAnswers, ShortlistBalance, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView, TeamSees } from "@/lib/shortlist-form";
+import { LINK_LATER_HELP, MAX_COUNTRY_PREFERENCES, NEW_VIDEO_LINK, SHORTLIST_DRAFT_ENDPOINT, answerRows, dayText, formStatusLine, parseShortlistAnswers, savedLine } from "@/lib/shortlist-form";
+import type { ShortlistAnswers, ShortlistErrors, ShortlistField, ShortlistProfile, ShortlistView, TeamSees } from "@/lib/shortlist-form";
 import type { PlayerDeliverable } from "@/lib/video";
 import { DeliveredRows } from "./editor-deliverables";
-import { ShortlistBalanceCard } from "./shortlist-balance-card";
 import { ShortlistSubmitted } from "./shortlist-submitted";
 import { useShortlistDraft } from "./use-shortlist-draft";
 
@@ -206,9 +205,9 @@ export function ShortlistAnswersSummary({ answers, label = "Shortlist answers" }
 /**
  * The player's page body: the form until the first submit (a grandfathered player starts from their earlier answers), then the saved answers with Edit. Saving refreshes the page.
  * Edit, Back and Cancel move focus to the title, which also scrolls the new view to its top. A save does not: its notice is under the button the player pressed.
- * Issue #769: a replacement video opens the form again for its link. `balance` (something still owed) shows under the title once submitted, and a save then moves there.
+ * Issue #769: a replacement video opens the form again for its link.
  */
-export function ShortlistFormPage({ view, balance, files }: { view: ShortlistView; balance?: ShortlistBalance | null; files?: readonly PlayerDeliverable[] }) {
+export function ShortlistFormPage({ view, files }: { view: ShortlistView; files?: readonly PlayerDeliverable[] }) {
   const router = useRouter();
   const [answers, setAnswers] = useState(view.answers), [submittedAt, setSubmittedAt] = useState(view.submittedAt), submitted = !!submittedAt;
   const [editing, setEditing] = useState(!submitted || !!view.newVideo), [saved, setSaved] = useState("");
@@ -222,7 +221,6 @@ export function ShortlistFormPage({ view, balance, files }: { view: ShortlistVie
       <div className="shortlist-page fxp-stack">
         <AnswerHeader title={SHORTLIST_FORM_NAME} titleRef={title} status={status} intro={SHORTLIST_WHY}
           action={<Button type="button" variant="secondary" icon="edit" onClick={() => show(true)}>Edit</Button>} />
-        {balance && <><Alert tone="info" title={SHORTLIST_OWING} /><ShortlistBalanceCard balance={balance} /></>}
         <ShortlistSubmitted answers={shown} />
         <SaveRow><Button type="button" variant="secondary" icon="edit" onClick={() => show(true)}>Edit answers</Button></SaveRow>
         {saved && <Alert tone="success">{saved}</Alert>}
@@ -237,7 +235,7 @@ export function ShortlistFormPage({ view, balance, files }: { view: ShortlistVie
       {!submitted && view.grandfatheredAt && <Alert tone="info" title="We copied your earlier answers">You are already on the Shortlist. Check the answers and submit them when you can.</Alert>}
       <ShortlistForm view={{ ...view, answers }} endpoint="/api/player/shortlist" audience="player" submitLabel={submitted ? "Save changes" : "Submit"} onCancel={submitted ? () => show(false) : undefined}
         draftUrl={submitted ? undefined : SHORTLIST_DRAFT_ENDPOINT} files={files}
-        onSaved={(next, result) => { toTitle.current = !!balance; setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(result.text); setEditing(false); router.refresh(); }} />
+        onSaved={(next, result) => { setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(result.text); setEditing(false); router.refresh(); }} />
     </div>
   );
 }

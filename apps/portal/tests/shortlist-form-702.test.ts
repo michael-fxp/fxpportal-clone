@@ -254,7 +254,7 @@ test("routes: 404 while shortlist_v1 is off; the player route needs player.self 
   } finally { await s.proxy.dispose(); }
 });
 
-test("player GET: the prefilled form, paid in full or not: an approved video opens it (issue #769)", async () => {
+test("player GET: the prefilled form once paid in full; before that GET says it is not open and PUT stores nothing (issue #897)", async () => {
   const s = await world();
   try {
     const body = await (await s.route("GET")).json() as { open: boolean; view: { answers: ShortlistAnswers; saved: boolean; profile: { firstName: string; residence: string; cvUrl: string } } };
@@ -265,9 +265,9 @@ test("player GET: the prefilled form, paid in full or not: an approved video ope
   } finally { await s.proxy.dispose(); }
   const unpaid = await world({ paid: false });
   try {
-    assert.equal(((await (await unpaid.route("GET")).json()) as { open: boolean }).open, true, "funds in but not paid in full: the form, not the settle date");
-    assert.equal((await unpaid.route("PUT", VALID)).status, 200);
-    assert.equal(await count(unpaid.database, "SELECT COUNT(*) n FROM shortlist_forms WHERE submitted_at IS NOT NULL"), 1);
+    assert.equal(((await (await unpaid.route("GET")).json()) as { open: boolean }).open, false, "funds in but not paid in full");
+    assert.equal((await unpaid.route("PUT", VALID)).status, 409);
+    assert.equal(await count(unpaid.database, "SELECT COUNT(*) n FROM shortlist_forms"), 0);
   } finally { await unpaid.proxy.dispose(); }
 });
 
@@ -571,7 +571,7 @@ test("Home: the Shortlist card through every state: none while off, fill in, sub
     assert.ok(html.includes(SHORTLIST_CARD.reviewLine) && html.includes(SHORTLIST_CARD.edit) && html.includes('href="/player/shortlist"'));
   } finally { await grand.proxy.dispose(); }
   const unpaid = await world({ paid: false });
-  try { assert.deepEqual((await home(unpaid)).shortlist, { form: null }, "a balance: the same card"); } finally { await unpaid.proxy.dispose(); }
+  try { const card = (await home(unpaid)).shortlist; assert.deepEqual([card?.form, card?.locked], [null, true], "a balance: the card is locked"); } finally { await unpaid.proxy.dispose(); }
 });
 
 /** An old-flow player (account p-old, contact c-old) with a ledger price, paid in full when `paid`; no portal video. The GHL copy holds a video link and a full match link. */
@@ -622,7 +622,7 @@ test("old flow with no portal video: open once paid; the GHL video link is the p
   } finally { await owing.proxy.dispose(); }
 });
 
-test("#822: an older player's too-few-clips mark stops counting once a highlight link is synced from GHL: the settle-date screen is back, as without the mark", async () => {
+test("#822, #880: an older player who owes: a too-few-clips mark never opens the form, with or without a highlight link from GHL; the settle date is asked all the same", async () => {
   const s = await oldFlowWorld(false);
   try {
     const setLink = (link: string) => s.database.prepare(`UPDATE player_contacts SET contact_json = json_set(contact_json, '$.custom."contact.video_highlight"', ?) WHERE contact_id = 'c-old'`).bind(link).run();
@@ -631,11 +631,13 @@ test("#822: an older player's too-few-clips mark stops counting once a highlight
     await setLink("");
     const marked = await runEffectRoute(markTooFewClips(s.deps, { contactId: "c-old", videoUrl: "" }, { kind: "player", id: "p-old" }, { tooFewClips: true }), { event: "test" });
     assert.equal(marked.status, 200);
-    assert.equal((await access()).open, true, "no video by any route: the mark opens the form");
-    await setLink("https://www.youtube.com/watch?v=eeeeeeeeeee");
-    assert.deepEqual(await access(), unmarked);
-    assert.equal(await ownShortlistCard(s.deps, "p-old"), null);
-    assert.equal((await s.route("PUT", VALID)).status, 409);
+    for (const link of ["", "https://www.youtube.com/watch?v=eeeeeeeeeee"]) {
+      await setLink(link);
+      const locked = await access();
+      assert.ok(locked.reason === "payment" && locked.balance?.kind === "other" && locked.balance.settle?.card.canSet, link || "no video by any route");
+      assert.equal((await ownShortlistCard(s.deps, "p-old"))?.locked, true);
+      assert.equal((await s.route("PUT", VALID)).status, 409);
+    }
   } finally { await s.proxy.dispose(); }
 });
 

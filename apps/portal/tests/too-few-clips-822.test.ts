@@ -27,13 +27,14 @@ import type { FlowDeps } from "../src/server/payment-flow";
 import { seedContactId, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
 import { getOwnPlayerJourney, getPlayerDetail } from "../src/server/player-detail";
 import { queryPlayers } from "../src/server/players-store";
-import { ownBalance, ownShortlistCard, shortlistFormAccess } from "../src/server/shortlist-form";
+import { completedShortlistCard, ownShortlistCard, saveShortlistForm } from "../src/server/shortlist-form";
 import { anonymisePlayer, exportPlayerData, requestDeletion } from "../src/server/privacy";
 import { accountReadiness } from "../src/server/staff-readiness";
 import { fundsReceivedTooFewClipsNotice } from "../src/server/too-few-clips";
 import { withdrawPlayerVideo } from "../src/server/withdrawals";
 import { ownContactIds } from "../src/server/contact-ownership";
 import { cookieFor, routeRequest, withBindings } from "./player-import-fixtures";
+import { payInFull } from "./paid-in-full";
 import { openPortalDb } from "./portal-db";
 
 /*
@@ -231,9 +232,10 @@ test("AC8: Continue on the skipped video step opens an earlier step that is stil
   assert.doesNotMatch(wizard({ video: null, tooFewClips: true }, [{ id: "video", title: "Footage", state: "current", phase: "waiting" }] as never), />Continue</, "nothing is left to do");
 });
 
-test("AC9: after the confirm the Shortlist form opens, on the video step too, and saves without the video link; footage sent later keeps it", async () => {
+test("AC9: after the confirm a paid player's Shortlist form opens, on the video step too, and saves without the video link; footage sent later keeps it", async () => {
   const s = await world();
   try {
+    await payInFull(s.database, seedSubmissionId(STATE));
     const read = () => s.call(readShortlist, "/api/player/shortlist", ACCOUNT, "GET");
     assert.equal((await read()).status, 404, "closed before");
     const before = await s.card();
@@ -338,24 +340,24 @@ test("AC4, #819: footage sent before the first funds are confirmed: staff never 
   } finally { await s.proxy.dispose(); }
 });
 
-test("AC9, #819: a marked player who submits the Shortlist form with no video is not asked for the balance, on the Home card or the page; the approved video asks for it", async () => {
+test("#897, #793: a marked player who sent the form while owing sees it locked with the balance, whatever the video's step; a completed one is asked only once the video is approved, as before", async () => {
   const s = await world();
   try {
     const deps = { database: s.database, zone: "UTC" };
     const asked = async () => {
-      const access = await shortlistFormAccess(deps, SPLIT, SPLIT_CONTACT), card = await ownShortlistCard(deps, SPLIT);
-      assert.ok(access.open);
-      return { submitted: !!card?.form?.submittedAt, card: !!(card?.owing || card?.balance), page: !!(await ownBalance(deps, SPLIT, access)) };
+      const card = await ownShortlistCard(deps, SPLIT);
+      assert.ok(card?.locked && card.form?.submittedAt && card.balance?.kind === "second");
+      return !!(await completedShortlistCard(deps, SPLIT))?.balance;
     };
     await s.mark(SPLIT);
-    const { view } = (await s.call(readShortlist, "/api/player/shortlist", SPLIT, "GET")).body as unknown as { view: ShortlistView };
-    assert.equal((await s.call(saveShortlist, "/api/player/shortlist", SPLIT, "PUT", { ...FORM, formKey: view.formKey })).status, 200);
-    assert.deepEqual(await asked(), { submitted: true, card: false, page: false });
+    assert.equal(await completedShortlistCard(deps, SPLIT), null, "no form sent");
+    assert.ok((await saveShortlistForm(deps, { contactId: SPLIT_CONTACT, accountId: SPLIT, actorId: SPLIT, admin: false, playerName: "Pay" }, null, FORM)).ok);
+    assert.equal(await asked(), false);
     const setVideo = (status: string) => s.database.prepare("INSERT INTO player_videos(id, ghl_contact_id, player_name, status, created_at, updated_at) VALUES ('v1', ?1, 'Pay', ?2, ?3, ?3) ON CONFLICT(id) DO UPDATE SET status = excluded.status").bind(SPLIT_CONTACT, status, AT).run();
     await setVideo("admin_review");
-    assert.deepEqual(await asked(), { submitted: true, card: false, page: false });
+    assert.equal(await asked(), false);
     await setVideo("done");
-    assert.deepEqual(await asked(), { submitted: true, card: true, page: true });
+    assert.equal(await asked(), true);
   } finally { await s.proxy.dispose(); }
 });
 
@@ -446,6 +448,7 @@ test("AC2, #819: a GHL lead reused for a second player who never says it: her Fu
 test("AC9: a new-flow player who submitted the form with no video keeps it, with their answers, once GHL gets a highlight link", async () => {
   const s = await world();
   try {
+    await payInFull(s.database, seedSubmissionId(STATE));
     await s.syncGhl("");
     assert.equal((await s.mark()).status, 200);
     const read = async () => { const { status, body } = await s.call(readShortlist, "/api/player/shortlist", ACCOUNT, "GET"); return { status, view: body.view as ShortlistView }; };

@@ -2,13 +2,13 @@
 // The Shortlist form's button right after the video highlights (#875, #857), on the local server: players at 390 px, and the same button at 1280 px.
 //   mise exec node@22.13.0 -- node .agent/skills/verify/scripts/launch.mjs --port 3175
 //   mise exec node@22.13.0 -- node .agent/skills/verify/walks/shortlist-after-video.mjs
-// Local only. Needs ffmpeg (two photos and a 2:05 clip). One player sends footage in the browser. By SQL it turns shortlist_v1 on, turns the filming guide off, gives the seed player `funds_received_split` a made-up GHL
+// Local only. Needs ffmpeg (two photos and a 2:05 clip). One player sends footage in the browser. By SQL it confirms the last payment of the three seed players who use the form (#897: it is locked until then), turns shortlist_v1 on, turns the filming guide off, gives the seed player `funds_received_split` a made-up GHL
 // contact with a highlight link, and adds two old-flow players (prefix verify875: paid, and with a balance) with the same link. It starts only on fresh seed players, and puts everything back.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PORTAL, adminPassword, capture, evidenceDir, open, settle, signIn } from "../scripts/lib.mjs";
+import { PORTAL, adminPassword, capture, evidenceDir, open, paidInFull, settle, signIn } from "../scripts/lib.mjs";
 
 const out = evidenceDir("shortlist-after-video-875"), made = mkdtempSync(join(tmpdir(), "verify875-")), results = [];
 const expect = (name, ok, detail = "") => { results.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`); };
@@ -32,10 +32,11 @@ const SETTINGS = "'filming_guide_video_url','shortlist_v1'", quoted = value => v
 const found = Object.entries(MADE).filter(([table, where]) => sql(`SELECT 1 AS found FROM ${table} WHERE ${where} LIMIT 1`).length).map(([table]) => table);
 if (found.length) throw new Error(`The seed players are not fresh (rows in ${found.join(", ")}). Nothing was changed. Look at the rows, then run cleanup.mjs and launch.mjs.`);
 const settings = sql(`SELECT * FROM portal_settings WHERE key IN (${SETTINGS})`), before = sql(`SELECT * FROM player_contacts WHERE contact_id = '${linked.contact}'`);
+const plans = paidInFull(sql, [sender, linked, few].map(who => who.contact.replace("skipped-seed-", "seed-sub-")));
 const insert = (table, row) => `INSERT INTO ${table}(${Object.keys(row).join(", ")}) VALUES (${Object.values(row).map(quoted).join(", ")})`;
 const drop = rows => Object.entries(rows).map(([table, where]) => `DELETE FROM ${table} WHERE ${where}`);
 // The seed player's contact goes back under its own ID, with the row it had, before the made-up contacts are deleted.
-const CLEAN = [...drop(MADE), move(GHL, linked.contact), `DELETE FROM player_contacts WHERE contact_id = '${linked.contact}'`, ...before.map(row => insert("player_contacts", row)), ...drop(OWN),
+const CLEAN = [...drop(MADE), plans.undo, move(GHL, linked.contact), `DELETE FROM player_contacts WHERE contact_id = '${linked.contact}'`, ...before.map(row => insert("player_contacts", row)), ...drop(OWN),
   `DELETE FROM portal_settings WHERE key IN (${SETTINGS})`, ...settings.map(row => insert("portal_settings", row))].join("; ");
 const turn = value => sql(`INSERT INTO portal_settings(key, value, updated_at) VALUES ('shortlist_v1','${value}','${now}') ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
 
@@ -159,7 +160,7 @@ try {
   const ffmpeg = (source, ...rest) => execFileSync("ffmpeg", ["-loglevel", "error", "-f", "lavfi", "-i", source, ...rest]);
   photos.forEach((path, index) => ffmpeg(`testsrc2=size=900x${900 + index * 100}`, "-frames:v", "1", path));
   ffmpeg("testsrc=size=160x90:rate=5:duration=125", "-c:v", "libvpx", "-b:v", "40k", clip);
-  sql([`DELETE FROM portal_settings WHERE key = 'filming_guide_video_url'`, move(linked.contact, GHL), contact(GHL, "pay-funds-received-split@example.test"),
+  sql([plans.pay, `DELETE FROM portal_settings WHERE key = 'filming_guide_video_url'`, move(linked.contact, GHL), contact(GHL, "pay-funds-received-split@example.test"),
     `INSERT INTO ghl_fields(id, field_key, name, data_type, updated_at) VALUES ('verify875-video','contact.video_highlight','Video Highlight','TEXT','${now}')`, older("verify875paid", 120000), older("verify875owing", 40000)].join("; "));
   turn("on");
   // Four sets of players that share no row.

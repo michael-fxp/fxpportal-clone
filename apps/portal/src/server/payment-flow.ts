@@ -1260,6 +1260,9 @@ const firstShort = (rows: readonly PaymentPart[], due: number) => {
   const received = recordedMinor(rows, 1);
   return received > 0 && received < due && !rows.some(row => row.seq === 1 && !row.rejected_at && !row.recorded_at);
 };
+/** Issue #897: the same for a plan: in Proof uploaded, the payment step then asks for the rest of the first payment. */
+export const firstPaymentShort = async (database: D1Database, plan: PlanRow): Promise<boolean> =>
+  firstShort((await database.prepare("SELECT seq, amount_minor, currency, received_minor, rejected_at, uploaded_at, recorded_at FROM plan_payments WHERE submission_id = ? AND seq = 1").bind(plan.submission_id).all<PaymentPart>()).results, dueOf(plan, 1));
 
 /** The open staff-issued card link (issue #180), if any. */
 type CardLinkRow = { id: string; submission_id: string; invoice_url: string; price_minor: number; reason: string; issued_by: string; issued_at: string; cancelled_at: string | null; closed_at: string | null };

@@ -14,8 +14,8 @@ import { PORTAL, adminPassword, capture, evidenceDir, open, readState, settle, s
 const out = evidenceDir("too-few-clips-822"), results = [], NAME = "verify822.webm", FILE = join(PORTAL, "public", NAME), made = mkdtempSync(join(tmpdir(), "verify822-"));
 const expect = (name, ok, detail = "") => { results.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`); };
 const sql = text => JSON.parse(execFileSync(join(PORTAL, "node_modules/.bin/wrangler"), ["d1", "execute", "portal-db-local", "--local", "--json", "--command", text], { cwd: PORTAL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).flatMap(part => part.results ?? []);
-// `proof-uploaded` waits for funds and marks themselves, then their funds land; the guardian marks `funds-received`; `overdue` owes a second payment, marks themselves, submits the form and is anonymised.
-const SELF = "proof-uploaded", CHILD = "funds-received", GONE = "overdue", WHO = [SELF, CHILD, GONE], PARENT = "verify822-guardian", BUTTON = "I don't have enough clips yet";
+// `proof-uploaded` waits for funds and marks themselves, then their funds land; the guardian marks `funds-received`; `overdue` owes a second payment, marks themselves, finds the form locked and is anonymised.
+const SELF = "proof-uploaded", CHILD = "funds-received", GONE = "overdue", WHO = [SELF, CHILD, GONE], PARENT = "verify822-guardian", BUTTON = "I don't have enough clips yet", LOCKED = "The Shortlist form opens once your payment is complete.";
 const contact = who => `skipped-seed-${who}`, account = who => `seed-pay-${who.replaceAll("-", "_")}`;
 const CONTACTS = WHO.map(who => `'${contact(who)}'`).join(","), ACCOUNTS = WHO.map(who => `'${account(who)}'`).join(",");
 // Rows on the three seed players. The walk starts only when they have none, so at the end every one of them is its own; it deletes no other row.
@@ -106,9 +106,7 @@ try {
     const line = await page.getByRole("listitem").filter({ hasText: "Highlights video" }).innerText();
     expect("AC8 Home does not count the video: it is with the team", /With the team/.test(line) && await page.getByRole("img", { name: "Window ready, 0 of 100" }).count() === 1, line.replace(/\s+/g, " "));
     await capture(self, join(out, "5-home"), { fullPage: true });
-    await video(page); await page.getByRole("link", { name: "Open Shortlist form" }).click(); await page.waitForURL(/\/player\/shortlist/); await settle(page);
-    expect("AC9 the Shortlist form is open", await page.getByRole("button", { name: /Submit|Send|Save/ }).count() > 0 && await page.getByText("Send your footage first").count() === 0);
-    await capture(self, join(out, "6-shortlist-form"), { fullPage: true });
+    await video(page); expect("#897 before their funds the Shortlist form is locked", await page.getByText(LOCKED).count() === 1 && await page.locator('a[href="/player/shortlist"]').count() === 0);
   };
   // ---------- the guardian ----------
   const guardianMarks = async () => {
@@ -136,6 +134,10 @@ try {
   const paid = [await pay({ action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: now.slice(0, 10) }), await pay({ action: "funds_received" })];
   const byFunds = reached();
   told1 = noticesOf(SELF);
+  await go(page, "/player/home"); // "You're in", once, now that the funds are in
+  await video(page); await page.getByRole("link", { name: "Open Shortlist form" }).click(); await page.waitForURL(/\/player\/shortlist/); await settle(page);
+  expect("AC9 paid in full, the Shortlist form is open with no video", await page.getByRole("button", { name: /Submit|Send|Save/ }).count() > 0 && await page.getByText("Send your footage first").count() === 0 && await page.getByText(LOCKED).count() === 0);
+  await capture(self, join(out, "6-shortlist-form"), { fullPage: true });
   expect("AC2 with the funds, one notice for each active admin", paid.join() === "200,200" && told1.length === sql("SELECT id FROM account WHERE role = 'admin' AND status = 'active'").length && told1.every(item => item.role === "admin" && item.href.endsWith(`?clips=${mark.id}`)), `HTTP ${paid.join()} ${JSON.stringify(told1)}`);
   await go(admin.page, "/players?tab=all"); await row(SELF).waitFor();
   expect("AC10 the Players list shows both marks with the date", (await Promise.all([SELF, CHILD].map(who => row(who).innerText()))).every(text => /No clips yet\s+since \w+ \d+, \d{4}/.test(text)));
@@ -149,7 +151,6 @@ try {
 
   // ---------- footage later ----------
   sql(`INSERT INTO player_filming_guide(account_id, watched_at, video_url) VALUES ('${account(SELF)}', '${now}', '/${NAME}')`);
-  await go(page, "/player/home"); // "You're in", once, now that the funds are in
   await video(page);
   const part = page.locator(".footage-wizard__part:not([hidden])"), next = page.locator(".footage-form__send button[type=submit]");
   for (const [index, path] of photos.entries()) { await part.locator('.ds-file-slot:not(.ds-file-slot--filled) input[type="file"]').first().setInputFiles(path); await page.getByRole("button", { name: `Remove photo ${index + 1}` }).waitFor(); }
@@ -170,15 +171,12 @@ try {
   const gone = await player({ as: "player:overdue" });
   await video(gone.page); const byFootage = reached(); await confirm(gone.page); const byLast = reached();
   expect("AC3 a paid player's mark, told to the admins at once, sends the player nothing", nothing(byLast), JSON.stringify(byLast));
-  // They still owe the second payment: a form sent with no video asks for none of it.
-  const api = `${gone.base}/api/player/shortlist`, { view } = await (await gone.context.request.get(api)).json();
-  const form = { freeAgent: true, currentClub: "", contractExpiry: "", passports: ["IT"], noVisa: true, visasHeld: "", visaExpiry: "", positions: ["ST"], availableDate: "2027-01-15", countryPreferences: ["ES"], videoHighlight: "", fullMatch: "", transfermarkt: "" };
-  const submitted = (await gone.context.request.put(api, { data: { ...form, formKey: view.formKey }, headers: { origin: gone.base } })).status();
-  const asked = [];
-  for (const [path, name] of [["/player/shortlist", "13a-form-submitted-no-balance"], ["/player/home", "13b-home-no-balance"]]) {
-    await go(gone.page, path); asked.push(await gone.page.getByText(/shortlisted once your balance is paid/).count()); await capture(gone, join(out, name), { fullPage: true });
+  // They still owe the second payment (#897): the form is locked, with what is left to pay.
+  const saved = await gone.context.request.put(`${gone.base}/api/player/shortlist`, { data: {}, headers: { origin: gone.base } }), owes = [];
+  for (const [path, name] of [["/player/shortlist", "13a-form-locked"], ["/player/home", "13b-home-locked"]]) {
+    await go(gone.page, path); owes.push(await gone.page.getByText(LOCKED).count() === 1 && await gone.page.getByText(/left to pay/).count() >= 1); await capture(gone, join(out, name), { fullPage: true });
   }
-  expect("AC9, #819 a submitted form with no video asks for no balance, on the page and on Home", submitted === 200 && asked.join() === "0,0", `HTTP ${submitted}, ${asked.join()}`);
+  expect("#897 a marked player who owes: locked on the page and on Home, with the balance", saved.status() === 409 && owes.every(Boolean), `HTTP ${saved.status()}, ${owes.join()}`);
   const request = await gone.context.request.post(`${gone.base}/api/player/privacy/deletion`, { data: {}, headers: { origin: gone.base } });
   expect("AC11 the mark is there before", request.ok() && marks().some(item => item.account_id === account(GONE)) && noticesOf(GONE).length > 0);
   await go(admin.page, "/privacy-requests"); await admin.page.getByRole("button", { name: "Anonymise player" }).first().click();

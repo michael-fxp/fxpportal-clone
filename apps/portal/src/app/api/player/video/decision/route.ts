@@ -4,7 +4,7 @@ import { cvFiles } from "@/server/cv-routes";
 import { resolveFootage } from "@/server/video-files";
 import { decidePlayerVideo } from "@/server/videos";
 import { secondPaymentWaiting } from "@/server/second-payment";
-import { shortlistEnabled } from "@/server/shortlist";
+import { shortlistFormAccess } from "@/server/shortlist-form";
 import { parsedBody, videoAnswer, videoMailDeps } from "@/server/videos-route";
 
 /**
@@ -19,9 +19,11 @@ export async function POST(request: Request) {
     const stored = input.decision === "revise" && input.clips?.length ? { ...input, clips: (await resolveFootage(await cvFiles(), own.contactId, { photos: [], clips: input.clips }, database)).clips } : input;
     await decidePlayerVideo(database, own.contactId, actor, stored, undefined, input.decision === "approve" ? await videoMailDeps(request).catch(() => undefined) : undefined);
     if (input.decision !== "approve") return videoAnswer({ ok: true });
-    // Issue #769: with `shortlist_v1` on, an approval opens the Shortlist form, whatever is owed. Issue #758: with it off, an approval with a second payment to make opens the payment step.
-    if (await shortlistEnabled(database)) return videoAnswer({ ok: true, form: true });
-    const payment = await secondPaymentWaiting(database, actor.id).catch(() => false);
+    // Issues #769 and #897: an approval opens the Shortlist form for a player who is paid in full. Issue #758: with a second payment to make it opens the payment step. Anyone else stays
+    // on the video step: nothing to pay there now, or money that has arrived is being checked.
+    const access = await shortlistFormAccess({ database }, actor.id, own.contactId).catch(() => null);
+    if (access?.open) return videoAnswer({ ok: true, form: true });
+    const checking = access?.reason === "payment" && access.balance?.checking, payment = !checking && await secondPaymentWaiting(database, actor.id).catch(() => false);
     return videoAnswer({ ok: true, ...(payment ? { payment: true } : {}) });
   });
 }

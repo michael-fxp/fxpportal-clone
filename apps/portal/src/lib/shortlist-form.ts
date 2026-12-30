@@ -233,19 +233,21 @@ export type ShortlistFormState = { submittedAt: string | null; grandfatheredAt: 
 export const formCounts = (state: ShortlistFormState) => !!state && (!!state.submittedAt || !!state.grandfatheredAt);
 
 /**
- * Issue #769 (Q16): what a submitted player still owes. `second`: a plain Split's second payment (#758), paid on the payment step, with no settle date question. `other`: every
- * other balance: the settle-date question (`settle`), else the agreed date. `checking`: a payment proof is waiting, so nothing is asked. `owing`: the amount left, or null.
+ * Issue #769 (Q16): what the player still owes. Issue #897: `first`: a new-flow plan whose first funds are not confirmed. `second`: a plain Split's second payment (#758), paid on the
+ * payment step, with no settle date question. `other`: every other balance: the settle-date question (`settle`), else the agreed date. `checking`: a payment proof is waiting, so
+ * nothing is asked. `owing`: the amount left, or null.
  */
 export type ShortlistBalance =
+  | { kind: "first"; checking: boolean }
   | { kind: "second"; owing: string | null; dueOn: string | null; checking: boolean }
   | { kind: "other"; owing: string | null; agreedOn: string | null; checking: boolean; settle: { card: SettleCard; question: string } | null };
 /**
- * The Shortlist card on Home and the video step. `linkOnly`: an unsubmitted draft that misses only the YouTube link. `newVideo`: submitted, but the newly approved video has no
- * link. `owing`: submitted with a balance, so not shortlisted until it is paid; `balance` is the card under it, left out where the page already shows that balance.
+ * The Shortlist card on Home, the video step and the form's page. `linkOnly`: an unsubmitted draft that misses only the YouTube link. `newVideo`: submitted, but the newly approved
+ * video has no link. Issue #897: `locked`: the player is not paid in full, so there is no way into the form, submitted or not; `balance` is the card under it (what is left and the
+ * next payment step), left out where the page already shows that balance or it is not known.
  */
-export type ShortlistCardData = { form: ShortlistFormState; linkOnly?: true; newVideo?: true; owing?: true; /** Issue #793: a completed player: the balance only, no way into the form. */ readOnly?: true; balance?: ShortlistBalance; /** Home already has the button for the payment the balance card names. */ noPay?: true };
+export type ShortlistCardData = { form: ShortlistFormState; linkOnly?: true; newVideo?: true; locked?: true; /** Issue #793: a completed player: the balance only, no way into the form. */ readOnly?: true; balance?: ShortlistBalance; /** Home already has the button for the payment the balance card names. */ noPay?: true };
 
-export const SHORTLIST_OWING = "Submitted. You'll be shortlisted once your balance is paid";
 export const NEW_VIDEO_LINK = "Add the link of your new video";
 /** Issue #819: the help of the video highlight while there is no approved video. */
 /** Issue #819: why the admin's Edit answers is closed. */
