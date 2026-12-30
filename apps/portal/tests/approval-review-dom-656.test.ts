@@ -450,3 +450,60 @@ test("every anchor in TARGETS is an element the page renders (one mount per stat
   }
   for (const [name, target] of Object.entries(TARGETS)) assert.ok(found.has(target.anchor), `${name}: #${target.anchor} is on the page for some state`);
 });
+
+/** Issue #898: a fetch whose requests wait until the test answers them, so the screen can be read while one runs. */
+function heldFetch() {
+  const sent: string[] = [], waiting: ((response: Response) => void)[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = ((url: string) => { sent.push(String(url)); return new Promise<Response>(resolve => waiting.push(resolve)); }) as typeof fetch;
+  const answer = (body: Record<string, unknown>) => act(async () => { waiting.shift()!(new Response(JSON.stringify(body), { status: "error" in body ? 400 : 200, headers: { "content-type": "application/json" } })); await new Promise(resolve => setTimeout(resolve, 20)); });
+  return { sent, answer, restore: () => { globalThis.fetch = original; } };
+}
+const off = (button: Element | null | undefined) => button?.getAttribute("aria-disabled") === "true" && button.getAttribute("aria-busy") === "true" && !(button as HTMLButtonElement).disabled;
+const named = (container: ParentNode, label: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === label);
+/** `assert.ok`, not `equal`: a failed comparison of two DOM nodes prints both and runs out of memory. */
+const hasFocus = (element: Element | null | undefined) => assert.ok(!!element && document.activeElement === element, "the focus is on the button");
+
+test("a card's button: two fast presses send one request; it alone is busy and the others wait; a refusal turns it on with the focus on it (issue #898)", async () => {
+  const server = heldFetch();
+  const page = await mount(await review("card_requested"));
+  try {
+    const first = () => named(page.container, "Contact first"), other = () => named(page.container, "Return to bank transfer");
+    first()!.focus();
+    await act(async () => { first()!.click(); first()!.click(); });
+    assert.equal(server.sent.length, 1);
+    assert.ok(off(first()), "off and busy, not natively disabled");
+    assert.equal(other()?.disabled, true, "the other button waits");
+    assert.equal(other()?.getAttribute("aria-busy"), null, "only the pressed one is busy");
+    await server.answer({ error: "The request was already closed." });
+    assert.equal(first()?.getAttribute("aria-disabled"), null);
+    assert.equal(other()?.disabled, false);
+    hasFocus(first());
+    assert.match(page.text(), /The request was already closed\./);
+  } finally { server.restore(); await page.unmount(); }
+});
+
+test("Set new expiry date and Save billing details: Enter twice sends one request, and the button is off until the answer (issue #898)", async () => {
+  const server = heldFetch(), base = await review("awaiting_payment");
+  const page = await mount({ ...base, canEditBilling: true });
+  try {
+    await page.press(page.row("Set a new offer expiry"));
+    const expiry = page.container.querySelector('form[aria-label="New expiry date"]')!;
+    const save = () => named(expiry, "Set new expiry date");
+    await act(async () => { for (let press = 0; press < 2; press++) expiry.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+    assert.equal(server.sent.length, 1);
+    assert.ok(off(save()));
+    await server.answer({ error: "Choose a later date." });
+    assert.equal(save()?.getAttribute("aria-disabled"), null);
+
+    await page.press(named(page.container, "Edit billing details"));
+    const modal = await page.dialog();
+    const billing = modal!.querySelector('form[aria-label="Edit billing details"]')!;
+    await act(async () => { for (let press = 0; press < 2; press++) billing.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+    assert.equal(server.sent.length, 2, "one request for the billing details");
+    assert.ok(off(named(billing, "Saving…")));
+    assert.equal(named(billing, "Cancel")?.disabled, true);
+    await server.answer({ review: base });
+    assert.equal(document.querySelector('[role="dialog"]'), null, "saved, the window closed");
+  } finally { server.restore(); await page.unmount(); }
+});

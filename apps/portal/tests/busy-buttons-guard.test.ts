@@ -27,11 +27,7 @@ const ALLOWED: Record<string, string> = {
 };
 
 /** Still to do: the files of the slices that are not built yet. A slice removes its files from this list; the last slice removes the list. */
-const TODO = [
-  // Slice 5, staff.
-  "components/onboarding-form.tsx", "components/player-approval-detail.tsx", "components/payment-link-button.tsx", "components/payment-plan-review.tsx", "components/cv-review-detail.tsx",
-  "components/cv-attach-panel.tsx", "components/video-boards.tsx",
-];
+const TODO = [];
 
 test("every onboarding page is found, so the guard reads the real screens", () => {
   assert.deepEqual(ONBOARDING_PAGES.filter(page => read(page) === undefined), []);

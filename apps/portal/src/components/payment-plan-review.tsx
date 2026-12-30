@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionMenu, ActionStack, Alert, Button, Card, CardColumns, CardHeader, CardZone, DatePicker, Disclosure, Dropdown, FactGrid, FormField, Input, MoneyInput, PaymentRow, RecordDataTable, RecordSummary, ReviewBlock, ReviewFormFoot, SectionNav, Select, StatusBadge, TextareaField, buttonClass, focusRegion, useConfirm } from "@fxp/design-system";
+import { ActionMenu, ActionStack, Alert, Button, Card, CardColumns, CardHeader, CardZone, DatePicker, Disclosure, Dropdown, FactGrid, FormField, Input, MoneyInput, PaymentRow, RecordDataTable, RecordSummary, ReviewBlock, ReviewFormFoot, SectionNav, Select, StatusBadge, TextareaField, buttonClass, focusRegion, useBusyAction, useConfirm } from "@fxp/design-system";
 import { useLocalTable } from "@/hooks/use-local-table";
 import type { ActionMenuEntry, ConfirmOptions, RecordField } from "@fxp/design-system";
 import { FORMS, LANDINGS, STATUS_TONE, TARGETS, nextStep, planStart, splitWaits } from "@/lib/approval-review";
@@ -59,7 +59,11 @@ const accountStatus = (status: string | null) => status === "invited" ? "Invited
 /** Issue #337, PR D: `planChange` (the viewer's price list, the form's start and the plan versions) shows "Change plan" for the closer who onboarded the player or an admin, before payment. */
 /** Issue #692: `today` is today's date in the business time zone (YYYY-MM-DD, read on the server), the date the record form starts from. */
 export function PaymentPlanReview({ initial, invoicing, planChange, readiness, airwallex = null, today = "" }: { initial: PlanReview; invoicing: boolean; /** Issue #448: the Airwallex web app for the staff links (funds reviewers only; the page passes null to anyone else). */ airwallex?: AirwallexWeb | null; planChange?: { book: readonly PriceRow[]; versions: readonly PlanVersionView[]; approval?: PlanChangeApprovalView | null }; /** Issue #250: the Window readiness card, built on the server for the viewers allowed to see it. */ readiness?: ReactNode; today?: string }) {
-  const [review, setReview] = useState(initial), [message, setMessage] = useState<ReviewMessage | null>(null), [busy, setBusy] = useState(false), askConfirm = useConfirm();
+  const [review, setReview] = useState(initial), [message, setMessage] = useState<ReviewMessage | null>(null), askConfirm = useConfirm();
+  // Issue #898: one action at a time for the whole page. `key` names the button that was pressed: it alone shows busy, and the others wait.
+  const sending = useBusyAction(), [pressed, setPressed] = useState(""), { busy } = sending;
+  const run = (key: string, work: () => unknown) => sending.run(async () => { setPressed(key); return (await work()) === "leaving" ? "leaving" : undefined; });
+  const working = (key: string) => busy && pressed === key;
   const [invoiceUrl, setInvoiceUrl] = useState(""), [cardReason, setCardReason] = useState<CardDeclineReason | "">(""), [cardNote, setCardNote] = useState("");
   const [expiry, setExpiry] = useState(""), [expiryTime, setExpiryTime] = useState({ offerExpiresTime: initial.offerExpiresTime ?? "", offerZone: initial.offerZone ?? "" }), [second, setSecond] = useState({ amount: "", receivedOn: "" });
   const [reason, setReason] = useState("");
@@ -104,7 +108,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   const notice = (at: Spot, row?: string) => message?.at === at && message.row === row ? <Alert tone={message.tone} title={message.tone === "error" ? "Not saved" : "Saved"}>{message.text}</Alert> : undefined;
   // `row`: the list row the result belongs to (a GHL update), so it shows under that row. Answers the updated review, or null when the action failed.
   async function act(body: Record<string, unknown>, done: string, at: Spot, { quiet = false, failText, row }: ActOptions = {}): Promise<ActAnswer | null> {
-    setBusy(true); setMessage(null);
+    setMessage(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/plan`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json().catch(() => ({})) as Partial<ActAnswer> & { error?: string; ghlMessage?: string; ghlFailed?: boolean };
@@ -123,10 +127,9 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
       }
       setMessage({ tone: "error", text: failText ?? (data.error || "The change could not be saved. Try again."), at, row });
     } catch { setMessage({ tone: "error", text: failText ?? "We could not reach the server. Try again.", at, row }); }
-    finally { setBusy(false); }
     return null;
   }
-  const api: ReviewApi = { review, busy, act, notice, say: setMessage, land: setLanding };
+  const api: ReviewApi = { review, busy, run, working, act, notice, say: setMessage, land: setLanding };
   // Issue #686 (O4): the closer's Billing details, changed until the payer sends the invoice details. Answers the error, or null once saved.
   async function saveBilling(billing: BillingDetails): Promise<BillingSaveError | null> {
     try {
@@ -141,19 +144,18 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   }
   // Issue #200: an admin clears "Needs Jaden's review" once the opening written for an "Other" struggle is checked.
   async function clearGoalsReview() {
-    setBusy(true); setMessage(null);
+    setMessage(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/goals-review`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; error?: string };
       if (response.ok && data.review) { setReview(data.review); setMessage({ tone: "success", text: "Marked as reviewed.", at: "goalsReview" }); }
       else setMessage({ tone: "error", text: data.error || "The review could not be saved. Try again.", at: "goalsReview" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "goalsReview" }); }
-    finally { setBusy(false); }
   }
   // Plan 0109, Gap 4: Resend login link (player or parent) and Invite parent. The answer is the updated review; the link itself never reaches the page.
   // Issue #270: Invite parent sends the email and name typed here; Remove parent takes the link away.
   async function login(action: "resend_player" | "resend_parent" | "invite_parent" | "remove_parent") {
-    setBusy(true); setMessage(null);
+    setMessage(null);
     // Issue #656: the invite form has its own spot, so a login result and an invite result never show twice.
     const at: Spot = action === "invite_parent" ? "invite" : "login";
     try {
@@ -164,21 +166,19 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
       if (response.ok && action === "invite_parent") { setForm("invite-parent", false); if (!data.review?.login.parent?.canInvite) setLanding(LANDINGS.logins); }
       setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at } : { tone: "error", text: data.error || data.message || "The login link could not be sent. Try again.", at });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at }); }
-    finally { setBusy(false); }
   }
   // Issue #307: Resend Welcome Pack to the player or the parent (admins). The answer is the updated review.
   async function resendPack(recipient: "player" | "parent") {
-    setBusy(true); setMessage(null);
+    setMessage(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/welcome-pack/resend`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recipient }) });
       const data = await response.json().catch(() => ({})) as { review?: PlanReview; message?: string; error?: string };
       if (data.review) setReview(data.review);
       setMessage(response.ok ? { tone: "success", text: data.message ?? "Sent.", at: "welcomePack" } : { tone: "error", text: data.error || "The Welcome Pack could not be sent. Try again.", at: "welcomePack" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "welcomePack" }); }
-    finally { setBusy(false); }
   }
   async function newExpiry() {
-    setBusy(true); setMessage(null);
+    setMessage(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(review.id)}/expiry`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ offerExpiresOn: expiry, ...expiryTime }) });
       const data = await response.json().catch(() => ({})) as { offerExpiresOn?: string; error?: string };
@@ -186,15 +186,15 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
       if (response.ok && data.offerExpiresOn) { setReview({ ...review, offerExpired: false, offerExpiresOn: data.offerExpiresOn, offerDeadlineText: null, offerExpiresTime: expiryTime.offerExpiresTime || null, offerZone: expiryTime.offerZone || null }); setExpiry(""); setForm("expiry", false); setMessage({ tone: "success", text: "New expiry date saved. The player's payment screen is open until then.", at: "expiry" }); }
       else setMessage({ tone: "error", text: data.error || "The new date could not be saved. Try again.", at: "expiry" });
     } catch { setMessage({ tone: "error", text: "We could not reach the server. Try again.", at: "expiry" }); }
-    finally { setBusy(false); }
   }
   const recordable = reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status);
-  const more = (label: string, onClick: () => void, options: { disabled?: boolean; variant?: "primary" | "secondary" | "clear" } = {}) =>
-    <Button key={label} variant={options.variant ?? "secondary"} size="small" type="button" disabled={busy || options.disabled} onClick={onClick}>{label}</Button>;
+  /** A secondary button of a card. `ask` puts its question first; only a yes sends. */
+  const more = (key: string, label: string, work: () => unknown, { disabled, ask }: { disabled?: boolean; ask?: ConfirmOptions } = {}) =>
+    <Button key={key} variant="secondary" size="small" type="button" busy={working(key)} disabled={busy || disabled} onClick={async () => { if (!ask || await askConfirm(ask)) await run(key, work); }}>{label}</Button>;
   const goalsCard = review.goals && (
     // Issue #198: the goal, target regions and struggles confirmed on the call. Staff only: the player never sees the struggles.
     <ReviewBlock title="Goal & Struggles" className="plan-goals" status={review.goals.needsReview ? { label: "Needs Jaden's review", tone: "warning" } : undefined} notice={notice("goalsReview")}
-      actions={review.canClearReview ? more("Mark as reviewed", () => void clearGoalsReview()) : undefined}>
+      actions={review.canClearReview ? more("goals_review", "Mark as reviewed", clearGoalsReview) : undefined}>
       <FactGrid columns={2} aria-label="Goal and struggles" fields={[
         { label: "The move", value: review.goals.move },
         { label: "What it's for", value: review.goals.purposes.join(" · ") },
@@ -220,14 +220,14 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   );
   const activationCard = review.activationFailedAt && (
     <ReviewBlock title="Setup emails" status={{ label: "Not sent", tone: "warning" }} notice={notice("activation")}
-      actions={reviewer ? more("Retry setup emails", () => void act({ action: "retry_activation" }, "Setup emails retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "activation")) : undefined}>
+      actions={reviewer ? more("retry_activation", "Retry setup emails", () => act({ action: "retry_activation" }, "Setup emails retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "activation")) : undefined}>
       {/* Issue #359: a letter held for a missing amount names it (no "€NaN" email goes out). */}
       {review.letterPriceMissing ? <Alert tone="error" title="Letter not sent: price missing">{review.letterPriceMissing}</Alert> : <Alert tone="warning" title="Setup not sent">The account, letter or set-password email could not be sent after several tries ({when(review.activationFailedAt)}). Check the email address and the mail service, then retry.</Alert>}
     </ReviewBlock>
   );
   const welcomeCard = review.welcomeFailedAt && (
     <ReviewBlock title="Welcome email" status={{ label: "Not sent", tone: "warning" }} notice={notice("welcome")}
-      actions={reviewer ? more("Retry welcome", () => void act({ action: "retry_welcome" }, "Welcome retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "welcome")) : undefined}>
+      actions={reviewer ? more("retry_welcome", "Retry welcome", () => act({ action: "retry_welcome" }, "Welcome retried. Steps already sent are not repeated; the scheduled job keeps trying the rest.", "welcome")) : undefined}>
       <Alert tone="warning" title="Welcome not sent">The You&apos;re in email or the WhatsApp request could not be sent after several tries ({when(review.welcomeFailedAt)}). Check the email address and the mail service, then retry.</Alert>
     </ReviewBlock>
   );
@@ -235,13 +235,13 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   const cardCard = review.card && (
     <ReviewBlock id={TARGETS.card.anchor} title="Card request" className="card-review" status={{ label: review.card.open ? review.statusLabel : "Closed", tone: review.card.open ? "info" : "neutral" }} notice={notice("card")}
       actions={cardOpen && review.status === "card_requested" ? <>
-        {more("Contact first", () => void act({ action: "contact_first" }, "Marked as contacted. The request stays open.", "card"))}
-        {more("Return to bank transfer", () => void act({ action: "return_to_bank" }, "Returned to bank transfer.", "card"))}
-        {more("Decline", () => void act({ action: "decline_card", reason: cardReason, ...(cardNote.trim() ? { note: cardNote } : {}) }, "Declined. The player was told why and pays by bank transfer.", "card"), { disabled: !cardReason })}
-        <Button type="button" size="small" disabled={busy || !invoiceUrl.trim()} onClick={() => void act({ action: "approve_card", invoiceUrl }, "Approved. The player sees the card payment link.", "card")}>Approve</Button>
+        {more("contact_first", "Contact first", () => act({ action: "contact_first" }, "Marked as contacted. The request stays open.", "card"))}
+        {more("return_to_bank", "Return to bank transfer", () => act({ action: "return_to_bank" }, "Returned to bank transfer.", "card"))}
+        {more("decline_card", "Decline", () => act({ action: "decline_card", reason: cardReason, ...(cardNote.trim() ? { note: cardNote } : {}) }, "Declined. The player was told why and pays by bank transfer.", "card"), { disabled: !cardReason })}
+        <Button type="button" size="small" busy={working("approve_card")} disabled={busy || !invoiceUrl.trim()} onClick={() => void run("approve_card", () => act({ action: "approve_card", invoiceUrl }, "Approved. The player sees the card payment link.", "card"))}>Approve</Button>
       </> : cardOpen && review.status === "card_link_sent" ? <>
-        {!review.card.invoiceCancelledAt && more("Invoice cancelled", async () => { if (await askConfirm(INVOICE_CANCELLED_ASK)) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "card"); })}
-        {more("Return to bank transfer", () => void act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.", "card"), { disabled: !review.card.invoiceCancelledAt })}
+        {!review.card.invoiceCancelledAt && more("invoice_cancelled", "Invoice cancelled", () => act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "card"), { ask: INVOICE_CANCELLED_ASK })}
+        {more("return_to_bank", "Return to bank transfer", () => act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.", "card"), { disabled: !review.card.invoiceCancelledAt })}
       </> : undefined}>
       <div className="fxp-stack">
         <FactGrid columns={2} aria-label="Card request" fields={[
@@ -272,8 +272,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   const cardLinkCard = link && (
     <ReviewBlock id={LANDINGS.cardLink} title="Card link" className="card-review" status={{ label: link.open ? (link.cancelledAt ? "Invoice cancelled" : "Open") : "Closed", tone: link.open ? "info" : "neutral" }} notice={notice("cardLink")}
       actions={cardLinkOpen ? <>
-        {!link.cancelledAt && more("Invoice cancelled", async () => { if (await askConfirm(INVOICE_CANCELLED_ASK)) void act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "cardLink"); })}
-        {more("Return to bank transfer", () => void act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.", "cardLink"), { disabled: !link.cancelledAt })}
+        {!link.cancelledAt && more("invoice_cancelled", "Invoice cancelled", () => act({ action: "invoice_cancelled" }, "Invoice cancelled recorded.", "cardLink"), { ask: INVOICE_CANCELLED_ASK })}
+        {more("return_to_bank", "Return to bank transfer", () => act({ action: "return_to_bank" }, "Returned to bank transfer. The link was removed.", "cardLink"), { disabled: !link.cancelledAt })}
       </> : undefined}>
       <div className="fxp-stack">
         {review.cardLinks.map(item => (
@@ -292,8 +292,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     <ReviewBlock id={TARGETS.split.anchor} title={review.priceOverride ? "Custom price approval" : "Split approval"} notice={notice("split")}
       status={review.split.approvedAt ? { label: "Approved", tone: "success" } : review.split.declinedAt ? { label: "Declined" } : { label: "Needs action", tone: "warning" }}
       actions={reviewer && !review.split.approvedAt && !review.split.declinedAt ? <>
-        {more("Decline", () => void act({ action: "decline_split", reason }, "Split declined. The registration is on hold.", "split"), { disabled: !reason.trim() })}
-        {(review.split.schedule.length === 0 || review.approver) && <Button type="button" size="small" disabled={busy} onClick={() => void act({ action: "approve_split" }, "Split approved. The letter and the set-password link are on their way.", "split")}>Approve split</Button>}
+        {more("decline_split", "Decline", () => act({ action: "decline_split", reason }, "Split declined. The registration is on hold.", "split"), { disabled: !reason.trim() })}
+        {(review.split.schedule.length === 0 || review.approver) && <Button type="button" size="small" busy={working("approve_split")} disabled={busy} onClick={() => void run("approve_split", () => act({ action: "approve_split" }, "Split approved. The letter and the set-password link are on their way.", "split"))}>Approve split</Button>}
       </> : undefined}>
       {review.split.approvedAt ? <p>Approved {when(review.split.approvedAt)}.</p> : review.split.declinedAt ? <p>Declined {when(review.split.declinedAt)}: {review.split.declineReason}</p> : (
         <div className="fxp-stack">
@@ -311,9 +311,9 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
   const loginsCard = (
     <ReviewBlock id={LANDINGS.logins} title="Logins" status={{ label: accountStatus(review.login.player.status), tone: review.login.player.status === "active" ? "success" : review.login.player.status === "invited" ? "info" : "neutral" }} notice={notice("login")}
       actions={loginButtons ? <>
-        {review.login.player.canResend && more("Resend login link", () => void login("resend_player"))}
-        {review.login.parent?.canResend && more("Resend parent login link", () => void login("resend_parent"))}
-        {review.login.parent?.canRemove && more("Remove parent", async () => { if (await askConfirm({ title: "Remove this parent?", body: "They stop seeing this player at once. Their login stays for any other child.", confirmLabel: "Remove parent", tone: "danger" })) void login("remove_parent"); })}
+        {review.login.player.canResend && more("resend_player", "Resend login link", () => login("resend_player"))}
+        {review.login.parent?.canResend && more("resend_parent", "Resend parent login link", () => login("resend_parent"))}
+        {review.login.parent?.canRemove && more("remove_parent", "Remove parent", () => login("remove_parent"), { ask: { title: "Remove this parent?", body: "They stop seeing this player at once. Their login stays for any other child.", confirmLabel: "Remove parent", tone: "danger" } })}
       </> : undefined}>
       <div className="fxp-stack">
         <FactGrid columns={2} aria-label="Logins" fields={[
@@ -324,11 +324,11 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
         {/* A successful invite links the parent, so the row goes: its result stays here instead. */}
         {review.login.parent?.canInvite ? (
           <Disclosure title="Invite parent" summary="Give a parent their own login" {...formProps("invite-parent")} notice={openForms.has("invite-parent") ? undefined : notice("invite")}>
-            <form className="fxp-stack" aria-label="Invite parent" onSubmit={event => { event.preventDefault(); void login("invite_parent"); }}>
+            <form className="fxp-stack" aria-label="Invite parent" onSubmit={event => { event.preventDefault(); void run("invite_parent", () => login("invite_parent")); }}>
               <FormField label="Parent email" required><Input name="parentEmail" type="email" value={parentEmail} onChange={event => setParentEmail(event.target.value)} autoComplete="off" /></FormField>
               <FormField label="Parent name"><Input name="parentName" value={parentName} onChange={event => setParentName(event.target.value)} autoComplete="off" /></FormField>
               <p className="muted">{parentInviteLine(invoicing)}</p>
-              <ActionStack notice={notice("invite")}><Button type="submit" variant="secondary" disabled={busy || !parentEmail.trim()}>Invite parent</Button></ActionStack>
+              <ActionStack notice={notice("invite")}><Button type="submit" variant="secondary" busy={working("invite_parent")} disabled={busy || !parentEmail.trim()}>Invite parent</Button></ActionStack>
             </form>
           </Disclosure>
         ) : notice("invite")}
@@ -365,22 +365,22 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
             {review.canActDueDate && <>
               <FormField label="Reason (for a decline)" help="The player reads this."><TextareaField bare rows={2} maxLength={1000} value={dueReason} onChange={event => setDueReason(event.target.value)} /></FormField>
               <ReviewFormFoot notice={notice("dueDate")}>
-                {more("Decline", () => void act({ action: "decline_due_date", requestId: review.dueDateRequest!.id, reason: dueReason }, "Declined. The player sees your reason; the due date stays.", "dueDate"), { disabled: !dueReason.trim() })}
-                <Button type="button" size="small" disabled={busy} onClick={() => void act({ action: "approve_due_date", requestId: review.dueDateRequest!.id }, "Approved. The new due date is set and the reminders start again for it.", "dueDate")}>Approve</Button>
+                {more("decline_due_date", "Decline", () => act({ action: "decline_due_date", requestId: review.dueDateRequest!.id, reason: dueReason }, "Declined. The player sees your reason; the due date stays.", "dueDate"), { disabled: !dueReason.trim() })}
+                <Button type="button" size="small" busy={working("approve_due_date")} disabled={busy} onClick={() => void run("approve_due_date", () => act({ action: "approve_due_date", requestId: review.dueDateRequest!.id }, "Approved. The new due date is set and the reminders start again for it.", "dueDate"))}>Approve</Button>
               </ReviewFormFoot>
             </>}
           </div>
         )}
         {reviewer && review.second.split && !review.second.recorded && <>
           <Disclosure title="Set date" summary="A date agreed with the payer">
-            <form className="fxp-stack" aria-label="Set date" onSubmit={event => { event.preventDefault(); void act({ action: "set_second_date", date: newDate, reason: newDateReason }, "Set. The player was told the date.", "secondDate"); }}>
+            <form className="fxp-stack" aria-label="Set date" onSubmit={event => { event.preventDefault(); void run("set_second_date", () => act({ action: "set_second_date", date: newDate, reason: newDateReason }, "Set. The player was told the date.", "secondDate")); }}>
               <FormField label="New due date" required><DatePicker name="secondDueDate" value={newDate} min={today ? addDays(today, 1) : undefined} onChange={setNewDate} /></FormField>
               <FormField label="Reason" help="Kept in the evidence log. The player does not see it." required><TextareaField bare rows={2} maxLength={1000} value={newDateReason} onChange={event => setNewDateReason(event.target.value)} /></FormField>
-              <ReviewFormFoot notice={notice("secondDate")}><Button type="submit" size="small" disabled={busy || !newDate || !newDateReason.trim()}>Set date</Button></ReviewFormFoot>
+              <ReviewFormFoot notice={notice("secondDate")}><Button type="submit" size="small" busy={working("set_second_date")} disabled={busy || !newDate || !newDateReason.trim()}>Set date</Button></ReviewFormFoot>
             </form>
           </Disclosure>
           <ActionStack notice={notice("reminders")}>
-            <Button type="button" variant="secondary" size="small" disabled={busy} onClick={() => void act({ action: "second_reminders", on: review.second!.remindersOff }, review.second!.remindersOff ? "Reminders are on again." : "Reminders and the overdue email are off for this player.", "reminders")}>{review.second.remindersOff ? "Turn reminders on" : "Turn reminders off"}</Button>
+            <Button type="button" variant="secondary" size="small" busy={working("second_reminders")} disabled={busy} onClick={() => void run("second_reminders", () => act({ action: "second_reminders", on: review.second!.remindersOff }, review.second!.remindersOff ? "Reminders are on again." : "Reminders and the overdue email are off for this player.", "reminders"))}>{review.second.remindersOff ? "Turn reminders on" : "Turn reminders off"}</Button>
           </ActionStack>
         </>}
         {review.second.paidEarlyChosenAt && !review.second.recorded && <Alert tone="info" title="Paying early">The player chose to pay the {review.second.title.toLowerCase()} early on {when(review.second.paidEarlyChosenAt)}.</Alert>}
@@ -389,7 +389,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
           Flagged {when(review.second.overdueAt)}{review.second.overdueClearedAt ? `, cleared ${when(review.second.overdueClearedAt)}` : ". It clears when you record the second payment."}
         </Alert>}
         {secondForm && (
-          <form className="fxp-stack" aria-label={`Record ${review.second.title.toLowerCase()}`} onSubmit={event => { event.preventDefault(); void act({ action: "record_payment", seq: review.second!.seq, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn, receivedIn: secondReceivedIn }, revolutNote(`${review.second!.title} recorded.`, secondReceivedIn === "revolut", secondCurrency), "second"); }}>
+          <form className="fxp-stack" aria-label={`Record ${review.second.title.toLowerCase()}`} onSubmit={event => { event.preventDefault(); void run("record_second", () => act({ action: "record_payment", seq: review.second!.seq, method: "bank_transfer", amount: second.amount, currency: secondCurrency, receivedOn: second.receivedOn, receivedIn: secondReceivedIn }, revolutNote(`${review.second!.title} recorded.`, secondReceivedIn === "revolut", secondCurrency), "second")); }}>
             <p className="muted">Payment is by bank transfer. Check the bank for the registration ID above first. The status stays Funds received.</p>
             <div className="wizard-grid">
               <FormField label="Received in"><Dropdown name="secondReceivedIn" options={RECEIVED_IN} value={secondReceivedIn} onChange={setSecondReceivedIn} /></FormField>
@@ -397,7 +397,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
               <FormField label="Date received"><DatePicker name="secondReceivedOn" value={second.receivedOn} onChange={value => setSecond({ ...second, receivedOn: value })} /></FormField>
             </div>
             <QuoteWarning review={review} seq={2} code={secondCurrency} typed={second.amount} />
-            <ReviewFormFoot note={quoteOf(review, 2, secondCurrency) ? <QuoteText review={review} seq={2} code={secondCurrency} /> : undefined} notice={notice("second")}><Button type="submit" size="small" disabled={busy}>{withinTolerance(review, 2, secondCurrency, second.amount) ? "Accept as paid in full" : `Record ${review.second.title.toLowerCase()}`}</Button></ReviewFormFoot>
+            <ReviewFormFoot note={quoteOf(review, 2, secondCurrency) ? <QuoteText review={review} seq={2} code={secondCurrency} /> : undefined} notice={notice("second")}><Button type="submit" size="small" busy={working("record_second")} disabled={busy}>{withinTolerance(review, 2, secondCurrency, second.amount) ? "Accept as paid in full" : `Record ${review.second.title.toLowerCase()}`}</Button></ReviewFormFoot>
           </form>
         )}
       </div>
@@ -415,8 +415,8 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
         {review.ghlFailed.map(item => (
           <PaymentRow key={item.depositId} title={`${item.amount} paid on ${item.paidOn}`} meta={item.message} method={item.state === "needs_manual" ? "Set by hand" : item.state === "waiting" ? "Waiting for the earlier GHL update" : "Failed"}
             actions={item.state !== "waiting" ? <>
-              {item.state === "failed" && more("Retry GHL update", () => void act({ action: "retry_ghl_write", depositId: item.depositId }, "GHL update retried.", "ghl", { row: item.depositId }))}
-              {more("Mark resolved by hand", async () => { if (await askConfirm({ ...RESOLVE_GHL_CONFIRM, confirmLabel: "Mark resolved by hand" })) void act({ action: "resolve_ghl_write", depositId: item.depositId, confirmed: true }, "Marked as set by hand in GHL.", "ghl", { row: item.depositId }); })}
+              {item.state === "failed" && more(`retry_ghl:${item.depositId}`, "Retry GHL update", () => act({ action: "retry_ghl_write", depositId: item.depositId }, "GHL update retried.", "ghl", { row: item.depositId }))}
+              {more(`resolve_ghl:${item.depositId}`, "Mark resolved by hand", () => act({ action: "resolve_ghl_write", depositId: item.depositId, confirmed: true }, "Marked as set by hand in GHL.", "ghl", { row: item.depositId }), { ask: { ...RESOLVE_GHL_CONFIRM, confirmLabel: "Mark resolved by hand" } })}
             </> : undefined}>
             {notice("ghl", item.depositId)}
           </PaymentRow>
@@ -459,21 +459,21 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
       )}
       {review.canIssueCardLink && (
         <Disclosure title="Issue a card link" summary="Only when the team agrees" {...formProps("card-link")} notice={openForms.has("card-link") ? undefined : notice("cardLink")}>
-          <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={async event => { event.preventDefault(); if (await askConfirm({ title: `Issue a card link at ${review.standardPrice}, paid in full?`, body: "The player is told by email.", confirmLabel: "Issue card link" })) void act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink"); }}>
+          <form className="fxp-stack card-review__actions" aria-label="Issue card link" onSubmit={async event => { event.preventDefault(); if (await askConfirm({ title: `Issue a card link at ${review.standardPrice}, paid in full?`, body: "The player is told by email.", confirmLabel: "Issue card link" })) await run("issue_card_link", () => act({ action: "issue_card_link", invoiceUrl: linkUrl, reason: linkReason }, "Card link issued. The player sees it on the payment screen and by email.", "cardLink")); }}>
             <Alert tone="info" title="Card payment is not offered on request">Only when the team agrees. Create the Shopify draft order by hand at {review.standardPrice} (the full price, the same as a bank transfer, paid in full; a split becomes one payment) and paste its invoice link.</Alert>
             <FormField label="Shopify invoice link" required><Input name="cardLinkUrl" type="url" value={linkUrl} onChange={event => setLinkUrl(event.target.value)} placeholder="https://" /></FormField>
             <FormField label="Why card" required help="Kept on the player record and in the evidence log. The player does not see it."><TextareaField bare rows={2} maxLength={1000} value={linkReason} onChange={event => setLinkReason(event.target.value)} /></FormField>
-            <ActionStack notice={notice("cardLink")}><Button type="submit" variant="secondary" disabled={busy || !linkUrl.trim() || !linkReason.trim()}>Issue card link</Button></ActionStack>
+            <ActionStack notice={notice("cardLink")}><Button type="submit" variant="secondary" busy={working("issue_card_link")} disabled={busy || !linkUrl.trim() || !linkReason.trim()}>Issue card link</Button></ActionStack>
           </form>
         </Disclosure>
       )}
       {review.canSetExpiry && (
         <Disclosure title="Set a new offer expiry" summary={review.offerExpired ? "Open an expired offer again" : "Give the player more time to pay"} {...formProps("expiry")} notice={openForms.has("expiry") ? undefined : notice("expiry")}>
-          <form className="fxp-stack" aria-label="New expiry date" onSubmit={event => { event.preventDefault(); void newExpiry(); }}>
+          <form className="fxp-stack" aria-label="New expiry date" onSubmit={event => { event.preventDefault(); void run("new_expiry", newExpiry); }}>
             <p className="muted">After the expiry the payment screen shows Offer expired. Set a new date, time and time zone to open it again.</p>
             <FormField label="New expiry date"><DatePicker name="offerExpiresOn" value={expiry} onChange={setExpiry} /></FormField>
             <OfferTimeFields setup={{ ...emptySetup(), ...expiryTime }} errors={{}} onChange={patch => setExpiryTime(current => ({ ...current, ...patch }))} />
-            <ActionStack notice={notice("expiry")}><Button type="submit" variant="secondary" disabled={busy || !expiry}>Set new expiry date</Button></ActionStack>
+            <ActionStack notice={notice("expiry")}><Button type="submit" variant="secondary" busy={working("new_expiry")} disabled={busy || !expiry}>Set new expiry date</Button></ActionStack>
           </form>
         </Disclosure>
       )}
@@ -498,7 +498,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     ...(review.canSetExpiry ? [{ label: "Set a new offer expiry", icon: "calendar" as const, onSelect: () => go(TARGETS.expiry) }] : []),
   ];
   const menu: ActionMenuEntry[] = [...shortcuts, ...(shortcuts.length ? [{ divider: true as const }] : []),
-    { label: "Open player detail", icon: "user", onSelect: () => window.location.assign(`/closers/${encodeURIComponent(review.id)}`) },
+    { label: "Open player detail", icon: "user", onSelect: () => void run("open_player", () => { window.location.assign(`/closers/${encodeURIComponent(review.id)}`); return "leaving"; }) },
     { label: "Copy registration ID", icon: "copy", onSelect: () => void copyReference() }];
   // Issue #656: the facts that matter now and the one next action lead the summary card. Issue #690: the tile is green, with no button, when nothing is left.
   const step = nextStep(review, { planChangeWaiting: planWaiting }), { action } = step;
@@ -534,7 +534,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
     {adjustCard}
     <PlanTermsCard review={review} />
     <InvoicesLetterCard api={api} invoicing={invoicing} onSaveBilling={saveBilling} />
-    <WelcomePackCard api={api} onResend={recipient => void resendPack(recipient)} />
+    <WelcomePackCard api={api} onResend={resendPack} />
   </>;
   const playerCards = <>
     {/* Issue #250: the Window ready score (new flow, admins and the closer who onboarded the player). */}

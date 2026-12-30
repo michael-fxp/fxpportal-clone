@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, Card, Checkbox, ConfirmModal, DetailColumns, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline } from "@fxp/design-system";
+import { Alert, Button, ButtonGroup, ButtonGroupItem, ButtonGroupLink, buttonClass, Card, Checkbox, ConfirmModal, DetailColumns, FormField, Icon, Input, ReasonModal, StatusBadge, Timeline, useBusyAction } from "@fxp/design-system";
 import type { TimelineItem } from "@fxp/design-system";
 import { CV_NOTE_MAX, CV_REVIEW_URL_MESSAGE, CV_STATUS_LABEL, CV_STATUS_TONE, checkCvFile, cvNoFileNotice, cvReviewFile, cvReviewUrl, hostedCvPage, publicCvPage } from "@/lib/cv";
 import type { PartnerSection } from "@/lib/cv-redact";
@@ -101,7 +101,7 @@ const GENERATE_BADGE: Partial<Record<CvStatus, { text: string; tone: "warning" }
 export function CvReviewDetail({ review, now, generatorLink = null, partner = null, uploadedCv = null, approvalRef = null, approvals = [] }: { review: CvReview; now: number; /** Issue #819: the PDF an admin can record the player's approval of; null hides the action. */ approvalRef?: string | null; /** Issue #819: the approvals recorded so far, for the history. */ approvals?: readonly CvApprovalRecord[]; /** Issue #235: the newest CV the player uploaded to prefill the form (staff only); null hides it. */ uploadedCv?: { fileName: string; uploadedAt: string; /** Issue #334: "intake" for the copy of the pre-call form's CV. */ source?: "intake" } | null; /** Issues #675 and #695: the ?cv= CV Generator link, only for an admin on a CV the generator link is offered for; null shows nothing. */ generatorLink?: GeneratorLink | null; /** Plan 0113: the Partner copy section of an approved CV; null hides it. */ partner?: PartnerSection | null }) {
   const router = useRouter(), id = encodeURIComponent(review.contactId), { status } = review, portal = Boolean(review.portalFlow);
   useCrumbTitle(review.playerName);
-  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
+  const action = useBusyAction(), { busy } = action, [error, setError] = useState(""), [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [files, setFiles] = useState<File[]>([]), [reviewLink, setReviewLink] = useState("");
   const [dialog, setDialog] = useState<"approve" | "fail" | "revise" | "decline" | "record" | null>(null), [dialogError, setDialogError] = useState(""), [openedFor, setOpenedFor] = useState<string | null>(null);
   // Issue #360: a flagged height needs the tick on the approval; it never blocks it.
@@ -117,25 +117,28 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
   // Issue #366: the CV is reviewed from Proof uploaded, but Approve waits for the funds (the server refuses it too). Request changes stays open.
   const waiting = Boolean(review.waitingForFunds);
 
-  /** Calls a review route. Reloads the page's data on success; the notice stays, because this component does not remount. */
-  async function send(path: string, init: RequestInit, fallback: string, setFailure: (message: string) => void = setError) {
-    setBusy(true); setFailure(""); setNotice(null);
+  /** Calls a review route, inside `action.run`. Reloads the page's data on success; the notice stays, because this component does not remount. `onSaved` runs as soon as the server says yes, before the reload. */
+  async function send(path: string, init: RequestInit, fallback: string, setFailure: (message: string) => void = setError, onSaved?: () => void) {
+    setFailure(""); setNotice(null);
     try {
       const response = await fetch(path, { method: "POST", ...init });
       if (!response.ok) { setFailure(await failureMessage(response, fallback)); return false; }
       const answer = await response.json().catch(() => ({})) as { mail?: CvMailResult };
       setNotice(answer.mail ? { text: CV_MAIL_NOTICE[answer.mail], tone: answer.mail === "sent" ? "success" : "error" } : { text: "Saved.", tone: "success" });
-      router.refresh();
+      onSaved?.();
+      // Issue #898: the buttons stay off until the reloaded page is drawn.
+      await router.refreshed();
       return true;
     } catch { setFailure("Unable to connect. Please try again."); return false; }
-    finally { setBusy(false); }
   }
   const move = (body: unknown, setFailure?: (message: string) => void) => send(`/api/cv-review/${id}/status`, { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, "The CV could not be changed.", setFailure);
-  async function toReview() {
+  /** A confirm or reason window's move: the window stays busy until the new page is drawn, then closes; a refusal keeps it open with the message. */
+  const decide = (body: unknown) => action.run(async () => { if (await move(body, setDialogError)) closeDialog(); });
+  const toReview = () => action.run(async () => {
     if (cvReviewUrl(reviewLink) === undefined) { setNotice(null); setError(CV_REVIEW_URL_MESSAGE); return; }
     if (await move({ to: "for_review", ...(reviewLink.trim() ? { reviewUrl: reviewLink.trim() } : {}) })) setReviewLink("");
-  }
-  async function upload() {
+  });
+  const upload = () => action.run(async () => {
     const file = files[0];
     setNotice(null);
     if (!file) { setError(current => cvNoFileNotice(current, "Choose the prepared CV as a PDF file.")); return; }
@@ -150,9 +153,9 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
     if (portal && review.submissionId) query.set("submission", review.submissionId);
     if (flag && portal) query.set("heightChecked", "1");
     if (await send(`/api/cv-review/${id}/file${query.size ? `?${query}` : ""}`, { body }, "The PDF could not be uploaded.")) { setFiles([]); setUploadTick(false); }
-  }
+  });
   /** Issue #490: Replace approved CV on the live player's open update request. The CV stays approved; the player gets a notice and an email. */
-  async function replace() {
+  const replace = () => action.run(async () => {
     const file = files[0];
     setNotice(null);
     if (!file) { setError(current => cvNoFileNotice(current, "Choose the updated CV as a PDF file.")); return; }
@@ -160,16 +163,20 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
     if (!checked.ok) { setError(checked.message); return; }
     const body = new FormData();
     body.append("file", file);
-    if (await send(`/api/cv-review/${id}/update-request/replace`, { body }, "The CV could not be replaced.")) { setFiles([]); setNotice({ text: CV_REPLACED_NOTICE, tone: "success" }); }
-  }
+    await send(`/api/cv-review/${id}/update-request/replace`, { body }, "The CV could not be replaced.", setError, () => { setFiles([]); setNotice({ text: CV_REPLACED_NOTICE, tone: "success" }); });
+  });
   /** Issue #819: the player approved this PDF outside the portal. `approvalRef` names the PDF this page showed, so a replaced one is a 409. The action goes away at once, before the reloaded data arrives. */
   const [recordedRef, setRecordedRef] = useState<string | null>(null), approvalOpen = approvalRef !== null && approvalRef !== recordedRef;
   /** The PDF the dialog was opened for: when a refresh brings another one, the dialog closes and nothing is recorded for the new one. */
   const [recordFor, setRecordFor] = useState<string | null>(null);
-  const recordApproval = () => send(`/api/cv-review/${id}/player-approval`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ pdfRef: recordFor }) }, "The approval could not be recorded.", setDialogError)
-    .then(done => { if (done) { closeDialog(); setRecordedRef(recordFor); setNotice({ text: CV_RECORDED_NOTICE, tone: "success" }); } });
-  const decline = (note: string) => send(`/api/cv-review/${id}/update-request/decline`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ note }) }, "The request could not be closed.", setDialogError)
-    .then(done => { if (done) { closeDialog(); setNotice({ text: CV_DECLINED_NOTICE, tone: "success" }); } });
+  const recordApproval = () => action.run(async () => {
+    await send(`/api/cv-review/${id}/player-approval`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ pdfRef: recordFor }) }, "The approval could not be recorded.", setDialogError,
+      () => { closeDialog(); setRecordedRef(recordFor); setNotice({ text: CV_RECORDED_NOTICE, tone: "success" }); });
+  });
+  const decline = (note: string) => action.run(async () => {
+    if (await send(`/api/cv-review/${id}/update-request/decline`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ note }) }, "The request could not be closed.", setDialogError,
+      () => setNotice({ text: CV_DECLINED_NOTICE, tone: "success" }))) closeDialog();
+  });
   /** The action's message sits under the buttons; bring it on screen when it appears (plan 0085, the Next step card is low on a short screen). */
   const message = useRef<HTMLDivElement>(null);
   useEffect(() => { if (error || notice) message.current?.scrollIntoView({ block: "nearest" }); }, [error, notice]);
@@ -254,7 +261,7 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
               <CvDropzone id="cv-replace-file" label="Updated CV (PDF)" files={files} onFiles={next => { setFiles(next); setError(""); }} onRefused={message => { setNotice(null); setFiles([]); setError(message); }} disabled={busy} />
               <div className="cv-card__actions">
                 <ButtonGroup label="CV update request" stack>
-                  <ButtonGroupItem disabled={busy} onClick={() => void replace()} icon="upload">Replace approved CV</ButtonGroupItem>
+                  <ButtonGroupItem aria-disabled={busy || undefined} aria-busy={busy || undefined} onClick={() => void replace()} icon="upload">Replace approved CV</ButtonGroupItem>
                   <ButtonGroupItem disabled={busy} onClick={() => setDialog("decline")} icon="x-circle">Decline</ButtonGroupItem>
                 </ButtonGroup>
               </div>
@@ -332,7 +339,7 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
       {/* A new PDF (new key) while the dialog is open relocks Approve: the dialog closes and its confirm is guarded too (plan 0087, final QA). */}
       {dialog === "approve" && !approveBlock && <ConfirmModal open title="Approve this CV?" description="The player sees it as Approved and clubs can view the latest version via the hosted link." confirmLabel="Approve" busy={busy} error={dialogError}
         confirmDisabled={Boolean(flag) && !heightChecked}
-        onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } if (flag && !heightChecked) return; void move({ to: "approved", ...(flag ? { heightChecked: true } : {}) }, setDialogError).then(done => { if (done) closeDialog(); }); }}>
+        onClose={closeDialog} onConfirm={() => { if (approveBlock) { closeDialog(); return; } if (flag && !heightChecked) return; void decide({ to: "approved", ...(flag ? { heightChecked: true } : {}) }); }}>
         {flag ? <>
           <Alert tone="warning" title={flag.title}>{flag.text}</Alert>
           <Checkbox name="heightChecked" label={HEIGHT_CHECK_LABEL} description="Logged in the CV history with your name and the time." checked={heightChecked} disabled={busy} onChange={event => setHeightChecked(event.target.checked)} />
@@ -340,11 +347,11 @@ export function CvReviewDetail({ review, now, generatorLink = null, partner = nu
       </ConfirmModal>}
       {dialog === "record" && approvalOpen && recordFor === approvalRef && <ConfirmModal open title="Record the player's approval?" description={CV_RECORD_CONFIRM} confirmLabel="Record approval" busy={busy} error={dialogError} onClose={closeDialog} onConfirm={() => void recordApproval()} />}
       {dialog === "fail" && <ReasonModal open title="Fail the check" label="Note for the player" help={CV_FAIL_HELP} suggestions={CV_FAIL_REASONS} placeholder="Or write your own note." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
-        onClose={closeDialog} onSubmit={note => { void move({ to: "own_failed", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
+        onClose={closeDialog} onSubmit={note => void decide({ to: "own_failed", note })} />}
       {dialog === "decline" && <ReasonModal open title="Decline the CV update" label="Note for the player" help="Say why the CV stays as it is. The player reads this note in the portal." placeholder="For example: your CV already shows this club." maxLength={CV_UPDATE_NOTE_MAX} confirmLabel="Decline" busy={busy} error={dialogError}
         onClose={closeDialog} onSubmit={note => void decline(note)} />}
       {dialog === "revise" && <ReasonModal open title="Request changes" label="Note for the player" help="Say what you need from the player. They reply in Messages, then you make the change in the CV Generator and upload the new PDF." placeholder="Describe what needs to be updated." maxLength={CV_NOTE_MAX} confirmLabel="Send note" busy={busy} error={dialogError}
-        onClose={closeDialog} onSubmit={note => { void move({ to: "revision_requested", note }, setDialogError).then(done => { if (done) closeDialog(); }); }} />}
+        onClose={closeDialog} onSubmit={note => void decide({ to: "revision_requested", note })} />}
     </div>
   );
 }

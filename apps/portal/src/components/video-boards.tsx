@@ -73,7 +73,7 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, 
     }, 60);
   };
   const [asking, setAsking] = useState<{ drop: BoardDrop; cardId: string; player: string } | null>(null);
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [notice, setNotice] = useState("");
+  const move = useBusyAction(), [problem, setProblem] = useState(""), [notice, setNotice] = useState("");
   const shown = arrangement.arrange(columns).map(column => ({ ...column, cards: column.cards.map(card => ({ ...card, onOpen: () => setOpenId(card.id) })) }));
   // New data settles an old "could not reload" notice.
   const signature = columns.map(column => `${column.id}:${column.cards.map(card => card.id).join(",")}`).join("|");
@@ -83,10 +83,10 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, 
     const ok = await onChanged();
     setNotice(ok === false ? "The board could not refresh. It will try again in 5 minutes." : "");
   };
-  const close = () => { if (!busy) { setAsking(null); setProblem(""); } };
-  async function send() {
+  const close = () => { if (!move.busy) { setAsking(null); setProblem(""); } };
+  const send = () => move.run(async () => {
     if (!asking) return;
-    setBusy(true); setProblem("");
+    setProblem("");
     try {
       const response = await fetch(asking.drop.path(asking.cardId), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asking.drop.body) });
       if (!response.ok) { setProblem(await failureMessage(response, asking.drop.failure)); return; }
@@ -98,8 +98,7 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, 
       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-kanban-for="item:${CSS.escape(moved)}"]`)?.focus({ preventScroll: true }));
       setNotice(reloaded === false ? `${asking.drop.title}: done, but the board could not reload. Refresh the page.` : "");
     } catch { setProblem(asking.drop.failure); }
-    finally { setBusy(false); }
-  }
+  });
   return (
     <>
       <KanbanBoard label={label} columns={shown} emptyText={EMPTY_COLUMN} fill pannable
@@ -115,12 +114,12 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, 
           <div className="video-board__toolbar">
             <div className="video-board__toolbar-row">
               {arrangement.arranged && <Button type="button" size="small" variant="secondary" onClick={arrangement.reset}>Reset order</Button>}
-              <div className="video-board__refresh"><RefreshCountdown onRefresh={refresh} paused={openId !== null || asking !== null || busy} /></div>
+              <div className="video-board__refresh"><RefreshCountdown onRefresh={refresh} paused={openId !== null || asking !== null || move.busy} /></div>
             </div>
             {notice && <Alert tone="info">{notice}</Alert>}
           </div>
         )} />
-      {asking && <ConfirmModal open title={asking.drop.title} description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={busy} error={problem}
+      {asking && <ConfirmModal open title={asking.drop.title} description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={move.busy} error={problem}
         onConfirm={() => void send()} onClose={close} />}
       {openId && openColumn && renderCard(openId, closeCard)}
     </>

@@ -63,7 +63,7 @@ test("a drop may change column only where the modal has a one-press button for t
   for (const [from, to] of [["review", "ready"], ["review", "missing"], ["final", "revision"], ["player", "final"], ["ready", "review"]]) assert.equal(dropFor(ADMIN_DROPS, from, to), undefined, `${from}>${to} needs a form`);
   for (const [from, to] of [["editing", "final"], ["revision", "final"], ["editing", "ready"]]) assert.equal(dropFor(EDITOR_DROPS, from, to), undefined, `${from}>${to} needs a form`);
   const source = readFileSync("src/components/video-card-modal.tsx", "utf8");
-  assert.match(source, /<Button type="button" size="small" disabled=\{pass\.busy \|\| back\.busy\} onClick=\{\(\) => void pass\.run\(\{ decision: "pass" \}\)\}>Pass to player<\/Button>/, "the button sends the same body");
+  assert.match(source, /<Button type="button" size="small" busy=\{pass\.busy\} disabled=\{back\.busy\} onClick=\{\(\) => void pass\.run\(\{ decision: "pass" \}\)\}>Pass to player<\/Button>/, "the button sends the same body");
 });
 
 test("both boards: every card has only its drag handle and its name button; no form, field, link or other button, in any status (plan 0089, acceptance 1 and 2)", () => {

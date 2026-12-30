@@ -294,7 +294,7 @@ test("staff card: the Billing details row and the Edit button show before the pa
     const flow = flowOf(database);
     await saveBilling(post(`/api/approvals/${SUB}/billing`, { street: "9 Call Road", country: "PH" }), flow, { ...CLOSER }, SUB);
     const review = (await staffReview(flow, { ...CLOSER }, SUB))!;
-    const api: ReviewApi = { review, busy: false, act: async () => null, notice: () => undefined, say: () => undefined, land: () => undefined };
+    const api: ReviewApi = { review, busy: false, run: async () => undefined, working: () => false, act: async () => null, notice: () => undefined, say: () => undefined, land: () => undefined };
     const html = renderToStaticMarkup(createElement(InvoicesLetterCard, { api, invoicing: false, onSaveBilling: async () => null }));
     assert.match(html, /Billing details from the call/);
     assert.match(html, /9 Call Road, Philippines/);
