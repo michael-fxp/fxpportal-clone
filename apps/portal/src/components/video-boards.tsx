@@ -3,7 +3,7 @@ import { UPDATE_BADGE } from "@/lib/live-self-service";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useRouter } from "@/lib/router";
-import { Alert, Button, ConfirmModal, KanbanBoard, RefreshCountdown, useBoardArrangement } from "@fxp/design-system";
+import { Alert, Button, ConfirmModal, KanbanBoard, RefreshCountdown, useBoardArrangement, useBusyAction } from "@fxp/design-system";
 import type { KanbanColumnData, TaskCardData } from "@fxp/design-system";
 import type { ReactNode } from "react";
 import { failureMessage } from "@/lib/http";
@@ -73,7 +73,7 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, 
     }, 60);
   };
   const [asking, setAsking] = useState<{ drop: BoardDrop; cardId: string; player: string } | null>(null);
-  const [busy, setBusy] = useState(false), [problem, setProblem] = useState(""), [notice, setNotice] = useState("");
+  const move = useBusyAction(), [problem, setProblem] = useState(""), [notice, setNotice] = useState("");
   const shown = arrangement.arrange(columns).map(column => ({ ...column, cards: column.cards.map(card => ({ ...card, onOpen: () => setOpenId(card.id) })) }));
   // New data settles an old "could not reload" notice.
   const signature = columns.map(column => `${column.id}:${column.cards.map(card => card.id).join(",")}`).join("|");
@@ -83,10 +83,10 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, 
     const ok = await onChanged();
     setNotice(ok === false ? "The board could not refresh. It will try again in 5 minutes." : "");
   };
-  const close = () => { if (!busy) { setAsking(null); setProblem(""); } };
-  async function send() {
+  const close = () => { if (!move.busy) { setAsking(null); setProblem(""); } };
+  const send = () => move.run(async () => {
     if (!asking) return;
-    setBusy(true); setProblem("");
+    setProblem("");
     try {
       const response = await fetch(asking.drop.path(asking.cardId), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asking.drop.body) });
       if (!response.ok) { setProblem(await failureMessage(response, asking.drop.failure)); return; }
@@ -98,8 +98,7 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, 
       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-kanban-for="item:${CSS.escape(moved)}"]`)?.focus({ preventScroll: true }));
       setNotice(reloaded === false ? `${asking.drop.title}: done, but the board could not reload. Refresh the page.` : "");
     } catch { setProblem(asking.drop.failure); }
-    finally { setBusy(false); }
-  }
+  });
   return (
     <>
       <KanbanBoard label={label} columns={shown} emptyText={EMPTY_COLUMN} fill pannable
@@ -115,12 +114,12 @@ function VideoBoard({ storageKey, label, columns, drops, onChanged, renderCard, 
           <div className="video-board__toolbar">
             <div className="video-board__toolbar-row">
               {arrangement.arranged && <Button type="button" size="small" variant="secondary" onClick={arrangement.reset}>Reset order</Button>}
-              <div className="video-board__refresh"><RefreshCountdown onRefresh={refresh} paused={openId !== null || asking !== null || busy} /></div>
+              <div className="video-board__refresh"><RefreshCountdown onRefresh={refresh} paused={openId !== null || asking !== null || move.busy} /></div>
             </div>
             {notice && <Alert tone="info">{notice}</Alert>}
           </div>
         )} />
-      {asking && <ConfirmModal open title={asking.drop.title} description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={busy} error={problem}
+      {asking && <ConfirmModal open title={asking.drop.title} description={asking.drop.text(asking.player)} confirmLabel={asking.drop.confirm} busy={move.busy} error={problem}
         onConfirm={() => void send()} onClose={close} />}
       {openId && openColumn && renderCard(openId, closeCard)}
     </>
@@ -215,9 +214,10 @@ export function useVideoLink(ids: ReadonlySet<string> | null, board: { load: () 
   return { linkedId: present ? wanted : null, onLinkClosed: removeParam };
 }
 
-export function BoardState({ problem, onRetry }: { problem: string; onRetry: () => void }) {
+export function BoardState({ problem, onRetry }: { problem: string; onRetry: () => unknown }) {
+  const action = useBusyAction();
   return problem
-    ? <div className="video-card__form"><Button type="button" variant="secondary" size="small" onClick={onRetry}>Try again</Button><Alert tone="error">{problem}</Alert></div>
+    ? <div className="video-card__form"><Button type="button" variant="secondary" size="small" busy={action.busy} onClick={() => void action.run(async () => { await onRetry(); })}>Try again</Button><Alert tone="error">{problem}</Alert></div>
     : <p className="muted" role="status">Loading videos…</p>;
 }
 
@@ -228,7 +228,7 @@ export function VideoAdminBoard() {
   const { data, problem, load } = board;
   const ids = useMemo(() => videoIds(data?.videos), [data]);
   const link = useVideoLink(ids, board);
-  if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
+  if (!data) return <BoardState problem={problem} onRetry={() => load()} />;
   return <VideoAdminBoardView videos={data.videos} editors={data.editors} onChanged={load} {...link} />;
 }
 
@@ -237,6 +237,6 @@ export function VideoEditorBoard() {
   const { data, problem, load } = board;
   const ids = useMemo(() => videoIds(data?.videos), [data]);
   const link = useVideoLink(ids, board);
-  if (!data) return <BoardState problem={problem} onRetry={() => void load()} />;
+  if (!data) return <BoardState problem={problem} onRetry={() => load()} />;
   return <VideoEditorBoardView videos={data.videos} onChanged={load} {...link} />;
 }

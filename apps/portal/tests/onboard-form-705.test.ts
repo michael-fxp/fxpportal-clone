@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test, { mock } from "node:test";
 import { act } from "react";
 import { readFileSync } from "node:fs";
-import { answersToday, completeForm, fakeServer, mount, savedBody, setupToday } from "./onboard-dom";
+import { answersToday, completeForm, fakeServer, mount, savedBody, setupToday, window } from "./onboard-dom";
 import type { Page } from "./onboard-dom";
+const { topLoader } = await import("@fxp/design-system");
 
 /*
  * Issue #705: the behaviour of the redesigned Onboard Player form in a DOM: where an error in a field that sits in a modal goes (the modal opens and the field has focus), the
@@ -532,5 +533,50 @@ test.describe("a correction (?from=)", () => {
       assert.deepEqual(sent.fields, ["answers", "from"]);
       assert.equal(sent.answers.firstName, golden.full.answers.firstName);
     } finally { await page.unmount(); sending.restore(); }
+  });
+});
+
+/** Issue #898: Save registration while its request is running, then after the answer. */
+test.describe("Save registration", () => {
+  /** The fake server, with the save held until the test answers it. */
+  async function held() {
+    const fake = fakeServer(), answering = globalThis.fetch, waiting: ((response: Response) => void)[] = [];
+    let posts = 0;
+    globalThis.fetch = ((input: string, init?: { method?: string }) => init?.method === "POST" ? (posts++, new Promise<Response>(resolve => waiting.push(resolve))) : answering(input, init)) as typeof fetch;
+    const answer = (body: unknown, status = 200) => act(async () => { waiting.shift()!(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })); await new Promise(resolve => setTimeout(resolve, 25)); });
+    return { posts: () => posts, answer, restore: () => fake.restore() };
+  }
+  const save = (page: Page, label: string) => page.button(label, page.container)!;
+  const submitTwice = (page: Page) => act(async () => { for (let press = 0; press < 2; press++) page.form().dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); });
+
+  test("two fast submits send once; a refusal turns the button on with its message; success keeps it off while the record opens", async () => {
+    const sending = await held(), leaving = mock.method(window.location, "replace", () => undefined);
+    localStorage.clear();
+    const page = await mount();
+    try {
+      await completeForm(page, "full");
+      // The bar is one per page: an earlier test's saved registration leaves its page change pending (15 seconds).
+      topLoader.arrive();
+      save(page, "Save registration").focus();
+      await submitTwice(page);
+      assert.equal(sending.posts(), 1);
+      const busy = save(page, "Saving…");
+      assert.deepEqual([busy.getAttribute("aria-disabled"), busy.getAttribute("aria-busy"), busy.disabled], ["true", "true", false]);
+      assert.notEqual(topLoader.state().phase, "idle", "the top bar runs while the registration is sent");
+      await sending.answer({ error: "Try later." }, 500);
+      const again = save(page, "Save registration");
+      assert.equal(again.getAttribute("aria-disabled"), null);
+      assert.ok(document.activeElement === again, "the focus is on the button");
+      assert.match(page.text(), /Try later\./);
+      assert.equal(topLoader.state().phase, "idle");
+
+      await submitTwice(page);
+      await sending.answer({ ok: true, id: "sub-1" });
+      assert.equal(leaving.mock.callCount(), 1, "one page change");
+      assert.equal(save(page, "Saving…").getAttribute("aria-disabled"), "true", "off until the next page shows");
+      assert.notEqual(topLoader.state().phase, "idle", "and the bar stays");
+      await submitTwice(page);
+      assert.equal(sending.posts(), 2, "nothing more is sent");
+    } finally { await page.unmount(); topLoader.arrive(); leaving.mock.restore(); sending.restore(); localStorage.clear(); }
   });
 });

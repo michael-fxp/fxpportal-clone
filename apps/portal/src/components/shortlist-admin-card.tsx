@@ -100,7 +100,7 @@ export function ShortlistAdminCard({ contactId, data, manage, form, level }: { c
             {noticeAt("form")}
             <Modal open={editing} onClose={() => setEditing(false)} title="Edit Shortlist answers" description="Your edit is saved for the player and logged as a staff edit. The player gets no notice." size="xl" fullOnNarrow>
               <ShortlistForm view={form.edit} endpoint={`/api/players/${encodeURIComponent(contactId)}/shortlist`} audience="admin" submitLabel="Save answers" onCancel={() => setEditing(false)}
-                onSaved={() => { setEditing(false); setNotice({ at: "form", tone: "success", text: "Answers saved." }); router.refresh(); }} />
+                onSaved={() => { setEditing(false); setNotice({ at: "form", tone: "success", text: "Answers saved." }); return router.refreshed(); }} />
             </Modal>
           </>}
           {form.events.length > 0 && (

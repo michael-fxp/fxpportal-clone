@@ -89,7 +89,7 @@ export function FormDisclosure({ summary, defaultOpen = false, children }: { sum
 /** Footer of a single-page form: an optional quiet Save draft action and the one submit button. The submit button submits the surrounding form. */
 export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "Save draft", busy = false, submitProps, align = "end", submitIcon, submitMotion, submitVariant = "primary", aside, divided = false }: {
   submitLabel?: string; onSaveDraft?: () => void; saveLabel?: string; /** Where the buttons sit on a wide screen: at the end (default) or the start. On a narrow screen they take the full width either way. */ align?: "start" | "end";
-  /** Disable the submit button and mark it busy while a request runs. */
+  /** Turn the submit button off and mark it busy while a request runs; it keeps the keyboard focus (issue #898). */
   busy?: boolean; submitProps?: ButtonHTMLAttributes<HTMLButtonElement>;
   /** Issue #300: a decorative icon before the submit label, optionally animated (player frame only). */
   submitIcon?: IconName; submitMotion?: ButtonIconMotion;
@@ -103,7 +103,7 @@ export function FormActions({ submitLabel = "Submit", onSaveDraft, saveLabel = "
   const buttons = (
     <>
       {onSaveDraft && <Button type="button" variant="clear" size="small" onClick={onSaveDraft}>{saveLabel}</Button>}
-      <Button type="submit" variant={submitVariant} disabled={busy} aria-busy={busy || undefined} icon={submitIcon} motion={submitMotion} {...submitProps}>{submitLabel}</Button>
+      <Button type="submit" variant={submitVariant} busy={busy} icon={submitIcon} motion={submitMotion} {...submitProps}>{submitLabel}</Button>
     </>
   );
   return (

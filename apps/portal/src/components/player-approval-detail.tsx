@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink } from "./nav-link";
 import { useRouter } from "@/lib/router";
-import { ActionMenu, Alert, Button, Card, CardHeader, Checkbox, ConfirmModal, DecisionHistory, EmptyState, FactGrid, Figure, FileThumbnail, FileViewerModal, Item, ItemGroup, ReasonModal, RecordSummary, StatusBadge } from "@fxp/design-system";
+import { ActionMenu, Alert, Button, Card, CardHeader, Checkbox, ConfirmModal, DecisionHistory, EmptyState, FactGrid, Figure, FileThumbnail, FileViewerModal, Item, ItemGroup, ReasonModal, RecordSummary, StatusBadge, useBusyAction } from "@fxp/design-system";
 import type { ActionMenuEntry, RecordField } from "@fxp/design-system";
 import { failureMessage } from "@/lib/http";
 import { formatBytes } from "@/lib/receipt";
@@ -125,13 +125,19 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
   const focusRevision = usePageFocus();
   const [detail, setDetail] = useState<Detail | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState(""), [reload, setReload] = useState(0), [linkNotice, setLinkNotice] = useState<{ text: string; link?: string } | null>(null);
   const router = useRouter(), [copied, setCopied] = useState<"done" | "failed" | null>(null);
-  const [dialog, setDialog] = useState<Decision | null>(null), [receiptOpen, setReceiptOpen] = useState(false), [busy, setBusy] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
+  const [dialog, setDialog] = useState<Decision | null>(null), [receiptOpen, setReceiptOpen] = useState(false), [actionError, setActionError] = useState(""), [notice, setNotice] = useState("");
   // The Payments section reports every load here, so the approve dialog shows the figures the approver can see (and has just verified).
   const [payments, setPayments] = useState<PaymentsDetail | null>(null);
   // A stale view is kept apart from load errors: reloading the submission must not wipe the message.
   const [stale, setStale] = useState("");
+  const action = useBusyAction();
+  // Issue #898: `reloaded()` loads the submission again and resolves once the answer is in, so a button stays off until the new state is drawn. Leaving the page resolves it too.
+  const waiting = useRef<(() => void)[]>([]);
+  const loaded = useCallback(() => { for (const resolve of waiting.current.splice(0)) resolve(); }, []);
+  const reloaded = () => new Promise<void>(resolve => { waiting.current.push(resolve); setReload(value => value + 1); });
+  useEffect(() => loaded, [loaded]);
   const paymentLink = usePaymentLink({ id, endpoint: "/api/approvals", playerName: detail?.applicantName ?? "", resend: !!detail?.paymentLink.latest, initialUrl: detail?.paymentLink.latest?.paymentUrl ?? "",
-    onSent: () => setReload(value => value + 1), onNotice: next => { setLinkNotice(next); setNotice(""); setStale(""); } });
+    onSent: reloaded, onNotice: next => { setLinkNotice(next); setNotice(""); setStale(""); } });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -144,15 +150,15 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
         if (!controller.signal.aborted) setDetail(result);
       } catch (failure) {
         if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "This submission could not be loaded.");
-      } finally { if (!controller.signal.aborted) setLoading(false); }
+      } finally { if (!controller.signal.aborted) { setLoading(false); loaded(); } }
     })();
     return () => controller.abort();
-  }, [id, reload, focusRevision]);
+  }, [id, reload, focusRevision, loaded]);
 
   function closeDialog() { setDialog(null); setActionError(""); }
-  async function decide(decision: Decision, reason?: string) {
-    if (!detail || busy) return;
-    setBusy(true); setActionError(""); setNotice(""); setStale(""); setCopied(null);
+  const decide = (decision: Decision, reason?: string) => action.run(async () => {
+    if (!detail) return;
+    setActionError(""); setNotice(""); setStale(""); setCopied(null);
     try {
       const response = await fetch(`/api/approvals/${encodeURIComponent(id)}/decision`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ decision, reason, version: detail.version, ...(decision === "approve" ? { paymentCheck: true } : {}) }),
@@ -160,16 +166,17 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       if (!response.ok) {
         const message = await failureMessage(response, "The decision could not be recorded.");
         // A stale view or a decision made elsewhere: close the dialog and show the current state.
-        if (response.status === 409) { closeDialog(); setLinkNotice(null); setStale(message); setReload(value => value + 1); }
+        if (response.status === 409) { await reloaded(); closeDialog(); setLinkNotice(null); setStale(message); }
         else setActionError(message);
         return;
       }
-      setDialog(null); setLinkNotice(null); setNotice(DONE[decision]); setReload(value => value + 1);
-      router.refresh(); // The sidebar count of pending submissions comes from the layout.
+      // The dialog stays busy until the new state is drawn. The sidebar count of pending submissions comes from the layout.
+      await Promise.all([reloaded(), router.refreshed()]);
+      setDialog(null); setLinkNotice(null); setNotice(DONE[decision]);
     } catch {
       setActionError("The decision could not be recorded. Try again.");
-    } finally { setBusy(false); }
-  }
+    }
+  });
   async function copyReference(reference: string) {
     try { await navigator.clipboard.writeText(reference); setCopied("done"); } catch { setCopied("failed"); }
   }
@@ -237,9 +244,9 @@ export function PlayerApprovalDetail({ id }: { id: string }) {
       {paymentLink.dialog}
       {receiptOpen && detail.receipt && <FileViewerModal src={receiptUrl} type={detail.receipt.type} label={`Payment receipt for ${detail.applicantName}`} title="Payment receipt"
         description={`${receiptTypeLabel(detail.receipt.type)} receipt, ${formatBytes(detail.receipt.size)}`} onClose={() => setReceiptOpen(false)} />}
-      {dialog === "approve" && <ApproveDialog name={detail.applicantName} parentEmailMissing={detail.parentEmailMissing} payments={payments} busy={busy} error={actionError} onApprove={() => void decide("approve")} onClose={closeDialog} />}
+      {dialog === "approve" && <ApproveDialog name={detail.applicantName} parentEmailMissing={detail.parentEmailMissing} payments={payments} busy={action.busy} error={actionError} onApprove={() => void decide("approve")} onClose={closeDialog} />}
       {(dialog === "request_changes" || dialog === "reject") && <ReasonModal open title={REASON[dialog].title} tone={REASON[dialog].tone} label={REASON[dialog].label}
-        placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={busy} error={actionError}
+        placeholder={REASON[dialog].placeholder} maxLength={REASON_MAX} confirmLabel={REASON[dialog].confirm} busy={action.busy} error={actionError}
         description={`${DECISION_LABEL[dialog]} for ${detail.applicantName}. The reason is kept in the activity history.`}
         onSubmit={reason => void decide(dialog, reason)} onClose={closeDialog} />}
     </div>

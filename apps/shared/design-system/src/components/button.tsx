@@ -1,4 +1,4 @@
-import type { AnchorHTMLAttributes, ComponentProps } from "react";
+import type { AnchorHTMLAttributes, ComponentProps, MouseEvent } from "react";
 import { Icon, type IconName } from "./icons";
 import { Button as ButtonPrimitive, buttonVariants } from "./ui/button";
 
@@ -6,7 +6,10 @@ export type ButtonVariant = "primary" | "secondary" | "destructive" | "clear";
 export type ButtonSize = "small" | "medium" | "large";
 /** Issue #300: one move of the button icon about every 3.2s, CSS only, styled inside the player frame only and still under reduced motion. zap (lightning, crown), pop (check), fly (paper plane), twinkle (sparkle), nudge (door, arrow), spin (refresh), drop (download). */
 export type ButtonIconMotion = "zap" | "pop" | "fly" | "twinkle" | "nudge" | "spin" | "drop";
-type ButtonProps = ComponentProps<"button"> & { variant?: ButtonVariant; size?: ButtonSize; loading?: boolean; /** Decorative Phosphor icon before the text; hidden while `loading`. */ icon?: IconName;
+type ButtonProps = ComponentProps<"button"> & { variant?: ButtonVariant; size?: ButtonSize;
+  /** Working, with the words "Loading…": off, marked busy, and still holding the keyboard focus. */ loading?: boolean;
+  /** Working, with its own words (say what it is doing: "Sending…"): the same off state as `loading`. */ busy?: boolean;
+  /** Decorative Phosphor icon before the text; hidden while `loading`. */ icon?: IconName;
   /** Animates `icon` (player frame only, issue #300); ignored without an icon. */ motion?: ButtonIconMotion };
 
 const iconSize: Record<ButtonSize, number> = { small: 14, medium: 16, large: 18 };
@@ -16,10 +19,19 @@ export function buttonClass({ variant = "primary", size = "medium", className }:
   return buttonVariants({ variant, size, className });
 }
 
+/**
+ * Issue #898: a working button is `aria-disabled`, not natively `disabled`, which can drop the keyboard focus. The look is the disabled one (`button.css`, `auth.css`).
+ * `offState` gives the attributes (spread them before the caller's own), and `ignorePress` is the press handler while it works: stopping the press of a submit button also stops
+ * its form, so Enter in a field sends nothing.
+ */
+export const offState = (working: boolean, disabled: boolean | undefined) => (working ? { "aria-disabled": true, "aria-busy": true } as const : { disabled, "aria-busy": undefined });
+export const ignorePress = (event: MouseEvent) => event.preventDefault();
+
 /** `primary` is filled gold, `secondary` outlined neutral, `destructive` filled red and `clear` has no fill or border until hover. Like a native button it submits its form unless you pass `type="button"`. */
-export function Button({ variant = "primary", size = "medium", loading = false, icon, motion, children, disabled, ...props }: ButtonProps) {
+export function Button({ variant = "primary", size = "medium", loading = false, busy = false, icon, motion, children, disabled, onClick, ...props }: ButtonProps) {
+  const working = loading || busy;
   return (
-    <ButtonPrimitive variant={variant} size={size} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
+    <ButtonPrimitive variant={variant} size={size} {...offState(working, disabled)} {...props} onClick={working ? ignorePress : onClick}>
       {loading ? "Loading…" : <>{icon ? <Icon name={icon} size={iconSize[size]} className={motion ? `ds-icon-motion ds-icon-motion--${motion}` : undefined} /> : null}{children}</>}
     </ButtonPrimitive>
   );

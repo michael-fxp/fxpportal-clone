@@ -1,4 +1,5 @@
 import type { ComponentProps, FormHTMLAttributes, ReactNode } from "react";
+import { ignorePress, offState } from "./button";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
@@ -120,12 +121,12 @@ export function AuthNotice({ tone, title, children }: { tone: AuthNoticeTone; ti
 
 /**
  * A full-width action. `primary` is the gold one: a submit button, with a trailing arrow (or the `icon` you give). `secondary` is the quiet one: a plain button with its `icon` before the label
- * (after it when the shell is stacked). While `loading` it is disabled and `aria-busy`; say what it is doing in the label ("Signing in…").
+ * (after it when the shell is stacked). While `loading` it is off and `aria-busy`, and keeps the keyboard focus (`ignorePress`); say what it is doing in the label ("Signing in…").
  */
-export function AuthAction({ variant, icon, loading = false, disabled, type, className, children, ...props }: Omit<ComponentProps<"button">, "children"> & { variant: "primary" | "secondary"; icon?: IconName; loading?: boolean; children: ReactNode }) {
+export function AuthAction({ variant, icon, loading = false, disabled, onClick, type, className, children, ...props }: Omit<ComponentProps<"button">, "children"> & { variant: "primary" | "secondary"; icon?: IconName; loading?: boolean; children: ReactNode }) {
   const trailing = variant === "primary" ? <Icon name={icon ?? "arrow-right"} size={20} className="auth-action__icon" /> : null;
   return (
-    <button type={type ?? (variant === "primary" ? "submit" : "button")} className={cx("auth-action", `auth-action--${variant}`, className)} disabled={disabled || loading} aria-busy={loading || undefined} {...props}>
+    <button type={type ?? (variant === "primary" ? "submit" : "button")} className={cx("auth-action", `auth-action--${variant}`, className)} {...offState(loading, disabled)} {...props} onClick={loading ? ignorePress : onClick}>
       {variant === "secondary" && icon && <Icon name={icon} size={20} className="auth-action__icon" />}
       <span className="auth-action__label">{children}</span>
       {trailing}

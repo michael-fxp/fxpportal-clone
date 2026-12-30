@@ -36,7 +36,7 @@ export function QuoteWarning({ review, seq, code, typed }: { review: PlanReview;
  * if the record went in and the tick failed, the form gives way to a button that only ticks. Funds Received stamps the proof as checked (the server). Read only once the funds are in.
  */
 export function ProofFundsCard({ api, today }: { api: ReviewApi; today: string }) {
-  const { review, busy, act, notice, say, land } = api, askConfirm = useConfirm();
+  const { review, busy, run, working, act, notice, say, land } = api, askConfirm = useConfirm();
   const recordable = review.reviewer && ["proof_uploaded", "card_link_sent"].includes(review.status);
   // What staff changed; until they change a field it follows the review: the quote of what is due (issue #692) in the currency of the proof, and today.
   const [methodChoice, setMethod] = useState<string | null>(null), [receivedIn, setReceivedIn] = useState("airwallex"), [currencyChoice, setCurrency] = useState(() => declaredCurrency(review));
@@ -51,11 +51,16 @@ export function ProofFundsCard({ api, today }: { api: ReviewApi; today: string }
     && (payment.seq === 1 ? ["proof_uploaded", "card_link_sent"].includes(review.status) : review.status === "funds_received");
   const rejectable = (payment: Payment) => !!payment.uploadedAt && !payment.rejectedAt && !payment.recordedAt;
 
-  async function press() {
+  async function submit() {
     const body = { action: "record_payment", seq: 1, method, amount, currency, receivedOn, ...(method === "card" ? { shopifyOrder: order } : { receivedIn }) };
     // A form that is not filled in goes to the server as it is: it names what is missing, in the form's own words.
-    if (plan.mode === "record" && !(Number(amount) > 0 && receivedOn)) { await act(body, plan.done, "funds"); return; }
+    if (plan.mode === "record" && !(Number(amount) > 0 && receivedOn)) { await run("funds", () => act(body, plan.done, "funds")); return; }
     if (!(await askConfirm(plan.confirm))) return;
+    // Issue #898: one run for both requests, so the button stays off between the record and the tick.
+    await run("funds", () => record(body));
+  }
+
+  async function record(body: Record<string, unknown>) {
     if (plan.mode === "tick") { if (await act({ action: "funds_received" }, plan.done, "funds")) land(TARGETS.proofs.anchor); return; }
     const recorded = await act(body, plan.done, "funds", { quiet: true });
     if (!recorded) return;
@@ -79,7 +84,7 @@ export function ProofFundsCard({ api, today }: { api: ReviewApi; today: string }
     const { kind, payment } = asking;
     setAsking(null);
     const done = kind === "reject" ? rejectedNotice(payment.sentBy) : "Recorded part voided. Record the right amount.";
-    if (await act({ action: kind === "reject" ? "reject_proof" : "void_payment", paymentId: payment.id, reason }, done, "proof")) land(TARGETS.proofs.anchor);
+    await run(`proof:${payment.id}`, async () => { if (await act({ action: kind === "reject" ? "reject_proof" : "void_payment", paymentId: payment.id, reason }, done, "proof")) land(TARGETS.proofs.anchor); });
   }
 
   const title = (payment: Payment) => payment.seq === 1 ? "First payment" : review.split?.schedule.length ? `Instalment ${payment.seq}` : "Second payment";
@@ -103,7 +108,7 @@ export function ProofFundsCard({ api, today }: { api: ReviewApi; today: string }
       <PaymentRow key={payment.id} title={title(payment)} meta={meta} method={payment.recordedAt ? methodLabel(payment.method) : "Bank transfer"} facts={facts} tone={gone ? "muted" : "default"}
         actions={canOpen || canAsk ? <>
           {canOpen && <Button variant="secondary" size="small" type="button" icon="file-text" onClick={() => window.open(proofUrl(review.id, payment.id), "_blank", "noopener")}>Open proof</Button>}
-          {canAsk && <Button variant="clear" size="small" type="button" disabled={busy} onClick={() => setAsking({ kind: rejectable(payment) ? "reject" : "void", payment })}>Reject / void</Button>}
+          {canAsk && <Button variant="clear" size="small" type="button" busy={working(`proof:${payment.id}`)} disabled={busy} onClick={() => setAsking({ kind: rejectable(payment) ? "reject" : "void", payment })}>Reject / void</Button>}
         </> : undefined}>
         {review.reviewer && payment.writtenOff && <p>{payment.writtenOff} written off: accepted as paid in full within the tolerance. Book it as a write-off in Zoho.</p>}
       </PaymentRow>
@@ -119,7 +124,7 @@ export function ProofFundsCard({ api, today }: { api: ReviewApi; today: string }
   </>;
   const label = plan.mode === "tick" && plan.accept ? "Accept as paid in full" : "Funds Received";
   const send = (note?: ReactNode) => (
-    <ReviewFormFoot note={note} notice={notice("funds")}><Button type={plan.mode === "tick" ? "button" : "submit"} disabled={busy} onClick={plan.mode === "tick" ? () => void press() : undefined}>{label}</Button></ReviewFormFoot>
+    <ReviewFormFoot note={note} notice={notice("funds")}><Button type={plan.mode === "tick" ? "button" : "submit"} busy={working("funds")} disabled={busy} onClick={plan.mode === "tick" ? () => void submit() : undefined}>{label}</Button></ReviewFormFoot>
   );
   const pane = recordable && (
     <div id={TARGETS.funds.anchor} className="fxp-stack">
@@ -130,7 +135,7 @@ export function ProofFundsCard({ api, today }: { api: ReviewApi; today: string }
           {send()}
         </>
       ) : (
-        <form className="fxp-stack" aria-label="Funds Received" onSubmit={event => { event.preventDefault(); void press(); }}>
+        <form className="fxp-stack" aria-label="Funds Received" onSubmit={event => { event.preventDefault(); void submit(); }}>
           <p className="muted">Check the bank (or Shopify) for the registration ID above first. Enter the amount that arrived, in the currency it arrived in.</p>
           <div className="wizard-grid">
             <FormField label="Method"><Dropdown name="method" options={PAYMENT_METHODS} value={method} onChange={setMethod} /></FormField>

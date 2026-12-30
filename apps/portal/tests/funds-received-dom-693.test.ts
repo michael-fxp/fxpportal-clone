@@ -28,7 +28,7 @@ Object.assign(globalThis, { Event: window.Event, CustomEvent: window.CustomEvent
 window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() { /* no layout here */ };
 const { createRoot } = await import("react-dom/client");
 const { PaymentPlanReview } = await import("../src/components/payment-plan-review");
-const { ConfirmProvider } = await import("@fxp/design-system");
+const { ConfirmProvider, topLoader } = await import("@fxp/design-system");
 
 const NOW = "2026-11-24T02:00:00.000Z", TODAY = "2026-12-21", CLOCK = { nowMs: Date.parse(NOW), zone: "UTC" };
 const run = (database: D1Database, sql: string) => database.batch(sql.split(";\n").map(statement => statement.trim()).filter(Boolean).map(statement => database.prepare(statement)));
@@ -319,4 +319,64 @@ test("changing the currency refills the amount with that currency's quote, unles
     await pickCurrency(typed, "GBP");
     assert.equal(typed.field("amount")?.value, "2400.00", "an amount staff typed is theirs: it stays");
   } finally { await typed.unmount(); }
+});
+
+/** Issue #898: a fetch whose requests wait until the test answers them, so the screen can be read while one runs. */
+function heldFetch() {
+  const sent: { body: Record<string, unknown> }[] = [], waiting: ((response: Response) => void)[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = ((_url: string, init?: { body?: string }) => { sent.push({ body: JSON.parse(init?.body ?? "{}") }); return new Promise<Response>(resolve => waiting.push(resolve)); }) as typeof fetch;
+  const answer = (body: Record<string, unknown>) => act(async () => { waiting.shift()!(new Response(JSON.stringify(body), { status: "error" in body ? 400 : 200, headers: { "content-type": "application/json" } })); await new Promise(resolve => setTimeout(resolve, 20)); });
+  return { sent, answer, restore: () => { globalThis.fetch = original; } };
+}
+const state = (button: Element | undefined) => [button?.getAttribute("aria-disabled"), button?.getAttribute("aria-busy"), (button as HTMLButtonElement | undefined)?.disabled];
+/** `assert.ok`, not `equal`: a failed comparison of two DOM nodes prints both and runs out of memory. */
+const hasFocus = (element: Element | undefined) => assert.ok(!!element && document.activeElement === element, "the focus is on the button");
+
+test("Funds Received stays busy from the record to the tick: two submits ask once and record once, and nothing else can be pressed (issue #898)", async () => {
+  const base = await review("proof_uploaded"), server = heldFetch();
+  const page = await mount(base);
+  try {
+    const form = page.container.querySelector('form[aria-label="Funds Received"]');
+    const funds = () => page.button("Funds Received", page.card()!);
+    funds()!.focus();
+    await page.submit(form);
+    await page.submit(form);
+    await page.dialog();
+    assert.equal(document.querySelectorAll('[role="dialog"]').length, 1, "one question");
+    assert.equal(topLoader.state().phase, "idle", "no bar while the page only asks");
+    await page.answer("Funds Received");
+    await page.settle();
+    assert.equal(server.sent.length, 1);
+    assert.deepEqual(state(funds()), ["true", "true", false], "off and busy, not natively disabled");
+    hasFocus(funds());
+    assert.notEqual(topLoader.state().phase, "idle", "the top bar runs");
+    assert.equal(page.button("Reject / void")?.disabled, true, "the card's other button waits");
+    await page.submit(form);
+    assert.equal(server.sent.length, 1, "Enter again sends nothing");
+    await server.answer({ review: recordedAnswer(base) });
+    assert.deepEqual(server.sent.map(call => call.body.action), ["record_payment", "funds_received"]);
+    assert.deepEqual(state(funds()), ["true", "true", false], "still busy between the two requests");
+    await server.answer({ review: paidAnswer(base) });
+    assert.equal(funds(), undefined, "the card is read only");
+    assert.equal(topLoader.state().phase, "idle", "the bar ended");
+  } finally { server.restore(); await page.unmount(); }
+});
+
+test("a refused record turns Funds Received on again, with the focus on it and the message below (issue #898)", async () => {
+  const server = heldFetch();
+  const page = await mount(await review("proof_uploaded"));
+  try {
+    const funds = () => page.button("Funds Received", page.card()!);
+    funds()!.focus();
+    await page.submit(page.container.querySelector('form[aria-label="Funds Received"]'));
+    await page.dialog();
+    await page.answer("Funds Received");
+    await page.settle();
+    await server.answer({ error: "The offer has expired." });
+    assert.deepEqual(state(funds()), [null, null, false]);
+    hasFocus(funds());
+    assert.match(page.text(), /The offer has expired\./);
+    assert.equal(topLoader.state().phase, "idle");
+  } finally { server.restore(); await page.unmount(); }
 });

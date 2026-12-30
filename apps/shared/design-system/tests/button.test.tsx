@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Button, buttonClass, type ButtonVariant } from "../src/components/button";
+import { Button, buttonClass, ignorePress, type ButtonVariant } from "../src/components/button";
 
 const render = (props: Parameters<typeof Button>[0]) => renderToStaticMarkup(createElement(Button, props));
 const css = readFileSync(new URL("../src/styles/button.css", import.meta.url), "utf8");
@@ -25,9 +25,27 @@ test("the icon renders before the text as a decorative svg, sized to the button"
   assert.match(render({ icon: "check", size: "large", children: "Go" }), /width="18"/);
 });
 
-test("loading disables the button, marks it busy and replaces the icon and the text", () => {
+test("loading turns the button off with aria-disabled (it keeps the focus), marks it busy and replaces the icon and the text", () => {
   const html = render({ icon: "check", loading: true, children: "Save" });
-  assert.equal(html, '<button class="btn btn-primary" disabled="" aria-busy="true">Loading…</button>');
+  assert.equal(html, '<button class="btn btn-primary" aria-disabled="true" aria-busy="true">Loading…</button>');
+  assert.equal(render({ loading: true, disabled: true, children: "Save" }), html, "working wins over disabled: never the native attribute");
+});
+
+test("busy is the same off state with the button's own words (issue #898)", () => {
+  assert.equal(render({ busy: true, children: "Sending…" }), '<button class="btn btn-primary" aria-disabled="true" aria-busy="true">Sending…</button>');
+  assert.equal(render({ disabled: true, children: "Send" }), '<button class="btn btn-primary" disabled="">Send</button>', "a button that is only disabled is unchanged");
+});
+
+test("a working button ignores a press and stops its form's submit; a resting one passes the press on", () => {
+  let prevented = 0;
+  ignorePress({ preventDefault: () => { prevented += 1; } } as never);
+  assert.equal(prevented, 1, "the press is stopped, and with it the submit of the button's form");
+  const source = readFileSync(new URL("../src/components/button.tsx", import.meta.url), "utf8");
+  assert.match(source, /onClick=\{working \? ignorePress : onClick\}/, "the button's own handler is not called while it works");
+  assert.match(css, /\.btn:disabled,\.btn\[aria-disabled=true\]\{background:var\(--btn-disabled-bg\)/, "aria-disabled has the disabled look");
+  const auth = readFileSync(new URL("../src/styles/auth.css", import.meta.url), "utf8");
+  assert.match(auth, /\.auth-action:disabled,\.auth-action\[aria-disabled=true\]\{cursor:not-allowed;opacity:\.6\}/);
+  assert.match(auth, /\.auth-action\[aria-busy=true\]:is\(:disabled,\[aria-disabled=true\]\)\{cursor:progress;opacity:\.75\}/);
 });
 
 test("sizes and extra classes are kept; no type is set, so it still submits its form by default", () => {

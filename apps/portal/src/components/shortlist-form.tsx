@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ActionSteps, Alert, AnswerHeader, Button, Checkbox, ChipToggleGroup, CountryPicker, DatePicker, FormDisclosure, FormField, FormSection, Icon, Input, SaveRow, StatusBadge, SummaryGrid } from "@fxp/design-system";
+import { ActionSteps, Alert, AnswerHeader, Button, Checkbox, ChipToggleGroup, CountryPicker, DatePicker, FormDisclosure, FormField, FormSection, Icon, Input, SaveRow, StatusBadge, SummaryGrid, useBusyAction } from "@fxp/design-system";
 import type { SummaryItem } from "@fxp/design-system";
 import { useRouter } from "@/lib/router";
 import { failureMessage } from "@/lib/http";
@@ -51,11 +51,11 @@ function YoutubeUpload({ files }: { files: readonly PlayerDeliverable[] }) {
  * Issue #769: with `draftUrl` (the player's first fill-in) what is typed is saved as a draft, unchecked. `files` are the approved video's files for YouTube.
  */
 export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, onCancel, draftUrl, files }: {
-  view: ShortlistView; endpoint: string; audience: "player" | "admin"; submitLabel: string; onSaved?: (answers: ShortlistAnswers, saved: { submittedAt: string; text: string }) => void; onCancel?: () => void;
+  view: ShortlistView; endpoint: string; audience: "player" | "admin"; submitLabel: string; onSaved?: (answers: ShortlistAnswers, saved: { submittedAt: string; text: string }) => unknown; onCancel?: () => void;
   draftUrl?: string; files?: readonly PlayerDeliverable[];
 }) {
   const [answers, setAnswers] = useState<ShortlistAnswers>(view.answers), [errors, setErrors] = useState<ShortlistErrors>({});
-  const [busy, setBusy] = useState(false), [notice, setNotice] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ tone: "error" | "success"; text: string } | null>(null), action = useBusyAction();
   // What is on screen, readable by the draft saver between renders.
   const typed = useRef(view.answers);
   const show = (next: ShortlistAnswers) => { typed.current = next; setAnswers(next); };
@@ -92,20 +92,22 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
     setNotice(null);
     const parsed = parseShortlistAnswers(answers, view);
     if (!parsed.ok) { setErrors(parsed.errors); setNotice({ tone: "error", text: fixText(Object.keys(parsed.errors).length) }); return; }
-    setBusy(true); draft.saver?.hold();
-    let sent = false;
-    try {
-      const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parsed.answers, formKey: view.formKey, version: view.version }) });
-      if (!response.ok) {
-        const body = await response.clone().json().catch(() => null) as { errors?: ShortlistErrors } | null;
-        if (body?.errors) { setErrors(body.errors); setNotice({ tone: "error", text: fixText(Object.keys(body.errors).length) }); return; }
-        setNotice({ tone: "error", text: await failureMessage(response, "Your form could not be saved. Try again.") }); return;
-      }
-      const saved = await response.json().catch(() => null) as { submittedAt?: string; teamSees?: TeamSees } | null, text = savedLine(saved?.teamSees);
-      sent = true;
-      show(parsed.answers); setNotice({ tone: "success", text }); onSaved?.(parsed.answers, { submittedAt: saved?.submittedAt ?? new Date().toISOString(), text });
-    } catch { setNotice({ tone: "error", text: "We could not reach the server. Try again." }); }
-    finally { setBusy(false); if (!sent) draft.saver?.resume(typed.current); }
+    await action.run(async () => {
+      draft.saver?.hold();
+      let sent = false;
+      try {
+        const response = await fetch(endpoint, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...parsed.answers, formKey: view.formKey, version: view.version }) });
+        if (!response.ok) {
+          const body = await response.clone().json().catch(() => null) as { errors?: ShortlistErrors } | null;
+          if (body?.errors) { setErrors(body.errors); setNotice({ tone: "error", text: fixText(Object.keys(body.errors).length) }); return; }
+          setNotice({ tone: "error", text: await failureMessage(response, "Your form could not be saved. Try again.") }); return;
+        }
+        const saved = await response.json().catch(() => null) as { submittedAt?: string; teamSees?: TeamSees } | null, text = savedLine(saved?.teamSees);
+        sent = true;
+        show(parsed.answers); setNotice({ tone: "success", text }); await onSaved?.(parsed.answers, { submittedAt: saved?.submittedAt ?? new Date().toISOString(), text });
+      } catch { setNotice({ tone: "error", text: "We could not reach the server. Try again." }); }
+      finally { if (!sent) draft.saver?.resume(typed.current); }
+    });
   }
 
   return (
@@ -182,8 +184,8 @@ export function ShortlistForm({ view, endpoint, audience, submitLabel, onSaved, 
           </div>
         </FormSection>
         <SaveRow>
-          <Button type="submit" loading={busy} disabled={busy}>{submitLabel}</Button>
-          {onCancel && <Button type="button" variant="secondary" disabled={busy} onClick={onCancel}>Cancel</Button>}
+          <Button type="submit" loading={action.busy}>{submitLabel}</Button>
+          {onCancel && <Button type="button" variant="secondary" disabled={action.busy} onClick={onCancel}>Cancel</Button>}
         </SaveRow>
       </fieldset>
       {!off && draft.line && <p className="field-help" role="status">{draft.line}</p>}
@@ -237,7 +239,7 @@ export function ShortlistFormPage({ view, balance, files }: { view: ShortlistVie
       {!submitted && view.grandfatheredAt && <Alert tone="info" title="We copied your earlier answers">You are already on the Shortlist. Check the answers and submit them when you can.</Alert>}
       <ShortlistForm view={{ ...view, answers }} endpoint="/api/player/shortlist" audience="player" submitLabel={submitted ? "Save changes" : "Submit"} onCancel={submitted ? () => show(false) : undefined}
         draftUrl={submitted ? undefined : SHORTLIST_DRAFT_ENDPOINT} files={files}
-        onSaved={(next, result) => { toTitle.current = !!balance; setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(result.text); setEditing(false); router.refresh(); }} />
+        onSaved={(next, result) => { toTitle.current = !!balance; setAnswers(next); setSubmittedAt(result.submittedAt); setSaved(result.text); setEditing(false); return router.refreshed(); }} />
     </div>
   );
 }

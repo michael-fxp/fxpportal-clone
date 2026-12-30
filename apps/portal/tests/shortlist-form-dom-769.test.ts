@@ -136,3 +136,26 @@ test("#824: after a save the page says what the team can see, as the server answ
   }
   saveAnswer = { saved: true };
 });
+
+test("#898: Submit sends once, is busy and keeps the focus until what follows the save is drawn; an error turns it on again", async () => {
+  const answers = { ...EMPTY_ANSWERS, freeAgent: true, passports: ["IT"], noVisa: true, positions: ["ST" as const], availableDate: "2027-01-15", countryPreferences: ["ES"], videoHighlight: "https://youtu.be/v0000000001" };
+  const after = Promise.withResolvers<void>(), original = globalThis.fetch;
+  let answer = Promise.withResolvers<Response>(), sent = 0;
+  globalThis.fetch = (async () => { sent++; return answer.promise; }) as never;
+  const page = await mount(React.createElement(ShortlistForm, { view: viewOf("", { answers }), endpoint: "/api/player/shortlist", audience: "player", submitLabel: "Submit", onSaved: () => after.promise, onCancel: () => undefined }));
+  const submit = page.container.querySelector<HTMLButtonElement>('button[type="submit"]')!, cancel = () => [...page.container.querySelectorAll("button")].find(button => button.textContent === "Cancel")!;
+  const off = () => [submit.getAttribute("aria-disabled"), submit.disabled, cancel().disabled];
+  submit.focus();
+  await act(async () => { submit.click(); submit.click(); });
+  assert.deepEqual([sent, off()], [1, ["true", false, true]]);
+  await act(async () => { answer.resolve(Response.json({ error: "Try later." }, { status: 500 })); answer = Promise.withResolvers<Response>(); });
+  assert.deepEqual([off(), page.text().includes("Try later."), document.activeElement === submit], [[null, false, false], true, true]);
+  await act(async () => { submit.click(); });
+  await act(async () => answer.resolve(Response.json({ submittedAt: "2026-12-30T00:00:00Z" })));
+  await act(async () => { submit.click(); });
+  assert.deepEqual([sent, off()], [2, ["true", false, true]], "saved, and the screen is still being redrawn");
+  await act(async () => after.resolve());
+  assert.deepEqual(off(), [null, false, false]);
+  await page.leave();
+  globalThis.fetch = original;
+});
