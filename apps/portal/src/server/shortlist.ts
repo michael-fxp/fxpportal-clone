@@ -14,6 +14,7 @@ import { formatPlayerId } from "@/lib/player-id";
 import { ledgerLines, loadInstallments, loadLedger } from "./payments-ledger";
 import { firstPaymentShort, playerPlan, scheduleOf as planSchedule, secondPayment } from "./payment-flow";
 import { depositWaitingSql } from "./payment-flow-jobs";
+import { submissionNotFullyPaid } from "./plan-paid";
 import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
 import { readPlayerNumber, setSheetRow } from "./player-numbers";
 import type { PlayerNumber } from "./player-numbers";
@@ -70,7 +71,8 @@ const ledgerState = ({ priceMinor, verifiedMinor }: Pick<Summary, "priceMinor" |
   priceMinor <= 0 ? "unknown" : verifiedMinor >= priceMinor ? "clear" : verifiedMinor > 0 ? "partial" : "unpaid";
 
 /**
- * New flow: `clear` once the plan is fully paid (`club_outreach_started_at`, read through `readLiveState`), else `partial` after Funds received, else `unpaid`.
+ * New flow: `clear` once the plan has the fully paid stamp (`club_outreach_started_at`, read through `readLiveState`), or its funds are confirmed and the recorded amounts leave
+ * nothing to pay (`submissionNotFullyPaid`, #598): a plan paid before the stamp existed (#186, migration 0054) never got one. Else `partial` after Funds received, else `unpaid`.
  * Old flow: the ledger of the newest registration: `unknown` with no price, `clear` when verified covers the price, `partial` with some verified, else `unpaid`. No registration: `unknown`.
  */
 export async function paymentState(database: D1Database, accountId: string): Promise<PaymentInfo> {
@@ -78,7 +80,8 @@ export async function paymentState(database: D1Database, accountId: string): Pro
   if (live.newFlow) {
     const plan = await playerPlan(database, accountId);
     if (plan) {
-      const state: PaymentState = live.fullyPaid ? "clear" : plan.funds_received_at ? "partial" : "unpaid";
+      const paid = live.fullyPaid || (!!plan.funds_received_at && !(await submissionNotFullyPaid(database, plan.submission_id)));
+      const state: PaymentState = paid ? "clear" : plan.funds_received_at ? "partial" : "unpaid";
       return { state, newFlow: true, submissionId: plan.submission_id, plan, priceMinor: 0, verifiedMinor: 0, source: "plan", migrated: false, currency: "EUR" };
     }
   }

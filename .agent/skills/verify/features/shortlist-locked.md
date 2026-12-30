@@ -23,7 +23,7 @@ Preconditions: a fresh `launch.mjs`, and the seed players `funds_received_split`
 
 - **All sub-features.** Run `walks/shortlist-locked.mjs`. It sets its rows by SQL, confirms the payments with the plan page's own calls, and prints one PASS or FAIL line per check, with the acceptance criterion of #897.
 - **By hand.** `getByText("The Shortlist form opens once your payment is complete.")` and `getByRole("button", { name: "Pay now" })`.
-- **Second view.** `SELECT club_outreach_started_at FROM payment_plan_extras`: the day a new-flow plan was paid in full.
+- **Second view.** `SELECT club_outreach_started_at FROM payment_plan_extras`: the day a new-flow plan was paid in full. A plan paid before #186 has none and still opens the form.
 
 Status: proven locally on 2026-12-30 with its walk.
 

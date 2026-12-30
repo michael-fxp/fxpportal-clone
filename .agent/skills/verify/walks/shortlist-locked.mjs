@@ -6,7 +6,7 @@
 // old-flow and migrated players (prefix verify897). It starts only on fresh seed players and deletes its own rows; the seed players' payments stay changed, so run cleanup.mjs, then launch.mjs, before the next walk.
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { PORTAL, adminPassword, capture, evidenceDir, open, paidInFull, settle, signIn } from "../scripts/lib.mjs";
+import { PORTAL, adminPassword, capture, evidenceDir, open, settle, signIn } from "../scripts/lib.mjs";
 
 const out = evidenceDir("shortlist-locked-897"), results = [];
 const expect = (name, ok, detail = "") => { results.push(Boolean(ok)); console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` (${detail})` : ""}`); };
@@ -176,8 +176,8 @@ const proofWaiting = async () => {
   expect("AC4 the submit is saved, and there after a reload", status === 200 && /Italy/.test(await words(session.page)) && !!sql(`SELECT submitted_at FROM shortlist_forms WHERE contact_id = '${proof.contact}'`)[0]?.submitted_at); await capture(session, join(out, "21-submitted"));
 };
 const paidPlayer = async () => {
-  // The seed player has the first funds, and not the mark that the last confirmed payment leaves.
-  sql(paidInFull(sql, [paid.plan]).pay); const session = await as(paid), { page } = session;
+  // The seed player paid the full price and has no `club_outreach_started_at`, like a plan paid before #186: the amount decides.
+  const session = await as(paid), { page } = session;
   await go(page, FORM); expect("AC6 a paid player with no footage is asked for it", await page.getByText(FIRST).count() === 1); await capture(session, join(out, "22-paid-no-footage"));
   sql(video(paid.contact, "player_review")); const answer = await approve(page); await page.waitForURL(/\/player\/shortlist$/, { timeout: 60_000 }); await settle(page);
   expect("AC11 a paid player who approves the video goes to the form", answer.form === true && await page.getByRole("button", { name: "Submit", exact: true }).count() === 1); await capture(session, join(out, "23-paid-approved"));

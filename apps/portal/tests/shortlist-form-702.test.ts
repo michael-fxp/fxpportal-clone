@@ -190,7 +190,7 @@ const FIELDS = [
 /** The #701 link a world starts with; a form save that sends `LINK` changes it. */
 const STEP_LINK = "https://www.youtube.com/watch?v=ccccccccccc";
 
-/** `youtube`: the #701 link saved on the video step (null: none yet). `ghl`: more GHL custom values on the D1 copy. */
+/** `paid: false`: a Split plan with its second half to pay. `youtube`: the #701 link saved on the video step (null: none yet). `ghl`: more GHL custom values on the D1 copy. */
 async function world(input: { flag?: boolean; paid?: boolean; live?: boolean; youtube?: string | null; ghl?: Record<string, unknown> } = {}) {
   const opened = await openPortalDb(), { database } = opened;
   await seedTestPriceList(database);
@@ -200,6 +200,7 @@ async function world(input: { flag?: boolean; paid?: boolean; live?: boolean; yo
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,password_reset_required) VALUES ('admin-1','Admin One','a1@example.test','admin','active',1,0), ('admin-2','Admin Two','a2@example.test','admin','active',1,0), ('admin-off','Admin Off','a3@example.test','admin','disabled',1,0), ('staff-1','Staff','s1@example.test','staff','active',1,0)").run();
   if (input.paid !== false) await database.prepare(`INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at, profile_live_at) VALUES (?, ?, ?)
     ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at, profile_live_at = excluded.profile_live_at`).bind(SUBMISSION, "2026-12-01T10:00:00Z", input.live === false ? null : "2026-12-02T10:00:00Z").run();
+  else await database.prepare("UPDATE payment_plans SET payment_option = 'split', split_second_minor = 125000 WHERE submission_id = ?").bind(SUBMISSION).run();
   const at = new Date(NOW).toISOString();
   for (const [id, key, name, type] of FIELDS) await database.prepare("INSERT INTO ghl_fields(id, field_key, name, data_type, updated_at) VALUES (?, ?, ?, ?, ?)").bind(id, key, name, type, at).run();
   const copy = {

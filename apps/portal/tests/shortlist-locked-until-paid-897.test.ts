@@ -171,6 +171,25 @@ test("AC5: paid upfront: locked while the funds are being checked, with no reque
   await assertOpen(s, UPFRONT, "funds received");
 }));
 
+test("risk review: a Full and a Split plan paid in full before the fully paid stamp existed (#186) open the form; a Split with its second half not recorded stays locked", using(async s => {
+  const noStamp = () => s.database.prepare("UPDATE payment_plan_extras SET club_outreach_started_at = NULL").run();
+  await s.video(UPFRONT); await s.video(SPLIT);
+  await s.staff(UPFRONT_SUB, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "2500", receivedOn: TODAY });
+  await noStamp();
+  await assertLocked(s, UPFRONT, { kind: "first", checking: true }, "Full, recorded and the funds not confirmed");
+  await s.staff(UPFRONT_SUB, { action: "funds_received" });
+  await noStamp();
+  await assertLocked(s, SPLIT, SECOND, "Split, the second half not recorded");
+  await s.staff(SPLIT_SUB, SECOND_IN);
+  await noStamp();
+  assert.equal((await s.database.prepare("SELECT COUNT(*) AS n FROM payment_plan_extras WHERE club_outreach_started_at IS NOT NULL").first<{ n: number }>())?.n, 0);
+  for (const who of [UPFRONT, SPLIT]) {
+    await assertOpen(s, who, who);
+    assert.equal((await s.save(who)).status, 200, who);
+    assert.equal((await adminShortlist(s.deps, CONTACT[who]))?.paymentState, "clear", who);
+  }
+}));
+
 test("AC6: with no footage, no mark and no highlight link a new-flow player is asked for the footage first, paid or not", using(async s => {
   const footageFirst = async (label: string) => {
     assert.equal((await s.access(SPLIT)).reason, "video", label);
