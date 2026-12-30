@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActionStack, Alert, BackHeader, BankAccountTabs, Button, ChoiceGroup, DatePicker, Divider, FileViewerModal, FormField, Icon, formatIsoDate, PriceWithSaving, PrimaryAction, PropertyList, PropertyRow, UploadDropzone } from "@fxp/design-system";
+import { ActionStack, Alert, BackHeader, BankAccountTabs, Button, ChoiceGroup, DatePicker, Divider, FileViewerModal, FormField, Icon, formatIsoDate, PriceWithSaving, PrimaryAction, PropertyList, PropertyRow, UploadDropzone, useBusyAction } from "@fxp/design-system";
 import type { BankAccountBlock } from "@fxp/design-system";
 import { PAYMENT_METHOD_LINE } from "@/lib/payment-plan";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile, formatBytes } from "@/lib/receipt";
@@ -80,7 +80,7 @@ export function PaidActions({ busy, ready, onBack, onSend }: { busy: boolean; re
   return (
     <PrimaryAction className="pay-review__actions">
       <Button variant="clear" onClick={onBack} disabled={busy}>Back</Button>
-      <Button onClick={onSend} disabled={!ready} icon={busy ? undefined : "check-circle"} motion="pop">{busy ? "Sending…" : PAID_LABEL}</Button>
+      <Button onClick={onSend} busy={busy} disabled={!ready} icon={busy ? undefined : "check-circle"} motion="pop">{busy ? "Sending…" : PAID_LABEL}</Button>
     </PrimaryAction>
   );
 }
@@ -95,7 +95,8 @@ export function PaymentWizard(props: PaymentWizardProps) {
   const [dueOn, setDueOn] = useState(props.secondPick?.value ?? ""), [dueHelp, setDueHelp] = useState(false);
   // Issue #186: the date is picked only while the first payment (not the full price) is chosen.
   const picking = !!props.secondPick && !(full && props.payInFull);
-  const [stepError, setStepError] = useState(""), [sendError, setSendError] = useState(""), [busy, setBusy] = useState(false);
+  const [stepError, setStepError] = useState(""), [sendError, setSendError] = useState("");
+  const action = useBusyAction(), busy = action.busy;
   const heading = useRef<HTMLHeadingElement>(null), moved = useRef(false), switcher = useRef<HTMLDivElement>(null);
   const step = STEPS[Math.min(index, STEPS.length - 1)];
   // Issue #368: the step on screen goes to the journey tracker's Payment parts.
@@ -133,16 +134,15 @@ export function PaymentWizard(props: PaymentWizardProps) {
     setSwitching(true);
     window.setTimeout(() => { switcher.current?.scrollIntoView({ behavior: "smooth", block: "center" }); switcher.current?.querySelector<HTMLInputElement>("input:checked, input")?.focus({ preventScroll: true }); }, 0);
   }
-  async function send() {
-    if (busy) return;
+  const send = () => action.run(async () => {
     if (!file) { setSendError(RECEIPT_MESSAGES.missing.replace("payment receipt", "proof of payment")); return; }
     if (!ticked) { setSendError(SENT_TICK_MISSING); return; }
     if (picking && !dueOn) { setSendError(PICK_MISSING); return; }
-    setBusy(true); setSendError("");
+    setSendError("");
     const problem = await sendProof(file, currency, full && !!props.payInFull, picking ? dueOn : undefined, target.proofUrl);
-    if (!problem) { window.location.replace(target.doneHref); return; }
-    setSendError(problem); setBusy(false);
-  }
+    if (!problem) { window.location.replace(target.doneHref); return "leaving"; }
+    setSendError(problem);
+  });
 
   const account = accounts.find(item => item.currency === currency) ?? accounts[0];
   // Issue #178 with issue #180: "I paid in full" sends the full price, in the chosen currency at the locked rate (EUR when that currency has no full-price quote).

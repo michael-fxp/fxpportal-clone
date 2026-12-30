@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Alert, Checkbox, ConfirmationPanel, FormActions, UploadDropzone } from "@fxp/design-system";
+import { Alert, Checkbox, ConfirmationPanel, FormActions, UploadDropzone, useBusyAction } from "@fxp/design-system";
 import { PAYMENT_LINK_INVALID } from "@/lib/payment-link-copy";
 import { MAX_RECEIPT_BYTES, RECEIPT_ACCEPT, RECEIPT_HELP, RECEIPT_MESSAGES, RECEIPT_TYPE_LABEL, checkReceiptFile } from "@/lib/receipt";
 import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
@@ -14,7 +14,8 @@ import { PRIVACY_COPY, PRIVACY_URL } from "@/lib/privacy";
 export function PayForm({ token, replacing, bare = false }: { token: string; replacing: boolean; bare?: boolean }) {
   const [receipt, setReceipt] = useState<File | undefined>(), [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<{ receipt?: string; consent?: string }>({}), [formError, setFormError] = useState("");
-  const [busy, setBusy] = useState(false), [done, setDone] = useState(false), [dead, setDead] = useState(false);
+  const [done, setDone] = useState(false), [dead, setDead] = useState(false);
+  const action = useBusyAction(), sent = useRef(false);
 
   async function choose(files: File[]) {
     const file = files[0];
@@ -24,29 +25,31 @@ export function PayForm({ token, replacing, bare = false }: { token: string; rep
     setReceipt(file && checked?.ok ? file : undefined);
   }
 
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
+  // Issue #898: the file check is part of the send, so two fast presses send once. A receipt that went in uses the link up: a second request would answer 410.
+  const send = () => action.run(async () => {
+    if (sent.current) return;
     const problems: { receipt?: string; consent?: string } = {};
     if (!receipt) problems.receipt = RECEIPT_MESSAGES.missing;
     else { const checked = await checkReceiptFile(receipt); if (!checked.ok) problems.receipt = checked.message; }
     if (!consent) problems.consent = "Confirm the privacy agreement to send your receipt.";
     setErrors(problems);
     if (problems.receipt || problems.consent || !receipt) { setFormError("Some details need attention. Check the highlighted fields."); return; }
-    setBusy(true); setFormError("");
-    try {
-      const body = new FormData();
-      body.set("receipt", receipt, receipt.name);
-      body.set("consent", "true");
-      let response: Response;
-      try { response = await fetch(`/api/pay/${encodeURIComponent(token)}`, { method: "POST", body }); }
-      catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
-      const data = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; fields?: Record<string, string> };
-      if (response.ok && data.ok) { setDone(true); setReceipt(undefined); return; }
-      if (response.status === 410) { setDead(true); return; }
-      if (data.fields) setErrors(data.fields);
-      setFormError(response.status === 429 ? "Too many attempts. Try again later." : data.error || "The receipt could not be sent. Try again.");
-    } finally { setBusy(false); }
+    setFormError("");
+    const body = new FormData();
+    body.set("receipt", receipt, receipt.name);
+    body.set("consent", "true");
+    let response: Response;
+    try { response = await fetch(`/api/pay/${encodeURIComponent(token)}`, { method: "POST", body }); }
+    catch { setFormError("We could not reach the server. Check your connection and try again."); return; }
+    const data = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; fields?: Record<string, string> };
+    if (response.ok && data.ok) { sent.current = true; setDone(true); setReceipt(undefined); return; }
+    if (response.status === 410) { setDead(true); return; }
+    if (data.fields) setErrors(data.fields);
+    setFormError(response.status === 429 ? "Too many attempts. Try again later." : data.error || "The receipt could not be sent. Try again.");
+  });
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void send();
   }
 
   if (dead) return <Alert tone="error" title="Link no longer valid">{PAYMENT_LINK_INVALID}</Alert>;
@@ -73,7 +76,7 @@ export function PayForm({ token, replacing, bare = false }: { token: string; rep
         <p className="field-help"><a className="link" href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">{PRIVACY_COPY.policyLink}</a></p>
       </div>
       {formError && <p className="notice" role="alert">{formError}</p>}
-      <FormActions submitLabel={busy ? "Sending…" : "Send receipt"} busy={busy} />
+      <FormActions submitLabel={action.busy ? "Sending…" : "Send receipt"} busy={action.busy} />
     </form>
   );
 }

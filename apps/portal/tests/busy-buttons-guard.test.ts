@@ -29,8 +29,6 @@ const ALLOWED: Record<string, string> = {
 
 /** Still to do: the files of the slices that are not built yet. A slice removes its files from this list; the last slice removes the list. */
 const TODO = [
-  // Slice 3, payment.
-  "components/pay-form.tsx", "components/payment-wizard.tsx", "components/payment-forms.tsx", "components/plan-change-request.tsx", "components/invoice-details-screen.tsx", "components/pay-rest-card.tsx",
   // Slice 4, player steps.
   "components/welcome-video.tsx", "components/cv-card.tsx", "components/withdraw-button.tsx", "components/cv-answers-form.tsx", "components/too-few-clips.tsx", "components/player-video-board.tsx",
   "components/video-card-modal.tsx", "components/shortlist-form.tsx", "components/settle-date-card.tsx",

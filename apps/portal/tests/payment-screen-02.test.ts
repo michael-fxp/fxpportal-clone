@@ -58,6 +58,6 @@ test("screen 02: I have paid is off until the proof is chosen and the Terms tick
   assert.ok(off.includes("ds-primary-action") && off.includes("pay-review__actions"), "pinned at the bottom");
   assert.ok(paid(off).includes(PAID_LABEL) && /\sdisabled=""/.test(paid(off)), "off");
   assert.ok(paid(on).includes(PAID_LABEL) && !/\sdisabled=""/.test(paid(on)), "on");
-  assert.ok(paid(sending).includes("Sending…") && /\sdisabled=""/.test(paid(sending)), "off while sending");
+  assert.ok(paid(sending).includes("Sending…") && /\saria-disabled="true"/.test(paid(sending)) && !/\sdisabled=""/.test(paid(sending)), "off while sending, and keeps the focus");
   assert.ok(off.indexOf(">Back<") < off.indexOf(PAID_LABEL), "Back first, then I have paid");
 });
