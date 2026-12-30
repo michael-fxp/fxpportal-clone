@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Mail } from "../src/lib/approval-notice";
 import { CV_APPROVED_SUBJECT, cvApprovedMail } from "../src/lib/cv-mail";
 import { MAX_REVISIONS } from "../src/lib/video";
-import type { VideoActor } from "../src/lib/video";
+import type { VideoActor, VideoClip } from "../src/lib/video";
 import { FOOTAGE_RECEIVED_SUBJECT, changesLine, footageLength, footageReceivedMail, upgradeOfferMail, videoReadyMail } from "../src/lib/video-mail";
 import { TEST_MAIL_RECIPIENTS } from "../src/lib/mail-guard";
 import { MembershipPageView } from "../src/components/membership-page";
@@ -79,8 +79,11 @@ test("email 21: clips and date always; total footage only when every clip has a 
   assert.ok(full.text.includes("Thanks Ana. Our team checks your clips first") && full.text.includes("Clips: 8") && full.text.includes("Total footage: 3:40") && full.text.includes("Sent: 27/11/2026"));
   const bare = footageReceivedMail({ to: "a@example.test", firstName: "Ana", clips: 3, totalSeconds: null, sentOn: "27/11/2026", baseUrl: ORIGIN });
   assert.ok(!bare.text.includes("Total footage") && !bare.html.includes("Total footage"));
-  assert.equal(totalFootageSeconds([{ durationSeconds: 100 }, { durationSeconds: 20 }]), 120);
-  assert.equal(totalFootageSeconds([{ durationSeconds: 100 }, { durationSeconds: null }]), null, "one clip without a length: no total");
+  const clip = (durationSeconds: number | null, extra: Partial<VideoClip> = {}): VideoClip => ({ url: `/api/player/video/files/${"a".repeat(32)}.mp4`, title: "", timestamps: "", durationSeconds, linkKind: null, ...extra });
+  assert.equal(totalFootageSeconds([clip(100), clip(20)]), 120);
+  assert.equal(totalFootageSeconds([clip(100), clip(5400, { url: "https://youtu.be/match", linkKind: "full", timestamps: "0:10 - 0:40" })]), 130, "issue #877: a full video adds its timestamps, not the whole match");
+  assert.equal(totalFootageSeconds([clip(100), clip(20.6, { url: "https://youtu.be/reel", linkKind: "single" })]), 120, "rounded down, as the form shows it");
+  assert.equal(totalFootageSeconds([clip(100), clip(null)]), null, "one clip without a length: no total");
   assert.equal(totalFootageSeconds([]), null);
   assert.equal(footageLength(3723), "1:02:03");
 });
@@ -176,7 +179,7 @@ test("email 21: two submissions at once on the same day claim one email", async 
     await submitPlayerVideo(database, { contactId: CONTACT, name: "Pay Funds", cvUrl: "", videoUrl: "" }, player, submission([{ durationSeconds: 10 }]), AT, { ...deps, mailer: async () => undefined });
     const id = (await database.prepare("SELECT id FROM player_videos WHERE ghl_contact_id = ?").bind(CONTACT).first<{ id: string }>())!.id;
     await database.prepare("DELETE FROM scheduled_sends WHERE key LIKE 'mail:21:%'").run();
-    const counts = await Promise.all([1, 2].map(() => footageReceivedMails(database, deps, { contactId: CONTACT, accountId: ACCOUNT, videoId: id, clips: [{ durationSeconds: 10 }] })));
+    const counts = await Promise.all([1, 2].map(() => footageReceivedMails(database, deps, { contactId: CONTACT, accountId: ACCOUNT, videoId: id, clips: submission([{ durationSeconds: 10 }]).clips })));
     assert.equal(counts[0]! + counts[1]!, 1);
     assert.equal(sent.length, 1);
   } finally { await proxy.dispose(); }

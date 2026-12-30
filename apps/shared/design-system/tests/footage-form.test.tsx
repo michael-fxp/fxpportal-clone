@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FileSlot, FootageRow, FootageSection, FootageSummaryRow, FootageThumbnail, FormField, PrepPanel, ReadinessList, ReviewCard } from "../src";
+import { FileSlot, FootageRow, FootageSection, FootageLength, FootageSummaryRow, FootageThumbnail, FormField, PrepPanel, ReadinessList, ReviewCard } from "../src";
 import type { FileSlotState } from "../src";
 
 const noop = () => {};
@@ -170,4 +170,11 @@ test("FootageThumbnail with a label: the still is a button that opens it; withou
   const html = renderToStaticMarkup(createElement(FootageThumbnail, { kind: "photo", src: "/api/files/footage/p", label: "Photo 2" }));
   assert.match(html, /<button type="button" class="ds-thumb-button" aria-label="Open photo 2"><span class="ds-thumb" data-kind="photo"><img/);
   assert.doesNotMatch(renderToStaticMarkup(createElement(FootageThumbnail, { kind: "photo", label: "Photo 2" })), /<button/);
+});
+
+test("FootageLength: one line for a length that is read; a problem has Try again, which a form can move focus to", () => {
+  const line = (state: "reading" | "read" | "failed", disabled = false) => renderToStaticMarkup(createElement(FootageLength, { label: "Clip 2", state, disabled, onRetry: noop }, "Length 1:20"));
+  assert.match(line("read"), /class="ds-footage-length is-read"><p class="ds-footage-length__text" role="status">.*Length 1:20/); assert.ok(!line("read").includes("<button") && !line("reading").includes("<button"));
+  assert.match(line("failed"), /<button[^>]*data-problem="true"[^>]*aria-label="Try again to read the length of clip 2"[^>]*>.*Try again/);
+  assert.match(line("failed", true), /<button[^>]*disabled=""/);
 });

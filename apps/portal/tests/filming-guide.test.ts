@@ -37,7 +37,7 @@ test("a clip link is a YouTube watch, shorts, live, embed or share link; anythin
 });
 
 test("the server's schemas refuse a non-YouTube clip link in a submission and a revision, with the same words as the form", () => {
-  const photos = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clip = { title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full" };
+  const photos = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], clip = { title: "Goal", timestamps: "0:00 - 2:00", linkKind: "full", durationSeconds: 5400 };
   const refused = submissionSchema.safeParse({ photos, clips: [{ ...clip, url: "https://vimeo.com/1" }] });
   assert.deepEqual(refused.success ? [] : refused.error.issues.map(issue => issue.message), [YOUTUBE_CLIP_ERROR]);
   assert.equal(submissionSchema.safeParse({ photos, clips: [{ ...clip, url: "https://youtu.be/goal" }] }).success, true);

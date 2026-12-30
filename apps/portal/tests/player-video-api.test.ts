@@ -32,7 +32,7 @@ const CONTEXT = Symbol.for("__cloudflare-context__");
 /** Issue #164: Video Highlights needs an approved CV or a legacy GHL CV link; fixture players have the legacy link unless a test passes `cv: ""`. */
 const LEGACY_CV = "https://example.com/legacy-cv.pdf";
 const ENV = { APP_URL: LOCAL, GHL_PRIVATE_TOKEN: "test-token", GHL_LOCATION_ID: "loc", GHL_API_BASE: STUB };
-const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:00 Full spell", durationSeconds: null, linkKind: "full" }];
+const PHOTOS = ["https://example.com/p1.jpg", "https://example.com/p2.jpg"], CLIPS = [{ url: "https://youtu.be/clip1", title: "Header goal", timestamps: "0:00 - 2:00 Full spell", durationSeconds: 5400, linkKind: "full" }];
 const VALID = { photos: PHOTOS, clips: CLIPS, onScreenLabel: "Header goal", clipNote: "Jersey 9, blue" };
 
 const contacts: Record<string, Record<string, unknown>> = {};
@@ -466,7 +466,7 @@ test("issue #138: GET /api/player/video sends the player's own revision requests
 
 /* ---------- Issue #367: the 2-minute minimum and the on-screen label from the CV, through the real routes ---------- */
 
-const linkClip = (timestamps: string) => ({ url: "https://youtu.be/clip1", title: "Match", timestamps, linkKind: "full" });
+const linkClip = (timestamps: string) => ({ url: "https://youtu.be/clip1", title: "Match", timestamps, linkKind: "full", durationSeconds: 5400 });
 const cvAnswers = (database: D1Database, contactId: string, answers: Record<string, unknown>) =>
   database.prepare("INSERT INTO player_cv_answers(contact_id, answers, revision, portal_flow, updated_at) VALUES (?, ?, 1, 1, '2026-12-01T10:00:00.000Z') ON CONFLICT(contact_id) DO UPDATE SET answers = excluded.answers")
     .bind(contactId, JSON.stringify({ name: "", position: "", personal: { dob: "" }, ...answers })).run();

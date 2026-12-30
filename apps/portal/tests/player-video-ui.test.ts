@@ -95,7 +95,7 @@ const YOUTUBE_CLIP = { url: "https://youtu.be/solo-run", title: "Solo run", time
 test("modal, files missing: the admin's note as a warning, and the form filled with the links sent", () => {
   const body = on("files_missing", { missingFilesNote: "Second photo is blurred", clips: [YOUTUBE_CLIP] });
   assert.ok(body.includes("Second photo is blurred") && body.includes("What is missing"));
-  assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Send for review"), "footage sent before opens on the review, every part filled in");
+  assert.ok(body.includes('value="https://example.com/p2.jpg"') && body.includes("Checking lengths…"), "footage sent before opens on the review, every part filled in, and waits for the link's length (issue #877)");
   assert.ok(body.includes('aria-label="Edit photos"') && body.includes('aria-label="Edit clip 1"'), "each card offers Edit");
   assert.ok(!body.includes("progress-step"), "issue #368: no parts stepper; the journey tracker names the part");
   assert.ok(body.includes("Upload a file instead"), "a sent link stays editable in its slot, with the way back to a file");
@@ -326,9 +326,9 @@ test("the form checks links by the server's own rule: a portal file link of the 
   assert.deepEqual(items.filter(item => !item.done).map(item => item.label), ["1 more photo needed", "0:00 of 2:00 minimum: add 2:00 more", "Photo 2 has a link that is too long", "Clip 1 needs timestamps"]);
   const padded = "  https://example.com/" + "y".repeat(FOOTAGE_LINK_MAX - 20) + "  ";
   assert.equal(footageLinkProblem(padded, "photo"), "", "spaces around a link do not count towards its length");
-  const tooLong = submissionSchema.safeParse({ photos: [long, "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip", title: "t", timestamps: "0:00 - 2:00", linkKind: "full" }] });
+  const tooLong = submissionSchema.safeParse({ photos: [long, "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip", title: "t", timestamps: "0:00 - 2:00", linkKind: "full", durationSeconds: 5400 }] });
   assert.deepEqual(tooLong.success ? [] : tooLong.error.issues.map(issue => issue.message), ["Each photo link is too long."], "one message for a link that is too long");
-  for (const [value, ok] of [[portalPhoto, true], [long, false], ["example.com/p.jpg", false], [padded, true]] as const) assert.equal(submissionSchema.safeParse({ photos: [value, "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip", title: "t", timestamps: "0:00 - 2:00", linkKind: "full" }] }).success, ok, value.slice(0, 40));
+  for (const [value, ok] of [[portalPhoto, true], [long, false], ["example.com/p.jpg", false], [padded, true]] as const) assert.equal(submissionSchema.safeParse({ photos: [value, "https://example.com/p2.jpg"], clips: [{ url: "https://youtu.be/clip", title: "t", timestamps: "0:00 - 2:00", linkKind: "full", durationSeconds: 5400 }] }).success, ok, value.slice(0, 40));
 });
 
 test("clip hints with a file in: a link and an upload whose length could not be read are told different things", () => {

@@ -441,13 +441,13 @@ test("e2e cleanup removes the Shortlist rows of the PWTest registrations only", 
 
 /* ---------- The card ---------- */
 
-test("the card: the form with its button; grandfathered: check the copied answers; submitted: Submitted with View / Edit", () => {
+test("the card: the form with its button; grandfathered: check the copied answers; submitted: Submitted with View Shortlist form", () => {
   const open = render(createElement(ShortlistFormCard, { form: null }));
   assert.ok(open.includes('href="/player/shortlist"') && open.includes(SHORTLIST_CARD.action));
   const review = render(createElement(ShortlistFormCard, { form: { submittedAt: null, grandfatheredAt: "2026-12-22T10:00:00Z" } }));
   assert.ok(review.includes(SHORTLIST_CARD.reviewLine) && review.includes(SHORTLIST_CARD.edit) && !review.includes(SHORTLIST_CARD.action));
   const done = render(createElement(ShortlistFormCard, { form: { submittedAt: "2026-12-22T10:00:00Z", grandfatheredAt: null } }));
-  assert.ok(done.includes(SHORTLIST_CARD.submitted) && done.includes(SHORTLIST_CARD.edit) && done.includes('href="/player/shortlist"') && !done.includes(SHORTLIST_CARD.action));
+  assert.ok(done.includes(SHORTLIST_CARD.submitted) && done.includes(SHORTLIST_CARD.view) && done.includes('href="/player/shortlist"') && !done.includes(SHORTLIST_CARD.action));
 });
 
 test("the grandfathering route refuses a call without the cron secret", async () => {
@@ -560,7 +560,7 @@ test("Home: the Shortlist card through every state: none while off, fill in, sub
   try {
     assert.deepEqual((await home(s)).shortlist, { form: null }, "fill in");
     await s.route("PUT", VALID);
-    assert.equal((await home(s)).shortlist?.form?.submittedAt, new Date(NOW).toISOString(), "submitted: the card stays, with View / Edit");
+    assert.equal((await home(s)).shortlist?.form?.submittedAt, new Date(NOW).toISOString(), "submitted: the card stays, with View Shortlist form");
   } finally { await s.proxy.dispose(); }
   const grand = await world();
   try {

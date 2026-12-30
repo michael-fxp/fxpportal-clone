@@ -124,7 +124,7 @@ test("media.zip: every uploaded photo and clip under its own name (a repeat as (
       clips: [
         { url: clipOne.url, title: "", timestamps: "0:05 - 0:10 Good one-on-one dribbling", durationSeconds: 70 },
         { url: clipTwo.url, title: "", timestamps: "0:01 - 0:05 Strong finish", durationSeconds: 70 },
-        { url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45\n0:50 - 0:55 Second header", durationSeconds: 12, linkKind: "full" },
+        { url: "https://youtu.be/abc", title: "Header goal", timestamps: "0:00 - 0:45\n0:50 - 0:55 Second header", durationSeconds: 3000, linkKind: "full" },
       ],
     } }));
     assert.equal(sent.status, 200);
