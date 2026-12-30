@@ -137,7 +137,8 @@ test("sign in: a refusal is an alert directly under Sign in, in the form's words
   await form.submit();
   const action = form.button("Signing in…");
   assert.equal(action.getAttribute("aria-busy"), "true");
-  assert.equal(action.disabled, true);
+  // Issue #898: a working action is off with aria-disabled, so it keeps the keyboard focus.
+  assert.equal(action.getAttribute("aria-disabled"), "true");
   assert.equal(form.button("Send me a new link").disabled, true, "the other action waits");
   assert.ok(form.$<HTMLInputElement>("input[name=email]").disabled);
   await act(async () => { release(refuse(401)); await new Promise(resolve => setTimeout(resolve, 0)); });
@@ -173,7 +174,7 @@ test("sign in: success stays busy and goes to the portal", async () => {
   await form.fill("input[name=email]", "player@example.test"); await form.fill("input[name=password]", "a-password");
   await form.submit();
   assert.deepEqual(assigned, ["/"]);
-  assert.equal(form.button("Signing in…").disabled, true);
+  assert.equal(form.button("Signing in…").getAttribute("aria-disabled"), "true");
   assert.equal(requests[0]!.path, "/api/auth/sign-in/email");
   await form.unmount();
 });

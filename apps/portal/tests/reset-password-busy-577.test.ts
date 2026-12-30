@@ -39,7 +39,7 @@ for (const [page, props] of [["/accept-invite", { acceptInvite: true }], ["/rese
       const form = await submitPassword(props);
       assert.deepEqual(assigned, [to]);
       assert.equal(form.button.textContent, "Opening your portal…");
-      assert.equal(form.button.disabled, true);
+      assert.equal(form.button.getAttribute("aria-disabled"), "true");
       assert.ok(form.fields.every(field => field.disabled), "the password fields stay disabled");
       assert.doesNotMatch(form.text(), /Invalid or expired link/);
       await form.unmount();
@@ -50,7 +50,7 @@ for (const [page, props] of [["/accept-invite", { acceptInvite: true }], ["/rese
 test("/accept-invite: a used link frees the form and shows Invalid or expired link", async () => {
   answer = async () => new Response("Gone", { status: 400 });
   const form = await submitPassword({ acceptInvite: true });
-  assert.equal(form.button.disabled, false);
+  assert.equal(form.button.getAttribute("aria-disabled"), null);
   assert.equal(form.button.textContent, "Set password");
   assert.match(form.text(), /Invalid or expired link/);
   await form.unmount();
@@ -61,7 +61,7 @@ test("/reset-password: an account with no portal to open gets the sign-in messag
   answer = async () => Response.json({ status: true });
   const form = await submitPassword({});
   assert.deepEqual(assigned, []);
-  assert.equal(form.button.disabled, false);
+  assert.equal(form.button.getAttribute("aria-disabled"), null);
   assert.match(form.text(), /Password updated\. You can now sign in\./);
   await form.unmount();
 });
@@ -69,7 +69,7 @@ test("/reset-password: an account with no portal to open gets the sign-in messag
 test("a lost connection frees the form and asks to try again", async () => {
   answer = async () => { throw new TypeError("offline"); };
   const form = await submitPassword({ acceptInvite: true });
-  assert.equal(form.button.disabled, false);
+  assert.equal(form.button.getAttribute("aria-disabled"), null);
   assert.match(form.text(), /You are offline\. Check your connection and try again\./);
   await form.unmount();
 });

@@ -21,8 +21,8 @@
 .ds-detail-header__badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
 .ds-detail-header__actions{display:flex;flex:none;align-items:center;gap:10px;margin-left:10px;align-self:center}
 .ds-detail-header__actions .btn-secondary{border-color:var(--hero-line);background:transparent;color:var(--hero-ink);box-shadow:none}
-.ds-detail-header__actions .btn-secondary:hover:not(:disabled){background:var(--hero-hover)}
-.ds-detail-header__actions .btn:disabled{opacity:.6}
+.ds-detail-header__actions .btn-secondary:hover:not(:disabled,[aria-disabled=true]){background:var(--hero-hover)}
+.ds-detail-header__actions .btn:is(:disabled,[aria-disabled=true]){opacity:.6}
 /* Actions at the right edge: the identity takes the free room; the actions wrap right-aligned, and the note sits under them. */
 .ds-detail-header--actions-end .ds-detail-header__identity{flex:1 1 auto}
 .ds-detail-header--actions-end .ds-detail-header__actions{flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;margin-left:0}
@@ -100,7 +100,7 @@
 .ds-detail-header--card .ds-detail-header__part+.ds-detail-header__part::before{background:var(--line)}
 .ds-detail-header--card .ds-detail-header__actions{gap:var(--space-2)}
 .ds-detail-header--card .ds-detail-header__actions .btn-secondary{border-color:var(--line);background:transparent;color:var(--ink)}
-.ds-detail-header--card .ds-detail-header__actions .btn-secondary:hover:not(:disabled){background:var(--surface-subtle)}
+.ds-detail-header--card .ds-detail-header__actions .btn-secondary:hover:not(:disabled,[aria-disabled=true]){background:var(--surface-subtle)}
 .ds-detail-header--card .ds-detail-header__note{color:var(--muted)}
 .ds-detail-header__aside{display:flex;min-width:0;max-width:100%}
 /* Issue #414: the meta line's status dot ("● Not in GHL") and the icon-only actions (Message, Edit): 36px squares, no border, muted until hover or focus. */
