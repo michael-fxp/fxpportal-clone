@@ -8,6 +8,7 @@ import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
 import { RECEIVABLE_CURRENCIES } from "./fx";
+import { plusOneCountry } from "./area-codes";
 import { goalPrefill, regionNames, unmatchedPurpose } from "./player-goals";
 import { PARENT_NAME_MAX, emailOk } from "./onboarding";
 import { PASSPORT_COUNTRIES_FIELD_ID, RESIDENCE_FIELD_ID, fieldsFor, slotsOf } from "./prefill-sources";
@@ -135,6 +136,8 @@ export const LEAD_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** What a picked lead prefills. All of it stays editable. Never anything else about the contact. */
 export type LeadPrefill = {
   id: string; firstName: string; lastName: string; email: string; phoneCountry: string; whatsappNational: string; country: string;
+  /** Issue #907: where `country` came from, for its tag; "" when it is blank. Optional, so an older response still reads. */
+  countrySource?: CountrySource | "";
   passports: string; positions: string; level: string; levelDetail: string; dateOfBirth: string;
   /** Issue #198: the goal, target regions and struggles, each from its own GHL field (form strings; empty when the lead has none). */
   goals: GoalPrefill;
@@ -183,6 +186,19 @@ export function leadWhatsapp(whatsappNumber: string, standardPhone: string): { p
   if (fromWhatsapp.phoneCountry) return fromWhatsapp;
   if (fromPhone.whatsappNational) return fromPhone;
   return fromWhatsapp;
+}
+/** Issue #907: what a lead's country was read from: their residence answer or their phone's country code. */
+export type CountrySource = "application" | "phone";
+/**
+ * Issue #907: the lead's country (ISO, upper case) and its source: the residence answer when it names a country, else the country code of the phone the form shows, else blank for
+ * the closer to pick. GHL's standard Country is never read: it is mostly the location's default. A shared code reads as its main country (`splitPhone`), +1 by its area code.
+ */
+export function leadCountry(residence: string, phone: { phoneCountry: string; whatsappNational: string }): { country: string; countrySource: CountrySource | "" } {
+  const answered = countryCode(residence);
+  if (answered) return { country: answered, countrySource: "application" };
+  if (!phone.whatsappNational) return { country: "", countrySource: "" };
+  const dialled = phone.phoneCountry === "us" ? plusOneCountry(phone.whatsappNational) : phone.phoneCountry.toUpperCase();
+  return { country: dialled, countrySource: dialled ? "phone" : "" };
 }
 /** Issue #455 PR 2: the parent payer's fields as the closer form holds them. */
 export type ParentPrefill = { payerName: string; payerEmail: string; payerPhoneCountry: string; payerWhatsappNational: string };
@@ -244,7 +260,7 @@ export function callDayDate(value: unknown, today: string): string {
  * Issue #199: `activeStruggles` (the active Line library keys) limits the struggles filled; without it every known struggle may be filled.
  * Issue #334: `options.today` (the business day) checks the call day; `options.regions` maps the preferred countries to regions (the admin's overrides, else `regionOf`).
  */
-export function leadPrefill(contact: GhlContact & { country?: string }, fields: readonly GhlField[], activeStruggles?: readonly string[], options: { today?: string; regions?: RegionMapping } = {}): LeadPrefill {
+export function leadPrefill(contact: GhlContact, fields: readonly GhlField[], activeStruggles?: readonly string[], options: { today?: string; regions?: RegionMapping } = {}): LeadPrefill {
   // Issue #455: every GHL name comes from the one table (`prefill-sources.ts`), by ID first where #334 confirmed one.
   const defs = fieldsFor(fields, slotsOf("closer"));
   // Issue #277: known answers become list values; the rest are returned as unmapped, never typed into the form. "Winger" and "Full back" fill both sides (`prefillPositions`).
@@ -261,8 +277,7 @@ export function leadPrefill(contact: GhlContact & { country?: string }, fields: 
   const history = oneLine(customValue(contact, defs.playingInfo), PREFILL_TEXT_MAX);
   return {
     id: contact.id, firstName: (contact.firstName ?? "").trim(), lastName: (contact.lastName ?? "").trim(), email: (contact.email ?? "").trim().toLowerCase(), ...phone,
-    // Issue #334: the residence answer when the contact's own country is blank or cannot be read.
-    country: countryCode(contact.country ?? "") || countryCode(text(customValue(contact, defs.country))),
+    ...leadCountry(text(customValue(contact, defs.country)), phone),
     passports: passports.codes.slice(0, MAX_PASSPORTS).join(", "), positions: fitPositions(mapped.codes).join(", "),
     level: tier, levelDetail: history || (tier || !level ? "" : level), dateOfBirth: birthDate(contact.dateOfBirth), goals,
     // Issue #455: a Next Move Purpose that names no option fills nothing; its raw text comes back only as a hint (never in a patch, never saved).

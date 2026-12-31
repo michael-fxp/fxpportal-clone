@@ -36,7 +36,7 @@ const QUICK_ADD = [100, 500, 1000] as const;
 const DEFAULT_CURRENCY = "USD";
 
 /** Issue #334 and #455: what a lead pick gives besides the fields: the call question and story, the hints for answers off the lists, and the parent payer (#455 PR 2). */
-type LeadExtras = { callQuestion: string; storyPicked: string; purposes: string[]; regions: string[]; parent?: ParentPrefill; parentHints: { email: string[]; phone: string[] }; billingHint: string };
+type LeadExtras = { callQuestion: string; storyPicked: string; purposes: string[]; regions: string[]; parent?: ParentPrefill; parentHints: { email: string[]; phone: string[] }; billingHint: string; countrySource?: LeadPrefill["countrySource"] };
 const NO_EXTRAS: LeadExtras = { callQuestion: "", storyPicked: "", purposes: [], regions: [], parentHints: { email: [], phone: [] }, billingHint: "" };
 
 /**
@@ -221,7 +221,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
     setSetup(current => withParentPayer(leadSetup(current, source, lead, { nowMs, today }), prefill?.parent, lead.edited));
     setFilled(new Set(keys));
     setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "", purposes: prefill?.unmapped?.purposes ?? [], regions: prefill?.unmapped?.regions ?? [],
-      parent: prefill?.parent, parentHints: { email: prefill?.unmapped?.parentEmail ?? [], phone: prefill?.unmapped?.parentPhone ?? [] }, billingHint: prefill?.billingHint ?? "" });
+      parent: prefill?.parent, parentHints: { email: prefill?.unmapped?.parentEmail ?? [], phone: prefill?.unmapped?.parentPhone ?? [] }, billingHint: prefill?.billingHint ?? "", countrySource: prefill?.countrySource });
     setLeadContext(application ? { state: "ready", sections: application } : { state: "failed" });
     // The payer fields edited while the lead loaded stay the closer's.
     setPayerTyped(new Set(PARENT_PAYER_KEYS.filter(key => lead.edited.has(key))));
@@ -373,7 +373,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
       {replaces && <h2>Correct Player Onboarding</h2>}
       <form className="form-sections" noValidate onSubmit={submit} aria-label="Player Onboarding">
         {newFlow && <RegistrationPlayerSection key={`player-${resetKey}`} modal={modal} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} onDerived={deriveSetup} today={today}
-          filled={filled} onPickLead={pickLead} onClearLead={clearLead} leadContext={leadContext} tab={playerTab} onTab={setPlayerTab} />}
+          filled={filled} countrySource={leadExtras.countrySource} onPickLead={pickLead} onClearLead={clearLead} leadContext={leadContext} tab={playerTab} onTab={setPlayerTab} />}
         {!newFlow && <FormSection id="contact" card {...FORM_SECTION}>
           <div className="wizard-grid">
             {nameField("firstName", "First name", "Player's first name", "given-name")}
