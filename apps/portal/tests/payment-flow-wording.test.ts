@@ -51,7 +51,7 @@ test("AC6: the source of the new screens never says extra or 5% more", () => {
 
 const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
   status: "awaiting_payment", statusLabel: "Awaiting payment", playerText: "Complete your payment", expiresOn: "2026-11-30", expiresText: "November 30, 2026", expired: false,
-  packageLabel: "One Window", windows: "Winter 2027", price: "€2,500.00", standardPrice: "€2,630.00", saving: "€130.00", priceLine: "", split: { first: "€1,250.00", secondText: "€1,250.00 due 28 days after we receive your first payment" },
+  packageLabel: "One Window", windows: "Winter 2027", price: "€2,500.00", standardPrice: "€2,630.00", saving: "€130.00", priceLine: "", split: { first: "€1,250.00", secondText: "€1,250.00 due within 6 weeks of your first payment" },
   banks: [{ currency: "EUR", primary: true, amounts: ["€1,250.00", "€1,250.00"], details: { accountName: "FXP", bankName: "Bank", accountNumber: "DE00", routing: "", address: "" } },
     { currency: "GBP", primary: false, amounts: ["£1,063.00", "£1,063.00"], details: { accountName: "FXP", bankName: "UK Bank", accountNumber: "12345678", routing: "", address: "" } }],
   reference: "FXP-7K2Q9M", canUpload: true, amountStillDue: null, sent: { amount: "€2,500.00", onText: "November 18, 2026" }, rejection: null,
@@ -59,7 +59,7 @@ const screen = (patch: Partial<PaymentScreen> = {}): PaymentScreen => ({
 });
 const visibleText = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
-test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the title inside the step card, then the expiry below it): the default payment screen shows the expiry, the agreed price with no saving line (issue #174), the split with the 28-day text, the bank details, the reference, the upload and the small button, and no card mention", () => {
+test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the title inside the step card, then the expiry below it): the default payment screen shows the expiry, the agreed price with no saving line (issue #174), the split with the 6-week text, the bank details, the reference, the upload and the small button, and no card mention", () => {
   const markup = renderToStaticMarkup(createElement(PaymentScreenView, { screen: screen(), playerName: "Test" })), text = visibleText(markup);
   assert.ok(text.includes("Offer open until November 30, 2026"), "the expiry shows");
   // Issue #368: the wizard has no stepper of its own; its steps are the Payment step's parts in the journey tracker (the player frame).
@@ -71,7 +71,7 @@ test("AC5 (owner, 23 Nov: the stepper as the step card's flush head, then the ti
   assert.ok(markup.indexOf("Offer open until November 30, 2026") > markup.indexOf('class="pay-wizard__nav"'), "the expiry is below the step card");
   assert.equal((markup.match(/<h1\b/g) ?? []).length, 1, "one page title");
   assert.ok(!text.includes("You save") && !text.includes("standard price"), "issue #174: no standard price or saving line");
-  for (const part of ["€2,500.00", "€1,250.00 due 28 days after we receive your first payment", "FXP-7K2Q9M", "DE00", "Pay and upload proof"]) assert.ok(text.includes(part), part);
+  for (const part of ["€2,500.00", "€1,250.00 due within 6 weeks of your first payment", "FXP-7K2Q9M", "DE00", "Pay and upload proof"]) assert.ok(text.includes(part), part);
   assert.deepEqual(wordingProblems(text), [], "no card option for the player anywhere on the screen");
   assert.match(markup, /class="ds-price"/); assert.match(markup, /class="ds-bank ds-bank--card"/);
 });

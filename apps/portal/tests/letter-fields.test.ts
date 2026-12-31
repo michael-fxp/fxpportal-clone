@@ -108,7 +108,7 @@ test("investment: full shows the full price only; split shows the snapshot's amo
   assert.deepEqual(full.plan, { kind: "full", lines: [{ amount: "€2,500.00", when: "" }] });
   assert.deepEqual([full.pay?.currency, full.pay?.amount], ["EUR", "€2,500.00"]);
   const split = values(snap(plan()));
-  assert.deepEqual(split.plan, { kind: "split", lines: [{ amount: "€1,600.00", when: "now" }, { amount: "€900.00", when: "due 28 days after we receive your first payment" }], payInFull: { amount: "€2,500.00" } });
+  assert.deepEqual(split.plan, { kind: "split", lines: [{ amount: "€1,600.00", when: "now" }, { amount: "€900.00", when: "due within 6 weeks of your first payment" }], payInFull: { amount: "€2,500.00" } });
   assert.equal(split.pay?.amount, "€1,600.00");
   const dated = values(snap(plan({ split_due_date: "2026-12-15" })));
   assert.equal(dated.plan.lines[1].when, "by 15/12/2026");

@@ -83,6 +83,8 @@ async function world(options: { autoConvert?: boolean; custom?: number[] } = {})
   await database.batch([
     database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('pat', ?)").bind(ACCOUNT),
     database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_after_video) VALUES (?, 1)").bind(SUB),
+    // Issue #908: due on 27 December, 6 weeks after the first payment, so paying now is early.
+    database.prepare("UPDATE payment_plans SET first_funds_on = '2026-11-15' WHERE submission_id = ?").bind(SUB),
     database.prepare("UPDATE payment_plans SET fx_rates_json = ? WHERE submission_id = ?").bind(lockRates(PLACEHOLDER_RATES, "2026-11-01T00:00:00Z"), SUB),
   ]);
   /** A Custom plan: the first instalment is paid; the rest follow, all dated far ahead. */
@@ -160,7 +162,7 @@ test("AC2: after the press the payment step has bank details and the proof uploa
   assert.deepEqual(await w.chosen(), [{ actor: ACCOUNT, summary: "Chose to pay €1,250.00 (second payment) early.", seq: 2, due: "€1,250.00" }]);
   const first = await w.mark();
   assert.deepEqual([first?.seq, first?.due, first?.by], [2, 125000, ACCOUNT]);
-  w.clock.now += 40 * 86_400_000;
+  w.clock.now += 30 * 86_400_000;
   const second = (await w.screen()).second!;
   assert.equal(second.canUpload, true);
   assert.ok(second.banks.length > 0, "bank details");
@@ -170,7 +172,7 @@ test("AC2: after the press the payment step has bank details and the proof uploa
   assert.ok(review.events.some(event => event.kind === "chose_to_pay_early" && event.at === first?.at));
   assert.equal(await w.act({ action: "record_payment", seq: 2, method: "bank_transfer", amount: "1000.00", receivedOn: "2026-11-18" }), 200);
   assert.equal((await w.screen()).second?.canUpload, true, "part paid: still open");
-  assert.equal((await w.home())?.line, "You have €250.00 left on your plan. You can pay it whenever you like.");
+  assert.equal((await w.home())?.line, "You have €250.00 left on your plan. It is due on 27/12/2026.", "part paid: asked for, with its date");
   assert.equal(await w.proof(), 200);
 }));
 
@@ -355,6 +357,7 @@ test("both Homes draw the button secondary while paying is optional and primary 
 
 test("the payment step speaks of a due date only when there is one", () => using({}, async w => {
   await w.press();
+  await w.database.prepare("UPDATE payment_plans SET first_funds_on = NULL WHERE submission_id = ?").bind(SUB).run();
   const step = async () => render(h(PaymentScreenView, { screen: await w.screen(), embedded: true }));
   const undated = await step();
   assert.match(undated, /You can send it now, with the same reference/);
@@ -369,7 +372,7 @@ test("money booked above the amount due but judged short can still be chosen, an
   assert.deepEqual(await w.taskKinds(), [["dep-usd", "not_due"]]);
   assert.equal(await w.answer((await w.tasks())[0]!.id, { action: "convert", eurAmount: "1255.00" }), 200);
   assert.deepEqual((await w.recorded()).map(row => row.amount_minor), [125500], "booked above the €1,250.00 due");
-  assert.equal((await w.home())?.line, "You have €50.00 left on your plan. You can pay it whenever you like.");
+  assert.equal((await w.home())?.line, "You have €50.00 left on your plan. It is due on 27/12/2026.");
   assert.deepEqual(await w.press(), { status: 200, body: { ok: true } });
   await w.arrive("dep-rest", 5000);
   assert.deepEqual((await w.recorded()).map(row => row.deposit_id), ["dep-usd", "dep-rest"]);

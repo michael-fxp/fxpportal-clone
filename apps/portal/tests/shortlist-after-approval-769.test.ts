@@ -207,22 +207,22 @@ test("AC3, AC4, AC12: no submit without a valid YouTube link; the form and staff
 
 /* ---------- While a balance is left ---------- */
 
-test("AC1, AC6, AC7, AC17, AC18: the approval starts #758's date; a form sent with a balance is locked with the amount, the date and Pay now; paid, the player is shortlisted", async () => {
+test("AC1, AC6, AC7, AC17, AC18: the approval does not move the second payment's date (#908); a form sent with a balance is locked with the amount, the date and Pay now; paid, the player is shortlisted", async () => {
   const s = await world({ video: "player_review", owing: true });
   try {
-    assert.deepEqual(await s.card(), { form: null, locked: true, balance: { kind: "second", owing: "€1,250", dueOn: null, checking: false } }, "issue #897");
+    assert.deepEqual(await s.card(), { form: null, locked: true, balance: { kind: "second", owing: "€1,250", dueOn: "2026-11-22", checking: false } }, "issue #897");
     await quietly(() => decidePlayerVideo(s.database, CONTACT, { kind: "player", id: ACCOUNT }, { decision: "approve" }, new Date(NOW).toISOString()));
-    assert.ok(await count(s.database, "SELECT COUNT(*) n FROM payment_plan_extras WHERE submission_id = ? AND video_approved_at IS NOT NULL", SUBMISSION), "#758 counts from the approval, with no form sent");
+    assert.ok(await count(s.database, "SELECT COUNT(*) n FROM payment_plan_extras WHERE submission_id = ? AND video_approved_at IS NOT NULL", SUBMISSION), "the approval is kept, with no form sent");
     await s.sentBefore();
     const card = await s.card();
-    assert.deepEqual(card?.balance, { kind: "second", owing: "€1,250", dueOn: "2026-11-25", checking: false });
+    assert.deepEqual(card?.balance, { kind: "second", owing: "€1,250", dueOn: "2026-11-22", checking: false });
     assert.equal(card?.locked, true);
     const admin = await adminShortlist(s.deps, CONTACT);
     assert.equal(admin?.shortlisted, false);
     assert.match(notShortlistedWhy(admin!), /paid|balance/i);
 
     const shown = render(createElement(ShortlistCards, { data: card! }));
-    assert.ok(shown.includes(SHORTLIST_NOT_OPEN) && shown.includes("€1,250 left to pay") && shown.includes("Due 25/11/2026"));
+    assert.ok(shown.includes(SHORTLIST_NOT_OPEN) && shown.includes("€1,250 left to pay") && shown.includes("Due 22/11/2026"));
     assert.ok(shown.includes(BALANCE_PAY) && !shown.includes("settle"), "no settle date question");
 
     await s.database.prepare("INSERT INTO plan_payments (id, submission_id, seq, uploaded_at, created_at) VALUES ('proof-2', ?, 2, ?, ?)").bind(SUBMISSION, "2026-11-19T10:00:00Z", "2026-11-19T10:00:00Z").run();

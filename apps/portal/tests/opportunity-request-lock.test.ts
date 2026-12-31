@@ -59,7 +59,7 @@ test("not overdue, payment 1 only: a split is locked as not fully paid (issue #5
   const s = await seeded("funds_received_split");
   try {
     const item = { reason: "plan_not_paid" as const, message: PLAN_NOT_PAID_MESSAGE, title: PLAN_NOT_PAID_TITLE, href: PAYMENT_HREF };
-    assert.deepEqual(await requestLock(s.deps, s.accountId), lockOf([item]), "first funds 24 days ago: the second payment is due in 4 days, and the plan is not fully paid");
+    assert.deepEqual(await requestLock(s.deps, s.accountId), lockOf([item]), "first funds 38 days ago: the second payment is due in 4 days, and the plan is not fully paid");
     assert.deepEqual(await s.ask("se"), { status: 409, body: { error: PLAN_NOT_PAID_MESSAGE, reasons: [item] } }, "a direct POST is refused");
     assert.equal((await s.page()).lock.locked, true);
     assert.notEqual((await s.home())?.title, PLAN_NOT_PAID_MESSAGE, "Home keeps the player's next step (the CV and video are covered by payment 1); Opportunities says why requests wait");

@@ -34,7 +34,7 @@ INSERT INTO plan_payments (id, submission_id, seq, method, amount_minor, receive
     assert.equal(report.byReason.find(reason => reason.reason === "fees")?.count, 3, "one Nigerian and the two seeded card players");
     assert.equal(report.approved, 3, "two seeded approvals and the Card link sent player");
     assert.equal(report.declined, 1);
-    // Funds received this month: funds_received (bank, 3 days ago) and the card player; the split's first funds were 24 days ago (October).
+    // Funds received this month: funds_received (bank, 3 days ago) and the card player; the split's first funds were 38 days ago (October).
     assert.equal(report.paid, 2); assert.equal(report.paidByBankTransfer, 1); assert.equal(report.paidByCard, 1); assert.equal(report.bankTransferShare, 0.5);
 
     const empty = await monthlyReport(database, "2026-09");

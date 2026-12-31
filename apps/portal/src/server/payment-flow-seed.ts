@@ -75,7 +75,7 @@ const shift = (iso: string, days: number) => new Date(Date.parse(iso) + days * D
 /**
  * Each state's shape. Times are relative to `now`, so one cron call shows the jobs: Awaiting payment (link 26 hours ago: the 1-day reminder), the split (4 days: the 3-day reminder),
  * Card requested (13 hours, offer ends today: the 12-hour card flag, the 24-hour expiry reminder and the closer flag), Proof uploaded (25 hours: the 24-hour check flag), the split at
- * Funds received (first funds 24 days ago: the 7-day second-payment reminder), the second proof (2 days: its own check flag) and Overdue (first funds 33 days ago: the overdue flag).
+ * Funds received (first funds 38 days ago: the 7-day second-payment reminder), the second proof (2 days: its own check flag) and Overdue (first funds 47 days ago: the overdue flag).
  */
 type Shape = { status: string; split: boolean; terms: boolean; inviteDaysAgo: number; expiresInDays?: number; card?: "requested" | "link"; cardHoursAgo?: number; proofDaysAgo?: number; firstFundsDaysAgo?: number; secondProofDaysAgo?: number };
 const SHAPES: Record<SeedState, Shape> = {
@@ -87,9 +87,9 @@ const SHAPES: Record<SeedState, Shape> = {
   card_requested: { status: "card_requested", split: false, terms: true, inviteDaysAgo: 2, expiresInDays: 0, card: "requested", cardHoursAgo: 13 },
   card_link_sent: { status: "card_link_sent", split: false, terms: true, inviteDaysAgo: 2, card: "link", cardHoursAgo: 20 },
   funds_received: { status: "funds_received", split: false, terms: true, inviteDaysAgo: 5, proofDaysAgo: 4, firstFundsDaysAgo: 3 },
-  funds_received_split: { status: "funds_received", split: true, terms: true, inviteDaysAgo: 27, proofDaysAgo: 25, firstFundsDaysAgo: 24 },
-  second_proof_uploaded: { status: "funds_received", split: true, terms: true, inviteDaysAgo: 23, proofDaysAgo: 21, firstFundsDaysAgo: 20, secondProofDaysAgo: 2 },
-  overdue: { status: "funds_received", split: true, terms: true, inviteDaysAgo: 36, proofDaysAgo: 34, firstFundsDaysAgo: 33 },
+  funds_received_split: { status: "funds_received", split: true, terms: true, inviteDaysAgo: 41, proofDaysAgo: 39, firstFundsDaysAgo: 38 },
+  second_proof_uploaded: { status: "funds_received", split: true, terms: true, inviteDaysAgo: 37, proofDaysAgo: 35, firstFundsDaysAgo: 34, secondProofDaysAgo: 2 },
+  overdue: { status: "funds_received", split: true, terms: true, inviteDaysAgo: 50, proofDaysAgo: 48, firstFundsDaysAgo: 47 },
 };
 
 /**

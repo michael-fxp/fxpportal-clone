@@ -40,7 +40,7 @@ export function PriceDetails({ setup, errors, onChange, book = [], customNote = 
           {euroInput("splitFirst", "First payment", normalizeAmount(String(row.firstMinor / 100)), "Custom amount: enter both instalments.")}
           {euroInput("splitSecond", "Second payment", normalizeAmount(String(row.secondMinor / 100)))}
         </div>)}
-      {setup.paymentOption === "split" && <p className="muted">The second payment is due 7 days after the player approves their highlight video.</p>}
+      {setup.paymentOption === "split" && <p className="muted">The second payment is due within 6 weeks of the first payment.</p>}
       {setup.paymentOption === "custom" && (
         <fieldset className="fxp-stack" aria-describedby="instalments-help">
           <legend><strong>Instalments</strong></legend>

@@ -9,8 +9,8 @@ import { decidePlayerVideo, seedVideoSql } from "../src/server/videos";
 import { openPortalDb } from "./portal-db";
 
 /*
- * Issue #758, end to end on local D1 with a recording mailer and a clock the test moves. The seeded Split player: first funds on 25 October 2026, the second payment of €1,250.00
- * open. `newPlan` marks the registration as made under the video rule; without it the plan is an older one.
+ * Issues #758 and #908, end to end on local D1 with a recording mailer and a clock the test moves. The seeded Split player: the first payment on 17 October 2026 (`fundsOn`), so the
+ * second one of €1,250.00 is due on 28 November, with its reminders on 21 and 27 November. `newPlan` marks a registration made since #758 (its card waits for its own video).
  */
 export const ORIGIN = "https://portal.test", STATE = "funds_received_split" as const, SUB = seedSubmissionId(STATE), CONTACT = seedContactId(STATE), ACCOUNT = `seed-pay-${STATE}`;
 export const REVIEWER = { id: "lore", role: "admin", status: "active", mustChangePassword: false }, ADMIN = { id: "ad", role: "admin", status: "active", mustChangePassword: false };
@@ -20,7 +20,7 @@ export const run = (database: D1Database, sql: string) => database.batch(sql.spl
 export const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = () => undefined; console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
 export const post = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 
-export async function world(options: { newPlan?: boolean; agreedOn?: string; video?: "player_review" | "done"; pick?: boolean; zone?: string; offerZone?: string } = {}) {
+export async function world(options: { newPlan?: boolean; agreedOn?: string; video?: "player_review" | "done"; pick?: boolean; fundsOn?: string; zone?: string; offerZone?: string } = {}) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
   await database.batch([
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
@@ -29,6 +29,7 @@ export async function world(options: { newPlan?: boolean; agreedOn?: string; vid
   ]);
   await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(at(START)).toISOString(), offerExpiresOn: "2026-11-25" }));
+  await database.prepare("UPDATE payment_plans SET first_funds_on = ? WHERE submission_id = ?").bind(options.fundsOn ?? "2026-10-17", SUB).run();
   if (options.newPlan) await database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_after_video) VALUES (?, 1)").bind(SUB).run();
   if (options.agreedOn) await database.prepare("UPDATE payment_plans SET split_due_date = ? WHERE submission_id = ?").bind(options.agreedOn, SUB).run();
   if (options.pick) await database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_pick_required) VALUES (?, 1)").bind(SUB).run();
@@ -61,7 +62,7 @@ export async function world(options: { newPlan?: boolean; agreedOn?: string; vid
     }
     return days;
   };
-  const reminders = () => sent.filter(mail => mail.to === "payer@example.test" && /second FUTXPERFORM payment (is|was) due/.test(mail.subject));
+  const reminders = () => sent.filter(mail => mail.to === "payer@example.test" && /second FUTXPERFORM payment is due/.test(mail.subject));
   const approve = () => quietly(() => decidePlayerVideo(database, CONTACT, ACTOR, { decision: "approve" }, new Date(clock).toISOString()));
   const act = (body: unknown, user = REVIEWER) => quietly(() => planAction(post(`/api/approvals/${SUB}/plan`, body), flow, user, SUB));
   const screen = async () => (await paymentScreen(flow, PLAYER))!;
@@ -75,4 +76,4 @@ export async function world(options: { newPlan?: boolean; agreedOn?: string; vid
   const flagDetails = async () => (await database.prepare("SELECT details_json FROM admin_flags WHERE submission_id = ? AND kind = 'payment_28_days_overdue' AND resolved_at IS NULL").bind(SUB).first<{ details_json: string }>())?.details_json ?? null;
   return { ...opened, database, flow, sent, setDay, setClock, setMailDown, payerGot, jobs, daily, reminders, approve, act, screen, tasks, taskStates, uploadProof, askDate, dateRequests, events, extras, flagDetails };
 }
-export const OVERDUE_SUBJECT = /second payment is overdue$/, REMINDER_SUBJECT = /second FUTXPERFORM payment (is|was) due/, REJECTED_SUBJECT = /new proof of payment$/;
+export const OVERDUE_SUBJECT = /second payment is overdue$/, REMINDER_SUBJECT = /second FUTXPERFORM payment is due/, REJECTED_SUBJECT = /new proof of payment$/;

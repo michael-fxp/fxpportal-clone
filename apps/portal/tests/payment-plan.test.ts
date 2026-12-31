@@ -52,19 +52,19 @@ test("setup checks: required PDF fields, expiry not in the past, the country set
   assert.equal(settlementCurrency("DE"), "EUR"); assert.equal(settlementCurrency("us"), "USD"); assert.equal(settlementCurrency("GB"), "GBP"); assert.equal(settlementCurrency("CA"), "CAD"); assert.equal(settlementCurrency("NZ"), "NZD"); assert.equal(settlementCurrency("BR"), "EUR");
 });
 
-test("AC6: the letter's price line is the PDF approved copy with the player's amounts; the default due date reads the 28-day text, an approved date reads the date", () => {
+test("AC6: the letter's price line is the PDF approved copy with the player's amounts; the default due date reads the 6-week text, an approved date reads the date", () => {
   const base = { btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null };
   assert.equal(priceLine({ ...base, paymentOption: "full" }), "Your price: €2,500.00 by bank transfer.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 160000, splitSecondMinor: 90000, splitDueDate: "2026-12-20" }),
     "Split payment by bank transfer: €1,600.00 now, €900.00 by December 20, 2026.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 125000, splitSecondMinor: 125000 }),
-    "Split payment by bank transfer: €1,250.00 now, €1,250.00 due 28 days after we receive your first payment.");
+    "Split payment by bank transfer: €1,250.00 now, €1,250.00 due within 6 weeks of your first payment.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 80000, splitSecondMinor: 170000, schedule: [{ amountMinor: 80000, dueOn: "2026-12-01" }, { amountMinor: 80000, dueOn: "2027-01-01" }, { amountMinor: 90000, dueOn: "2027-02-01" }] }),
     "Payment plan by bank transfer: €800.00 by December 1, 2026, €800.00 by January 1, 2027 and €900.00 by February 1, 2027.", "a Custom schedule");
 });
 
-test("AC5: after the first funds are recorded, the default second due date is 28 days after the bank received them", () => {
-  assert.equal(secondDueText({ splitSecondMinor: 125000, splitDueDate: null, firstFundsOn: "2026-11-20" }), "€1,250.00 by December 18, 2026");
+test("AC5: after the first funds are recorded, the default second due date is 6 weeks after the bank received them", () => {
+  assert.equal(secondDueText({ splitSecondMinor: 125000, splitDueDate: null, firstFundsOn: "2026-11-20" }), "€1,250.00 by January 1, 2027");
   assert.equal(addDays("2026-12-20", 28), "2027-01-17");
 });
 
@@ -133,8 +133,8 @@ test("amount due: the bank transfer price in full, the first or second amount fo
 });
 
 test("issue #180: the revised Terms of Service (new version): bank transfer only, no standard-price saving, no card on request; accepted in the tick", () => {
-  assert.equal(TERMS_VERSION, "terms-of-service-2.0-2026-11-23");
-  assert.equal(PAYMENT_CLAUSE, "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only.");
+  assert.equal(TERMS_VERSION, "terms-of-service-2.1-2026-12-31");
+  assert.equal(PAYMENT_CLAUSE, "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only. The second payment of a split is due within 6 weeks of your first payment.");
   assert.ok(TERMS_OF_SERVICE.some(section => section.body === PAYMENT_CLAUSE));
   for (const section of TERMS_OF_SERVICE) assert.doesNotMatch(section.body, /saving|standard price|available on request,/i, section.title);
   assert.equal(sentTickLabel("£2,125.00", "FXP-7K2Q9M"), "I sent £2,125.00 with reference FXP-7K2Q9M and agree to the Terms of Service");

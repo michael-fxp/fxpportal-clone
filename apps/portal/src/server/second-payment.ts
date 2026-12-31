@@ -1,4 +1,4 @@
-import { secondDueOn, todayIn } from "@/lib/payment-plan";
+import { todayIn } from "@/lib/payment-plan";
 import { secondPaymentNow } from "@/lib/second-payment";
 import type { SecondFacts } from "@/lib/second-payment";
 import { dueInput, payEarlyChosenAt, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
@@ -6,7 +6,8 @@ import type { BusinessClock, PlanRow, SecondPayment } from "./payment-flow";
 import type { MailGuard } from "./mail-once";
 
 /*
- * Issue #758: the reminder keys are `reminder:second_7d:<id>:<due>`, `reminder:second_1d:<id>:<due>` and `reminder:second_3d:<id>:<due>:<day>`; their WhatsApp copies end `:wa`.
+ * Issue #758: the reminder keys are `reminder:second_7d:<id>:<due>` and `reminder:second_1d:<id>:<due>`; their WhatsApp copies end `:wa`. The 3-day reminders
+ * (`reminder:second_3d:<id>:<due>:<day>`) ended with issue #908; the ones already sent still count as that day's message.
  */
 const reminderPrefixes = (submissionId: string) => ["7d", "1d", "3d"].map(kind => `reminder:second_${kind}:${submissionId}:`);
 /** The key that records that a claimed reminder did not go (its send failed or was skipped). Without it a claim counts as sent: a missed reminder is better than two (mail-once.ts). */
@@ -40,18 +41,17 @@ const HELD_SQL = `(EXISTS (SELECT 1 FROM checkin_holds h WHERE h.account_id = s.
   OR EXISTS (SELECT 1 FROM player_pause p WHERE p.contact_id = s.ghl_contact_id AND p.resumed_at IS NULL)
   OR EXISTS (SELECT 1 FROM player_contacts c WHERE c.contact_id = s.ghl_contact_id AND c.status = 'paused'))`;
 
-const plainSplit = (plan: PlanRow) => plan.payment_option === "split" && !scheduleOf(plan);
+/** A 2-payment Split with no instalment schedule. */
+export const plainSplit = (plan: Pick<PlanRow, "payment_option" | "schedule_json">) => plan.payment_option === "split" && !scheduleOf(plan);
 const ALWAYS: MailGuard = { sql: "1", binds: [] };
 
 /**
  * Issue #758: the stored facts of `secondPaymentNow` for one plan with a payment now payable (`secondPayment`), judged on the day it is on its clock (`secondZone`; `clock.zone`
- * for a Custom plan). A hold alone is judged on the day in `clock.zone`, the business zone, whatever the player's clock. The reminders already sent are read off the job's own
- * keys, so a second run of the job reads what the first one sent. Every claimed one counts unless it is recorded as not sent (`unsentKey`): that one is not of the series, so a
- * later day tries again. The latest one counts on the day it was delivered, when that is later than the day of its claim.
+ * for a Custom plan). A hold alone is judged on the day in `clock.zone`, the business zone, whatever the player's clock. The latest email already sent is read
+ * off the job's own keys and the delivery events, so a second run of the job reads what the first one sent.
  *
  * `asRead` is what a reminder's claim re-checks in its own statement, so nothing that happened after this read gets past it: no other second-payment email since (two runs either
- * side of midnight claim different keys), and no hold or pause agreed since. `seriesFrom` is the day of the first 3-day reminder of this due date (null before it): what a call
- * task belongs to, so a new date starts a new one.
+ * side of midnight claim different keys), and no hold or pause agreed since.
  */
 export async function secondNow(database: D1Database, plan: PlanRow, second: SecondPayment, clock: BusinessClock) {
   const zone = secondZone(plan, clock.zone), today = todayIn(zone, clock.nowMs), holdDay = todayIn(clock.zone, clock.nowMs), due = dueInput(plan), id = plan.submission_id, plain = plainSplit(plan);
@@ -59,27 +59,22 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
       EXISTS (SELECT 1 FROM player_videos v WHERE v.ghl_contact_id = s.ghl_contact_id AND (v.status = 'done' OR v.is_update = 1)) AS video_done,
       ${HELD_SQL} AS held
     FROM onboarding_submissions s WHERE s.id = ?`).bind(holdDay, holdDay, id).first<{ video_done: number; held: number }>();
-  const latest = latestMessage(id), series = sendRows([`reminder:second_3d:${id}:${secondDueOn(due) ?? "none"}:`]);
-  const sent = await database.prepare(`SELECT MIN(substr(key, -10)) AS first, MAX(substr(key, -10)) AS last, ${latest.sql} AS latest,
-      (SELECT MAX(at) FROM plan_events WHERE submission_id = ? AND ${deliveredSql(["reminder_second_3d"])}) AS delivered ${series.sql}`)
-    .bind(...latest.binds, id, ...series.binds).first<{ first: string | null; last: string | null; latest: string | null; delivered: string | null }>();
-  const dayOf = (at: string | null | undefined) => at ? todayIn(zone, Date.parse(at)) : null;
-  const delivered = dayOf(sent?.delivered), lastClaimed = sent?.last ?? null;
+  const latest = latestMessage(id), sentAt = (await database.prepare(`SELECT ${latest.sql} AS at`).bind(...latest.binds).first<{ at: string | null }>())?.at ?? null;
   const read: Omit<SecondFacts, "payEarly"> = {
     due, plain, paid: !!second.recordedAt, partPaid: !second.recordedAt && second.recordedMinor > 0,
     proof: second.uploadedAt ? "waiting" as const : second.rejection ? "rejected" as const : "none" as const,
-    videoDone: facts?.video_done === 1, dateSet: !!plan.second_date_set_at, remindersOff: !!plan.second_reminders_off_at, held: facts?.held === 1, today,
-    sent: { first: sent?.first ?? null, last: lastClaimed && delivered && delivered > lastClaimed ? delivered : lastClaimed, any: dayOf(sent?.latest) },
+    // A registration made since issue #758 needs its own approval: an older video of the same player is not this plan's.
+    videoDone: !!plan.video_approved_at || (plan.second_due_after_video !== 1 && facts?.video_done === 1), dateSet: !!plan.second_date_set_at, remindersOff: !!plan.second_reminders_off_at, held: facts?.held === 1, today,
+    lastSentOn: sentAt ? todayIn(zone, Date.parse(sentAt)) : null,
   };
   const now = secondPaymentNow({ ...read, payEarly: !!await payEarlyChosenAt(database, plan) });
   const asRead: MailGuard = plain ? {
     sql: `${latest.sql} IS ? AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = ? AND NOT ${HELD_SQL})`,
-    binds: [...latest.binds, sent?.latest ?? null, id, holdDay, holdDay],
+    binds: [...latest.binds, sentAt, id, holdDay, holdDay],
   } : ALWAYS;
   // `asked`: the card shows without the player's own choice to pay early (issue #762), so the payment is really asked for.
-  return { ...now, asked: secondPaymentNow({ ...read, payEarly: false }).card, asRead, seriesFrom: sent?.first ?? null, videoDone: facts?.video_done === 1 };
+  return { ...now, asked: secondPaymentNow({ ...read, payEarly: false }).card, asRead };
 }
-export type SecondState = Awaited<ReturnType<typeof secondNow>>;
 
 /**
  * Issue #758: whether email 8.2 may go now, as the guard of its claim, or null to leave it to a later run: a plain Split's payer gets one second-payment email a day, and none
@@ -100,12 +95,9 @@ export async function overdueMailGuard(database: D1Database, plan: PlanRow, nowM
 }
 
 /**
- * Issue #758: the player has a split's second payment to make now, so the screen after the approved video (and its YouTube link) is the payment step: there is a date for it, or
- * the video is approved (a plan with no first-funds day on record may still have no date).
+ * Issue #758: the player who just approved the video has a split's second payment to make, so the screen after it (and its YouTube link) is the payment step.
  */
 export async function secondPaymentWaiting(database: D1Database, accountId: string): Promise<boolean> {
   const plan = await playerPlan(database, accountId), second = plan && await secondPayment(database, plan);
-  if (!plan || !second || second.recordedAt || second.uploadedAt || scheduleOf(plan)) return false;
-  const due = dueInput(plan);
-  return !!(secondDueOn(due) || due.videoApprovedOn);
+  return !!plan && !!second && !second.recordedAt && !second.uploadedAt && !scheduleOf(plan);
 }

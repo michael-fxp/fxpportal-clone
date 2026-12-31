@@ -88,7 +88,7 @@ async function viaApi() {
 }
 
 test("AC16 (issue #361): the payer gets the second-payment reminders 7 days and 1 day before the due date, once each; no 2-day and no due-day email", async () => {
-  // First funds 24 days before NOW: the default due date is November 22, 2026 (28 days).
+  // First funds 38 days before NOW: the default due date is November 22, 2026 (6 weeks).
   const { proxy, sent, jobs, events, setClock } = await seeded(["funds_received_split"]);
   try {
     assert.equal((await jobs()).secondReminders, 1, "the 7-day reminder (4 days before, in its window)");
@@ -143,10 +143,9 @@ test("AC2: a default split (default amounts) sends the letter and the set-passwo
       ["dana.default@example.test", playerLetterSubject("Test")], ["parent@example.test", namedLetterSubject("Test")],
     ], "no reviewer alert, nothing waits; one setup email carries the letter and the login (plan 0109)");
     assert.match(sent[0].text, /Open your portal: /);
-    // Issue #758: the second payment is due after the highlight video is approved.
     // Issue #359: in the agreed currency, as the payment screen shows it (USD at the locked 1.08).
     const usd = moneyMinor(quoteMinor(125000, "USD", { USD: "1.08" })!, "USD");
-    assert.ok(sent[0].text.includes(`First payment: ${usd} now\nSecond payment: ${usd} due 7 days after you approve your highlight video`), sent[0].text);
+    assert.ok(sent[0].text.includes(`First payment: ${usd} now\nSecond payment: ${usd} due within 6 weeks of your first payment`), sent[0].text);
     assert.equal((await database.prepare("SELECT COUNT(*) n FROM notifications WHERE kind = 'payment_split'").first<{ n: number }>())?.n, 0);
   } finally { await proxy.dispose(); }
 });
@@ -172,7 +171,7 @@ test("AC5 (issue #186, a player registered before #758): the closer's old due da
     assert.equal((await quietly(() => uploadProof(sent, flow, user))).status, 200);
     const screen = await paymentScreen(flow, user);
     assert.equal(screen?.split?.secondText, "€1,250.00 by 15/12/2026");
-    assert.doesNotMatch(JSON.stringify(screen), /28 days after|choose in your portal/);
+    assert.doesNotMatch(JSON.stringify(screen), /of your first payment|choose in your portal/);
   } finally { await proxy.dispose(); }
 });
 

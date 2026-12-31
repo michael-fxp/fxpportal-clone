@@ -14,6 +14,8 @@ export function YoureInView({ screen, playerName, embedded = false }: { screen: 
         { label: "Program", value: `${screen.packageLabel} · ${screen.windows}` },
         ...(screen.target ? [{ label: "Window 2", value: screen.target }] : []),
         { label: screen.split ? "First payment" : "Paid", value: screen.sent.amount },
+        // Issue #908: the second payment's date, while its card below still waits for the video or the last 7 days.
+        ...(screen.split && !screen.second ? [{ label: "Second payment", value: screen.split.secondText }] : []),
         { label: "Reference", value: screen.reference },
       ]}
       action={embedded ? undefined : <a className={buttonClass()} href="/player/home?step=welcome"><ButtonIcon name="arrow-circle-right" motion="nudge" />Continue</a>}>

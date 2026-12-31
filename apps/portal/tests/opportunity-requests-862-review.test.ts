@@ -136,7 +136,7 @@ withWorld("review 4: request and answer alerts are read only while the account m
 /* ---------- 5. The preview reads ---------- */
 
 withWorld("review 5: the preview and the list write nothing, also for a player whose second payment is overdue; the lock is still named", async w => {
-  await w.run("UPDATE payment_plans SET first_funds_on = '2026-10-15', funds_received_at = '2026-10-15T10:00:00Z' WHERE submission_id = ?", seedSubmissionId(PLAYERS.owing));
+  await w.run("UPDATE payment_plans SET first_funds_on = '2026-10-01', funds_received_at = '2026-10-01T10:00:00Z' WHERE submission_id = ?", seedSubmissionId(PLAYERS.owing));
   await w.ask("r1", OWING);
   const { database, calls } = countD1Calls(w.database), before = await w.written();
   const shown = (await requestPreview({ ...w.deps, database, hostedCv: async () => false }, "r1"))!;

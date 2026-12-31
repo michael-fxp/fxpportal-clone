@@ -51,3 +51,4 @@ Each file has an H1 and one paragraph, then four H2s in this order: `Sub-feature
 - [Too few clips](./too-few-clips.md): "I don't have enough clips yet" on the video step, the mark staff see, and what removes it (#822). Proven.
 - [Shortlist form after the video](./shortlist-after-video.md): the button on the video step after a send or with a GHL highlight link, the submitted card, and who does not get it (#875, #857). Proven.
 - [Shortlist form locked until paid](./shortlist-locked.md): the locked card and what is left to pay on every screen, Pay now, where the approval leads, and the form after the last payment (#897). Proven.
+- [Second payment of a Split](./split-six-weeks.md): the 6-week rule in the letter, its email and every screen, the date after the first payment, the reminders, and the Terms version (#908). Proven.

@@ -7,6 +7,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { renderToStaticMarkup } from "react-dom/server";
 import { POST as payEarly } from "../src/app/api/player/payment/pay-early/route";
 import { PUT as saveDraft } from "../src/app/api/player/shortlist/draft/route";
+import { addDays } from "../src/lib/payment-plan";
 import { GET as readShortlist, PUT as saveShortlist } from "../src/app/api/player/shortlist/route";
 import { POST as decideVideo } from "../src/app/api/player/video/decision/route";
 import { GET as videoCard } from "../src/app/api/player/video/route";
@@ -42,7 +43,7 @@ const FORM = {
   availableDate: "2027-01-15", countryPreferences: ["ES"], videoHighlight: LINK, fullMatch: "", transfermarkt: "",
 };
 const LORE = { id: "lore", role: "admin", status: "active", mustChangePassword: false }, TABLES = ["shortlist_forms", "shortlist_drafts", "shortlist_form_events", "notifications"];
-const SECOND = { kind: "second", owing: "€1,250", dueOn: null, checking: false } as const;
+const SECOND = { kind: "second", owing: "€1,250", dueOn: addDays(TODAY, 42), checking: false } as const;
 
 /** GHL as the routes read an older player's contact, live; `liveLink`: the highlight link it has there and not in the D1 copy. Nothing else is on the network. */
 const realFetch = globalThis.fetch, ghl = fakeGhl(), setGhl = (liveLink = "") => {
@@ -67,6 +68,8 @@ async function world({ flag = true } = {}) {
   await run(seedSettingsSql("2026-11-01T00:00:00Z"));
   for (const state of ["funds_received_split", "proof_uploaded"] as const) await run(seedPlayerSql(state, { passwordHash: "hash", now: NOW, offerExpiresOn: "2027-11-30" }));
   await database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_after_video) VALUES (?, 1) ON CONFLICT(submission_id) DO UPDATE SET second_due_after_video = 1").bind(SPLIT_SUB).run();
+  // Issue #908: the first payment is in today, so the second one is due 6 weeks from now.
+  await database.prepare("UPDATE payment_plans SET first_funds_on = ? WHERE submission_id = ?").bind(TODAY, SPLIT_SUB).run();
   const contact = (id: string, more: { migrated?: boolean; balance?: object } = {}) => database.prepare(`INSERT INTO player_contacts(contact_id, first_name, last_name, email, status, list_json, contact_json, contact_copied_at, added_by, created_at, updated_at, migrated_live_at)
       VALUES (?1, 'Made', 'Up', ?1 || '@example.test', 'active', ?2, ?3, ?4, 'sync', ?4, ?4, ?5) ON CONFLICT(contact_id) DO UPDATE SET list_json = excluded.list_json, contact_json = excluded.contact_json, contact_copied_at = excluded.contact_copied_at`)
     .bind(id, JSON.stringify({ name: "Made Up", ...(more.balance ? { balance: more.balance } : {}) }), JSON.stringify({ id, firstName: "Made", lastName: "Up", email: `${id}@example.test`, custom: {} }), NOW, more.migrated ? NOW : null).run();

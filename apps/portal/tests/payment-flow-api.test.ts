@@ -96,7 +96,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     assert.equal((await planAction(jsonRequest(`/api/approvals/${customId}/plan`, { action: "approve_split" }), flow, REVIEWER, customId)).status, 200);
     assert.deepEqual(sent.slice(1).map(mail => mail.subject), [playerLetterSubject("Test"), namedLetterSubject("Test")]);
     // Issue #758: a new Split offer says the second payment follows the highlight video.
-    assert.match(sent[1].text, /First payment: €1,600.00 now\nSecond payment: €900.00 due 7 days after you approve your highlight video/);
+    assert.match(sent[1].text, /First payment: €1,600.00 now\nSecond payment: €900.00 due within 6 weeks of your first payment/);
 
     // Issue #180: no separate Terms step. The payment screen opens at once; the old Terms route is gone (410, nothing stored).
     await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(account!.id).run();
@@ -188,7 +188,7 @@ test("plan 1: setup, letter, account, terms, payment screen, proof, short transf
     const saraScreen = await paymentScreen(flow, saraUser);
     assert.deepEqual(saraScreen?.banks.map(block => [block.currency, block.primary, block.amounts]), [["EUR", true, ["€1,600.00", "€900.00"]], ["GBP", false, ["£1,360.00", "£765.00"]], ["USD", false, ["$1,735.00", "$980.00"]]],
       "NZ has no NZD account: EUR is the offer currency; the others at the locked rates");
-    assert.equal(saraScreen?.split?.secondText, "€900.00 due 7 days after you approve your highlight video");
+    assert.equal(saraScreen?.split?.secondText, "€900.00 due within 6 weeks of your first payment");
     assert.equal(saraScreen?.secondPick, null, "no date to pick");
     assert.equal((await uploadProof(await proofRequest(receiptFile(), { terms: TERMS_VERSION }), flow, saraUser)).status, 200);
     const saraPayment = (await database.prepare("SELECT id FROM plan_payments WHERE submission_id = ?").bind(customId).first<{ id: string }>())!;

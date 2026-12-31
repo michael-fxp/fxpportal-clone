@@ -117,8 +117,8 @@ const refused = async (session, who, label) => {
 const splitPlayer = async () => {
   const [session, desk, light] = await Promise.all([as(split), as(split, { width: 1280 }), as(split, { theme: "light" })]), { page } = session;
   await go(page, FORM); expect("AC6 an owing player with no footage is asked for it, not for the payment", await page.getByText(FIRST).count() === 1 && !(await words(page)).includes(LINE)); await capture(session, join(out, "01-owing-no-footage"));
-  // A plan under the #758 rule: no date for the second half before the video is approved, so the payment step does not show it yet.
-  sql(`${video(split.contact, "player_review")}; INSERT INTO payment_plan_extras(submission_id, second_due_after_video) VALUES ('${split.plan}', 1) ON CONFLICT(submission_id) DO UPDATE SET second_due_after_video = 1; UPDATE payment_plans SET split_due_date = NULL WHERE submission_id = '${split.plan}'`);
+  // First payment today and no stored date: the second half is due in 6 weeks (#908), so the payment step does not show its card yet.
+  sql(`${video(split.contact, "player_review")}; INSERT INTO payment_plan_extras(submission_id, second_due_after_video) VALUES ('${split.plan}', 1) ON CONFLICT(submission_id) DO UPDATE SET second_due_after_video = 1; UPDATE payment_plans SET split_due_date = NULL, first_funds_on = '${today}' WHERE submission_id = '${split.plan}'`);
   const owes = { has: ["€1,250 left to pay"], pays: 1 };
   await Promise.all([locked(session, "AC1 AC2 AC22 Split", "02-split", owes), locked(desk, "AC1 AC2 at 1280 px", "03-split-1280", owes), locked(light, "AC1 AC2 with the light setting", "04-split-light", owes)]);
   await refused(session, split, "AC3 AC18 Split");

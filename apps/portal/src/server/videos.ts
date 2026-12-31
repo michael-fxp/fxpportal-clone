@@ -623,7 +623,7 @@ export async function decideVideoLabel(database: D1Database, id: string, actor: 
 }
 
 /**
- * Issue #758: the approval, kept on the player's plan (the second payment date and its 3-day reminders follow it). Only this writes it, so a video approved before that release
+ * Issue #758: the approval, kept on the player's plan (it opens the second payment's card). Only this writes it, so a video approved before that release
  * never has it: on an older registration it counts only for the player's first finished video, never for new footage. The first approval stays. Only the plans of the account that
  * approved: two players can share a GHL contact. Runs in the approval's batch, only while the video is still in the status the player approved.
  */

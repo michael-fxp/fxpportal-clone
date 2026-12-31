@@ -94,7 +94,7 @@ export const letterSummary = (input: LetterInput): EmailRow[] => {
     ["Program", packageLabel(input.package)], ["Windows", bodyLine(input.windows)],
     ...(input.schedule?.length ? [["Payment plan", scheduleText(input.schedule, playerDate)] as EmailRow]
       : input.paymentOption === "split" && input.splitFirstMinor && input.splitSecondMinor
-        ? [["First payment", `${money(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired, followsVideo: input.followsVideo, videoApprovedOn: input.videoApprovedOn }, playerDate, input.money)]] as EmailRow[]
+        ? [["First payment", `${money(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired }, playerDate, input.money)]] as EmailRow[]
         : [["Investment", `${money(input.btPriceMinor)} by bank transfer`] as EmailRow]),
     ...(paidInParts(input) ? [["Total", amountMinorOk(planTotalMinor(input)) ? (input.moneyTotal ?? (minors => euro(minors.reduce((sum, minor) => sum + minor, 0))))(planPaymentsMinor(input)) : "to be confirmed"] as EmailRow] : []),
     ["Place held until", playerDate(input.deadlineOn ?? input.offerExpiresOn), true],
@@ -361,15 +361,15 @@ export function cardReturnedMail(input: { to: string; playerName: string; baseUr
  * Card requested and Card link sent, so they point to the payment screen without naming the method. Staff flags may name card (they are not player copy).
  * Issue #337: the 1d and 3d reminders are design 10, the expiry reminder design 24 (today's recipient and send window), the second-payment reminders design 29 (all 3 send times).
  */
-/** Issue #361: the job sends `second_7d`, `second_1d` and (issue #758, every 3 days after the video) `second_3d` only; `second_2d` and `second_due` stay for reminders already logged (and their WhatsApp retries). */
+/** Issue #361: the job sends `second_7d` and `second_1d` only; `second_2d`, `second_due` and (until issue #908) `second_3d` stay for reminders already logged (and their WhatsApp retries). */
 export type ReminderKind = "1d" | "3d" | "expiry" | "second_7d" | "second_1d" | "second_2d" | "second_due" | "second_3d";
 /** Review round 6, item 2: the expiry reminder goes out in the last 24 hours. It names the date, or says "today" when `today` (the business-time-zone date it is sent) is the expiry date. */
 export const expiryWhen = (date: string, today?: string) => today === date ? `today, ${playerDate(date)}` : playerDate(date);
 /** The subject of a reminder: `payer` is a separate payer, so the subject names the player. */
-export function reminderSubject(kind: ReminderKind, date: string, playerName = "", payer = false, late = false): string {
+export function reminderSubject(kind: ReminderKind, date: string, playerName = "", payer = false): string {
   if (kind === "expiry") return "Your FUTXPERFORM offer ends soon";
   const owner = payer ? possessive(playerName) : "your";
-  if (kind.startsWith("second_")) return `${capital(owner)} second FUTXPERFORM payment ${late ? "was" : "is"} due ${playerDate(date)}`;
+  if (kind.startsWith("second_")) return `${capital(owner)} second FUTXPERFORM payment is due ${playerDate(date)}`;
   return `${capital(owner)} FUTXPERFORM place is waiting`;
 }
 /** Issue #337 (design 29, with the PRD rule): requests stop only once the second payment is overdue (server/opportunity-requests.ts). */
@@ -380,21 +380,19 @@ export const SECOND_PAYMENT_REQUESTS_LINE = "If this payment becomes overdue, op
  */
 export function payerReminderMail(input: { to: string; kind: ReminderKind; playerName: string; payer: boolean; amount: string; date: string; baseUrl: string; today?: string; deadline?: string; reference?: string; program?: string }): Mail {
   const link = new URL("/player/payment", input.baseUrl).href;
-  // Issue #758: the 3-day reminders go on after the due date, so the wording says it is past.
-  const late = input.kind === "second_3d" && !!input.today && input.date < input.today;
-  const subject = reminderSubject(input.kind, input.date, input.playerName, input.payer, late);
+  const subject = reminderSubject(input.kind, input.date, input.playerName, input.payer);
   const reference: EmailRow[] = input.reference ? [["Reference", input.reference]] : [];
   const whose = input.payer ? possessive(input.playerName) : "your";
   if (input.kind.startsWith("second_")) {
-    const due = playerDate(input.date), is = late ? "was" : "is";
+    const due = playerDate(input.date);
     const blocks = [
       emailParagraph(input.payer
-        ? `${capital(whose)} second payment of ${input.amount} ${is} due on ${due}. Pay by bank transfer with the same reference as the first payment and upload the proof in the portal.`
-        : `Your second payment of ${input.amount} ${is} due on ${due}. Pay by bank transfer with your reference and upload the proof in your portal.`),
-      emailParagraph(late ? "Opportunity requests are paused until it's paid." : SECOND_PAYMENT_REQUESTS_LINE), emailButton(link, input.payer ? "Open the payment screen" : "Open your payment screen"),
+        ? `${capital(whose)} second payment of ${input.amount} is due on ${due}. Pay by bank transfer with the same reference as the first payment and upload the proof in the portal.`
+        : `Your second payment of ${input.amount} is due on ${due}. Pay by bank transfer with your reference and upload the proof in your portal.`),
+      emailParagraph(SECOND_PAYMENT_REQUESTS_LINE), emailButton(link, input.payer ? "Open the payment screen" : "Open your payment screen"),
       emailRows([["Amount", input.amount], ...reference, ["Due", due, true]]),
     ];
-    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: input.kind === "second_1d" ? `${capital(whose)} second payment is due tomorrow.` : input.kind === "second_7d" ? `${capital(whose)} second payment is due in 7 days.` : `${capital(whose)} second payment is ${late ? "overdue" : "due soon"}.`, blocks }) };
+    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: input.kind === "second_1d" ? `${capital(whose)} second payment is due tomorrow.` : input.kind === "second_7d" ? `${capital(whose)} second payment is due in 7 days.` : `${capital(whose)} second payment is due soon.`, blocks }) };
   }
   if (input.kind === "expiry") {
     const until = input.deadline ?? `the end of ${expiryWhen(input.date, input.today)}`;

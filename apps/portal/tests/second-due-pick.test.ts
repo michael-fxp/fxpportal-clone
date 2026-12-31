@@ -45,10 +45,10 @@ async function seeded(state: SeedState, pickRequired: boolean) {
   return { ...opened, flow, plan, events, upload, act, screen: () => paymentScreen(flow, player(state)), setClock: (ms: number) => { clock = ms; } };
 }
 
-test("an existing plan keeps the date it shows: the stored date, else the first funds + 28 days, and no picker", async () => {
+test("an existing plan keeps the date it shows: the stored date, else the first funds + 6 weeks, and no picker", async () => {
   const funded = await seeded("funds_received_split", false);
   try {
-    // First funds 24 days before 18 November: due 22 November (28 days), as before.
+    // First funds 38 days before 18 November: due 22 November (issue #908: 6 weeks).
     const screen = await funded.screen();
     assert.equal(screen?.second?.dueText, "€1,250.00 due on 22/11/2026");
     assert.equal(screen?.secondPick, null);
@@ -57,7 +57,7 @@ test("an existing plan keeps the date it shows: the stored date, else the first 
   try {
     const screen = await waiting.screen();
     assert.equal(screen?.secondPick, null, "an older plan has no picker");
-    assert.equal(screen?.split?.secondText, "€1,250.00 due 28 days after we receive your first payment");
+    assert.equal(screen?.split?.secondText, "€1,250.00 due within 6 weeks of your first payment");
     assert.equal((await waiting.upload()).status, 200, "its proof needs no date");
     assert.equal((await waiting.plan())?.split_due_date, null);
   } finally { await waiting.proxy.dispose(); }

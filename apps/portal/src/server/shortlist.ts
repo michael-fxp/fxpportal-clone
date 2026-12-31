@@ -8,7 +8,6 @@ import type { RegistrationStatus } from "@/lib/player-approvals";
 import { PAYMENT_HREF } from "@/lib/opportunities";
 import { addDays, businessToday, paymentStatus, scheduleOf, summarize } from "@/lib/payments";
 import type { Summary } from "@/lib/payments";
-import { videoDue } from "@/lib/payment-plan";
 import { playerWizardSteps } from "@/lib/player-wizard";
 import { formatPlayerId } from "@/lib/player-id";
 import { ledgerLines, loadInstallments, loadLedger } from "./payments-ledger";
@@ -19,6 +18,7 @@ import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
 import { readPlayerNumber, setSheetRow } from "./player-numbers";
 import type { PlayerNumber } from "./player-numbers";
 import { workflowDenied } from "./player-workflow";
+import { plainSplit } from "./second-payment";
 import { requireSameOrigin } from "./security";
 import { withinRateLimit } from "./onboarding";
 import { cvSummary } from "./cv";
@@ -141,8 +141,8 @@ export async function balanceView(deps: Deps, accountId: string): Promise<Balanc
   return {
     info, locks: balanceLocks({ newFlow: info.newFlow, paymentState: info.state }), agreedOn, settleOn: agreedOn ? null : settleOn,
     // Issue #501: a balance read from GHL has no settle-date question (the due date is GHL's; the lock's action opens Messages).
-    // Issue #758: a date that follows the video is not the player's to pick.
-    canSet: info.state === "partial" && !agreedOn && !!info.submissionId && info.source !== "ghl" && !(info.plan && videoDue(info.plan).followsVideo), today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
+    // Issue #758: a plain Split's date is not the player's to pick (issue #908: 6 weeks after the first payment).
+    canSet: info.state === "partial" && !agreedOn && !!info.submissionId && info.source !== "ghl" && !(info.plan && plainSplit(info.plan)), today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
   };
 }
 
