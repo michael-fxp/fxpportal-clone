@@ -56,10 +56,14 @@ export const completedAccountSql = (account: string) => `EXISTS (SELECT 1 FROM p
 export async function accountCompleted(database: D1Database, accountId: string): Promise<boolean> {
   return (await readMembership(database, accountId)) === "completed";
 }
-/** Completed for every player, by the one rule above (issue #793); Paused only for a migrated one (issue #502 decision 4). */
+/**
+ * Completed for every player, by the one rule above (issue #793); Paused only for a migrated one (issue #502 decision 4); else NULL. `account` is an SQL expression for the account ID.
+ * Issue #906: a write can hold it in its own WHERE, so a player completed after the guard ran is still refused.
+ */
+export const readOnlyAccountSql = (account: string) => `CASE WHEN ${completedAccountSql(account)} THEN 'completed' ELSE (SELECT c.status FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
+      WHERE l.account_id = ${account} AND c.status = 'paused' AND ${migratedContactSql("c")}) END`;
 async function readMembership(database: D1Database, accountId: string): Promise<ReadOnlyMembership | null> {
-  const row = await database.prepare(`SELECT CASE WHEN ${completedAccountSql("?1")} THEN 'completed' ELSE (SELECT c.status FROM player_account_contacts l JOIN player_contacts c ON c.contact_id = l.contact_id
-      WHERE l.account_id = ?1 AND c.status = 'paused' AND ${migratedContactSql("c")}) END AS status`).bind(accountId).first<{ status: string | null }>();
+  const row = await database.prepare(`SELECT ${readOnlyAccountSql("?1")} AS status`).bind(accountId).first<{ status: string | null }>();
   return isReadOnlyMembership(row?.status) ? row.status : null;
 }
 

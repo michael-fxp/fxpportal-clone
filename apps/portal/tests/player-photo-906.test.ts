@@ -15,7 +15,8 @@ import { emptyCvAnswers } from "../src/lib/cv-answers";
 import { PLAYER_PHOTO_COPY, playerPhotoFile, playerPhotoPrefix, playerPhotoUrl } from "../src/lib/player-photo";
 import { MAX_IMAGE_BYTES, PHOTO_MESSAGES, photoProblem } from "../src/lib/video-files";
 import { clubCard } from "../src/server/player-card";
-import { changePlayerPhotoRoute, readPlayerPhoto } from "../src/server/player-photo";
+import { changePlayerPhotoRoute, contactPlayerPhoto, readPlayerPhoto } from "../src/server/player-photo";
+import { adminStage } from "../src/server/player-stage";
 import { identitySection } from "../src/server/shell-sections";
 import { ORIGIN, cookieFor, importWorld, withBindings } from "./player-import-fixtures";
 
@@ -28,11 +29,14 @@ const realFetch = globalThis.fetch;
 test.before(() => { globalThis.fetch = (async () => { throw new Error("Network is off in tests."); }) as typeof fetch; });
 test.after(() => { globalThis.fetch = realFetch; });
 
-const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1]);
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 1]);
-const WEBP = new Uint8Array([...new TextEncoder().encode("RIFF"), 4, 0, 0, 0, ...new TextEncoder().encode("WEBPVP8 ")]);
+/** Real 8 x 8 pictures (ImageMagick): the route takes only a complete image. */
+const picture = (base64: string) => new Uint8Array(Buffer.from(base64, "base64"));
+const JPG = picture("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAWEAEBAQAAAAAAAAAAAAAAAAAAFGH/xAAVAQEBAAAAAAAAAAAAAAAAAAAEBf/EABcRAAMBAAAAAAAAAAAAAAAAAAADFFH/2gAMAwEAAhEDEQA/AINGgL0CMEWu0//Z");
+const PROGRESSIVE = picture("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wgARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAVAQEBAAAAAAAAAAAAAAAAAAADBP/aAAwDAQACEAMQAAABgF6f/8QAFRABAQAAAAAAAAAAAAAAAAAAABL/2gAIAQEAAQUCp//EABYRAAMAAAAAAAAAAAAAAAAAAAACE//aAAgBAwEBPwGzn//EABYRAAMAAAAAAAAAAAAAAAAAAAACE//aAAgBAgEBPwGCH//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEABj8Cf//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAT8hP//aAAwDAQACAAMAAAAQA//EABURAQEAAAAAAAAAAAAAAAAAAABh/9oACAEDAQE/ELP/xAAVEQEBAAAAAAAAAAAAAAAAAAAAYf/aAAgBAgEBPxCb/8QAFRABAQAAAAAAAAAAAAAAAAAAAHH/2gAIAQEAAT8Qp//Z");
+const PNG = picture("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIEAIAAAAb/fWfAAAAS0lEQVQYV5XQMQ3AMAxE0X9SoLhgAsYBk3IJGZdLulvy4Df+5aTTvbQoHGznXNMJmJZzbXyrtzDC4XlzrmkanMi5JtsQnnNNAJ1rf5Z2EAN0r4K6AAAAAElFTkSuQmCC");
+const WEBP = picture("UklGRkIAAABXRUJQVlA4IDYAAAAwAgCdASoIAAgAA4BaJagCdGuA/gAFue1vMAD+6Q8cZTb+mRh8KDv//IM/VS/3Zp+37wQAAAA=");
 
-/** Jo and Kit are players. Pat is Jo's guardian; Ola has both; Nil has nobody. Rae and Cam are staff with a hub that opens a player's page, Vic has the editors' hub. */
+/** Jo and Kit are players, each with a player page of their own (a portal-only contact on their registration; no login link, as for every player onboarded in the portal). Pat is Jo's guardian; Ola has both; Nil has nobody. Rae and Cam are staff with a hub that opens a player's page, Vic has the editors' hub. */
 async function world() {
   const made = await importWorld(), { database, files } = made;
   for (const [id, role] of [["jo", "player"], ["kit", "player"], ["pat", "parent"], ["ola", "parent"], ["nil", "parent"], ["rae", "staff"], ["cam", "staff"], ["vic", "staff"], ["clo", "closer"], ["par", "partner"]]) {
@@ -40,6 +44,7 @@ async function world() {
   }
   for (const [parent, child] of [["pat", "jo"], ["ola", "jo"], ["ola", "kit"]]) await database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES (?, ?)").bind(parent, child).run();
   for (const [id, hub] of [["rae", "recruitment"], ["cam", "creatives"], ["vic", "highlight_editors"]]) await database.prepare("INSERT INTO user_hub_access(user_id,hub) VALUES (?,?)").bind(id, hub).run();
+  for (const id of ["jo", "kit"]) await register(database, `sub-${id}`, id, `skipped-${id}`);
   const send = async (who: string | null, method: "POST" | "DELETE", body?: Uint8Array, headers: Record<string, string> = {}) => {
     const cookie = who ? await cookieFor(database, who) : "";
     const request = new Request(`${ORIGIN}/api/player/photo`, { method, headers: { host: "portal.test", origin: ORIGIN, cookie, ...(body ? { "content-type": "image/jpeg", "content-length": String(body.byteLength) } : {}), ...headers }, body: body as BodyInit | undefined });
@@ -52,8 +57,28 @@ async function world() {
   };
   const stored = async (id = "jo") => (await files.list({ prefix: playerPhotoPrefix(id) })).objects.map(object => object.key);
   const image = async (id = "jo") => (await database.prepare("SELECT image FROM account WHERE id = ?").bind(id).first<{ image: string | null }>())!.image;
-  return { ...made, send, open, stored, image };
+  /** The photo the pages show. */
+  const photo = (id = "jo") => readPlayerPhoto(database, id);
+  return { ...made, send, open, stored, image, photo };
 }
+/** An approved registration of this account on this contact. */
+const register = (database: D1Database, id: string, account: string, contact: string, at = "2026-12-01T00:00:00Z") =>
+  database.prepare(`INSERT INTO onboarding_submissions(id, status, files_json, answers_json, player_email, submitted_at, ghl_contact_id, player_account_id, flow_version) VALUES (?1, 'approved', '[]', '{"firstName":"Test","lastName":"Player"}', ?2, ?5, ?4, ?3, 2)`)
+    .bind(id, `${account}@example.test`, account, contact, at).run();
+const contactRow = (database: D1Database, contact: string, email: string, status = "active") =>
+  database.prepare("INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at) VALUES (?1,'Test','Player',?2,?3,'import','2026-12-01','2026-12-01')").bind(contact, email, status).run();
+const USER = { id: "jo", name: "Jordan Hale", role: "player", status: "active", mustChangePassword: false, actorId: "jo" } as never;
+const direct = (method: "POST" | "DELETE", body: BodyInit = PNG as BodyInit) => new Request(`${ORIGIN}/api/player/photo`, { method, headers: { host: "portal.test", origin: ORIGIN, ...(method === "POST" ? { "content-type": "image/png", "content-length": String(PNG.byteLength) } : {}) }, ...(method === "POST" ? { body, duplex: "half" } : {}) } as RequestInit);
+const reply = async (response: Response) => [response.status, await response.json()];
+/** The database, with `before` run ahead of every write to `account.image` (a throw there is a failed write; the work can also be another request). */
+const watched = (database: D1Database, before: () => Promise<void>, after: () => Promise<void> = async () => undefined) => new Proxy(database, { get(target, key) {
+  if (key !== "prepare") { const value = Reflect.get(target, key) as unknown; return typeof value === "function" ? value.bind(target) : value; }
+  return (sql: string) => {
+    const statement = target.prepare(sql);
+    if (!/^UPDATE account SET image/.test(sql)) return statement;
+    return { bind: (...values: unknown[]) => ({ run: async () => { await before(); const result = await statement.bind(...values).run(); await after(); return result; } }) };
+  };
+} }) as D1Database;
 const quietly = async <T>(work: () => Promise<T>) => { const error = console.error; console.error = () => undefined; try { return await work(); } finally { console.error = error; } };
 
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? sources(join(dir, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(dir, entry.name)] : []));
@@ -67,7 +92,7 @@ test("no Lorelei in the player portal: the player's drawn face is gone, and only
 });
 
 test("the profile photo is read only by the player's own pages, the staff player page, the export and its own route: never by a page for clubs or partners", () => {
-  const readers = sources("src").filter(path => /readPlayerPhoto|playerPhotoUrl|playerPhotoFile/.test(readFileSync(path, "utf8"))).map(path => path.replaceAll("\\", "/")).sort();
+  const readers = sources("src").filter(path => /readPlayerPhoto|contactPlayerPhoto|playerPhotoUrl|playerPhotoFile/.test(readFileSync(path, "utf8"))).map(path => path.replaceAll("\\", "/")).sort();
   assert.deepEqual(readers, ["src/app/(app)/player/home/page.tsx", "src/app/(app)/player/profile/page.tsx", "src/app/(app)/players/[id]/page.tsx", "src/lib/player-photo.ts", "src/server/player-photo.ts", "src/server/privacy.ts", "src/server/shell-sections.ts"]);
 });
 
@@ -87,7 +112,7 @@ test("a JPG, PNG or WebP is saved; a second one replaces it and its file; removi
     }
     assert.deepEqual((await withBindings(s.database, s.files, () => identitySection(async () => ({ id: "jo", role: "player" }) as never))).photo, last, "the card face reads the same address");
     for (let time = 0; time < 2; time++) assert.deepEqual(await s.send("jo", "DELETE"), { status: 200, body: { photo: null } });
-    assert.deepEqual([await s.image(), await s.stored(), (await s.open("jo", last)).status], [null, [], 404]);
+    assert.deepEqual([await s.photo(), await s.stored(), (await s.open("jo", last)).status], [null, [], 404]);
   } finally { await s.proxy.dispose(); }
 });
 
@@ -98,6 +123,8 @@ test("another type, a file over 10 MB, an empty file and a file that is not an i
     const refused: [Uint8Array, Record<string, string>, string][] = [
       [text, { "content-type": "application/pdf" }, PHOTO_MESSAGES.type], [text, { "content-type": "image/gif" }, PHOTO_MESSAGES.type], [JPG, { "content-type": "video/mp4" }, PHOTO_MESSAGES.type],
       [text, { "content-type": "image/png" }, PHOTO_MESSAGES.content], [PNG, { "content-type": "image/jpeg" }, PHOTO_MESSAGES.content],
+      // Risk review 7: the right first bytes are not enough. Every one of these is a cut-off picture.
+      [JPG.slice(0, 4), {}, PHOTO_MESSAGES.content], ...[JPG, PNG, WEBP].map((bytes, index): [Uint8Array, Record<string, string>, string] => [bytes.slice(0, -3), { "content-type": ["image/jpeg", "image/png", "image/webp"][index] }, PHOTO_MESSAGES.content]),
       [JPG, { "content-length": String(MAX_IMAGE_BYTES + 1) }, PHOTO_MESSAGES.tooLarge], [new Uint8Array(0), { "content-length": "0" }, PHOTO_MESSAGES.empty],
     ];
     for (const [bytes, headers, error] of refused) assert.deepEqual(await s.send("jo", "POST", bytes, headers), { status: 400, body: { error } });
@@ -122,7 +149,7 @@ test("a guardian changes and removes the photo of the child on screen only; nobo
     assert.equal((await s.send("jo", "DELETE", undefined, { origin: "https://evil.test" })).status, 403);
     assert.equal((await s.stored()).length, 1);
     assert.equal((await s.send("pat", "DELETE", undefined, { "x-fxp-child": "jo" })).status, 200);
-    assert.deepEqual([await s.image(), await s.stored()], [null, []]);
+    assert.deepEqual([await s.photo(), await s.stored()], [null, []]);
   } finally { await s.proxy.dispose(); }
 });
 
@@ -153,25 +180,119 @@ test("the photo's address answers the player, their guardians and staff who can 
   } finally { await s.proxy.dispose(); }
 });
 
-test("a file that cannot be deleted, or a photo changed meanwhile, leaves the current photo and no stray file", async () => {
+test("a complete picture passes: baseline and progressive JPEG, with bytes after the end too; PNG; WebP", async () => {
   const s = await world();
   try {
-    const { photo } = (await s.send("jo", "POST", JPG)).body as { photo: string }, before = await s.stored();
-    const user = { id: "jo", name: "Jordan Hale", role: "player", status: "active", mustChangePassword: false, actorId: "jo" } as never;
-    const request = (method: string) => new Request(`${ORIGIN}/api/player/photo`, { method, headers: { host: "portal.test", origin: ORIGIN, ...(method === "POST" ? { "content-type": "image/png", "content-length": String(PNG.byteLength) } : {}) }, body: method === "POST" ? PNG : undefined });
-    const failing = { put: s.files.put.bind(s.files), delete: async (key: string) => { if (before.includes(key)) throw new Error("R2 is down"); await s.files.delete(key); } } as unknown as R2Bucket;
-    for (const [method, error] of [["POST", PLAYER_PHOTO_COPY.saveFailed], ["DELETE", PLAYER_PHOTO_COPY.removeFailed]]) {
-      const response = await changePlayerPhotoRoute(request(method), { database: s.database, files: failing }, user);
-      assert.deepEqual([response.status, await response.json()], [503, { error }]);
-      assert.deepEqual([await s.image(), await s.stored()], [photo, before], method);
+    for (const [bytes, type] of [[JPG, "image/jpeg"], [PROGRESSIVE, "image/jpeg"], [new Uint8Array([...JPG, 0, 0, 1, 2]), "image/jpeg"], [PNG, "image/png"], [WEBP, "image/webp"]] as const) assert.equal((await s.send("jo", "POST", bytes, { "content-type": type })).status, 200, type);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("risk review 2: a failed database write keeps the old photo working and drops the new file; Remove deletes nothing", async () => {
+  const s = await world();
+  try {
+    const { photo } = (await s.send("jo", "POST", JPG)).body as { photo: string }, before = await s.stored(), down = watched(s.database, async () => { throw new Error("D1 is down"); });
+    for (const [method, error] of [["POST", PLAYER_PHOTO_COPY.saveFailed], ["DELETE", PLAYER_PHOTO_COPY.removeFailed]] as const) {
+      const response = await quietly(() => changePlayerPhotoRoute(direct(method), { database: down, files: s.files }, USER));
+      assert.deepEqual([await s.photo(), await s.stored(), (await s.open("jo", photo)).status], [photo, before, 200], method);
+      assert.deepEqual(await reply(response), [503, { error }]);
     }
-    assert.equal((await changePlayerPhotoRoute(request("POST"), { database: s.database, files: undefined }, user)).status, 503);
-    // Another tab saves while this upload is being stored: the other one stays, this one leaves no file.
-    let other = "";
-    const racing = { delete: s.files.delete.bind(s.files), put: async (...args: Parameters<R2Bucket["put"]>) => { other = (await s.send("jo", "POST", WEBP, { "content-type": "image/webp" })).body.photo!; return s.files.put(...args); } } as unknown as R2Bucket;
-    const lost = await changePlayerPhotoRoute(request("POST"), { database: s.database, files: racing }, user);
-    assert.deepEqual([lost.status, await lost.json()], [409, { error: PLAYER_PHOTO_COPY.changed }]);
-    assert.deepEqual([await s.image(), await s.stored()], [other, [playerPhotoPrefix("jo") + playerPhotoFile("jo", other)]]);
+    // The write went through and only its answer was lost: the new photo is the photo, and its file stays.
+    const lost = await quietly(() => changePlayerPhotoRoute(direct("POST"), { database: watched(s.database, async () => undefined, async () => { throw new Error("The answer was lost"); }), files: s.files }, USER));
+    const now = (await s.photo())!;
+    assert.deepEqual(await reply(lost), [200, { photo: now }]); assert.notEqual(now, photo);
+    assert.deepEqual([await s.stored(), (await s.open("jo", now)).status], [[playerPhotoPrefix("jo") + playerPhotoFile("jo", now)], 200]);
+    assert.equal((await changePlayerPhotoRoute(direct("POST"), { database: s.database, files: undefined }, USER)).status, 503);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("a file that cannot be deleted: a change still shows the new photo, a removal says so, and the next change or removal deletes what is left", async () => {
+  const s = await world();
+  try {
+    await s.send("jo", "POST", JPG);
+    const failing = { put: s.files.put.bind(s.files), list: s.files.list.bind(s.files), delete: async () => { throw new Error("R2 is down"); } } as unknown as R2Bucket;
+    assert.equal((await quietly(() => changePlayerPhotoRoute(direct("POST"), { database: s.database, files: failing }, USER))).status, 200);
+    assert.deepEqual([(await s.open("jo", (await s.photo())!)).status, (await s.stored()).length], [200, 2]);
+    assert.deepEqual(await reply(await quietly(() => changePlayerPhotoRoute(direct("DELETE"), { database: s.database, files: failing }, USER))), [503, { error: PLAYER_PHOTO_COPY.fileLeft }]);
+    assert.deepEqual([await s.photo(), (await s.stored()).length], [null, 2], "hidden, never an address of a deleted file");
+    assert.equal((await s.send("jo", "DELETE")).status, 200); assert.deepEqual(await s.stored(), []);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("risk review 4: an address cleared or overwritten outside the portal (the Better Auth dashboard) leaves no file behind after the next change or removal", async () => {
+  const s = await world();
+  try {
+    for (const image of [null, "https://example.test/face.jpg"]) for (const method of ["POST", "DELETE"] as const) {
+      await s.send("jo", "POST", JPG); await s.database.prepare("UPDATE account SET image = ? WHERE id = 'jo'").bind(image).run();
+      assert.equal(await s.photo(), null);
+      assert.equal((await s.send("jo", method, method === "POST" ? PNG : undefined, method === "POST" ? { "content-type": "image/png" } : {})).status, 200);
+      assert.deepEqual((await s.stored()).map(key => playerPhotoUrl("jo", key.split("/").pop()!)), [await s.photo()].filter(Boolean), `${image} ${method}`);
+    }
+  } finally { await s.proxy.dispose(); }
+});
+
+test("two requests at once: one wins, the other is told, and the photo on record always has its file", async () => {
+  const s = await world();
+  try {
+    const sound = async (label: string) => { const photo = await s.photo(); assert.deepEqual(await s.stored(), photo ? [playerPhotoPrefix("jo") + playerPhotoFile("jo", photo)] : [], label); };
+    /** `meanwhile` runs after the upload's file is stored and before its address is written. */
+    const race = async (label: string, meanwhile: () => Promise<unknown>) => {
+      const answer = await reply(await changePlayerPhotoRoute(direct("POST"), { database: watched(s.database, async () => { await meanwhile(); }), files: s.files }, USER));
+      assert.deepEqual(answer, [409, { error: PLAYER_PHOTO_COPY.changed }], label); await sound(label);
+    };
+    const add = () => s.send("jo", "POST", WEBP, { "content-type": "image/webp" }), remove = () => s.send("jo", "DELETE");
+    await race("first photo: another one", add);
+    await race("another one", add);
+    await race("a removal", remove);
+    await race("no photo: another one, then its removal", async () => { await add(); await remove(); });
+    await race("no photo: a removal", remove);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("risk review 3: a player completed while the upload or the removal is on its way is refused, as a completed player is", async () => {
+  const s = await world();
+  try {
+    await contactRow(s.database, "skipped-jo", "jo@example.test");
+    const { photo } = (await s.send("jo", "POST", JPG)).body, before = await s.stored();
+    const set = (status: string) => s.database.prepare("UPDATE player_contacts SET status = ? WHERE contact_id = 'skipped-jo'").bind(status).run();
+    // The body arrives only after an admin marked the player Completed.
+    const late = new ReadableStream({ async pull(controller) { await set("completed"); controller.enqueue(PNG); controller.close(); } }, { highWaterMark: 0 });
+    const refused = [[409, "completed"], photo, before];
+    const check = async (response: Response) => { const [status, body] = await reply(response) as [number, { readOnly?: string }]; assert.deepEqual([[status, body.readOnly], await s.photo(), await s.stored()], refused); };
+    await check(await changePlayerPhotoRoute(direct("POST", late), { database: s.database, files: s.files }, USER));
+    await set("active"); await check(await changePlayerPhotoRoute(direct("DELETE"), { database: watched(s.database, async () => { await set("completed"); }), files: s.files }, USER));
+    await set("active"); assert.equal((await s.send("jo", "DELETE")).status, 200, "active again");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("risk review 5: staff get the photo only of a player whose page they can open", async () => {
+  const s = await world();
+  try {
+    const { photo } = (await s.send("jo", "POST", JPG)).body as { photo: string }, codes = async () => [(await s.open("rae", photo)).status, (await s.open("admin-1", photo)).status];
+    assert.deepEqual(await codes(), [200, 200]);
+    await s.database.prepare("UPDATE onboarding_submissions SET status = 'pending_review', flow_version = 1 WHERE id = 'sub-jo'").run();
+    assert.deepEqual(await quietly(codes), [403, 403], "the contact has no page: not found for staff");
+    await s.database.prepare("DELETE FROM onboarding_submissions WHERE id = 'sub-jo'").run();
+    assert.deepEqual(await quietly(codes), [403, 403], "no contact and no registration");
+    assert.deepEqual([(await s.open("jo", photo)).status, (await s.open("pat", photo)).status], [200, 200]);
+  } finally { await s.proxy.dispose(); }
+});
+
+test("risk review 6: the staff header's photo is the contact's own player, never the newest registration's on a shared contact", async () => {
+  const s = await world(), { database } = s;
+  try {
+    const { photo } = (await s.send("jo", "POST", JPG)).body;
+    assert.equal(await contactPlayerPhoto(database, "skipped-jo"), photo, "a player with no login link: the contact is theirs");
+    // The sibling was imported (own email, no login), then Jo's newest registration was matched to the sibling's contact by the guardian.
+    await contactRow(database, "skipped-sibling", "sibling@example.test"); await register(database, "sub-jo-2", "jo", "skipped-sibling", "2026-12-20T00:00:00Z");
+    assert.equal((await adminStage(database, "skipped-sibling"))?.accountId, "jo", "the stage card's fallback");
+    assert.equal(await contactPlayerPhoto(database, "skipped-sibling"), null, "initials");
+    // The sibling gets a login: still not Jo's photo, then their own.
+    await database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('kit', 'skipped-sibling', 'test')").run();
+    assert.equal(await contactPlayerPhoto(database, "skipped-sibling"), null);
+    const own = (await s.send("kit", "POST", JPG)).body.photo;
+    assert.deepEqual([await contactPlayerPhoto(database, "skipped-sibling"), await contactPlayerPhoto(database, "nobody")], [own, null]);
+    const page = readFileSync("src/app/(app)/players/[id]/page.tsx", "utf8");
+    assert.match(page, /const photo = await contactPlayerPhoto\(await db\(\), contactId\);/); assert.doesNotMatch(page, /readPlayerPhoto/);
   } finally { await s.proxy.dispose(); }
 });
 
@@ -191,7 +312,7 @@ test("only this account's own photo address counts: any other text in account.im
 test("clubs never see it: the player's own club card and the public one keep the CV photo rules", async () => {
   const s = await world(), cvPhoto = `${"c".repeat(32)}.jpg`;
   try {
-    await s.database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_at, created_by) VALUES ('jo', 'c-jo', '2026-12-31', 'test')").run();
+    await s.database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_at, created_by) VALUES ('jo', 'c-jo', '2026-12-31', 'test')").run(); await s.database.prepare("DELETE FROM onboarding_submissions").run();
     await s.send("jo", "POST", JPG);
     const card = (audience: "player" | "public") => clubCard(s.database, { contactId: "c-jo", audience, accountId: audience === "player" ? "jo" : undefined });
     assert.deepEqual([(await card("player")).photoUrl, (await card("public")).photoUrl], [null, null], "no CV photo: the silhouette, not the profile photo");

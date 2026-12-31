@@ -8,6 +8,7 @@ import { RETENTION_RULES, retentionDue, retentionRule } from "../src/lib/retenti
 import { emailLayout, emailLogoUrl, emailParagraph, emailText } from "../src/lib/email-layout";
 import { breadcrumbsFor, buildNav } from "../src/lib/nav";
 import { anonymiseRoute, deletionRequestRoute, exportPlayerData, exportRoute, listDeletionRequests, personalPrefixes } from "../src/server/privacy";
+import { changePlayerPhotoRoute } from "../src/server/player-photo";
 import { saveNextWindow } from "../src/server/next-window-admin";
 import { handleOnboarding } from "../src/server/onboarding";
 import type { OnboardingActor } from "../src/server/onboarding";
@@ -82,6 +83,8 @@ async function seeded() {
 const getExport = (headers: Record<string, string> = { "sec-fetch-site": "same-origin" }) => new Request(`${ORIGIN}/api/player/privacy/export`, { headers: { host: "portal.test", ...headers } });
 const post = (path: string, origin = ORIGIN) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { host: "portal.test", origin } });
 
+/** A real 8 x 8 PNG. */
+const PNG_PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIEAIAAAAb/fWfAAAAS0lEQVQYV5XQMQ3AMAxE0X9SoLhgAsYBk3IJGZdLulvy4Df+5aTTvbQoHGznXNMJmJZzbXyrtzDC4XlzrmkanMi5JtsQnnNNAJ1rf5Z2EAN0r4K6AAAAAElFTkSuQmCC";
 test("the policy module: the published policy on futxperform.com; player answers, receipts and the anonymised address", () => {
   assert.equal(PRIVACY_URL, "https://futxperform.com/pages/privacy-policy");
   assert.equal(PRIVACY_VERSION, "draft");
@@ -275,6 +278,30 @@ test("issue #794: the export holds the player's next-window settings; the anonym
     const gone = { from: undefined, to: undefined };
     assert.deepEqual(await log(A), [{ fields: ["Next window: placed"], ...gone }, { fields: ["Next window: price"], ...gone }, { fields: ["Club"], from: "x", to: "y" }], "the rows stay");
     assert.deepEqual([await settings(B), await log(B)], [{ placed: "placed", priceMinor: 92_200, updatedAt: AT }, values(92_200)], "player B is untouched");
+  } finally { await proxy.dispose(); }
+});
+
+// Issue #906, risk review 1.
+test("no profile photo outlives an anonymise: one saved while it runs is deleted, one still on its way is refused, and a failed delete keeps the request open", async () => {
+  const { proxy, database, files } = await seeded(), id = `seed-pay-${A}`, prefix = `player-photos/${id}/`, png = Buffer.from(PNG_PICTURE, "base64");
+  try {
+    const user = { ...player(A), name: "A", actorId: id } as never, left = async () => (await files.list({ prefix })).objects.length;
+    const upload = () => changePlayerPhotoRoute(new Request(`${ORIGIN}/api/player/photo`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, "content-type": "image/png", "content-length": String(png.byteLength) }, body: png }), { database, files }, user);
+    assert.equal((await upload()).status, 200);
+    await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    const request = (await listDeletionRequests(database))[0], run = (bucket: unknown) => anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files: bucket as R2Bucket, now: () => NOW }, ADMIN, request.id);
+
+    const broken = await run({ list: files.list.bind(files), delete: async (keys: string[]) => { if ([keys].flat().some(key => key.startsWith(prefix))) throw new Error("R2 is down"); await files.delete(keys); } });
+    assert.equal(broken.status, 500);
+    assert.deepEqual([(await listDeletionRequests(database))[0].status, await left()], ["open", 1], "the admin can try again");
+    await database.prepare("UPDATE account SET status = 'active' WHERE id = ?").bind(id).run();
+
+    // The player saves again at each point where the photo folder is listed or emptied.
+    const statuses: number[] = [], late = async () => { statuses.push((await upload()).status); };
+    const done = await run({ list: async (options: R2ListOptions) => { const page = await files.list(options); if (options.prefix === prefix) await late(); return page; }, delete: async (keys: string[]) => { await files.delete(keys); if ([keys].flat().some(key => key.startsWith(prefix))) await late(); } });
+    assert.equal(done.status, 200);
+    assert.ok(statuses.length > 0 && statuses.every(status => status === 409), `refused: ${statuses.join(", ")}`);
+    assert.deepEqual([await left(), await database.prepare("SELECT status, image FROM account WHERE id = ?").bind(id).first()], [0, { status: "disabled", image: null }]);
   } finally { await proxy.dispose(); }
 });
 

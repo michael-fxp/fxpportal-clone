@@ -59,6 +59,15 @@ function withoutCvLinks<T extends { player: GhlPlayerDetail; contact: GhlContact
 }
 
 /**
+ * THE check for whether a contact has a staff player page, and its profile: undefined is the page's not-found. The page (`getPlayerDetail`) and the profile photo's address
+ * (issue #906) both use it. A contact approved while GHL was read-only was never in GHL: its profile comes from the approved registration.
+ */
+export async function playerPageProfile(config: GhlConfig, database: D1Database, contactId: string, defer: Defer = afterResponse) {
+  if (!CONTACT_ID.test(contactId)) return undefined;
+  return isPortalOnly(contactId) ? portalProfile(database, contactId) : playerProfileCopyFirst(config, database, contactId, defer);
+}
+
+/**
  * One player for the Player Detail page (plan 0068), keyed by GHL contact ID, or undefined when GHL has no such player of the required type.
  * The profile comes from the D1 copy of the GHL contact (plan 0084), with no GHL call; a player with no `player_contacts` row or no copy yet is read from GHL live
  * (two reads: the cached field list and the contact) and nothing is stored (decision 5). `copiedAt` says when the copy was taken (null: read live). D1 gives the player's status (`player.list`; no `player_contacts` row is "not in a list", plan 0083) and the registrations made in the portal for this contact: the ones linked to it
@@ -72,10 +81,8 @@ function withoutCvLinks<T extends { player: GhlPlayerDetail; contact: GhlContact
  * the Recent Activity card fetch it when they open (`playerActivityFeed`, GET /api/players/<id>/activity).
  */
 export async function getPlayerDetail(config: GhlConfig, database: D1Database, contactId: string, options: { defer?: Defer; activity?: boolean } = {}): Promise<PlayerDetail | undefined> {
-  if (!CONTACT_ID.test(contactId)) return undefined;
-  // A contact approved while GHL was read-only was never in GHL: its profile comes from the approved registration, and it cannot be edited or synced.
-  const portalOnly = isPortalOnly(contactId), withActivity = options.activity ?? true;
-  const found = portalOnly ? await portalProfile(database, contactId) : await playerProfileCopyFirst(config, database, contactId, options.defer ?? afterResponse);
+  // A portal-only contact cannot be edited or synced.
+  const portalOnly = isPortalOnly(contactId), withActivity = options.activity ?? true, found = await playerPageProfile(config, database, contactId, options.defer);
   if (!found) return undefined;
   const email = found.player.email.toLowerCase();
   const { results: submissions } = await database.prepare(`SELECT ${SUBMISSION_COLUMNS}

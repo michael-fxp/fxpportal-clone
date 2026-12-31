@@ -23,7 +23,8 @@ const read = (dir, text) => {
   if (!file) return [];
   const database = new DatabaseSync(join(folder, file), { readOnly: true }); try { return database.prepare(text).all(); } finally { database.close(); }
 };
-const image = id => read("d1/miniflare-D1DatabaseObject", `SELECT image FROM account WHERE id = '${id}'`)[0]?.image ?? null;
+/** The address of the photo on record, or null (a removal leaves `removed:<random>` in the column). */
+const image = id => { const value = read("d1/miniflare-D1DatabaseObject", `SELECT image FROM account WHERE id = '${id}'`)[0]?.image ?? null; return value?.startsWith("/api/player-photos/") ? value : null; };
 const files = id => read("r2/miniflare-R2BucketObject", `SELECT key FROM _mf_objects WHERE key LIKE 'player-photos/${id}/%'`).map(row => row.key);
 /** Deletes this walk's files from the local store: SQL alone leaves them, and the next run would count them. */
 const clearFiles = async () => { for (const { key } of read("r2/miniflare-R2BucketObject", `SELECT key FROM _mf_objects WHERE key LIKE '%verify906%' OR key LIKE 'player-photos/${PRELIVE}/%'`)) await wrangler(["r2", "object", "delete", `portal-files/${key}`, "--local"]); };
@@ -55,12 +56,15 @@ async function draw() {
 const pictures = await draw(), cvFile = join(tmpdir(), "verify906-cv.png");
 const upload = { jpg: { name: "one.jpg", mimeType: "image/jpeg", buffer: pictures.jpg }, png: { name: "two.png", mimeType: "image/png", buffer: pictures.png }, webp: { name: "six.webp", mimeType: "image/webp", buffer: pictures.webp },
   gif: { name: "moving.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") }, pdf: { name: "cv.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") }, fake: { name: "fake.png", mimeType: "image/png", buffer: Buffer.from("this is not a picture") },
+  cut: { name: "cut.jpg", mimeType: "image/jpeg", buffer: pictures.jpg.subarray(0, pictures.jpg.length - 40) },
   large: { name: "large.jpg", mimeType: "image/jpeg", buffer: Buffer.concat([pictures.jpg, Buffer.alloc(10 * 1024 * 1024)]) } };
 
 writeFileSync(cvFile, pictures.cv);
 const store = (key, file, type) => wrangler(["r2", "object", "put", `portal-files/${key}`, "--local", "--content-type", type, "--file", file]);
 await clearFiles(); await store(`cvs/${CONTACT}/answers-photo-${CV_PHOTO}`, cvFile, "image/png"); writeFileSync(cvFile, pictures.webp); await store(`player-photos/verify906-done/${PRESET}`, cvFile, "image/webp"); rmSync(cvFile);
 await sql(`${CLEAN}; ${player(LIVE, "Jordan Hale")}; ${player("verify906-other", "Kit Other")}; ${player("verify906-child", "Gil Child")}; ${player("verify906-done", "Dan Done", "completed")}; UPDATE account SET image = '/api/player-photos/verify906-done/${PRESET}' WHERE id = 'verify906-done'; ${player("verify906-anon", "Ana Nomis")};
+  INSERT INTO player_contacts(contact_id,first_name,last_name,email,status,added_by,created_at,updated_at,list_json) VALUES ('skipped-verify906-sibling','Sam','Hale','verify906-sibling@example.test','active','import','${AT}','${AT}','{}');
+  INSERT INTO onboarding_submissions(id, status, files_json, answers_json, player_email, submitted_at, ghl_contact_id, player_account_id, flow_version) VALUES ('verify906-shared','approved','[]','{"firstName":"Sam","lastName":"Hale"}','${LIVE}@example.test','${AT.replace(/^\d{4}-\d\d-\d\d/, "2026-01-01")}','skipped-verify906-sibling','${LIVE}',1);
   ${account("verify906-guardian", "Gwen Guardian", "parent")}; INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('verify906-guardian','verify906-child');
   ${account("verify906-recruit", "Rae Recruit", "staff")}; ${account("verify906-editor", "Vic Editor", "staff")}; INSERT INTO user_hub_access(user_id, hub) VALUES ('verify906-recruit','recruitment'), ('verify906-editor','highlight_editors');
   ${account("verify906-closer", "Cole Closer", "closer")}; UPDATE onboarding_submissions SET submitted_by_user_id = 'verify906-closer' WHERE id = '${GATED}';
@@ -77,7 +81,8 @@ const as = async (who, width = 390) => {
   if (who) { jars[who] ??= signIn(session.context, session.base, { email: mail(who), password: adminPassword() }).then(() => session.context.cookies()); await session.context.addCookies(await jars[who]); }
   return session;
 };
-const visit = async (session, path) => { await session.page.goto(path); await settle(session.page); };
+/** The step pages write their own address, which can cancel a load that starts at that moment: that one error is tried once more. */
+const visit = async (session, path) => { await session.page.goto(path).catch(error => { if (!/ERR_ABORTED/.test(error.message)) throw error; return session.page.goto(path); }); await settle(session.page); };
 const shot = (session, name, options) => capture(session, join(out, name), options);
 const until = async check => { for (const end = Date.now() + 15_000; Date.now() < end;) { if (await Promise.resolve().then(check).catch(() => false)) return true; await new Promise(done => setTimeout(done, 150)); } return false; };
 /** The drawn faces are inline SVG data addresses. True when one is on the page. */
@@ -101,7 +106,7 @@ async function live() {
   await shot(me, "live-1-home-initials");
   await visit(me, "/player/profile"); const cvUrl = `/api/player/cv/photo/${CV_PHOTO}`;
   expect("AC24 the club card on Me shows the CV photo", await until(() => shows(me, cvUrl, ".ds-club-card")));
-  for (const [name, file, text] of [["AC13 a GIF", upload.gif, "JPG"], ["AC13 a PDF", upload.pdf, "JPG"], ["AC14 over 10 MB", upload.large, "10 MB"], ["AC15 not an image", upload.fake, "content"]]) {
+  for (const [name, file, text] of [["AC13 a GIF", upload.gif, "JPG"], ["AC13 a PDF", upload.pdf, "JPG"], ["AC14 over 10 MB", upload.large, "10 MB"], ["AC15 not an image", upload.fake, "content"], ["AC15 a cut-off JPEG", upload.cut, "content"]]) {
     await pick(me, file); const alert = notice(me).getByRole("alert").filter({ hasText: text }); await alert.first().waitFor(); const said = (await alert.first().innerText()).trim();
     const [box, button] = [await alert.first().boundingBox(), await row(me).getByRole("button").first().boundingBox()];
     expect(`${name} is refused under the button, nothing is saved`, said.includes(text) && said.length > 10 && box.y > button.y + button.height - 1 && image(id) === null && files(id).length === 0, said);
@@ -126,6 +131,8 @@ async function live() {
   await Promise.all([visit(admin, `/players/${CONTACT}`), visit(recruit, `/players/${CONTACT}`)]);
   expect("AC12 the staff header shows the photo", await until(() => shows(admin, before, ".ds-detail-header")));
   expect("AC12 hub staff keep their page without a header (the name and their cards)", await recruit.page.getByRole("heading", { name: "Jordan Hale", level: 1 }).isVisible() && await recruit.page.locator(".ds-detail-header").count() === 0); await shot(admin, "live-5-staff-photo");
+  await visit(admin, "/players/skipped-verify906-sibling");
+  expect("AC12 a sibling's page on a shared contact shows their own initials, not this player's photo", (await admin.page.locator(".ds-detail-header__avatar").innerText()).trim() === "SH" && !(await admin.page.content()).includes("player-photos")); await shot(admin, "live-5b-sibling-initials");
   await visit(guest, `/card/${CONTACT}`); const share = await guest.page.content();
   expect("AC24 the share page shows the CV photo, not the profile photo", !share.includes("player-photos") && share.includes(`/card/${CONTACT}/photo`) && await until(() => shows(guest, `/card/${CONTACT}/photo`))); await shot(guest, "live-6-share-page");
   const seen = [], look = async (session, paths) => { for (const path of paths) { await visit(session, path); if ((await session.page.content()).includes("player-photos")) seen.push(path); } };

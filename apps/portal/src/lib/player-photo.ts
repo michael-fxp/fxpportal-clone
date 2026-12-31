@@ -22,6 +22,7 @@ export const PLAYER_PHOTO_COPY = {
   help: "JPG, PNG or WebP, up to 10 MB.",
   saved: "Photo saved.", removed: "Photo removed.",
   removeTitle: "Remove your profile photo?", removeBody: "The photo is deleted. Your initials show instead.", removeConfirm: "Remove photo",
+  fileLeft: "The photo no longer shows, but its file could not be deleted. Try again.",
   saveFailed: "The photo could not be saved. Try again.", removeFailed: "The photo could not be removed. Try again.",
   changed: "The photo was changed in another tab or device. Reload to see the latest.",
 } as const;

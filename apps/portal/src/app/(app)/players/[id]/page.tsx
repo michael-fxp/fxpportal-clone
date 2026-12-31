@@ -30,7 +30,7 @@ import { vslOnly } from "@/server/player-vsl";
 import { adminReferral } from "@/server/referrals";
 import { staffPage } from "@/server/staff-page";
 import { sectionUser } from "@/server/app-gate";
-import { readPlayerPhoto } from "@/server/player-photo";
+import { contactPlayerPhoto } from "@/server/player-photo";
 
 export const dynamic = "force-dynamic";
 
@@ -102,8 +102,8 @@ export default async function PlayerPage({ params }: { params: Promise<{ id: str
   if (!full) return <div className="admin-grid"><h1>{detail.player.name}</h1>{cards || <Alert tone="info">This player has no portal account yet.</Alert>}</div>;
   // Issue #394: the Next Action's locked note while the player is held (#366) or the registration is not approved yet. A failed read leaves the note out.
   const held = await isHeld(await db(), contactId).catch(() => { console.error(JSON.stringify({ event: "player_held_read_failed" })); return false; });
-  // Issue #906: the player's profile photo in the header, else the initials.
-  const photo = stage ? await readPlayerPhoto(await db(), stage.accountId) : null;
+  // Issue #906: the profile photo of this contact's own player in the header, else the initials. Not `stage.accountId`: on a shared contact that can be a sibling's (issue #722).
+  const photo = await contactPlayerPhoto(await db(), contactId);
   // Issue #266: Message opens the player's thread (a player with no portal account has none).
   return <PlayerDetail detail={detail} photo={photo ?? undefined} now={Date.now()} zone={zone} messagesHref={stage ? staffThreadHref(stage.accountId) : null} playerId={playerId} slots={slots} summaries={summaries} locked={nextActionLocked({ held, registration: detail.registration?.status })} activityHref={`/api/players/${encodeURIComponent(contactId)}/activity`} />;
 }

@@ -246,7 +246,7 @@ export const personalPrefixes = (submissionIds: readonly string[], contactIds: r
 
 /**
  * "Anonymise player" (admin only, by hand from an open request). The same soft delete as the On hold purge (#85), for every registration of the player, plus the rest of
- * their personal data: R2 files first (a failed delete changes no row, like the purge), then one batch that blanks names, emails, phone numbers, answers and free text,
+ * their personal data: R2 files first (a failed delete changes no row, like the purge), then the account closes and its profile photo goes (issue #906), then one batch that blanks names, emails, phone numbers, answers and free text,
  * removes guardian, file pointers, sessions and the password (`clearPasswordStatements`: the login is revoked; the account row stays, disabled, under a placeholder name), and closes the request with
  * its events. Kept: ledger amounts (`plan_payments`, `payments`, the referral rewards), invoices (`plan_invoices`, `invoice_details`, their PDFs), payment proofs and every date. GHL is not touched.
  */
@@ -260,14 +260,19 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
   const accountId = request.account_id, { submissionIds, contactIds, videoIds, keptContactIds } = await ownership(database, accountId);
   try {
     for (const prefix of personalPrefixes(submissionIds, contactIds)) await deleteFilesUnder(deps.files, prefix);
-    // Issue #906: the profile photo is the account's, not a contact's.
-    await deleteFilesUnder(deps.files, playerPhotoPrefix(accountId));
     // Issue #695: the public copy of the CV form photo lives under `cv-photos/<uuid>`, not in a folder of the player's own, so its key is read from the answers row.
     const publicKeys = (await rowsIn<{ public_photo_key: string }>(database, "SELECT public_photo_key FROM player_cv_answers WHERE contact_id IN (?ids) AND public_photo_key IS NOT NULL", contactIds)).map(row => row.public_photo_key).filter(isPublicPhotoKey);
     if (publicKeys.length) await deps.files.delete(publicKeys);
   } catch { log("privacy_anonymise_files_failed"); throw new PrivacyError("Some files could not be deleted, so nothing was changed. Try again.", 500); }
 
-  const at = new Date((deps.now ?? Date.now)()).toISOString(), subs = marks(submissionIds), contacts = marks(contactIds), videos = marks(videoIds);
+  const at = new Date((deps.now ?? Date.now)()).toISOString();
+  // Issue #906: the profile photo is the account's, not a contact's, and the player can save one at any moment. The account closes first: a photo saved before that is in the folder that is
+  // emptied next, and one on its way is refused by its own write (`status <> 'disabled'`). A failed delete leaves the request open, so the admin tries again.
+  await database.prepare("UPDATE account SET status = 'disabled', image = NULL, updatedAt = ? WHERE id = ?").bind(at, accountId).run();
+  try { await deleteFilesUnder(deps.files, playerPhotoPrefix(accountId)); }
+  catch { log("privacy_anonymise_photo_failed"); throw new PrivacyError("The account is closed, but the profile photo could not be deleted. Try again to finish.", 500); }
+
+  const subs = marks(submissionIds), contacts = marks(contactIds), videos = marks(videoIds);
   const inSubs = (sql: string) => submissionIds.length ? [database.prepare(sql.replace("(?ids)", `(${subs})`)).bind(...submissionIds)] : [];
   const inContacts = (sql: string) => contactIds.length ? [database.prepare(sql.replace("(?ids)", `(${contacts})`)).bind(...contactIds)] : [];
   await database.batch([

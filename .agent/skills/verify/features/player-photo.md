@@ -6,10 +6,10 @@ The player portal shows the player's own profile photo. Without one, the round a
 
 - `photo-fallbacks` initials beside the greeting on the live Home and in the staff header; the silhouette on the pre-live face (Messages, Settings).
 - `photo-change` Add photo, Change and Remove in the Profile photo row on Me. Remove asks first. The old file leaves storage.
-- `photo-refused` another type, a file over 10 MB and a file that is not an image: the reason shows under the button and nothing is saved.
+- `photo-refused` another type, a file over 10 MB and a file that is not a whole image (a cut-off one too): the reason shows under the button and nothing is saved.
 - `photo-guardian` a guardian does the same for the child on screen.
 - `photo-readonly` a Completed player sees the photo with no buttons; the route answers 409.
-- `photo-access` the photo's address answers the player, their guardians and staff with `players.detail`. A signed-out visitor and a partner get 401, everyone else gets 403.
+- `photo-access` the photo's address answers the player, their guardians and staff who can open that player's page (`playerPageProfile`, on a contact that is the player's own). A signed-out visitor and a partner get 401, everyone else gets 403.
 - `photo-clubs` the club card on Me, the share page, the CV, the partner pages and the Opportunity Bank never hold it.
 - `photo-anonymise` Anonymise player deletes the file.
 - `closer-avatar` the closer in the contacts card: the photo, else initials.
@@ -34,4 +34,6 @@ Status: proven locally on 2026-12-31 with its walk.
 
 - A player whose contact is not a `skipped-` one needs GHL: without the key, Home and Me say "Player data is unavailable".
 - Me's own face ("How clubs see you", when the full card could not be built) always keeps the silhouette, also with a profile photo.
+- After a removal `account.image` holds `removed:<random>`, not NULL: each write leaves a new value, so an upload on its way at that moment is refused.
+- The staff header shows the photo only on the player's own contact (`ownContactSql`, #722), never on a sibling's contact that a registration was matched to.
 - Rows removed by SQL leave their files in the local store. The walk deletes them.
