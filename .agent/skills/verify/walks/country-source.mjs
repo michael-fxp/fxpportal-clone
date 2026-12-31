@@ -25,15 +25,17 @@ const CASES = [
   { ac: "AC7", name: "Dee", country: "CY", phone: "+353871234567", shows: "Ireland", tag: PHONE, currency: "EUR" },
   { ac: "AC8", name: "Eli", country: "CY", phone: "+447700900123", shows: "United Kingdom", tag: PHONE, currency: "GBP" },
   { ac: "AC9", name: "Fay", country: "CY", phone: "+14165550147", shows: "Canada", tag: PHONE },
+  { ac: "+7 7xx", name: "Kai", country: "KZ", phone: "+77172555010", shows: "Kazakhstan", tag: PHONE, zone: "Asia/Almaty" },
+  { ac: "+7 otherwise", name: "Lev", country: "CY", phone: "+74955550147", shows: "Russia", tag: PHONE },
   { ac: "AC10", name: "Gus", country: "CY", residence: "N/A", phone: "+353871234567", shows: "Ireland", tag: PHONE },
   { ac: "AC11", name: "Hal", country: "CY", shows: "", tag: "" },
   { ac: "AC12 no country code", name: "Ivy", country: "CY", phone: "07700900123", shows: "", tag: "" },
   { ac: "AC12 +1 876", name: "Jon", country: "CY", phone: "+18765550147", shows: "", tag: "" },
 ].map((item, index) => ({ ...item, id: `lead-${item.name.toLowerCase()}`, digits: `77009002${String(index + 10)}` }));
 const contactOf = item => ({ id: item.id, type: "player", firstName: item.name, lastName: "Verify", email: `${item.name.toLowerCase()}@example.test`, country: item.country, ...(item.phone ? { phone: item.phone } : {}), customFields: item.residence ? [{ id: RESIDENCE.id, value: item.residence }] : [] });
-const writes = [], reads = new Set();
+const writes = [], reads = new Set(), held = {};
 const stub = createServer((request, response) => {
-  request.resume().on("end", () => {
+  request.resume().on("end", async () => {
     const path = new URL(request.url, "http://stub").pathname, json = (body, status = 200) => { response.writeHead(status, { "content-type": "application/json" }); response.end(JSON.stringify(body)); };
     // POST /contacts/search is GHL's search: it reads.
     if (request.method !== "GET" && path !== "/contacts/search") { writes.push(`${request.method} ${path}`); return json({ error: "read only" }, 405); }
@@ -41,7 +43,7 @@ const stub = createServer((request, response) => {
     // The closer finds each lead by a number of its own; the contact itself holds the phone of its case (or none).
     if (path === "/contacts/search") return json({ contacts: CASES.map(item => ({ ...contactOf(item), phone: `+44${item.digits}` })), total: CASES.length });
     const lead = CASES.find(item => `/contacts/${item.id}` === path);
-    if (lead) reads.add(lead.id);
+    if (lead) { reads.add(lead.id); await held[lead.id]; }
     return lead ? json({ contact: contactOf(lead) }) : json({}, 404);
   });
 });
@@ -108,6 +110,26 @@ try {
   const after = await shown();
   expect("AC14 another country drops the tag", before.tag === PHONE && after.value === "Spain" && after.tag === "", `${before.value}, ${before.tag}, then ${after.value}, ${after.tag || "no tag"}`);
   await capture(closer, join(out, "closer-changed-the-country"));
+  // PR #911, fix round 1: the closer saves another phone while the lead still loads, then corrects the phone again after it loaded.
+  const late = Promise.withResolvers(), dee = CASES[3], state = async () => { const { value, tag } = await shown(); return [value, tag, (await page.getByRole("combobox", { name: /^Currency/ }).innerText()).trim().slice(0, 3)].join(", "); };
+  const typePhone = async national => {
+    await section.getByRole("button", { name: "Edit", exact: true }).click();
+    await dialog.getByRole("textbox", { name: /^WhatsApp number/ }).fill(national);
+    await dialog.getByRole("button", { name: "Save changes" }).click(); await dialog.waitFor({ state: "hidden" });
+  };
+  held[dee.id] = late.promise;
+  await page.locator('input[name="leadSearch"]').fill(dee.digits);
+  await page.getByRole("option", { name: /Dee Verify/ }).click();
+  await typePhone("202 555 0147");
+  late.resolve();
+  await section.getByText(/Filled from Dee Verify/).waitFor();
+  const afterLate = await state();
+  expect("a late answer keeps the closer's phone, and the country follows it", afterLate === `United States, ${PHONE}, USD` && await section.getByText("202 555 0147").isVisible() && await page.getByText("in the player's time zone (America/New York)").first().isVisible(), afterLate);
+  await capture(closer, join(out, "late-answer-after-a-phone-edit"));
+  await typePhone("416 555 0147");
+  const corrected = await state();
+  expect("a phone corrected later moves the country read from it", corrected.startsWith(`Canada, ${PHONE}`), corrected);
+  await capture(closer, join(out, "phone-corrected-after-loading"));
   expect("AC17 no write reached GHL, and every lead was read", writes.length === 0 && reads.size === CASES.length, `${writes.length} writes, ${reads.size} leads read`);
 
   // AC15: the Shortlist form of a player whose GHL Country is CY, without and with a residence answer.
