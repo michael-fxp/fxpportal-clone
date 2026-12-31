@@ -287,7 +287,7 @@ Local live run: `pnpm preview:portal` (serves `worker.ts`) and `pnpm dev:chat` i
 
 Better Auth handles sign-in/out and sessions at `/api/auth`. Its user model maps to `account`. Credentials map to `credential`. Public sign-up is disabled. Passwords use PBKDF2-SHA256 with 100,000 iterations. [`credentials.ts`](src/server/credentials.ts) owns password writes.
 
-Sessions use signed HttpOnly, SameSite=Lax cookies, expire after seven days and do not slide. Account eligibility is checked on every request. Password changes revoke other sessions. Admin reset-to-default requires a change at the next sign-in. Standard staff invitations use the [default password](src/server/default-password.ts) and require a first password change. Player activation links let players choose their password.
+Sessions use signed HttpOnly, SameSite=Lax cookies, expire after seven days and do not slide. Account eligibility is checked on every request. Password changes revoke other sessions. Admin reset-to-default requires a change at the next sign-in. Forgot password emails every active account a reset link that works for 1 hour. Staff invitation emails stay off (issue #337). Standard staff invitations use the [default password](src/server/default-password.ts) and require a first password change. Player activation links let players choose their password.
 
 Staging accepts real account/onboarding emails and keeps GHL read-only. Admin-only `POST /api/onboarding/player-credentials` creates a staging player login from a GHL contact with an explicit password-change setting. It refuses existing accounts and is unavailable outside staging. Real-email staging sign-ins bypass dashboard/Sentinel plugins.
 

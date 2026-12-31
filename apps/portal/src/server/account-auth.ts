@@ -42,7 +42,12 @@ export type LoginLinkSender = (accountId: string, reason: "new_link" | "forgot_p
  * or nothing while the launch switch is off); false keeps today's behaviour.
  */
 export type LaunchForgot = (accountId: string, reason: "new_link" | "forgot_password") => Promise<boolean>;
-export type AccountAuthConfig = { APP_URL: string; BUSINESS_TIME_ZONE?: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void; loginLink?: LoginLinkSender; launchForgot?: LaunchForgot };
+/**
+ * `resetMailer`: the mailer of the password reset email to an active account. Loaded on use only. Never used for a staff invitation: only `deliverMail` sends that, and the portal passes
+ * none (issue #337 keeps those off).
+ */
+export type ResetMailer = () => Promise<((message: MailMessage) => Promise<void>) | undefined>;
+export type AccountAuthConfig = { APP_URL: string; BUSINESS_TIME_ZONE?: string; cf?: SignInCfMetadata; BETTER_AUTH_SECRET?: string; BETTER_AUTH_API_KEY?: string; BETTER_AUTH_SENTINEL?: string; environment?: AppEnvironment; background?: (work: Promise<unknown>) => void; loginLink?: LoginLinkSender; launchForgot?: LaunchForgot; resetMailer?: ResetMailer };
 export { NEW_LINK_ANSWER };
 /** A path under the plugin's prefix, with nothing unusual in it. Anything else under /api/auth is not known here, so it is a 404. */
 /** Sentinel's identification and proof-of-work headers, both spellings (@better-auth/infra 0.4.27). */
@@ -107,8 +112,14 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
     if (account.status === "invited" && config.loginLink && await config.loginLink(account.id, reason) !== "legacy") return { status: true };
     // Issue #478: an imported player who has not launched is pointed to /launch (switch on) or sent nothing (switch off), never the staff invite link.
     if (account.status === "invited" && config.launchForgot && await config.launchForgot(account.id, reason)) return { status: true };
-    if (!deliverMail) throw new Response(JSON.stringify({ error: "Email delivery is unavailable." }), { status: 503, headers: { "content-type": "application/json" } });
     const kind = account.status === "invited" ? "invite" : "reset";
+    const send = deliverMail ?? (kind === "reset" ? await config.resetMailer?.() : undefined);
+    // Staff invitations are not emailed: the answer of an unknown email, or a 503 here would show who has an open invitation.
+    if (!send && kind === "invite" && config.resetMailer) return { status: true };
+    if (!send) {
+      console.error("Authentication email is not configured.");
+      throw new Response(JSON.stringify({ error: "Email delivery is unavailable." }), { status: 503, headers: { "content-type": "application/json" } });
+    }
     if (kind === "invite") {
       const invitation = await database.prepare("SELECT id FROM invitations WHERE user_id=? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>CURRENT_TIMESTAMP").bind(account.id).first();
       if (!invitation) return { status: true };
@@ -121,7 +132,10 @@ export function createAccountAuth(database: D1Database, config: AccountAuthConfi
       database.prepare("DELETE FROM auth_tokens WHERE account_id=? AND kind=?").bind(account.id, kind),
       database.prepare("INSERT INTO auth_tokens(token_hash,account_id,kind,expires_at,created_at) VALUES (?,?,?,?,?)").bind(await tokenHash(token), account.id, kind, now() + (kind === "invite" ? STAFF_INVITE_SECONDS : STAFF_RESET_SECONDS), now()),
     ]);
-    await deliverMail({ to: account.email, ...staffAuthMail({ kind, link: target.href }) });
+    const sent = send({ to: account.email, ...staffAuthMail({ kind, link: target.href }) });
+    // A reset is asked for in public: waiting for the mail service would make the answer slower only for an email that has an account.
+    if (kind === "reset" && config.background) config.background(sent.catch(() => console.error("Authentication email delivery failed.")));
+    else await sent;
     return { status: true };
   }
   /** Admin-only. The account starts with the default password and must change it at first sign-in; no email is needed. */
