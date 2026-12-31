@@ -2,8 +2,8 @@ import { emailButton, emailLogoUrl, emailNote, emailParagraph, renderEmail } fro
 
 /**
  * The staff account invitation and password reset emails (plan 0069; issue #337, designs 33 and 34: the staff Black Card, no sign-off, no support line). Pure. A text part with the
- * same sentences, the link after its label. No name (the reset request has none) and never a password. The link is built by `account-auth.ts` from APP_URL only. Note: the deployed
- * portal passes no mailer to `createAccountAuth`, so these are not sent there yet (issue #337 keeps it so).
+ * same sentences, the link after its label. No name (the reset request has none) and never a password. The link is built by `account-auth.ts` from APP_URL only. Forgot
+ * password sends the reset email to every active account, players included. The deployed portal does not send the invitation (issue #337 keeps it so).
  */
 export const STAFF_INVITE_SUBJECT = "You've been invited to the FUTXPERFORM portal";
 export const STAFF_RESET_SUBJECT = "Reset your FUTXPERFORM password";
