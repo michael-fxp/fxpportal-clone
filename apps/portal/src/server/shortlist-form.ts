@@ -6,7 +6,6 @@ import type { ShortlistAnswers, ShortlistBalance, ShortlistCardData, ShortlistEr
 import { intakeSections, shortlistGhlValues } from "@/lib/intake-fields";
 import type { IntakeSection } from "@/lib/intake-fields";
 import { CV_OWN_FILE, cvReviewFile } from "@/lib/cv";
-import { passportName } from "@/lib/field-lists";
 import { can } from "@/lib/permissions";
 import { customValue, matchLabels } from "@/lib/players";
 import { actorIdOf } from "@/lib/portal-context";
@@ -146,18 +145,16 @@ const linkLater = (video: ShownVideo | null, skipped: boolean, stored: StoredFor
 
 /** What Player Detail already read about the player, for a contact with no D1 copy (a portal-only player). */
 export type ProfileFallback = Pick<GhlPlayerDetail, "name" | "email" | "phone" | "dateOfBirth">;
-/** The read-only part of the form. Residence: GHL's Current Country of Residence, else the contact's own country. Without a profile: `fallback` (the name split at its first space). */
+/** The read-only part of the form. Residence: GHL's Current Country of Residence only (issue #907: the contact's own country is mostly the location's default). Without a profile: `fallback` (the name split at its first space). */
 export function profileFields(profile: ContactProfile | undefined, cvUrl: string, fallback?: ProfileFallback): ShortlistProfile {
   if (!profile) {
     const [firstName = "", ...rest] = (fallback?.name ?? "").trim().split(/\s+/);
     return { firstName, lastName: rest.join(" "), email: fallback?.email ?? "", dateOfBirth: fallback?.dateOfBirth ?? "", whatsapp: fallback?.phone ?? "", residence: "", cvUrl };
   }
   const { player, contact, fields } = profile, ghl = shortlistGhlValues(contact, fields);
-  const country = String((contact as Record<string, unknown>).country ?? "").trim();
-  const residence = String(ghl["Current Country of Residence"] ?? "").trim() || (country ? passportName(country) : "");
   return {
     firstName: String(contact.firstName ?? "").trim(), lastName: String(contact.lastName ?? "").trim(), email: player.email, dateOfBirth: player.dateOfBirth ?? "",
-    whatsapp: player.phone, residence, cvUrl,
+    whatsapp: player.phone, residence: String(ghl["Current Country of Residence"] ?? "").trim(), cvUrl,
   };
 }
 

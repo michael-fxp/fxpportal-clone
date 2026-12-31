@@ -7,7 +7,7 @@ import type { GhlContact, GhlField } from "./players";
  * - Each entry is one form field (`slot`): the forms that read it, its sources in read order, and the pure transform in `lib/` that turns the value into the form's value.
  * - A GHL source names the location's field by its name and key, exactly as in the field list (`tests/fixtures/ghl-fields.json`, staging `ghl_fields` of 6 Dec 2026). The code
  *   matches by name or key (`matchLabels`, case and punctuation ignored), so `prefill-sources.test.ts` checks every pair against the fixture and fails on a missing one.
- * - Source order is fixed: Pre-Call, then Application, then the standard contact field (decision 2). `country` is the one exception (see its note).
+ * - Source order is fixed: Pre-Call, then Application, then the standard contact field (decision 2).
  * - Names the location does not have are not listed. Each removed read has a one-line note in `REMOVED_READS`.
  */
 
@@ -17,7 +17,7 @@ export const ORIGIN_RANK: Readonly<Record<PrefillOrigin, number>> = { precall: 0
 /** A GHL custom field: its name and key as the field list has them; `id` when the code reads it by its confirmed GHL ID first (#334). */
 export type GhlSource = { origin: "precall" | "application"; name: string; key: string; id?: string };
 /** A standard contact field (not a custom field). */
-export type StandardSource = { origin: "standard"; field: "firstName" | "lastName" | "email" | "phone" | "country" | "dateOfBirth" | "address1" | "city" | "postalCode" };
+export type StandardSource = { origin: "standard"; field: "firstName" | "lastName" | "email" | "phone" | "dateOfBirth" | "address1" | "city" | "postalCode" };
 export type PrefillSource = GhlSource | StandardSource;
 /**
  * `legacy`: the old closer form, opened only to correct a sent-back registration (#455 decision 13: Parent Name and Parent Email Address only).
@@ -49,8 +49,8 @@ export const PREFILL_SOURCES = {
   whatsapp: { forms: ["closer"], sources: [application("WhatsApp Number", "whatsapp_number"), standard("phone")], transform: "registration.leadWhatsapp (splitPhone)" },
   cvPhone: { forms: ["cv"], sources: [standard("phone")], transform: "trim" },
   country: {
-    forms: ["closer"], sources: [standard("country"), application("Current Country of Residence", "current_country_of_residence", RESIDENCE_FIELD_ID)], transform: "registration.countryCode",
-    note: "Exception to decision 2, kept from #334: the contact's own country first, the residence answer only when it is blank or unreadable.",
+    forms: ["closer"], sources: [application("Current Country of Residence", "current_country_of_residence", RESIDENCE_FIELD_ID), standard("phone")], transform: "registration.leadCountry",
+    note: "Issue #907: the phone is the one the form shows (the whatsapp slot), by its country code. The contact's own country is not read: it is mostly the location's default.",
   },
   passports: { forms: ["closer", "cv"], sources: PASSPORT_SOURCES, transform: "field-lists.normalizePassports" },
   primaryPosition: { forms: ["closer", "cv"], sources: [application("Primary Position", "primary_position")], transform: "field-lists.normalizePositions" },

@@ -18,9 +18,9 @@ import { RegistrationPlayerSection } from "./registration-player-section";
 import type { PlayerTab } from "./registration-player-section";
 import type { LeadContext } from "./lead-application-panel";
 import type { LeadApplicationSection } from "@/lib/lead-application";
-import { LEAD_RESET_PATCH, isMinor } from "@/lib/registration";
+import { LEAD_RESET_PATCH, isMinor, leadCountry } from "@/lib/registration";
 import type { LeadPrefill, ParentPrefill } from "@/lib/registration";
-import { LeadSession, PARENT_PAYER_KEYS, leadAnswers, leadFilled, leadSetup, nextSetup, parentPayerTagged, resetLeadAnswers, resetLeadSetup, withParentPayer } from "@/lib/lead-prefill";
+import { LeadSession, PARENT_PAYER_KEYS, leadAnswers, leadFilled, leadSetup, nextSetup, parentPayerTagged, phoneDecides, resetLeadAnswers, resetLeadSetup, withFormPhone, withParentPayer } from "@/lib/lead-prefill";
 import { PACKAGE_PROGRAM, emptySetup, validateSetup } from "@/lib/payment-plan";
 import type { FormFixedPrice, PriceRow } from "@/lib/price-book";
 import type { SetupAnswers } from "@/lib/payment-plan";
@@ -36,7 +36,7 @@ const QUICK_ADD = [100, 500, 1000] as const;
 const DEFAULT_CURRENCY = "USD";
 
 /** Issue #334 and #455: what a lead pick gives besides the fields: the call question and story, the hints for answers off the lists, and the parent payer (#455 PR 2). */
-type LeadExtras = { callQuestion: string; storyPicked: string; purposes: string[]; regions: string[]; parent?: ParentPrefill; parentHints: { email: string[]; phone: string[] }; billingHint: string };
+type LeadExtras = { callQuestion: string; storyPicked: string; purposes: string[]; regions: string[]; parent?: ParentPrefill; parentHints: { email: string[]; phone: string[] }; billingHint: string; countrySource?: LeadPrefill["countrySource"] };
 const NO_EXTRAS: LeadExtras = { callQuestion: "", storyPicked: "", purposes: [], regions: [], parentHints: { email: [], phone: [] }, billingHint: "" };
 
 /**
@@ -70,7 +70,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   // Issue #705: every section is always open. An Edit modal edits the form's own state; opening one keeps a copy of that state, Save keeps the edits and Cancel, Escape or a
   // click outside put the copy back (so derived values go back too).
   const [editing, setEditing] = useState<ModalId | null>(null);
-  const snapshot = useRef<{ answers: OnboardingAnswers; setup: SetupAnswers; errors: FieldErrors; filled: ReadonlySet<string>; payerTyped: ReadonlySet<string> } | null>(null);
+  const snapshot = useRef<{ answers: OnboardingAnswers; setup: SetupAnswers; errors: FieldErrors; filled: ReadonlySet<string>; payerTyped: ReadonlySet<string>; /** Issue #907: the closer changed the player's phone in this modal. */ phoneChanged?: boolean } | null>(null);
   // Set once the registration is saved and the page is leaving: no draft is written again and the button stays busy until the next page loads.
   const saved = useRef(false);
   // Skip the next autosave right after Clear form so clearing does not immediately rewrite an empty draft to localStorage.
@@ -90,7 +90,15 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   const current = useRef({ answers, setup, errors, filled, payerTyped });
   useEffect(() => { current.current = { answers, setup, errors, filled, payerTyped }; });
   function openModal(id: ModalId) { if (!snapshot.current) snapshot.current = { ...current.current }; if (id === "player") setPlayerTab("confirm"); setEditing(id); }
-  function saveModal() { snapshot.current = null; setEditing(null); }
+  function saveModal() {
+    // Issue #907: a country read from the phone follows the phone the closer saves; a residence answer or a country the closer picked stays.
+    if (snapshot.current?.phoneChanged && phoneDecides(leadExtras.countrySource) && (filled.has("country") || !setup.country)) {
+      const { country, countrySource } = leadCountry("", answers);
+      deriveSetup({ country }, { fill: country ? ["country"] : [] });
+      setLeadExtras(current => ({ ...current, countrySource }));
+    }
+    snapshot.current = null; setEditing(null);
+  }
   function cancelModal() {
     const copy = snapshot.current;
     snapshot.current = null;
@@ -164,6 +172,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
   function update(patch: Partial<OnboardingAnswers>) {
     // Issue #334: the closer's own edit, kept from a lead that is still loading.
     lead.userEdit(Object.keys(patch)); unfill(Object.keys(patch));
+    if (snapshot.current && ("phoneCountry" in patch || "whatsappNational" in patch)) snapshot.current.phoneChanged = true;
     if ("respondentRole" in patch) setTyping(null); // switching the respondent cancels a pending lookup and closes the list
     setAnswers(current => ({ ...current, ...patch }));
     setFormLink("");
@@ -215,13 +224,13 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
       if (response.ok) ({ lead: prefill, application } = (await response.json()) as { lead?: LeadPrefill; application?: LeadApplicationSection[] });
     } catch { prefill = undefined; }
     if (!lead.current(turn)) return null;
-    const source = prefill ?? { id: contact.id, firstName: contact.firstName, lastName: contact.lastName, email: contact.email };
+    const source = withFormPhone<Partial<LeadPrefill> & { id: string }>(prefill ?? { id: contact.id, firstName: contact.firstName, lastName: contact.lastName, email: contact.email }, current.current.answers, lead);
     const keys = leadFilled(source, lead), nowMs = Date.now();
     setAnswers(current => leadAnswers(current, source, lead));
     setSetup(current => withParentPayer(leadSetup(current, source, lead, { nowMs, today }), prefill?.parent, lead.edited));
     setFilled(new Set(keys));
     setLeadExtras({ callQuestion: prefill?.callQuestion ?? "", storyPicked: prefill?.storyPicked ?? "", purposes: prefill?.unmapped?.purposes ?? [], regions: prefill?.unmapped?.regions ?? [],
-      parent: prefill?.parent, parentHints: { email: prefill?.unmapped?.parentEmail ?? [], phone: prefill?.unmapped?.parentPhone ?? [] }, billingHint: prefill?.billingHint ?? "" });
+      parent: prefill?.parent, parentHints: { email: prefill?.unmapped?.parentEmail ?? [], phone: prefill?.unmapped?.parentPhone ?? [] }, billingHint: prefill?.billingHint ?? "", countrySource: source.countrySource });
     setLeadContext(application ? { state: "ready", sections: application } : { state: "failed" });
     // The payer fields edited while the lead loaded stay the closer's.
     setPayerTyped(new Set(PARENT_PAYER_KEYS.filter(key => lead.edited.has(key))));
@@ -373,7 +382,7 @@ export function OnboardingForm({ initial, replaces, prefilled, detailBase = "/cl
       {replaces && <h2>Correct Player Onboarding</h2>}
       <form className="form-sections" noValidate onSubmit={submit} aria-label="Player Onboarding">
         {newFlow && <RegistrationPlayerSection key={`player-${resetKey}`} modal={modal} answers={answers} setup={setup} errors={errors} onAnswers={update} onSetup={changeSetup} onDerived={deriveSetup} today={today}
-          filled={filled} onPickLead={pickLead} onClearLead={clearLead} leadContext={leadContext} tab={playerTab} onTab={setPlayerTab} />}
+          filled={filled} countrySource={leadExtras.countrySource} onPickLead={pickLead} onClearLead={clearLead} leadContext={leadContext} tab={playerTab} onTab={setPlayerTab} />}
         {!newFlow && <FormSection id="contact" card {...FORM_SECTION}>
           <div className="wizard-grid">
             {nameField("firstName", "First name", "Player's first name", "given-name")}
