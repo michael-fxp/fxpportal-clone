@@ -65,10 +65,10 @@ test("1. GHL fields by ID first: a legacy field of the same name with Profession
   assert.equal(leadPrefill(contactOf({ "f-legacy-level": "Professional" }), FIELDS).level, "Mid-Level Pro");
 });
 
-test("2. country: the contact's own country, else Current Country of Residence (blank or unreadable)", () => {
-  assert.equal(leadPrefill(contactOf({ [RESIDENCE_FIELD_ID]: "Germany" }, { country: "CA" }), FIELDS).country, "CA");
+test("2. country: Current Country of Residence only; the contact's own country is never read (issue #907)", () => {
+  assert.equal(leadPrefill(contactOf({ [RESIDENCE_FIELD_ID]: "Germany" }, { country: "CA" }), FIELDS).country, "DE");
   assert.equal(leadPrefill(contactOf({ [RESIDENCE_FIELD_ID]: "Germany" }), FIELDS).country, "DE");
-  assert.equal(leadPrefill(contactOf({ [RESIDENCE_FIELD_ID]: "United Kingdom" }, { country: "Atlantis" }), FIELDS).country, "GB");
+  assert.equal(leadPrefill(contactOf({}, { country: "CA" }), FIELDS).country, "");
   assert.equal(leadPrefill(contactOf({}), FIELDS).country, "");
 });
 

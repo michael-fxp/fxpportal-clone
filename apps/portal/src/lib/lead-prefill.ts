@@ -1,6 +1,6 @@
 import type { OnboardingAnswers } from "./onboarding";
 import type { SetupAnswers } from "./payment-plan";
-import { LEAD_RESET_PATCH, countryZone, defaultCurrency, isMinor, prefillPatches, presetExpiryDate } from "./registration";
+import { LEAD_RESET_PATCH, countryZone, defaultCurrency, isMinor, leadCountry, prefillPatches, presetExpiryDate } from "./registration";
 import type { LeadPrefill, ParentPrefill } from "./registration";
 
 /**
@@ -75,6 +75,16 @@ function leadPatches(lead: Partial<LeadPrefill> & { id: string }, session: Keepe
   const patches = prefillPatches(lead);
   return { answers: session.keep(patches.answers) as Partial<OnboardingAnswers>, setup: session.keep(patches.setup) as Partial<SetupAnswers> };
 }
+/**
+ * Issue #907: the lead with its country read from the phone the form keeps. When the closer changed the phone while the lead loaded, the lead's own phone is not used, so a country
+ * read from it is not either. A residence answer stands, and a lead that could not be loaded (no `countrySource`) stays without a country.
+ */
+export function withFormPhone<T extends Partial<LeadPrefill>>(lead: T, answers: OnboardingAnswers, session: Keeper): T {
+  const changed = session.edited.has("phoneCountry") || session.edited.has("whatsappNational");
+  return changed && phoneDecides(lead.countrySource) ? { ...lead, ...leadCountry("", answers) } : lead;
+}
+/** Issue #907: the lead gave no residence answer, so the phone on the form decides the country, until the closer picks one. */
+export const phoneDecides = (source: LeadPrefill["countrySource"]): boolean => source === "phone" || source === "";
 /** The keys the lead filled, for the "from application" tags (R2 §2.1): every field it wrote, not the lead ID or the phone country (the WhatsApp field carries the tag). */
 export function leadFilled(lead: Partial<LeadPrefill> & { id: string }, session: Keeper): string[] {
   const { answers, setup } = leadPatches(lead, session);

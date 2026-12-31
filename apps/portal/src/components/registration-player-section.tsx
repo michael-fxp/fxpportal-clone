@@ -16,6 +16,7 @@ import { contactName, scheduleLookup } from "@/lib/email-lookup";
 import type { LookupContact } from "@/lib/email-lookup";
 import { suggestQuery, suggestUrl } from "@/lib/contact-suggest";
 import { leadSearchUrl, phoneQuery } from "@/lib/registration";
+import type { LeadPrefill } from "@/lib/registration";
 import { MAX_PASSPORTS, MAX_POSITIONS, PASSPORT_OPTIONS, POSITIONS, POSITION_HELP, POSITION_NAMES, fitPositions, normalizePassports, normalizePositions, passportRegionOf, positionChoices } from "@/lib/field-lists";
 import type { PositionCode } from "@/lib/field-lists";
 
@@ -42,13 +43,15 @@ const TABS_ID = "player-lead";
  * Issue #792: while a lead is picked the section has two sub-tabs, "Confirm details" (the fields) and "From their application" (the lead's own answers, read only). Without a lead
  * there are no tabs.
  */
-export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, onSetup, onDerived, today, filled, onPickLead, onClearLead, modal = NO_MODAL, leadContext = null, tab = "confirm", onTab }: {
+export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, onSetup, onDerived, today, filled, countrySource, onPickLead, onClearLead, modal = NO_MODAL, leadContext = null, tab = "confirm", onTab }: {
   answers: OnboardingAnswers; setup: SetupAnswers; errors: Record<string, string>; today: string;
   onAnswers: (patch: Partial<OnboardingAnswers>) => void; onSetup: (patch: Partial<SetupAnswers>) => void;
   /** Issue #334: a value the form works out itself (a cleaned list); it never overwrites what the closer changed while a lead loads. Defaults to `onSetup`. */
   onDerived?: (patch: Partial<SetupAnswers>) => void;
   /** Issue #334 (R2 §2.1): the fields filled from the lead, each tagged "from application" until the closer changes it. */
   filled?: ReadonlySet<string>;
+  /** Issue #907: what the lead's country was read from; a country from the phone is tagged "from phone". */
+  countrySource?: LeadPrefill["countrySource"];
   /**
    * Issue #334: the form's lead pick (it clears the form, loads the lead and fills it) and "Not this lead". The pick answers null when a later pick or a clear replaced it, and
    * `filled: false` when the lead could not be loaded. Without them (tests, older callers) the section only keeps the lead's ID.
@@ -61,7 +64,7 @@ export function RegistrationPlayerSection({ answers, setup, errors, onAnswers, o
   leadContext?: LeadContext | null; tab?: PlayerTab; onTab?: (tab: PlayerTab) => void;
 }) {
   const err = (name: string) => errors[name] ?? "";
-  const source = (key: string) => (filled?.has(key) ? "from application" : undefined);
+  const source = (key: string) => (!filled?.has(key) ? undefined : key === "country" && countrySource === "phone" ? "from phone" : "from application");
   const derive = onDerived ?? onSetup;
   const [query, setQuery] = useState(""), [typed, setTyped] = useState(false);
   const [matches, setMatches] = useState<LookupContact[]>([]), [searching, setSearching] = useState(false);

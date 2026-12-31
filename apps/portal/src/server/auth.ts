@@ -33,6 +33,8 @@ export async function getAuth() {
       const [{ launchForgot }, { launchMailDeps }] = await Promise.all([import("./launch"), import("./launch-runtime")]);
       return launchForgot(await launchMailDeps(bindings.DB as D1Database, config.APP_URL), accountId, reason);
     },
+    // Forgot password for an active account: the 1-hour reset link, through the one guarded mailer. Loaded on use only.
+    resetMailer: async () => (await import("./approval-notice-runtime")).approvalMailer(),
   });
 }
 

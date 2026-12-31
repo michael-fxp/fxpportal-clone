@@ -67,13 +67,13 @@ test("the 6 names still missing are not read, and none of them is in the field l
   for (const name of ["Next Move Purpose", "Call Day", "Countries Already Tried", "Call Question", "Story Picked", "Intake CV Upload", "Application Video Link"]) assert.ok(tableNames.includes(name), name);
 });
 
-test("source order is fixed: Pre-Call, then Application, then the standard field (the country is the one noted exception)", () => {
+test("source order is fixed: Pre-Call, then Application, then the standard field", () => {
   for (const slot of SLOTS) {
     const ranks = (PREFILL_SOURCES[slot].sources as readonly PrefillSource[]).map(source => ORIGIN_RANK[source.origin]);
     const sorted = [...ranks].sort((a, b) => a - b);
-    if (slot === "country") { assert.ok("note" in PREFILL_SOURCES.country && PREFILL_SOURCES.country.note); continue; }
     assert.deepEqual(ranks, sorted, slot);
   }
+  assert.ok(!(PREFILL_SOURCES.country.sources as readonly PrefillSource[]).some(source => source.origin === "standard" && source.field === "country"), "issue #907: GHL's Country is mostly the location's default");
   assert.ok(slotsOf("closer").includes("whatsapp") && !slotsOf("cv").includes("whatsapp"));
 });
 
