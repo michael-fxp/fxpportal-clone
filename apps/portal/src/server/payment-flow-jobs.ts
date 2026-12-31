@@ -525,6 +525,14 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         const guard = both(both(secondGuard(row.id), sameState(row.id, row.state)), now.asRead);
         if (await once(deps, key, at, kind === "second_7d" ? stamp("second_reminder_7d_at") : null, () => remind(deps, plan, kind, amount, due, key, at, due), guard)) counts.secondReminders++;
       }
+      // A letter from before issue #908 can leave a plan with no date: staff are asked once to agree one. The sweep below closes it.
+      if (now.needsDate) {
+        const state = sameState(row.id, row.state);
+        const added = await database.prepare(`INSERT INTO payment_tasks(id, kind, submission_id, seq, due_minor, status, created_at) SELECT ?,'second_date',?,?,?,'open',?
+          WHERE NOT EXISTS (SELECT 1 FROM payment_tasks WHERE kind = 'second_date' AND submission_id = ? AND seq = ?) AND ${state.sql}`)
+          .bind(crypto.randomUUID(), row.id, seq, plan.next_due_minor ?? plan.split_second_minor, at, row.id, seq, ...state.binds).run();
+        if (added.meta.changes === 1) await record(deps, row.id, "payment_task_opened", { task: "second_date", seq });
+      }
       // Issue #599 (spec 4.8): 28 days late the program pauses fully (`requestLock` computes it from the due date, so it lifts the moment the balance is recorded) and the team gets
       // the flag "Payment 28 days overdue: send written end notice". Once per instalment and due date (the flag's once key); nothing ends automatically.
       if (due && today >= addDays(due, PROGRAM_PAUSE_DAYS) && await holds(database, owingGuard(row.id))) {
@@ -539,7 +547,8 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     }
     // The tasks "agree a date" and "call the payer" are no longer made (issue #908: the first payment sets the date); the ones still open close here. A date answers "agree a date".
     await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_at = ? WHERE status = 'open' AND kind = 'second_date'
-      AND EXISTS (SELECT 1 FROM payment_plans p WHERE p.submission_id = payment_tasks.submission_id AND (p.split_due_date IS NOT NULL OR p.first_funds_on IS NOT NULL))`).bind(at).run();
+      AND EXISTS (SELECT 1 FROM payment_plans p LEFT JOIN payment_plan_extras x ON x.submission_id = p.submission_id
+        WHERE p.submission_id = payment_tasks.submission_id AND (p.split_due_date IS NOT NULL OR x.video_approved_at IS NOT NULL))`).bind(at).run();
     // Issue #758: a balance paid by any route leaves nothing to follow up.
     await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'balance_paid', done_at = ? WHERE status = 'open' AND kind IN ('second_date', 'call_payer')
       AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = payment_tasks.submission_id AND s.status = 'funds_received')

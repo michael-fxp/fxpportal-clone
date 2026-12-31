@@ -344,7 +344,7 @@ export function PaymentPlanReview({ initial, invoicing, planChange, readiness, a
       <div className="fxp-stack">
         <FactGrid columns={2} aria-label={review.second.title} fields={[
           { label: "Amount", value: review.second.amount, figure: true },
-          { label: "Due", value: `${review.second.dueOn ? longDate(review.second.dueOn) : "6 weeks after the first payment"}${review.second.recorded ? " · recorded" : ""}` },
+          { label: "Due", value: `${review.second.dueOn ? longDate(review.second.dueOn) : review.second.followsVideo ? "7 days after the video is approved" : "6 weeks after the first payment"}${review.second.recorded ? " · recorded" : ""}` },
           ...(review.second.split && !review.second.recorded ? [{ label: "Reminders", value: review.second.remindersOff ? "Off for this player, overdue email too" : "On" }] : []),
         ]} />
         {/* Issue #186: overdue from the day after the due date until recorded in full (the 4-day flag below is separate). Opportunity requests lock while this is true (#264). */}

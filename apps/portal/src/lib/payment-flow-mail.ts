@@ -94,7 +94,7 @@ export const letterSummary = (input: LetterInput): EmailRow[] => {
     ["Program", packageLabel(input.package)], ["Windows", bodyLine(input.windows)],
     ...(input.schedule?.length ? [["Payment plan", scheduleText(input.schedule, playerDate)] as EmailRow]
       : input.paymentOption === "split" && input.splitFirstMinor && input.splitSecondMinor
-        ? [["First payment", `${money(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired }, playerDate, input.money)]] as EmailRow[]
+        ? [["First payment", `${money(input.splitFirstMinor)} now`], ["Second payment", secondDueText({ splitSecondMinor: input.splitSecondMinor, splitDueDate: input.splitDueDate, firstFundsOn: input.firstFundsOn, pickRequired: input.pickRequired, rule: input.rule, videoApprovedOn: input.videoApprovedOn, fundsRecordedOn: input.fundsRecordedOn }, playerDate, input.money)]] as EmailRow[]
         : [["Investment", `${money(input.btPriceMinor)} by bank transfer`] as EmailRow]),
     ...(paidInParts(input) ? [["Total", amountMinorOk(planTotalMinor(input)) ? (input.moneyTotal ?? (minors => euro(minors.reduce((sum, minor) => sum + minor, 0))))(planPaymentsMinor(input)) : "to be confirmed"] as EmailRow] : []),
     ["Place held until", playerDate(input.deadlineOn ?? input.offerExpiresOn), true],

@@ -76,7 +76,7 @@ test("case study selection: one match preselected, several listed with no pick, 
 });
 
 const plan = (patch: Partial<LetterPlanRow> = {}): LetterPlanRow => ({
-  reference: "FXP-867JRS", package: "two_window", windows: "Summer 2027", payment_option: "split", bt_price_minor: 250000, split_first_minor: 160000, split_second_minor: 90000, split_due_date: null,
+  reference: "FXP-867JRS", package: "two_window", windows: "Summer 2027", second_due_rule: "six_weeks" as const, payment_option: "split", bt_price_minor: 250000, split_first_minor: 160000, split_second_minor: 90000, split_due_date: null,
   first_funds_on: null, offer_expires_on: "2026-11-17", offer_deadline_at: "2026-11-17T18:00:00.000Z", offer_zone: "Europe/London", strategy_call_on: "2026-11-13", letter_goal: "Goal.",
   playing_level: "Semi Pro lower", playing_level_detail: "US college", target_level: "Target.", first_move: "Move.", pathway_text: "Why.", case_study_choice: "a", case_study_name: "Robert",
   case_study_text: "Canada to New Zealand.", case_study_url: "https://stories.example/robert", case_study_match: 1, ...patch,
@@ -113,7 +113,7 @@ test("investment: full shows the full price only; split shows the snapshot's amo
   const dated = values(snap(plan({ split_due_date: "2026-12-15" })));
   assert.equal(dated.plan.lines[1].when, "by 15/12/2026");
   // A split total above the full price (Declan's prices: €850 + €850 against €1,600) shows the saving.
-  const declan = letterPlan({ payment_option: "split", bt_price_minor: 160000, split_first_minor: 85000, split_second_minor: 85000, split_due_date: null, first_funds_on: null });
+  const declan = letterPlan({ second_due_rule: "six_weeks" as const, payment_option: "split", bt_price_minor: 160000, split_first_minor: 85000, split_second_minor: 85000, split_due_date: null, first_funds_on: null });
   assert.deepEqual(declan.payInFull, { amount: "€1,600.00", save: "€100.00" });
 });
 

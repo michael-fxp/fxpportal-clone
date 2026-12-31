@@ -20,7 +20,7 @@ export const run = (database: D1Database, sql: string) => database.batch(sql.spl
 export const quietly = async <T>(work: () => Promise<T>) => { const log = console.log, error = console.error; console.log = () => undefined; console.error = () => undefined; try { return await work(); } finally { console.log = log; console.error = error; } };
 export const post = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
 
-export async function world(options: { newPlan?: boolean; agreedOn?: string; video?: "player_review" | "done"; pick?: boolean; fundsOn?: string; zone?: string; offerZone?: string } = {}) {
+export async function world(options: { newPlan?: boolean; oldRule?: "video" | "older"; fundsRecordedAt?: string; agreedOn?: string; video?: "player_review" | "done"; pick?: boolean; fundsOn?: string; zone?: string; offerZone?: string } = {}) {
   const opened = await openPortalDb(), { database } = opened, sent: Mail[] = [];
   await database.batch([
     database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)"),
@@ -30,9 +30,11 @@ export async function world(options: { newPlan?: boolean; agreedOn?: string; vid
   await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(at(START)).toISOString(), offerExpiresOn: "2026-11-25" }));
   await database.prepare("UPDATE payment_plans SET first_funds_on = ? WHERE submission_id = ?").bind(options.fundsOn ?? "2026-10-17", SUB).run();
-  if (options.newPlan) await database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_after_video) VALUES (?, 1)").bind(SUB).run();
+  if (options.newPlan) await database.prepare("UPDATE payment_plan_extras SET second_due_after_video = 1 WHERE submission_id = ?").bind(SUB).run();
+  if (options.oldRule) await database.prepare("UPDATE payment_plan_extras SET second_due_six_weeks = NULL, second_due_after_video = ? WHERE submission_id = ?").bind(options.oldRule === "video" ? 1 : 0, SUB).run();
+  if (options.fundsRecordedAt) await database.prepare("UPDATE payment_plans SET funds_received_at = ? WHERE submission_id = ?").bind(options.fundsRecordedAt, SUB).run();
   if (options.agreedOn) await database.prepare("UPDATE payment_plans SET split_due_date = ? WHERE submission_id = ?").bind(options.agreedOn, SUB).run();
-  if (options.pick) await database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_pick_required) VALUES (?, 1)").bind(SUB).run();
+  if (options.pick) await database.prepare("UPDATE payment_plan_extras SET second_due_pick_required = 1 WHERE submission_id = ?").bind(SUB).run();
   if (options.offerZone) await database.prepare("UPDATE payment_plans SET offer_zone = ? WHERE submission_id = ?").bind(options.offerZone, SUB).run();
   if (options.video) await database.exec(seedVideoSql({ statuses: [options.video], contactId: CONTACT, suffix: "v", playerName: "Pay Split", editorId: "ed" }).replaceAll("\n", " "));
   let clock = at(START), mailDown = false;

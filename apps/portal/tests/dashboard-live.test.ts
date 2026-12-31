@@ -416,7 +416,7 @@ test("batching: the number of D1 calls is the same for 1 live player and for 50"
         await cloneRow(database, "account", "id", base, { id, email: `many-${index}@example.test` });
         await cloneRow(database, "onboarding_submissions", "id", submission, { id: sub, player_account_id: id, ghl_contact_id: contact, player_email: `many-${index}@example.test` });
         await cloneRow(database, "payment_plans", "submission_id", submission, { submission_id: sub, reference: `FXP-M${String(index).padStart(5, "0")}`, public_code: `M${String(index).padStart(5, "0")}` });
-        await run(database, "INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?)", sub, "2026-10-01T09:00:00Z");
+        await run(database, "INSERT INTO payment_plan_extras(submission_id, profile_live_at) VALUES (?, ?) ON CONFLICT(submission_id) DO UPDATE SET profile_live_at = excluded.profile_live_at", sub, "2026-10-01T09:00:00Z");
         await run(database, "INSERT INTO player_stages (account_id, stage, set_at) VALUES (?, 2, ?)", id, OLD);
         await run(database, "INSERT INTO player_cvs (contact_id, player_account_id, player_name, source, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?)", contact, id, "N", "own", "for_review", OLD, OLD);
         for (const outcome of ["missed", "missed"].entries()) await run(database, "INSERT INTO checkins (id, account_id, cycle_on, due_at, outcome) VALUES (?,?,?,?,?)", `k-${index}-${outcome[0]}`, id, `2026-11-${10 + outcome[0] * 14}`, "2026-11-13T00:00:00Z", outcome[1]);

@@ -18,7 +18,7 @@ import { accountForContact, playerIsLive, readLiveState } from "./player-stage";
 import { readPlayerNumber, setSheetRow } from "./player-numbers";
 import type { PlayerNumber } from "./player-numbers";
 import { workflowDenied } from "./player-workflow";
-import { plainSplit } from "./second-payment";
+import { dueRule } from "@/lib/payment-plan";
 import { requireSameOrigin } from "./security";
 import { withinRateLimit } from "./onboarding";
 import { cvSummary } from "./cv";
@@ -142,7 +142,7 @@ export async function balanceView(deps: Deps, accountId: string): Promise<Balanc
     info, locks: balanceLocks({ newFlow: info.newFlow, paymentState: info.state }), agreedOn, settleOn: agreedOn ? null : settleOn,
     // Issue #501: a balance read from GHL has no settle-date question (the due date is GHL's; the lock's action opens Messages).
     // Issue #758: a plain Split's date is not the player's to pick (issue #908: 6 weeks after the first payment).
-    canSet: info.state === "partial" && !agreedOn && !!info.submissionId && info.source !== "ghl" && !(info.plan && plainSplit(info.plan)), today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
+    canSet: info.state === "partial" && !agreedOn && !!info.submissionId && info.source !== "ghl" && !(info.plan && dueRule(info.plan).rule !== "older"), today, min: addDays(today, 1), max: addDays(today, SETTLE_MAX_DAYS),
   };
 }
 

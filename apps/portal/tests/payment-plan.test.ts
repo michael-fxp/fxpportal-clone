@@ -53,7 +53,7 @@ test("setup checks: required PDF fields, expiry not in the past, the country set
 });
 
 test("AC6: the letter's price line is the PDF approved copy with the player's amounts; the default due date reads the 6-week text, an approved date reads the date", () => {
-  const base = { btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, firstFundsOn: null };
+  const base = { btPriceMinor: 250000, standardPriceMinor: 263000, savingMinor: 13000, splitFirstMinor: null, splitSecondMinor: null, splitDueDate: null, rule: "six_weeks" as const, firstFundsOn: null };
   assert.equal(priceLine({ ...base, paymentOption: "full" }), "Your price: €2,500.00 by bank transfer.");
   assert.equal(priceLine({ ...base, paymentOption: "split", splitFirstMinor: 160000, splitSecondMinor: 90000, splitDueDate: "2026-12-20" }),
     "Split payment by bank transfer: €1,600.00 now, €900.00 by December 20, 2026.");
@@ -134,7 +134,7 @@ test("amount due: the bank transfer price in full, the first or second amount fo
 
 test("issue #180: the revised Terms of Service (new version): bank transfer only, no standard-price saving, no card on request; accepted in the tick", () => {
   assert.equal(TERMS_VERSION, "terms-of-service-2.1-2026-12-31");
-  assert.equal(PAYMENT_CLAUSE, "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only. The second payment of a split is due within 6 weeks of your first payment.");
+  assert.equal(PAYMENT_CLAUSE, "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only. The second payment of a split is due within 6 weeks of your first payment. If your Acceptance Letter or your payment screen gives another date, that date applies.");
   assert.ok(TERMS_OF_SERVICE.some(section => section.body === PAYMENT_CLAUSE));
   for (const section of TERMS_OF_SERVICE) assert.doesNotMatch(section.body, /saving|standard price|available on request,/i, section.title);
   assert.equal(sentTickLabel("£2,125.00", "FXP-7K2Q9M"), "I sent £2,125.00 with reference FXP-7K2Q9M and agree to the Terms of Service");

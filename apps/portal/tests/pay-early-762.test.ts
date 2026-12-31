@@ -82,7 +82,7 @@ async function world(options: { autoConvert?: boolean; custom?: number[] } = {})
   await run(database, seedPlayerSql(STATE, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }));
   await database.batch([
     database.prepare("INSERT INTO parent_links(parent_account_id, player_account_id) VALUES ('pat', ?)").bind(ACCOUNT),
-    database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_after_video) VALUES (?, 1)").bind(SUB),
+    database.prepare("UPDATE payment_plan_extras SET second_due_after_video = 1 WHERE submission_id = ?").bind(SUB),
     // Issue #908: due on 27 December, 6 weeks after the first payment, so paying now is early.
     database.prepare("UPDATE payment_plans SET first_funds_on = '2026-11-15' WHERE submission_id = ?").bind(SUB),
     database.prepare("UPDATE payment_plans SET fx_rates_json = ? WHERE submission_id = ?").bind(lockRates(PLACEHOLDER_RATES, "2026-11-01T00:00:00Z"), SUB),

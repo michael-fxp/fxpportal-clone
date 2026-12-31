@@ -4,7 +4,7 @@ import { PROGRAM_LOCKED_ERROR, TWO_ONLY_ERROR, validatePlanChange } from "../src
 import type { PriceRow } from "../src/lib/price-book";
 import { PACKAGE_UPGRADED_SUBJECT, updatedLetterMail, updatedPaymentText } from "../src/lib/payment-flow-mail";
 import { PLAN_CHANGE_CLOSED, PLAN_CHANGE_CUSTOM, PLAN_CHANGE_NOT_OWNER, PLAN_CHANGE_SAME, PLAN_CHANGE_STALE, adjustAmountDue, changePlan, decidePlanChangeApproval, planVersions, updatedLetterMails } from "../src/server/plan-change";
-import { planAction, refusePlayerUpgrade } from "../src/server/payment-flow";
+import { letterSnapshot, loadPlan, planAction, refusePlayerUpgrade } from "../src/server/payment-flow";
 import { PLAYER_PLAN_CHANGE_REFUSED } from "../src/server/plan-change-request";
 import type { FlowDeps } from "../src/server/payment-flow";
 import { seedEmail, seedPlayerSql, seedSettingsSql, seedSubmissionId } from "../src/server/payment-flow-seed";
@@ -370,5 +370,34 @@ test("issue #506: a funds reviewer who is not the approver changes a Split plan 
     assert.equal(approved.status, 200);
     row = await w.plan();
     assert.equal(JSON.parse(String(row?.schedule_json)).length, 3); assert.equal(row?.split_approved_by, "lore", "approved by the funds approver");
+    assert.equal(row?.split_due_date, "2027-02-10", "issue #908: the second instalment's own date, as at registration");
   } finally { await w.proxy.dispose(); }
+});
+
+test("#908: a changed plan takes the 6-week rule with its new letter; a picked date stays, a former Custom plan's date does not; Adjust amount due keeps the letter's rule", async () => {
+  const rule = async (w: Awaited<ReturnType<typeof world>>) => {
+    const plan = (await loadPlan(w.database, w.id))!, snapshot = await quietly(() => letterSnapshot({ ...w.flow, now: () => NOW }, plan, NOW));
+    return [plan.second_due_rule, plan.second_due_pick_required, plan.split_due_date, snapshot.priceLine.replace(/^.*now, /, "")];
+  };
+  /** A plan with a letter from before the release: `video` (since #758) or an older one whose payer picks the date. */
+  const older = (w: Awaited<ReturnType<typeof world>>, video: boolean) => w.sql("UPDATE payment_plan_extras SET second_due_six_weeks = NULL, second_due_after_video = ?, second_due_pick_required = ? WHERE submission_id = ?", video ? 1 : 0, video ? 0 : 1, w.id);
+  const split = { priceRowId: "pr-up-two", paymentOption: "split" }, custom = { priceRowId: "pr-up-one", paymentOption: "custom", instalments: JSON.stringify([{ amount: "800", dueOn: "2027-01-10" }, { amount: "800", dueOn: "2027-02-10" }]) };
+  for (const video of [true, false]) {
+    const w = await world("awaiting_payment_split");
+    try {
+      await older(w, video);
+      const adjusted = await quietly(() => adjustAmountDue(new Request(`${ORIGIN}/api/approvals/${w.id}/adjust-due`, { method: "POST", body: JSON.stringify({ amount: "895.00", reason: "Bank fee" }), headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" } }), w.flow, { id: "lore", role: "admin", status: "active" }, w.id));
+      assert.equal(adjusted.status, 200);
+      assert.equal((await loadPlan(w.database, w.id))!.second_due_rule, video ? "video" : "older", "Adjust amount due keeps the rule");
+      assert.equal((await w.change("lore", split)).status, 200);
+      assert.deepEqual(await rule(w), ["six_weeks", 0, null, "€1,000.00 due within 6 weeks of your first payment."]);
+      assert.equal((await w.change("lore", custom)).status, 200);
+      assert.equal((await w.plan())?.split_due_date, "2027-02-10");
+      assert.equal((await w.change("lore", split)).status, 200);
+      assert.deepEqual(await rule(w), ["six_weeks", 0, null, "€1,000.00 due within 6 weeks of your first payment."]);
+      await w.sql("UPDATE payment_plans SET split_due_date = '2026-12-20' WHERE submission_id = ?", w.id);
+      assert.equal((await w.change("lore", { ...split, priceRowId: "pr-up-one" })).status, 200);
+      assert.equal((await w.plan())?.split_due_date, "2026-12-20", "a date the payer picked");
+    } finally { await w.proxy.dispose(); }
+  }
 });

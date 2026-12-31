@@ -1,6 +1,6 @@
 # Second payment of a Split: due within 6 weeks
 
-The second payment of a plain Split is due 42 days after the first payment, also when the highlight video is approved earlier or later. A stored date (a reviewer's date, an approved change, a date the payer picked) wins. A Custom plan keeps its own dates (#908).
+The second payment of a plain Split is due 42 days after the first payment, also when the highlight video is approved earlier or later. A stored date (a reviewer's date, an approved change, a date the payer picked) wins. A Custom plan keeps its own dates. When the first payment is recorded late, the payer still gets 7 days after Funds received. A letter from before #908 keeps its own rule (`payment_plan_extras.second_due_six_weeks` is empty) until Change plan writes a new letter (#908).
 
 ## Sub-features
 
@@ -24,5 +24,6 @@ Status: proven locally on 2026-12-31 with its walk.
 
 ## Gotchas
 
+- Seeds and SQL need `second_due_six_weeks = 1` for the 6-week rule, and `funds_received_at` near `first_funds_on`: a late record moves the date.
 - Mail to `@example.test` is refused, and the letter PDF is stored only when its email goes out. `scripts/render-letter.mts` makes both from the saved snapshot, with a made-up bank account.
 - The dates of the seed players stay changed. Before the next walk run `cleanup.mjs`, then `launch.mjs`.

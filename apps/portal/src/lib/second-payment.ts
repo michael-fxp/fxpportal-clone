@@ -1,9 +1,9 @@
-import { addDays, secondDueOn } from "./payment-plan";
+import { NOTICE_DAYS, addDays, secondDueOn } from "./payment-plan";
 import type { SecondDueInput } from "./payment-plan";
 import { PROGRAM_PAUSE_DAYS } from "./opportunities";
 
-/** The card also shows from this many days before the due date: the reminder that goes out then links to it. */
-const ASK_DAYS_BEFORE = 7;
+/** With no finished video and no date (a letter from before issue #908), staff are asked to agree one this many days after the first funds. */
+const SECOND_DATE_TASK_DAYS = 42;
 
 export type SecondFacts = {
   /** `dueInput(plan)`: the stored date and the first funds. */
@@ -33,8 +33,12 @@ export type SecondNow = {
   dueOn: string | null;
   /** The "Second payment" card shows to the player and the parent. */
   card: boolean;
+  /** FXP asks for the payment: the approved video, a date staff set, or the last 7 days before the due date. Opens the card, and a deposit for it is not early. */
+  requested: boolean;
   /** The payer reminder to send now. */
   reminder: "second_7d" | "second_1d" | null;
+  /** Staff should agree a date with the payer: this plan has none. */
+  needsDate: boolean;
   /**
    * No reminder may reach the payer while this holds, on any day or channel: the payment is recorded, a proof waits, or (a plain Split) the reminders are off, the player is on
    * hold or paused, or the program is paused. The one-email-a-day limit is not part of it.
@@ -49,15 +53,17 @@ export type SecondNow = {
 export function secondPaymentNow(facts: SecondFacts): SecondNow {
   const { due, plain, paid, proof, today } = facts;
   const dueOn = secondDueOn(due);
-  const card = !plain || paid || facts.videoDone || facts.dateSet || facts.payEarly || facts.partPaid || proof !== "none" || (!!dueOn && today >= addDays(dueOn, -ASK_DAYS_BEFORE));
-  if (paid) return { dueOn, card, reminder: null, stopped: true };
+  const requested = (plain && (facts.videoDone || facts.dateSet)) || (!!dueOn && today >= addDays(dueOn, -NOTICE_DAYS));
+  const card = !plain || paid || requested || facts.payEarly || facts.partPaid || proof !== "none";
+  if (paid) return { dueOn, card, requested, reminder: null, needsDate: false, stopped: true };
 
   const programPaused = !!dueOn && today >= addDays(dueOn, PROGRAM_PAUSE_DAYS);
   const stopped = proof === "waiting" || (plain && (facts.remindersOff || facts.held || programPaused));
   let reminder: SecondNow["reminder"] = null;
   if (dueOn && !stopped && !(plain && facts.lastSentOn === today)) {
-    if (today >= addDays(dueOn, -ASK_DAYS_BEFORE) && today < addDays(dueOn, -1)) reminder = "second_7d";
+    if (today >= addDays(dueOn, -NOTICE_DAYS) && today < addDays(dueOn, -1)) reminder = "second_7d";
     if (today === addDays(dueOn, -1)) reminder = "second_1d";
   }
-  return { dueOn, card, reminder, stopped };
+  const needsDate = plain && !dueOn && !!due.firstFundsOn && !facts.videoDone && today >= addDays(due.firstFundsOn, SECOND_DATE_TASK_DAYS);
+  return { dueOn, card, requested, reminder, needsDate, stopped };
 }

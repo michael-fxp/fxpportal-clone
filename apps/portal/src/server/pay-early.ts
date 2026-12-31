@@ -2,7 +2,7 @@ import { playerDate } from "@/lib/dates";
 import { euro, todayIn } from "@/lib/payment-plan";
 import { can } from "@/lib/permissions";
 import { actorIdOf, actsAsGuardian } from "@/lib/portal-context";
-import { holdOf } from "./airwallex-deposits";
+import { holdNow, holdOf } from "./airwallex-deposits";
 import type { ShortlistCardData } from "@/lib/shortlist-form";
 import type { LockReason } from "./opportunity-requests";
 import { instalmentTitle, nextAmountSql, payEarlyChosenAt, playerPlan, recordedSql, scheduleOf, secondPayment, secondZone } from "./payment-flow";
@@ -81,7 +81,7 @@ export async function choosePayEarly(request: Request, deps: FlowDeps, user: Pla
     if (typeof found === "string") return json({ error: found }, 409);
     const { plan, second } = found;
     // Not early: the payment step shows by the date and a deposit follows today's rules, so there is no choice to record or to tell staff.
-    if (holdOf(plan, second.seq, deps.zone, nowMs) !== "not_due") return json({ ok: true });
+    if (await holdNow(database, plan, second.seq, deps.zone, nowMs) !== "not_due") return json({ ok: true });
     const id = plan.submission_id, { seq, amountMinor } = second, actor = actorIdOf(user), eventId = crypto.randomUUID(), at = new Date(nowMs).toISOString();
     const title = instalmentTitle(second);
     const results = await database.batch([

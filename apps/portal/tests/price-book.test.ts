@@ -57,7 +57,7 @@ test("the setup takes the price from the chosen row only: the package follows it
 
 test("the letter plan (issue #178): a Price Book split's pay-in-full line is the full price, a Custom schedule is the custom kind with DD/MM/YYYY dates; I paid in full is due at the full price", () => {
   // Kaz one window: €699 + €800 (total €1,499) against €1,399 in full, stored as bt = the split total, standard = the full price, no saving.
-  const split = { payment_option: "split", bt_price_minor: 149900, standard_price_minor: 139900, saving_minor: 0, split_first_minor: 69900, split_second_minor: 80000, split_due_date: null, first_funds_on: null, schedule_json: null };
+  const split = { second_due_rule: "six_weeks" as const, payment_option: "split", bt_price_minor: 149900, standard_price_minor: 139900, saving_minor: 0, split_first_minor: 69900, split_second_minor: 80000, split_due_date: null, first_funds_on: null, schedule_json: null };
   assert.deepEqual(letterPlan(split), { kind: "split", lines: [{ amount: "€699.00", when: "now" }, { amount: "€800.00", when: "due within 6 weeks of your first payment" }], payInFull: { amount: "€1,399.00", save: "€100.00" } });
   // A plan saved before the Price Book (standard price worked out, a saving): the full price is the bank transfer price.
   assert.equal(fullPriceMinor({ bt_price_minor: 250000, standard_price_minor: 263000, saving_minor: 13000 }), 250000);

@@ -229,7 +229,8 @@ async function applyChange(deps: FlowDeps, plan: PlanRow, proposed: Proposed & {
   const version = Math.max(proposed.latestVersion, 1) + 1;
   const eventId = (deps.newId ?? (() => crypto.randomUUID()))(), claimed = "EXISTS (SELECT 1 FROM plan_events WHERE id = ?)";
   const detail = { version, by: who.by, from: summary(before), to: summary(after), ...(who.approval ? { approvalId: who.approval.id, requestedBy: who.approval.requestedBy } : {}) };
-  const pick = change.paymentOption === "split" && !change.schedule ? 1 : 0;
+  // Issue #908: a Custom plan's own date, as at registration. A date the payer picked stays; one left from an earlier Custom plan does not.
+  const dueDate = change.schedule ? change.schedule[1]?.dueOn ?? null : plan.schedule_json ? null : plan.split_due_date;
   // Issue #506: a change is approved as it is saved only when its actor may approve it: a funds reviewer for a custom price or amounts, the funds approver for a Custom plan.
   // `changePlan` already sends a Custom plan from anyone else to the approver (`askApproval`); this keeps any other caller from saving one as approved.
   const approvedNow = change.custom && (!change.schedule || await isFundsApprover(database, who.actor));
@@ -252,13 +253,14 @@ async function applyChange(deps: FlowDeps, plan: PlanRow, proposed: Proposed & {
       database.prepare(`INSERT INTO plan_versions(submission_id, version, values_json, letter_key, letter_hash, changed_by, changed_at) SELECT ?, ?, ?, NULL, NULL, ?, ? WHERE ${claimed}`)
         .bind(id, version, JSON.stringify(after), who.actor, at, eventId),
       database.prepare(`UPDATE payment_plans SET package = ?, windows = ?, payment_option = ?, bt_price_minor = ?, standard_price_minor = ?, saving_minor = ?, split_first_minor = ?, split_second_minor = ?,
-          split_custom = ?, price_row_id = ?, price_list_name = ?, price_override = ?, schedule_json = ?, next_due_minor = ?, split_approved_at = ?, split_approved_by = ?, split_declined_at = NULL,
+          split_custom = ?, price_row_id = ?, price_list_name = ?, price_override = ?, schedule_json = ?, next_due_minor = ?, split_due_date = ?, split_approved_at = ?, split_approved_by = ?, split_declined_at = NULL,
           split_decline_reason = NULL, fx_rates_json = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`)
         .bind(change.package, windows, change.paymentOption, change.price.btMinor, change.price.standardMinor, change.price.savingMinor, change.split?.firstMinor ?? null, change.split?.secondMinor ?? null,
-          change.custom ? 1 : 0, change.priceRow.id, change.priceRow.listName, change.custom ? 1 : 0, change.schedule ? JSON.stringify(change.schedule) : null, change.schedule?.[1]?.amountMinor ?? null,
+          change.custom ? 1 : 0, change.priceRow.id, change.priceRow.listName, change.custom ? 1 : 0, change.schedule ? JSON.stringify(change.schedule) : null, change.schedule?.[1]?.amountMinor ?? null, dueDate,
           approvedNow ? at : null, approvedNow ? who.actor : null, fxRates, at, id, eventId),
-      // Issue #758: a registration whose date follows the video never gets the picker.
-      database.prepare(`UPDATE payment_plan_extras SET second_due_pick_required = CASE WHEN second_due_after_video = 1 THEN 0 ELSE ? END WHERE submission_id = ? AND ${claimed}`).bind(pick, id, eventId),
+      // Issue #908: the change writes a new letter, so the plan takes the rule of a new registration (`planStatements`): 6 weeks, no date picker.
+      database.prepare(`INSERT INTO payment_plan_extras(submission_id, second_due_after_video, second_due_six_weeks) SELECT ?, 1, 1 WHERE ${claimed}
+        ON CONFLICT(submission_id) DO UPDATE SET second_due_after_video = 1, second_due_six_weeks = 1, second_due_pick_required = 0`).bind(id, eventId),
       database.prepare(`UPDATE plan_pathway SET one_window_minor = ?, two_window_minor = ?, updated_at = ? WHERE submission_id = ? AND ${claimed}`).bind(change.listPrices.oneMinor, change.listPrices.twoMinor, at, id, eventId),
       // A new version, so the scheduled reminders decide again on the new amounts.
       database.prepare(`UPDATE onboarding_submissions SET version = version + 1, updated_at = ? WHERE id = ? AND ${claimed}`).bind(at, id, eventId),

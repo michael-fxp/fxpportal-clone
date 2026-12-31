@@ -101,6 +101,8 @@ export function defaultSplit(btMinor: number): { firstMinor: number; secondMinor
 }
 /** Issue #908: a plain Split's second payment is due this many days (6 weeks) after the first payment, unless a date is stored. */
 export const SPLIT_DAYS = 42;
+/** The days a payer always has between seeing the second payment and its due date, and from which the payment is asked for before that date. */
+export const NOTICE_DAYS = 7;
 
 /** "€2,500.00" or "€2,500.50": money always shows two decimals. */
 export function euro(minor: number): string {
@@ -588,20 +590,38 @@ export function validatePlanChange(input: unknown, today: string, book: readonly
  * Issue #186: a plan that needs the player's pick (`pickRequired`) says before the first payment that the player chooses the date in the portal.
  * Issue #359: `money` writes the amount in the agreed currency (the letter email); euros without it.
  */
-export function secondDueText(plan: SecondDueInput & { splitSecondMinor: number }, dateText: (iso: string) => string = longDate, money: (minor: number) => string = euro): string {
+export function secondDueText(plan: SecondDueInput & { splitSecondMinor: number }, dateText: (iso: string) => string = longDate, money: (minor: number) => string = euro, pickWhen = PICK_WHEN): string {
   const due = secondDueOn(plan);
-  return `${money(plan.splitSecondMinor)} ${due ? `by ${dateText(due)}` : plan.pickRequired ? PICK_WHEN : SPLIT_WHEN}`;
+  return `${money(plan.splitSecondMinor)} ${due ? `by ${dateText(due)}` : plan.rule !== "video" && plan.pickRequired ? pickWhen : RULE_WHEN[plan.rule]}`;
 }
 /** Issue #186: the second payment line of a plan whose date the player picks (letter and screens, before the pick). */
 export const PICK_WHEN = "due on a date you choose in your portal, within 6 weeks";
 /** Issue #908: the second payment line of a plain Split before the first payment. */
 export const SPLIT_WHEN = "due within 6 weeks of your first payment";
-export type SecondDueInput = { splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean };
+export const VIDEO_WHEN = "due 7 days after you approve your highlight video";
+/** The rule the plan's Acceptance Letter was written under. A plan keeps it for good. */
+export type DueRule = "six_weeks" | "video" | "older";
+const RULE_WHEN: Record<DueRule, string> = { six_weeks: SPLIT_WHEN, video: VIDEO_WHEN, older: "due 28 days after we receive your first payment" };
+export type SecondDueInput = { splitDueDate: string | null; firstFundsOn: string | null; pickRequired?: boolean; rule: DueRule; fundsRecordedOn?: string | null; videoApprovedOn?: string | null };
 /**
- * The second due date as a date, once known. A stored date (the player's pick, a funds reviewer's date, an approved change, a Custom plan's own date) always wins; else (issue
- * #908) 6 weeks after the first payment, whenever the highlight video is approved.
+ * The second due date as a date, once known. A stored date (the player's pick, a funds reviewer's date, an approved change, a Custom plan's own date) always wins; else the rule
+ * of the plan's letter. Issue #908: 6 weeks after the first payment, and never less than 7 days after Funds received, so a payment recorded late starts with its reminder. Letters
+ * from before keep theirs: 7 days after the video approval, or 28 days after the first funds.
  */
-export const secondDueOn = (plan: SecondDueInput): string | null => plan.splitDueDate || (plan.firstFundsOn ? addDays(plan.firstFundsOn, SPLIT_DAYS) : null);
+export function secondDueOn(plan: SecondDueInput): string | null {
+  const { splitDueDate, firstFundsOn: first, fundsRecordedOn: recorded, videoApprovedOn: approved } = plan, later = (a: string, b: string) => a > b ? a : b;
+  if (splitDueDate) return splitDueDate;
+  if (plan.rule === "video") return approved ? addDays(first ? later(first, approved) : approved, 7) : null;
+  if (!first) return null;
+  if (plan.rule === "older") return plan.pickRequired ? null : addDays(first, 28);
+  return recorded ? later(addDays(first, SPLIT_DAYS), addDays(recorded, NOTICE_DAYS)) : addDays(first, SPLIT_DAYS);
+}
+/** The inputs of `secondDueOn` read off a stored plan besides its dates. The days are the player's. */
+export function dueRule(plan: { second_due_rule?: DueRule; second_due_pick_required?: number; schedule_json?: string | null; video_approved_at?: string | null; funds_received_at?: string | null; offer_zone?: string | null; country?: string }) {
+  const day = (at: string | null | undefined) => at ? todayIn(plan.offer_zone || countryZone(plan.country ?? ""), Date.parse(at)) : null, stored = plan.second_due_rule ?? "older";
+  const rule: DueRule = stored === "older" && plan.second_due_pick_required === 1 && plan.video_approved_at ? "video" : stored;
+  return { rule: plan.schedule_json ? "older" as const : rule, videoApprovedOn: day(plan.video_approved_at), fundsRecordedOn: day(plan.funds_received_at) };
+}
 
 /* ---------- Issue #186: the player's second payment date ---------- */
 
@@ -626,7 +646,7 @@ export const secondPaymentOverdue = (plan: { second: { dueOn: string | null; rec
 
 export type LetterPlan = { paymentOption: string; btPriceMinor: number; standardPriceMinor: number; savingMinor: number; splitFirstMinor: number | null; splitSecondMinor: number | null; splitDueDate: string | null; firstFundsOn: string | null;
   /** Issue #174: an approved Custom schedule, else null or absent. */ schedule?: readonly { amountMinor: number; dueOn: string }[] | null;
-  /** Issue #186: the player picks the second date in the portal. */ pickRequired?: boolean };
+  /** Issue #186: the player picks the second date in the portal. */ pickRequired?: boolean; rule: DueRule; fundsRecordedOn?: string | null; videoApprovedOn?: string | null };
 /** Issue #588 (R3 4.1): what the player pays in total: the Custom schedule's instalments, a split's two payments, else the price. Every "Investment" and "Total" reads this, never the full price of a split. */
 export const planTotalMinor = (plan: Pick<LetterPlan, "paymentOption" | "btPriceMinor" | "splitFirstMinor" | "splitSecondMinor" | "schedule">): number =>
   planPaymentsMinor(plan).reduce((sum, minor) => sum + minor, 0);
@@ -678,7 +698,7 @@ export const TERMS_PATH = "/terms";
 /** Issue #596 (spec 4.5): how the letter, the payment screen and the emails state the method. No "only", no card. */
 export const PAYMENT_METHOD_LINE = "Payment is by bank transfer.";
 /** The Terms of Service payment clause (issue #180 draft, for JAY's approval). */
-export const PAYMENT_CLAUSE = "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only. The second payment of a split is due within 6 weeks of your first payment.";
+export const PAYMENT_CLAUSE = "Payment is by bank transfer, in euros or in one of the other currencies on your payment screen at the rate locked on your offer. The price on your offer is the price you pay. Card payment is not available on request. Split payments are available by bank transfer only. The second payment of a split is due within 6 weeks of your first payment. If your Acceptance Letter or your payment screen gives another date, that date applies.";
 /** The Terms of Service the player accepts with the "I sent it" tick (issue #180). The payment clause is the issue #180 draft; the other sections await the owner's final text. */
 export const TERMS_OF_SERVICE: readonly { title: string; body: string }[] = [
   { title: "The program", body: "FUTXPERFORM builds your player profile, CV and highlight video and presents you to clubs during the window or windows in your Acceptance Letter. Work starts once we receive your payment." },

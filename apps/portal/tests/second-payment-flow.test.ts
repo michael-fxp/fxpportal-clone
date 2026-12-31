@@ -17,8 +17,8 @@ import { SUB, CONTACT, ACCOUNT, ADMIN, START, OVERDUE_SUBJECT, at, run, world } 
 
 // tsx compiles the design-system sources with the classic JSX runtime, which looks up a global React.
 Object.assign(globalThis, { React });
-/** The criteria's plan: the first payment received on 1 December 2026. */
-const DECEMBER = { newPlan: true, video: "player_review", fundsOn: "2026-12-01" } as const;
+/** The criteria's plan: the first payment received and recorded on 1 December 2026. */
+const DECEMBER = { newPlan: true, video: "player_review", fundsOn: "2026-12-01", fundsRecordedAt: "2026-12-01T15:00:00Z" } as const;
 type World = Awaited<ReturnType<typeof world>>;
 const using = async (options: Parameters<typeof world>[0], work: (s: World) => Promise<void>) => { const s = await world(options); try { await work(s); } finally { await s.proxy.dispose(); } };
 const reviewDue = async (s: World, day: string) => (await planReview(s.database, SUB, { id: "lore", reviewer: true }, { zone: "UTC", nowMs: at(day) }))?.second?.dueOn;
@@ -101,14 +101,14 @@ test("#908 AC11: a funds reviewer sets the date with a reason, others cannot; it
   assert.deepEqual(await s.daily("2026-12-10", "2026-12-23"), ["2026-12-13", "2026-12-19"]);
 }));
 
-test("an older Split whose payer never picked a date is due 6 weeks after the first payment too, and is no longer promised a date picker", () => using({ pick: true, video: "player_review" }, async s => {
-  assert.equal((await s.screen()).split?.secondText, "€1,250.00 by 28/11/2026");
+test("#777: an older Split whose payer never picked a date keeps its rule: 7 days after the video approval, and no date picker is promised", () => using({ oldRule: "older", pick: true, video: "player_review" }, async s => {
+  assert.equal((await s.screen()).split?.secondText, "€1,250.00 due 7 days after you approve your highlight video");
   await s.approve();
   const screen = await s.screen();
-  assert.deepEqual([screen.second?.dueText, screen.second?.canUpload, screen.second?.overdue], ["€1,250.00 due on 28/11/2026", true, false]);
+  assert.deepEqual([screen.second?.dueText, screen.second?.canUpload, screen.second?.overdue], ["€1,250.00 due on 25/11/2026", true, false]);
 }));
 
-test("staff tasks left from before #908: a known date closes \"Agree a payment date\", also while a deposit waits; the paid balance closes \"Call the payer\"", () => using({ newPlan: true }, async s => {
+test("staff tasks left from before #908: a known date closes \"Agree a payment date\", also while a deposit waits; the paid balance closes \"Call the payer\"", () => using({ newPlan: true, agreedOn: "2026-12-20" }, async s => {
   const task = (id: string, kind: string, deposit: string | null = null) => s.database.prepare("INSERT INTO payment_tasks(id, kind, submission_id, seq, status, deposit_id, created_at) VALUES (?, ?, ?, 2, 'open', ?, '2026-11-17T11:00:00Z')").bind(id, kind, SUB, deposit).run();
   await task("t-date", "second_date"); await task("t-call", "call_payer"); await task("t-dep", "not_due", "dep-1");
   await s.jobs();

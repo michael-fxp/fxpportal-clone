@@ -10,7 +10,7 @@ type Overrides = Partial<Omit<SecondFacts, "due">> & { due?: Partial<SecondFacts
 /** A plain Split, nothing paid beyond the first payment, no video yet. */
 const facts = (today: string, over: Overrides = {}): SecondFacts => ({
   plain: true, paid: false, partPaid: false, proof: "none", videoDone: false, dateSet: false, remindersOff: false, payEarly: false, held: false, lastSentOn: null, ...over, today,
-  due: { splitDueDate: null, firstFundsOn: FUNDS, ...over.due },
+  due: { rule: "six_weeks" as const, splitDueDate: null, firstFundsOn: FUNDS, ...over.due },
 });
 const stored = (date: string, over: Overrides = {}): Overrides => ({ ...over, due: { splitDueDate: date } });
 
@@ -25,14 +25,14 @@ function days(from: string, to: string, over: Overrides = {}) {
 }
 
 test("#908 AC7, AC11: due 6 weeks after the first payment; a stored date wins; unknown before the first payment", () => {
-  assert.equal(secondDueOn({ splitDueDate: null, firstFundsOn: FUNDS }), DUE);
-  assert.equal(secondDueOn({ splitDueDate: null, firstFundsOn: FUNDS, pickRequired: true }), DUE, "a payer who never picked a date");
-  assert.equal(secondDueOn({ splitDueDate: "2027-02-20", firstFundsOn: FUNDS }), "2027-02-20");
-  assert.equal(secondDueOn({ splitDueDate: null, firstFundsOn: null }), null);
+  assert.equal(secondDueOn({ rule: "six_weeks", splitDueDate: null, firstFundsOn: FUNDS }), DUE);
+  assert.equal(secondDueOn({ rule: "six_weeks", splitDueDate: null, firstFundsOn: FUNDS, pickRequired: true }), DUE, "a payer who never picked a date");
+  assert.equal(secondDueOn({ rule: "six_weeks", splitDueDate: "2027-02-20", firstFundsOn: FUNDS }), "2027-02-20");
+  assert.equal(secondDueOn({ rule: "six_weeks", splitDueDate: null, firstFundsOn: null }), null);
 });
 
 test("#908 AC1: the words before and after the first payment", () => {
-  const text = (plan: Parameters<typeof secondDueOn>[0]) => secondDueText({ splitSecondMinor: 125000, ...plan });
+  const text = (plan: Omit<Parameters<typeof secondDueOn>[0], "rule">) => secondDueText({ rule: "six_weeks", splitSecondMinor: 125000, ...plan });
   assert.equal(text({ splitDueDate: null, firstFundsOn: null }), "€1,250.00 due within 6 weeks of your first payment");
   assert.equal(text({ splitDueDate: null, firstFundsOn: FUNDS }), "€1,250.00 by January 12, 2027");
   assert.equal(text({ splitDueDate: "2027-02-20", firstFundsOn: null }), "€1,250.00 by February 20, 2027");
@@ -40,8 +40,8 @@ test("#908 AC1: the words before and after the first payment", () => {
 });
 
 test("#908 AC8: the video opens the card and never moves the date", () => {
-  assert.deepEqual(secondPaymentNow(facts("2026-12-10")), { dueOn: DUE, card: false, reminder: null, stopped: false });
-  assert.deepEqual(secondPaymentNow(facts("2026-12-10", { videoDone: true })), { dueOn: DUE, card: true, reminder: null, stopped: false });
+  assert.deepEqual(secondPaymentNow(facts("2026-12-10")), { dueOn: DUE, card: false, requested: false, reminder: null, needsDate: false, stopped: false });
+  assert.deepEqual(secondPaymentNow(facts("2026-12-10", { videoDone: true })), { dueOn: DUE, card: true, requested: true, reminder: null, needsDate: false, stopped: false });
 });
 
 test("#908 AC16, AC17: one reminder 7 days before and one the day before, with or without an approved video, and none after", () => {

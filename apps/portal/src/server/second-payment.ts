@@ -1,4 +1,4 @@
-import { todayIn } from "@/lib/payment-plan";
+import { secondDueOn, todayIn } from "@/lib/payment-plan";
 import { secondPaymentNow } from "@/lib/second-payment";
 import type { SecondFacts } from "@/lib/second-payment";
 import { dueInput, payEarlyChosenAt, playerPlan, playerZone, scheduleOf, secondPayment, secondZone } from "./payment-flow";
@@ -64,7 +64,7 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
     due, plain, paid: !!second.recordedAt, partPaid: !second.recordedAt && second.recordedMinor > 0,
     proof: second.uploadedAt ? "waiting" as const : second.rejection ? "rejected" as const : "none" as const,
     // A registration made since issue #758 needs its own approval: an older video of the same player is not this plan's.
-    videoDone: !!plan.video_approved_at || (plan.second_due_after_video !== 1 && facts?.video_done === 1), dateSet: !!plan.second_date_set_at, remindersOff: !!plan.second_reminders_off_at, held: facts?.held === 1, today,
+    videoDone: !!plan.video_approved_at || (plan.second_due_rule === "older" && facts?.video_done === 1), dateSet: !!plan.second_date_set_at, remindersOff: !!plan.second_reminders_off_at, held: facts?.held === 1, today,
     lastSentOn: sentAt ? todayIn(zone, Date.parse(sentAt)) : null,
   };
   const now = secondPaymentNow({ ...read, payEarly: !!await payEarlyChosenAt(database, plan) });
@@ -73,7 +73,7 @@ export async function secondNow(database: D1Database, plan: PlanRow, second: Sec
     binds: [...latest.binds, sentAt, id, holdDay, holdDay],
   } : ALWAYS;
   // `asked`: the card shows without the player's own choice to pay early (issue #762), so the payment is really asked for.
-  return { ...now, asked: secondPaymentNow({ ...read, payEarly: false }).card, asRead };
+  return { ...now, asked: secondPaymentNow({ ...read, payEarly: false }).card, asRead, videoDone: read.videoDone };
 }
 
 /**
@@ -99,5 +99,5 @@ export async function overdueMailGuard(database: D1Database, plan: PlanRow, nowM
  */
 export async function secondPaymentWaiting(database: D1Database, accountId: string): Promise<boolean> {
   const plan = await playerPlan(database, accountId), second = plan && await secondPayment(database, plan);
-  return !!plan && !!second && !second.recordedAt && !second.uploadedAt && !scheduleOf(plan);
+  return !!plan && !!second && !second.recordedAt && !second.uploadedAt && !scheduleOf(plan) && !!(secondDueOn(dueInput(plan)) || plan.video_approved_at);
 }

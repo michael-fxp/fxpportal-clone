@@ -104,7 +104,7 @@ test("the plan facts: onboard-by date, the window, and a split not fully paid", 
   const split = await seeded("funds_received_split");
   try {
     assert.deepEqual(await readinessPlan(split.database, split.accountId), { onboardBy: "Fri 27 Nov", window: "Winter", fullyPaid: false, firstWeekVideoUrl: null });
-    await split.database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, '2026-11-24T00:00:00Z')").bind(seedSubmissionId("funds_received_split")).run();
+    await split.database.prepare("INSERT INTO payment_plan_extras(submission_id, club_outreach_started_at) VALUES (?, '2026-11-24T00:00:00Z') ON CONFLICT(submission_id) DO UPDATE SET club_outreach_started_at = excluded.club_outreach_started_at").bind(seedSubmissionId("funds_received_split")).run();
     await split.database.prepare("INSERT INTO portal_settings(key, value, updated_at, updated_by) VALUES ('first_week_video_url', 'https://player.vimeo.com/video/2', '2026-11-01', 'lore')").run();
     assert.deepEqual(await readinessPlan(split.database, split.accountId), { onboardBy: "Fri 27 Nov", window: "Winter", fullyPaid: true, firstWeekVideoUrl: "https://player.vimeo.com/video/2" });
   } finally { await split.proxy.dispose(); }

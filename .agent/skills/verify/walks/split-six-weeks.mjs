@@ -15,22 +15,22 @@ const query = text => JSON.parse(execFileSync(join(PORTAL, "node_modules/.bin/wr
 /** The server and the other lane can hold the local database for a moment: try again. Every statement here can run twice. */
 const sql = text => { for (let tries = 1; ; tries++) try { return query(text); } catch (error) { if (tries === 4) throw error; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); } };
 const now = new Date().toISOString(), day = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10), shown = iso => iso.split("-").reverse().join("/");
-const RULE = "due within 6 weeks of your first payment", OLD = /after you approve your highlight video|7 days after the video is approved|28 days after/i, OLD_TERMS = "terms-of-service-2.0-2026-11-23", CLAUSE = "The second payment of a split is due within 6 weeks of your first payment.";
+const RULE = "due within 6 weeks of your first payment", OLD = /after you approve your highlight video|7 days after the video is approved|28 days after/i, OLD_TERMS = "terms-of-service-2.0-2026-11-23", CLAUSE = "The second payment of a split is due within 6 weeks of your first payment. If your Acceptance Letter or your payment screen gives another date, that date applies.";
 const words = async page => (await page.locator("body").evaluate(node => { const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), parts = []; while (walk.nextNode()) { const at = walk.currentNode.parentElement; if (at?.checkVisibility() && !at.closest("script,style")) parts.push(walk.currentNode.data); } return parts.join(" "); })).replace(/\s+/g, " ");
 const sessions = [];
 const enter = async options => { const session = await open(options); sessions.push(session); session.page.setDefaultTimeout(20_000); return session; };
 const go = async (session, path) => { await session.page.goto(path, { timeout: 60_000 }); await settle(session.page, 5_000).catch(() => undefined); return words(session.page); };
 /** Opens `path`, checks its words and keeps a screenshot of the line. */
-async function shows(session, name, path, has, shot, { not = [], at } = {}) {
+async function shows(session, name, path, has, shot, { not = [], at, old = false } = {}) {
   const text = await go(session, path), missing = has.filter(item => !text.includes(item)), extra = not.filter(item => text.includes(item));
-  expect(name, !missing.length && !extra.length && !OLD.test(text) && (!at || await session.page.getByText(at).filter({ visible: true }).count() > 0), missing.length ? `missing: ${missing.join(" | ")}` : extra.length ? `not expected: ${extra.join(" | ")}` : has.join(" | "));
+  expect(name, !missing.length && !extra.length && (old || !OLD.test(text)) && (!at || await session.page.getByText(at).filter({ visible: true }).count() > 0), missing.length ? `missing: ${missing.join(" | ")}` : extra.length ? `not expected: ${extra.join(" | ")}` : has.join(" | "));
   if (at) await session.page.getByText(at).filter({ visible: true }).first().evaluate(node => node.scrollIntoView({ block: "center" })).catch(() => undefined);
   await capture(session, join(out, shot)); return text;
 }
 const plans = { waiting: "seed-sub-awaiting-payment-split", split: "seed-sub-funds-received-split", overdue: "seed-sub-overdue" };
-/** The plan as #908 meets it: a plain Split of the video rule (`second_due_after_video`), its first payment on `funds`, a stored date or none, the video approved at a time or not. */
-const dates = (id, funds, { stored = null, approvedAt = null } = {}) => sql(`UPDATE payment_plans SET first_funds_on = '${funds}', split_due_date = ${stored ? `'${stored}'` : "NULL"}, second_reminder_7d_at = NULL, second_reminder_2d_at = NULL, second_reminder_due_at = NULL, overdue_flag_at = NULL WHERE submission_id = '${id}';
-  INSERT INTO payment_plan_extras(submission_id, second_due_after_video, video_approved_at) VALUES ('${id}', 1, ${approvedAt ? `'${approvedAt}'` : "NULL"}) ON CONFLICT(submission_id) DO UPDATE SET second_due_after_video = 1, second_due_pick_required = 0, video_approved_at = excluded.video_approved_at`);
+/** A plain Split registered under #908 (`rule: "six"`) or with a letter from before it (`"video"`), its first payment received and recorded on `funds`, a stored date or none, the video approved at a time or not. */
+const dates = (id, funds, { stored = null, approvedAt = null, rule = "six" } = {}) => sql(`UPDATE payment_plans SET first_funds_on = '${funds}', funds_received_at = '${funds}T09:00:00.000Z', split_due_date = ${stored ? `'${stored}'` : "NULL"}, second_reminder_7d_at = NULL, second_reminder_2d_at = NULL, second_reminder_due_at = NULL, overdue_flag_at = NULL WHERE submission_id = '${id}';
+  INSERT INTO payment_plan_extras(submission_id, second_due_after_video, second_due_six_weeks, video_approved_at) VALUES ('${id}', 1, ${rule === "six" ? 1 : "NULL"}, ${approvedAt ? `'${approvedAt}'` : "NULL"}) ON CONFLICT(submission_id) DO UPDATE SET second_due_after_video = 1, second_due_six_weeks = excluded.second_due_six_weeks, second_due_pick_required = 0, video_approved_at = excluded.video_approved_at`);
 const cron = async () => (await staff.context.request.post(`${staff.base}/api/payment-flow/cron`, { headers: { "x-fxp-cron": readFileSync(join(stateDir(), "cron.secret"), "utf8").trim() } })).status();
 const claims = id => sql(`SELECT key FROM scheduled_sends WHERE key LIKE 'reminder:second%:${id}:%' OR key LIKE 'flag:overdue:${id}:%' ORDER BY key`).map(row => row.key);
 const section = async (name, run) => { try { await run(); } catch (error) { expect(`${name} ran`, false, String(error.message).split("\n").slice(0, 3).join(" ")); await capture(name === "onboard" || name === "letter" ? closer : staff, join(out, `failed-${name}`), { fullPage: true }).catch(() => undefined); } };
@@ -64,13 +64,13 @@ await section("onboard", async () => {
   await letter.getByRole("button", { name: "Save changes" }).click();
   const saved = page.waitForResponse(res => /\/api\/onboarding$/.test(res.url()) && res.request().method() === "POST", { timeout: 90_000 });
   await page.getByRole("button", { name: "Save registration" }).click(); const status = (await saved).status(); await page.waitForURL(url => !url.pathname.endsWith("/onboarding"), { timeout: 60_000 });
-  made = sql(`SELECT s.id, s.player_account_id AS account, p.payment_option, p.split_due_date, p.first_funds_on, p.letter_snapshot_json AS snapshot FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE s.player_email = '${email}'`)[0];
-  expect("the new registration is a Split with no stored date and no first payment", status < 300 && made?.payment_option === "split" && !made.split_due_date && !made.first_funds_on, `HTTP ${status}, ${made?.id}`);
+  made = sql(`SELECT s.id, s.player_account_id AS account, p.payment_option, p.split_due_date, p.first_funds_on, p.letter_snapshot_json AS snapshot, e.second_due_six_weeks AS six FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id JOIN payment_plan_extras e ON e.submission_id = s.id WHERE s.player_email = '${email}'`)[0];
+  expect("the new registration is a Split under the 6-week rule, with no stored date and no first payment", status < 300 && made?.payment_option === "split" && made.six === 1 && !made.split_due_date && !made.first_funds_on, `HTTP ${status}, ${made?.id}`);
 });
 if (made) await section("letter", async () => {
   await shows(closer, "AC5 the registration page: the second amount and the 6-week rule", `/approvals/${made.id}`, [RULE], "ac05-registration-new-split", { at: RULE });
   // The guard refuses mail to @example.test, so no PDF is stored: both are made here from this registration's saved snapshot, with the app's own builders.
-  const planFile = join(out, "new-split-plan.json"); writeFileSync(planFile, JSON.stringify(sql(`SELECT ${PLAN_COLUMNS}, e.second_due_pick_required FROM payment_plans p LEFT JOIN payment_plan_extras e ON e.submission_id = p.submission_id WHERE p.submission_id = '${made.id}'`)[0]));
+  const planFile = join(out, "new-split-plan.json"); writeFileSync(planFile, JSON.stringify(sql(`SELECT ${PLAN_COLUMNS}, e.second_due_pick_required, CASE WHEN e.second_due_six_weeks = 1 THEN 'six_weeks' WHEN e.second_due_after_video = 1 THEN 'video' ELSE 'older' END AS second_due_rule FROM payment_plans p LEFT JOIN payment_plan_extras e ON e.submission_id = p.submission_id WHERE p.submission_id = '${made.id}'`)[0]));
   execFileSync(join(PORTAL, "node_modules/.bin/tsx"), [join(REPO, ".agent/skills/verify/scripts/render-letter.mts"), planFile, out], { cwd: PORTAL });
   const pdf = join(out, "letter.pdf"), text = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8" }).replace(/\s+/g, " "), mail = readFileSync(join(out, "letter-email.txt"), "utf8");
   expect("AC1 the Acceptance Letter PDF says it", text.includes(RULE) && !OLD.test(text), text.match(/.{40}due within 6 weeks of your first payment/)?.[0]);
@@ -102,6 +102,8 @@ await section("dates", async () => {
   dates(plans.split, "2026-12-01", { stored: "2027-02-10", approvedAt: "2026-12-10T10:00:00.000Z" });
   await shows(player, "AC11 a stored date wins on the payment screen", "/player/home?step=onboarding", ["10/02/2027"], "ac11-payment-screen-stored-date", { not: ["12/01/2027"], at: "10/02/2027" });
   await shows(staff, "AC11 a stored date wins on the registration page", page, ["February 10, 2027"], "ac11-registration-stored-date", { not: ["January 12, 2027"], at: "February 10, 2027" });
+  dates(plans.split, "2026-12-01", { rule: "video" });
+  await shows(staff, "a letter from before #908 keeps its rule on the registration page", page, ["7 days after the video is approved"], "old-letter-registration", { not: ["January 12, 2027"], at: "7 days after the video is approved", old: true });
   sql(`UPDATE payment_plans SET terms_version = '${OLD_TERMS}', terms_accepted_at = '2026-12-01T09:00:00.000Z' WHERE submission_id = '${plans.split}'`);
   await shows(player, "AC14 the version accepted before stays", "/player/agreement", [`(version ${OLD_TERMS})`], "ac14-agreement-old-acceptance");
 });

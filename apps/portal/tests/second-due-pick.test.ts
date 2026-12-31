@@ -33,7 +33,7 @@ async function seeded(state: SeedState, pickRequired: boolean) {
   await database.prepare("INSERT INTO account(id,name,email,role,status,emailVerified,is_funds_reviewer) VALUES ('lore','Lore','lore@example.test','admin','active',1,1)").run();
   await run(database, seedSettingsSql("2026-11-01T00:00:00Z"));
   await run(database, seedPlayerSql(state, { passwordHash: "hash", now: new Date(NOW).toISOString(), offerExpiresOn: "2026-11-25" }));
-  if (pickRequired) await database.prepare("INSERT INTO payment_plan_extras(submission_id, second_due_pick_required) VALUES (?, 1)").bind(sub(state)).run();
+  if (pickRequired) await database.prepare("UPDATE payment_plan_extras SET second_due_pick_required = 1 WHERE submission_id = ?").bind(sub(state)).run();
   let clock = NOW;
   const flow: FlowDeps = { database, files: opened.files, mailer: async () => undefined, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => clock };
   const plan = () => database.prepare(`SELECT p.split_due_date, x.second_due_picked_at, p.second_reminder_7d_at, p.second_reminder_2d_at, p.overdue_flag_at FROM payment_plans p

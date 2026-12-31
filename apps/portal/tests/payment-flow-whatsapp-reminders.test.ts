@@ -303,7 +303,7 @@ for (const { name, dueOn, stop } of STOPS) {
     const ghl = fakeGhl("funds_received_split"); resetFieldCache();
     const s = await seeded("funds_received_split", ghl);
     try {
-      await s.database.prepare("INSERT INTO payment_plan_extras(submission_id) VALUES (?)").bind(s.id).run();
+      await s.database.prepare("INSERT INTO payment_plan_extras(submission_id) VALUES (?) ON CONFLICT DO NOTHING").bind(s.id).run();
       await s.database.prepare("UPDATE payment_plans SET split_due_date = ? WHERE submission_id = ?").bind(dueOn, s.id).run();
       ghl.state.tagAdd = false;
       assert.equal((await s.jobs()).secondReminders, 1);
