@@ -85,7 +85,7 @@ test("lead prefill: names, email, WhatsApp, country, passports, up to 3 position
       { id: "f-lvl", value: "Semi-pro (lower league)" }, { id: "f-goal", value: "Play abroad in Europe" }],
   }, fields);
   assert.deepEqual(lead, {
-    id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US",
+    id: "lead-1", firstName: "Paul", lastName: "Player", email: "paul@example.test", phoneCountry: "us", whatsappNational: "2025550147", country: "US", countrySource: "phone",
     // Issue #277: known answers become list codes (passports ISO, positions in GHL order). Owner decision 15 Dec 2026: "Winger" fills LW and RW (one slot together),
     // "Full back" LB and RB; the slots are full after CAM, so the fullbacks are left out.
     passports: "US, IT", positions: "ST, LW, RW, CAM", level: "Semi Pro", levelDetail: "", dateOfBirth: "2004-05-06",
