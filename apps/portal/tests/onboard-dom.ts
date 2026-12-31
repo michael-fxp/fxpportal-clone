@@ -45,7 +45,7 @@ export const LEAD = {
  * A fetch that answers the form's requests: the case studies for a route and package, the lead, the contact search and the save. `save` is the answer to the POST (default: saved).
  */
 export type CaseStudies = { choices: { id: string; name: string; text: string; match: boolean }[]; preselect: string };
-export function fakeServer(options: { lead?: Record<string, unknown>; /** Issue #792: the lead's own answers. */ application?: unknown[]; save?: { status: number; body: Record<string, unknown> }; /** The case studies for a route (default: one story, `cs-1`). */ caseStudies?: (route: string) => CaseStudies } = {}): Server {
+export function fakeServer(options: { lead?: Record<string, unknown>; /** The lead's answer waits for this. */ leadAfter?: Promise<unknown>; /** Issue #792: the lead's own answers. */ application?: unknown[]; save?: { status: number; body: Record<string, unknown> }; /** The case studies for a route (default: one story, `cs-1`). */ caseStudies?: (route: string) => CaseStudies } = {}): Server {
   const sent: Sent[] = [], original = globalThis.fetch;
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   globalThis.fetch = (async (input: string | URL | Request, init?: { method?: string; body?: unknown }) => {
@@ -53,6 +53,7 @@ export function fakeServer(options: { lead?: Record<string, unknown>; /** Issue 
     sent.push({ url, method, form: init?.body instanceof FormData ? init.body : undefined });
     if (url.includes("/api/onboarding/case-studies")) return json(options.caseStudies?.(new URL(url, "https://portal.test").searchParams.get("route") ?? "") ?? { choices: [{ id: "cs-1", name: "Robert", text: "Signed in Spain.", match: true }], preselect: "cs-1" });
     if (url.includes("/api/onboarding/contacts/lead")) {
+      await options.leadAfter;
       // As the server: the region keys only for a form that asks for today's (issue #790).
       const lead = (options.lead ?? LEAD) as { goals?: Record<string, unknown> };
       return json({ lead: url.includes("regions=target") ? lead : { ...lead, goals: { ...lead.goals, targetRegions: undefined } }, application: options.application ?? [] });
