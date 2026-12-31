@@ -1,5 +1,5 @@
 /**
- * Issue #907: the country of a +1 number, from its area code. +1 is shared by the US, Canada and about 20 Caribbean and Pacific places, so the dialling code alone does not name one.
+ * Issue #907: the country of a phone number whose dialling code several countries share. +1 is decided by its area code: it is shared by the US, Canada and about 20 Caribbean and Pacific places, so the dialling code alone does not name one.
  * The codes are the geographic ones in libphonenumber's metadata (libphonenumber-js 1.13.15). A code in neither list (Jamaica, Puerto Rico, toll-free, one opened later) gives "".
  */
 const US_CODES = new Set((
@@ -18,8 +18,20 @@ const CANADA_CODES = new Set((
   "705 709 742 753 778 780 782 807 819 825 867 873 879 902 905 942"
 ).split(" "));
 
-/** "US" or "CA" for the national part of a +1 number ("2025550147"), else "". */
-export function plusOneCountry(national: string): "US" | "CA" | "" {
-  const area = national.slice(0, 3);
-  return US_CODES.has(area) ? "US" : CANADA_CODES.has(area) ? "CA" : "";
+/**
+ * The other shared codes where the first digits of the national number name another country than the code's main one (`splitPhone` gives the main one). The rest keep their main
+ * country: +44 by decision (issue #907), and +39, +47, +61, +212 and +590 because no short prefix belongs to one other country.
+ */
+const OTHER_COUNTRY: Readonly<Record<string, readonly [prefix: RegExp, iso: string]>> = {
+  ru: [/^[67]/, "KZ"], // +7
+  re: [/^(269|639)/, "YT"], // +262
+  fi: [/^18/, "AX"], // +358
+  cw: [/^[347]/, "BQ"], // +599
+};
+
+/** The country (ISO, upper case) of a phone: its dialling code's country, and for a shared code the first digits of `national`. "" when a +1 area code is neither US nor Canadian. */
+export function dialledCountry(phoneCountry: string, national: string): string {
+  if (phoneCountry === "us") { const area = national.slice(0, 3); return US_CODES.has(area) ? "US" : CANADA_CODES.has(area) ? "CA" : ""; }
+  const [prefix, other] = OTHER_COUNTRY[phoneCountry] ?? [];
+  return prefix && other && prefix.test(national) ? other : phoneCountry.toUpperCase();
 }

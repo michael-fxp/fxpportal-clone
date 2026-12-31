@@ -8,7 +8,7 @@ import type { GhlContact, GhlField } from "./players";
 import { DEFAULT_PATHWAY, routeLabel } from "./letter-fields";
 import { settlementCurrency } from "./payment-plan";
 import { RECEIVABLE_CURRENCIES } from "./fx";
-import { plusOneCountry } from "./area-codes";
+import { dialledCountry } from "./area-codes";
 import { goalPrefill, regionNames, unmatchedPurpose } from "./player-goals";
 import { PARENT_NAME_MAX, emailOk } from "./onboarding";
 import { PASSPORT_COUNTRIES_FIELD_ID, RESIDENCE_FIELD_ID, fieldsFor, slotsOf } from "./prefill-sources";
@@ -191,13 +191,12 @@ export function leadWhatsapp(whatsappNumber: string, standardPhone: string): { p
 export type CountrySource = "application" | "phone";
 /**
  * Issue #907: the lead's country (ISO, upper case) and its source: the residence answer when it names a country, else the country code of the phone the form shows, else blank for
- * the closer to pick. GHL's standard Country is never read: it is mostly the location's default. A shared code reads as its main country (`splitPhone`), +1 by its area code.
+ * the closer to pick. GHL's standard Country is never read: it is mostly the location's default. A shared code is decided by the number's first digits (`dialledCountry`).
  */
 export function leadCountry(residence: string, phone: { phoneCountry: string; whatsappNational: string }): { country: string; countrySource: CountrySource | "" } {
   const answered = countryCode(residence);
   if (answered) return { country: answered, countrySource: "application" };
-  if (!phone.whatsappNational) return { country: "", countrySource: "" };
-  const dialled = phone.phoneCountry === "us" ? plusOneCountry(phone.whatsappNational) : phone.phoneCountry.toUpperCase();
+  const national = phone.whatsappNational.replace(/\D/g, ""), dialled = national ? dialledCountry(phone.phoneCountry, national) : "";
   return { country: dialled, countrySource: dialled ? "phone" : "" };
 }
 /** Issue #455 PR 2: the parent payer's fields as the closer form holds them. */
