@@ -12,6 +12,7 @@ The player portal shows the player's own profile photo. Without one, the round a
 - `photo-access` the photo's address answers the player, their guardians and staff who can open that player's page (`playerPageProfile`, on a contact that is the player's own). A signed-out visitor and a partner get 401, everyone else gets 403.
 - `photo-clubs` the club card on Me, the share page, the CV, the partner pages and the Opportunity Bank never hold it.
 - `photo-anonymise` Anonymise player deletes the file.
+- `photo-sweep` the 15-minute cron (`/api/payment-flow/cron`, `sweepPlayerPhotos`) deletes the files nothing points to after an hour, and every file of a disabled account. Its count is `photosSwept`. The walk runs it for a disabled account; the hour is proven in `tests/player-photo-906.test.ts`.
 - `closer-avatar` the closer in the contacts card: the photo, else initials.
 
 ## How to get to it (user POV)
@@ -35,5 +36,5 @@ Status: proven locally on 2026-12-31 with its walk.
 - A player whose contact is not a `skipped-` one needs GHL: without the key, Home and Me say "Player data is unavailable".
 - Me's own face ("How clubs see you", when the full card could not be built) always keeps the silhouette, also with a profile photo.
 - After a removal `account.image` holds `removed:<random>`, not NULL: each write leaves a new value, so an upload on its way at that moment is refused.
-- The staff header shows the photo only on the player's own contact (`ownContactSql`, #722), never on a sibling's contact that a registration was matched to.
+- The staff header shows the photo only on the player's own contact: by login link or, with none, by the email the page shows (read from GHL when D1 has no copy). A registration on the contact proves nothing: it can be matched to a sibling's contact (#722).
 - Rows removed by SQL leave their files in the local store. The walk deletes them.

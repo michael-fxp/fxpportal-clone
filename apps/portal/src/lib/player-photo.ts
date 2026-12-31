@@ -6,8 +6,9 @@ import { CV_PHOTO_ID } from "./cv-answers";
  */
 /** Add or change (POST, the raw image) and remove (DELETE) the photo of the player on screen. */
 export const PLAYER_PHOTO_API = "/api/player/photo";
-/** The R2 folder of one account's photo. */
-export const playerPhotoPrefix = (accountId: string) => `player-photos/${accountId}/`;
+/** The R2 folder of every account's photo, and of one account's. */
+export const PLAYER_PHOTOS = "player-photos/";
+export const playerPhotoPrefix = (accountId: string) => `${PLAYER_PHOTOS}${accountId}/`;
 export const playerPhotoUrl = (accountId: string, file: string) => `/api/player-photos/${encodeURIComponent(accountId)}/${file}`;
 
 /** The file behind a stored address, or null: none, or not this account's own photo address (`account.image` may hold any text). */

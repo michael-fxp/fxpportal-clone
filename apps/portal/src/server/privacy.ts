@@ -268,6 +268,7 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
   const at = new Date((deps.now ?? Date.now)()).toISOString();
   // Issue #906: the profile photo is the account's, not a contact's, and the player can save one at any moment. The account closes first: a photo saved before that is in the folder that is
   // emptied next, and one on its way is refused by its own write (`status <> 'disabled'`). A failed delete leaves the request open, so the admin tries again.
+  // A file stored after this, whose upload could not delete it, goes with the 15-minute cron (`sweepPlayerPhotos`).
   await database.prepare("UPDATE account SET status = 'disabled', image = NULL, updatedAt = ? WHERE id = ?").bind(at, accountId).run();
   try { await deleteFilesUnder(deps.files, playerPhotoPrefix(accountId)); }
   catch { log("privacy_anonymise_photo_failed"); throw new PrivacyError("The account is closed, but the profile photo could not be deleted. Try again to finish.", 500); }

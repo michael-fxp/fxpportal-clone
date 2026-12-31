@@ -6,12 +6,12 @@
 // Local only (the players' contacts are `skipped-` ones, which the portal reads from D1 alone). By SQL it adds players, a guardian, staff, a closer and a partner (all made up, prefix verify906) and gives two seed players a closer; it puts a drawn
 // CV photo and profile photo in the local file store. It removes its rows and files again. All pictures are drawn here, none shows a person.
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
-import { ADMIN_EMAIL, PORTAL, adminPassword, capture, evidenceDir, open, playwright, settle, signIn } from "../scripts/lib.mjs";
+import { ADMIN_EMAIL, PORTAL, adminPassword, capture, evidenceDir, open, playwright, readState, settle, signIn, stateDir } from "../scripts/lib.mjs";
 
 const out = evidenceDir("player-photo-906"), results = [], began = Date.now(), WRANGLER = join(PORTAL, "node_modules/.bin/wrangler"), STATE = join(PORTAL, ".wrangler/state/v3");
 const expect = (name, ok, detail = "") => { results.push(Boolean(ok)); console.log(`${String(Math.round((Date.now() - began) / 1000)).padStart(3)}s ${ok ? "PASS" : "FAIL"} ${name}${detail !== "" ? ` (${detail})` : ""}`); };
@@ -184,6 +184,14 @@ async function closed() {
   await admin.page.getByRole("alertdialog").or(admin.page.getByRole("dialog")).last().getByRole("button", { name: "Anonymise player" }).click();
   expect("AC25 Anonymise removes the file from storage", had === 1 && await until(() => files("verify906-anon").length === 0 && image("verify906-anon") === null) && (await status(admin, gone)).status() === 404); await shot(admin, "anonymise");
 }
+/** Last, and alone: the 15-minute cron also runs the payment jobs. The Completed player's account is disabled, so its file, which is minutes old, is swept; every other photo stays. */
+async function sweep() {
+  const run = async () => { const answer = await fetch(`http://localhost:${readState().port}/api/payment-flow/cron`, { method: "POST", headers: { "x-fxp-cron": readFileSync(join(stateDir(), "cron.secret"), "utf8") } }); return { ...await answer.json(), status: answer.status }; };
+  const had = files("verify906-done").length, first = await run(), kept = files("verify906-done").length;
+  await sql("UPDATE account SET status = 'disabled' WHERE id = 'verify906-done'");
+  const second = await run();
+  expect("AC25 the cron keeps an open account's new photo, and deletes a disabled account's", had === 1 && first.status === 200 && kept === 1 && second.photosSwept === 1 && files("verify906-done").length === 0 && image("verify906-done") === null, JSON.stringify([first.photosSwept, second.photosSwept]));
+}
 /** The contacts card, before the funds are confirmed, and the staff faces that stay. */
 async function closerAndStaff() {
   const [me, second, admin] = await Promise.all([as("pay-proof-uploaded"), as("pay-card-requested"), as("admin", 1280)]), show = async session => { const card = () => session.page.locator(".ds-contacts-card"); await visit(session, "/player/home"); const avatar = card().locator(".ds-avatar").first(); if (!await avatar.isVisible().catch(() => false)) await card().getByRole("button").or(card().locator("summary")).first().click(); await avatar.waitFor(); await card().evaluate(node => node.scrollIntoView({ block: "center" })); return avatar; };
@@ -196,6 +204,7 @@ async function closerAndStaff() {
 try {
   // Two at a time: the dev server compiles each page once and shares this computer.
   await Promise.all([stage("live", live), (async () => { await stage("prelive", prelive); await stage("guardian", guardian); await stage("closer and staff", closerAndStaff); await stage("completed and anonymised", closed); })()]);
+  await stage("sweep", sweep);
 } finally {
   await Promise.all(sessions.map(session => session.close())); await clearFiles(); await sql(CLEAN);
 }

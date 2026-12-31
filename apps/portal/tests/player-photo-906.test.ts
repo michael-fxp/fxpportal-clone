@@ -16,9 +16,12 @@ import { PLAYER_PHOTO_COPY, playerPhotoFile, playerPhotoPrefix, playerPhotoUrl }
 import { MAX_IMAGE_BYTES, PHOTO_MESSAGES, photoProblem } from "../src/lib/video-files";
 import { clubCard } from "../src/server/player-card";
 import { changePlayerPhotoRoute, contactPlayerPhoto, readPlayerPhoto } from "../src/server/player-photo";
+import { ghlConfig } from "../src/server/ghl";
+import { playerPageProfile } from "../src/server/player-detail";
 import { adminStage } from "../src/server/player-stage";
+import { runScheduledJobs } from "../src/server/scheduled-jobs";
 import { identitySection } from "../src/server/shell-sections";
-import { ORIGIN, cookieFor, importWorld, withBindings } from "./player-import-fixtures";
+import { ORIGIN, cookieFor, fakeGhl, ghlFetch, importWorld, person, withBindings } from "./player-import-fixtures";
 
 /*
  * Issue #906: the player portal shows the player's own photo, else the gold silhouette (card face) or initials (round avatars), never a drawn Lorelei face. The real route
@@ -79,6 +82,14 @@ const watched = (database: D1Database, before: () => Promise<void>, after: () =>
     return { bind: (...values: unknown[]) => ({ run: async () => { await before(); const result = await statement.bind(...values).run(); await after(); return result; } }) };
   };
 } }) as D1Database;
+/** `bytes` with the numbers in `set` written over it, from the given offsets. */
+const patched = (bytes: Uint8Array, set: Record<number, number[]>) => { const copy = bytes.slice(); for (const [at, values] of Object.entries(set)) copy.set(values, Number(at)); return copy; };
+/** A WebP file of these chunks, with a RIFF size that is right. */
+const webp = (...chunks: [string, number[]][]) => {
+  const u32le = (value: number) => [value & 255, (value >> 8) & 255, (value >> 16) & 255, value >>> 24], text = (value: string) => [...value].map(letter => letter.charCodeAt(0));
+  const body = [...text("WEBP"), ...chunks.flatMap(([id, data]) => [...text(id), ...u32le(data.length), ...data, ...(data.length % 2 ? [0] : [])])];
+  return new Uint8Array([...text("RIFF"), ...u32le(body.length), ...body]);
+};
 const quietly = async <T>(work: () => Promise<T>) => { const error = console.error; console.error = () => undefined; try { return await work(); } finally { console.error = error; } };
 
 const sources = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? sources(join(dir, entry.name)) : /\.tsx?$/.test(entry.name) ? [join(dir, entry.name)] : []));
@@ -187,6 +198,28 @@ test("a complete picture passes: baseline and progressive JPEG, with bytes after
   } finally { await s.proxy.dispose(); }
 });
 
+test("second risk review, structure: a picture with no size, a wrong start code or a cut-off end is refused, and the current photo and its file stay", async () => {
+  const s = await world();
+  try {
+    const { photo } = (await s.send("jo", "POST", JPG)).body, files = await s.stored();
+    const sof = JPG.findIndex((byte, at) => byte === 0xff && JPG[at + 1] === 0xc0), frame = [...WEBP.slice(20)], canvas = [0, 0, 0, 0, 7, 0, 0, 7, 0, 0];
+    const refused: [string, string, Uint8Array][] = [
+      ["webp", "one VP8 chunk of a single byte", webp(["VP8 ", [0]])], ["webp", "VP8 without its start code", patched(WEBP, { 23: [0, 0, 0] })],
+      ["webp", "VP8 of no width", patched(WEBP, { 26: [0, 0] })], ["webp", "VP8 of no height", patched(WEBP, { 28: [0, 0] })], ["webp", "VP8 cut off, with a repaired RIFF size", webp(["VP8 ", frame.slice(0, 10)])],
+      ["webp", "VP8L without its signature", webp(["VP8L", [0, 7, 192, 1, 0, 0]])], ["webp", "VP8L of a single byte", webp(["VP8L", [0x2f]])],
+      ["webp", "VP8X with no picture", webp(["VP8X", canvas])], ["webp", "VP8X without its canvas size", webp(["VP8X", [0]], ["VP8 ", frame])], ["webp", "an animation with an empty frame", webp(["VP8X", canvas], ["ANMF", [0]])], ["webp", "a frame in a frame", webp(["VP8X", canvas], ["ANMF", [...Array<number>(16).fill(0), ...webp(["ANMF", [...Array<number>(16).fill(0), ...WEBP.slice(12)]]).slice(12)]])],
+      ["webp", "cut off", WEBP.slice(0, -4)],
+      ["png", "no width", patched(PNG, { 16: [0, 0, 0, 0] })], ["png", "no height", patched(PNG, { 20: [0, 0, 0, 0] })], ["png", "cut off", PNG.slice(0, -12)],
+      ["jpeg", "no height", patched(JPG, { [sof + 5]: [0, 0] })], ["jpeg", "no width", patched(JPG, { [sof + 7]: [0, 0] })], ["jpeg", "a lossless frame (SOF3)", patched(JPG, { [sof + 1]: [0xc3] })], ["jpeg", "cut off", JPG.slice(0, -2)],
+    ];
+    for (const [type, label, bytes] of refused) {
+      const { status, body } = await s.send("jo", "POST", bytes, { "content-type": `image/${type}` });
+      assert.deepEqual([status, body, await s.image(), await s.stored()], [400, { error: PHOTO_MESSAGES.content }, photo, files], `${type}: ${label}`);
+    }
+    for (const [label, bytes] of [["VP8X with a VP8 picture", webp(["VP8X", canvas], ["VP8 ", frame])], ["an animation", webp(["VP8X", canvas], ["ANMF", [...Array<number>(16).fill(0), ...WEBP.slice(12)]])]] as const) assert.equal((await s.send("jo", "POST", bytes, { "content-type": "image/webp" })).status, 200, label);
+  } finally { await s.proxy.dispose(); }
+});
+
 test("risk review 2: a failed database write keeps the old photo working and drops the new file; Remove deletes nothing", async () => {
   const s = await world();
   try {
@@ -208,10 +241,10 @@ test("risk review 2: a failed database write keeps the old photo working and dro
 test("a file that cannot be deleted: a change still shows the new photo, a removal says so, and the next change or removal deletes what is left", async () => {
   const s = await world();
   try {
-    await s.send("jo", "POST", JPG);
+    const first = (await s.send("jo", "POST", JPG)).body.photo!;
     const failing = { put: s.files.put.bind(s.files), list: s.files.list.bind(s.files), delete: async () => { throw new Error("R2 is down"); } } as unknown as R2Bucket;
     assert.equal((await quietly(() => changePlayerPhotoRoute(direct("POST"), { database: s.database, files: failing }, USER))).status, 200);
-    assert.deepEqual([(await s.open("jo", (await s.photo())!)).status, (await s.stored()).length], [200, 2]);
+    assert.deepEqual([(await s.open("jo", (await s.photo())!)).status, (await s.stored()).length, (await s.open("jo", first)).status, (await s.open("admin-1", first)).status], [200, 2, 404, 404], "the old file is still there, but its address is nothing");
     assert.deepEqual(await reply(await quietly(() => changePlayerPhotoRoute(direct("DELETE"), { database: s.database, files: failing }, USER))), [503, { error: PLAYER_PHOTO_COPY.fileLeft }]);
     assert.deepEqual([await s.photo(), (await s.stored()).length], [null, 2], "hidden, never an address of a deleted file");
     assert.equal((await s.send("jo", "DELETE")).status, 200); assert.deepEqual(await s.stored(), []);
@@ -248,6 +281,55 @@ test("two requests at once: one wins, the other is told, and the photo on record
   } finally { await s.proxy.dispose(); }
 });
 
+test("second risk review, cleanup: an address that comes back to an older value cannot make another change delete the file on record", async () => {
+  const s = await world();
+  try {
+    const upload = (database: D1Database, files: R2Bucket) => changePlayerPhotoRoute(direct("POST"), { database, files }, USER);
+    // A stores its file and waits. B lists that file and writes B's address. Before B's cleanup, the dashboard clears the address and A writes: the address is NULL again, as A read it.
+    const b = watched(s.database, async () => undefined, async () => { await s.database.prepare("UPDATE account SET image = NULL WHERE id = 'jo'").run(); aWrites(); await aDone; });
+    let aWrites = () => undefined as void, aDone: Promise<void> = Promise.resolve();
+    const turn = new Promise<void>(resolve => { aWrites = resolve; });
+    let bStatus = 0, finished = () => undefined as void;
+    aDone = new Promise<void>(resolve => { finished = resolve; });
+    let running: Promise<void> | undefined;
+    const a = watched(s.database, async () => { running = upload(b, s.files).then(response => { bStatus = response.status; }); await turn; }, async () => { finished(); });
+    const [status, body] = await reply(await upload(a, s.files)) as [number, { photo: string }];
+    await running;
+    assert.deepEqual([status, bStatus, await s.photo()], [200, 200, body.photo]);
+    assert.equal((await s.open("jo", body.photo)).status, 200, "the photo on record has its file");
+  } finally { await s.proxy.dispose(); }
+});
+
+/** The 15-minute cron, `minutes` from now. */
+const cron = (database: D1Database, files: R2Bucket, minutes: number) => quietly(() => runScheduledJobs({ database, files, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => Date.now() + minutes * 60_000 })) as Promise<{ photosSwept?: number }>;
+
+test("second risk review, sweep: the cron deletes a file nothing points to after an hour, and keeps a younger one and the photo on record", async () => {
+  const s = await world();
+  try {
+    await s.send("jo", "POST", JPG); await s.send("kit", "POST", JPG);
+    // The change went through, but the old file could not be deleted.
+    const failing = { put: s.files.put.bind(s.files), list: s.files.list.bind(s.files), delete: async () => { throw new Error("R2 is down"); } } as unknown as R2Bucket;
+    assert.equal((await quietly(() => changePlayerPhotoRoute(direct("POST"), { database: s.database, files: failing }, USER))).status, 200);
+    await s.files.put(`${playerPhotoPrefix("gone")}${"a".repeat(32)}.jpg`, JPG); await s.files.put("submissions/sub-jo/receipt.jpg", JPG);
+    const kit = await s.stored("kit"), now = playerPhotoPrefix("jo") + playerPhotoFile("jo", await s.photo());
+    assert.deepEqual([(await cron(s.database, s.files, 59)).photosSwept, (await s.stored()).length, (await s.stored("gone")).length], [0, 2, 1], "younger than an hour: an upload may still be on its way");
+    const lines: string[] = [], log = console.error; console.error = line => { lines.push(String(line)); };
+    try { assert.equal((await runScheduledJobs({ database: s.database, files: failing, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC", now: () => Date.now() + 61 * 60_000 }) as { photosSwept?: number }).photosSwept, undefined); } finally { console.error = log; }
+    assert.ok(lines.includes('{"event":"player_photo_sweep_failed"}'), "a failed sweep is logged with no id, and the other jobs' counts are still answered"); assert.doesNotMatch(lines.join(), /player-photos|jo@|"jo"/);
+    assert.deepEqual([(await cron(s.database, s.files, 61)).photosSwept, await s.stored(), await s.stored("gone"), await s.stored("kit")], [2, [now], [], kit]);
+    assert.deepEqual([(await cron(s.database, s.files, 61)).photosSwept, (await s.open("jo", (await s.photo())!)).status, !!(await s.files.head("submissions/sub-jo/receipt.jpg"))], [0, 200, true], "a second run deletes nothing");
+  } finally { await s.proxy.dispose(); }
+});
+
+test("second risk review, sweep: every file of a disabled account goes, however new, and its address with it", async () => {
+  const s = await world();
+  try {
+    await s.send("jo", "POST", JPG); const kit = await s.stored("kit");
+    await s.database.prepare("UPDATE account SET status = 'disabled' WHERE id = 'jo'").run();
+    assert.deepEqual([(await cron(s.database, s.files, 0)).photosSwept, await s.stored(), await s.photo(), await s.stored("kit")], [1, [], null, kit], "no address of a deleted file, should the account open again");
+  } finally { await s.proxy.dispose(); }
+});
+
 test("risk review 3: a player completed while the upload or the removal is on its way is refused, as a completed player is", async () => {
   const s = await world();
   try {
@@ -281,19 +363,41 @@ test("risk review 6: the staff header's photo is the contact's own player, never
   const s = await world(), { database } = s;
   try {
     const { photo } = (await s.send("jo", "POST", JPG)).body;
-    assert.equal(await contactPlayerPhoto(database, "skipped-jo"), photo, "a player with no login link: the contact is theirs");
+    assert.equal(await contactPlayerPhoto(database, "skipped-jo", "jo@example.test"), photo, "a player with no login link: the contact is theirs");
     // The sibling was imported (own email, no login), then Jo's newest registration was matched to the sibling's contact by the guardian.
     await contactRow(database, "skipped-sibling", "sibling@example.test"); await register(database, "sub-jo-2", "jo", "skipped-sibling", "2026-12-20T00:00:00Z");
     assert.equal((await adminStage(database, "skipped-sibling"))?.accountId, "jo", "the stage card's fallback");
-    assert.equal(await contactPlayerPhoto(database, "skipped-sibling"), null, "initials");
+    assert.equal(await contactPlayerPhoto(database, "skipped-sibling", "jo@example.test"), null, "initials");
     // The sibling gets a login: still not Jo's photo, then their own.
     await database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('kit', 'skipped-sibling', 'test')").run();
-    assert.equal(await contactPlayerPhoto(database, "skipped-sibling"), null);
+    assert.equal(await contactPlayerPhoto(database, "skipped-sibling", "jo@example.test"), null);
     const own = (await s.send("kit", "POST", JPG)).body.photo;
-    assert.deepEqual([await contactPlayerPhoto(database, "skipped-sibling"), await contactPlayerPhoto(database, "nobody")], [own, null]);
+    assert.deepEqual([await contactPlayerPhoto(database, "skipped-sibling", "jo@example.test"), await contactPlayerPhoto(database, "nobody", "jo@example.test")], [own, null]);
     const page = readFileSync("src/app/(app)/players/[id]/page.tsx", "utf8");
-    assert.match(page, /const photo = await contactPlayerPhoto\(await db\(\), contactId\);/); assert.doesNotMatch(page, /readPlayerPhoto/);
+    assert.match(page, /const photo = await contactPlayerPhoto\(await db\(\), contactId, detail\.player\.email\);/); assert.doesNotMatch(page, /readPlayerPhoto/);
   } finally { await s.proxy.dispose(); }
+});
+
+test("second risk review, ownership: a contact with no copy in D1 is the player's only by login link or by the email its page shows, never because their registration is the only one", async () => {
+  const s = await world(), { database } = s, contact = "SiblingContact000001", ghl = fakeGhl([person(contact, "Sam", "Hale", { email: "sam@example.test" })]), off = globalThis.fetch;
+  globalThis.fetch = ghlFetch(ghl);
+  try {
+    // Jo's old registration was matched to Sam's GHL contact by the guardian's phone. Sam has no login and no registration, and the contact is not in D1.
+    await database.prepare("DELETE FROM onboarding_submissions").run(); await register(database, "sub-old", "jo", contact);
+    const { photo } = (await s.send("jo", "POST", JPG)).body as { photo: string };
+    const page = async () => {
+      const shown = (await withBindings(database, s.files, async () => playerPageProfile(await ghlConfig(), database, contact)))!.player.email;
+      return [await contactPlayerPhoto(database, contact, shown), (await s.open("admin-1", photo)).status, (await s.open("rae", photo)).status];
+    };
+    assert.deepEqual(await page(), [null, 403, 403], "Sam's page: initials, and no photo of Jo through it");
+    ghl.contacts[0].email = ""; assert.deepEqual(await page(), [null, 403, 403], "no email proves nothing");
+    ghl.contacts[0].email = " JO@example.test"; assert.deepEqual(await page(), [photo, 200, 200], "the page shows Jo's own email");
+    // The login link decides over the email: Sam's, then Jo's.
+    await database.prepare("INSERT INTO player_account_contacts(account_id, contact_id, created_by) VALUES ('kit', ?, 'test')").bind(contact).run();
+    assert.deepEqual(await page(), [null, 403, 403]);
+    ghl.contacts[0].email = "sam@example.test"; await database.prepare("UPDATE player_account_contacts SET account_id = 'jo'").run();
+    assert.deepEqual(await page(), [photo, 200, 200]);
+  } finally { globalThis.fetch = off; await s.proxy.dispose(); }
 });
 
 test("only this account's own photo address counts: any other text in account.image shows the fallback", async () => {

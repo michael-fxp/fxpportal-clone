@@ -8,6 +8,7 @@ import { RETENTION_RULES, retentionDue, retentionRule } from "../src/lib/retenti
 import { emailLayout, emailLogoUrl, emailParagraph, emailText } from "../src/lib/email-layout";
 import { breadcrumbsFor, buildNav } from "../src/lib/nav";
 import { anonymiseRoute, deletionRequestRoute, exportPlayerData, exportRoute, listDeletionRequests, personalPrefixes } from "../src/server/privacy";
+import { runScheduledJobs } from "../src/server/scheduled-jobs";
 import { changePlayerPhotoRoute } from "../src/server/player-photo";
 import { saveNextWindow } from "../src/server/next-window-admin";
 import { handleOnboarding } from "../src/server/onboarding";
@@ -303,6 +304,22 @@ test("no profile photo outlives an anonymise: one saved while it runs is deleted
     assert.ok(statuses.length > 0 && statuses.every(status => status === 409), `refused: ${statuses.join(", ")}`);
     assert.deepEqual([await left(), await database.prepare("SELECT status, image FROM account WHERE id = ?").bind(id).first()], [0, { status: "disabled", image: null }]);
   } finally { await proxy.dispose(); }
+});
+
+test("a photo stored after the anonymise closed, whose own cleanup failed, is deleted by the 15-minute cron", async () => {
+  const { proxy, database, files } = await seeded(), id = `seed-pay-${A}`, prefix = `player-photos/${id}/`, png = Buffer.from(PNG_PICTURE, "base64");
+  const error = console.error; console.error = () => undefined;
+  try {
+    await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    const request = (await listDeletionRequests(database))[0], anonymise = () => anonymiseRoute(post(`/api/privacy-requests/${request.id}/anonymise`), { database, files, now: () => NOW }, ADMIN, request.id);
+    // The upload has listed the folder; the anonymise runs to its end before the file is stored, and the upload's own cleanup fails.
+    const slow = { list: files.list.bind(files), put: async (key: string, bytes: Uint8Array) => { assert.equal((await anonymise()).status, 200); return files.put(key, bytes); }, delete: async () => { throw new Error("R2 is down"); } } as unknown as R2Bucket;
+    const upload = await changePlayerPhotoRoute(new Request(`${ORIGIN}/api/player/photo`, { method: "POST", headers: { host: "portal.test", origin: ORIGIN, "content-type": "image/png", "content-length": String(png.byteLength) }, body: png }), { database, files: slow }, { ...player(A), name: "A", actorId: id } as never);
+    const left = async () => (await files.list({ prefix })).objects.length;
+    assert.deepEqual([upload.status, await left(), (await anonymise()).status], [409, 1, 409], "the file stays and the request is closed");
+    await runScheduledJobs({ database, files, environment: "production", testRecipients: [], baseUrl: ORIGIN, zone: "UTC" });
+    assert.deepEqual([await left(), await database.prepare("SELECT status, image FROM account WHERE id = ?").bind(id).first()], [0, { status: "disabled", image: null }]);
+  } finally { console.error = error; await proxy.dispose(); }
 });
 
 // Issue #722. "login link": B owns its contact through the login link. "registration only": no login links (the normal invite and new-flow accounts), so each contact is
