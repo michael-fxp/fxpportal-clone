@@ -6,7 +6,7 @@ export const MAX_VIDEO_BYTES = 100 * 1024 * 1024; // the Workers request body li
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 export type FootageKind = "photo" | "clip";
-type FootageType = { mime: string; ext: string; kind: FootageKind };
+export type FootageType = { mime: string; ext: string; kind: FootageKind };
 export const FOOTAGE_TYPES: readonly FootageType[] = [
   { mime: "image/jpeg", ext: "jpg", kind: "photo" },
   { mime: "image/png", ext: "png", kind: "photo" },
@@ -21,6 +21,15 @@ export const PHOTO_TYPE_LABEL = "JPG, PNG or WebP image", CLIP_TYPE_LABEL = "MP4
 export const maxBytesOf = (kind: FootageKind) => (kind === "clip" ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES);
 
 export const footageType = (mime: string) => FOOTAGE_TYPES.find(type => type.mime === mime.split(";")[0].trim().toLowerCase());
+
+/** What a player's photo upload is refused with: the CV photo (issue #164) and the profile photo (issue #906). */
+export const PHOTO_MESSAGES = {
+  type: "Choose a JPG, PNG or WebP photo.", content: "This file's content does not match its type. Choose a valid photo.", empty: "Choose a photo that is not empty.",
+  tooLarge: "Choose a photo up to 10 MB.", length: "The request needs a length.", unavailable: "Photos cannot be uploaded right now. Try again later.",
+} as const;
+/** Why this file cannot be a photo, before it is sent, or "". The server checks the same, and the content. */
+export const photoProblem = (file: { type: string; size: number }): string =>
+  footageType(file.type)?.kind !== "photo" ? PHOTO_MESSAGES.type : file.size > MAX_IMAGE_BYTES ? PHOTO_MESSAGES.tooLarge : file.size === 0 ? PHOTO_MESSAGES.empty : "";
 
 /** True when the file's first bytes show the declared type. JPEG `FF D8 FF`, PNG signature, WebP `RIFF....WEBP`, MP4/MOV `....ftyp` (older MOV files start with an atom such as `moov`), WebM EBML `1A 45 DF A3`. */
 export function headMatches(type: FootageType, bytes: Uint8Array): boolean {

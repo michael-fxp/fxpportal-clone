@@ -17,12 +17,12 @@ import { NextWindowCard } from "./next-window-card";
  */
 export type PaidHomeBlock = "status" | "oneThing" | "result";
 export function PaidHomeView({ home, preview, header, welcomeVideo = null }: { home: PaidHome; welcomeVideo?: HomeWelcomeVideo | null; preview?: { sample: readonly PaidHomeBlock[]; href: string };
-  /** Screen 08 on a live screen (the shell has no top bar there): the one header row (logo, greeting and name, the bell in `actions`) in place of the greeting. */
-  header?: { actions?: ReactNode; brand?: (logo: ReactNode) => ReactNode } }) {
+  /** Screen 08 on a live screen (the shell has no top bar there): the one header row (logo, the player's `avatar` (issue #906), greeting and name, the bell in `actions`) in place of the greeting. */
+  header?: { avatar?: ReactNode; actions?: ReactNode; brand?: (logo: ReactNode) => ReactNode } }) {
   const mark = (block: PaidHomeBlock, node: ReactNode) => (preview?.sample.includes(block) ? <SampleBlock>{node}</SampleBlock> : node);
   return (
     <div className="ds-home">
-      {header ? <HomeHeader greeting={home.greeting} name={home.name} actions={header.actions} brand={header.brand} /> : <HomeGreeting greeting={home.greeting} name={home.name} />}
+      {header ? <HomeHeader greeting={home.greeting} name={home.name} avatar={header.avatar} actions={header.actions} brand={header.brand} /> : <HomeGreeting greeting={home.greeting} name={home.name} />}
       {home.status && mark("status", <StatusCard dot="positive" eyebrow="Your status" title={home.status.title} meta={home.status.meta} stage={home.status.stage} total={STAGE_TOTAL} />)}
       {home.unpaidLine && <p className="ds-home-greeting__line">{home.unpaidLine}</p>}
       <WelcomeVideoCard video={welcomeVideo} />

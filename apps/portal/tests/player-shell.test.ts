@@ -170,9 +170,9 @@ test("screens 07 to 12: the live tab island is Home, Market, Opportunities, Mess
   assert.equal(playerTabs(playerNav(true, { unread: 0 }), "/player/home").find(tab => tab.label === "Messages")?.badge, undefined, "no badge at zero");
 });
 
-test("08 Home: the live Home leads with its own header row (logo, greeting, bell)", () => {
+test("08 Home: the live Home leads with its own header row (logo, avatar, greeting, bell)", () => {
   const page = source("../src/app/(app)/player/home/page.tsx");
   assert.match(page, /const bell = player && canUseNotifications\(player\) \? <NotificationsBell cardClassName="ds-player-menu" \/> : undefined;/);
-  assert.match(page, /<PaidHomeView home=\{paid\} header=\{\{ actions: bell \}\} welcomeVideo=\{welcomeVideo\} \/>/);
-  assert.match(source("../src/components/paid-home.tsx"), /\{header \? <HomeHeader greeting=\{home\.greeting\} name=\{home\.name\} actions=\{header\.actions\} brand=\{header\.brand\} \/> : <HomeGreeting/);
+  assert.match(page, /<PaidHomeView home=\{paid\} header=\{\{ avatar, actions: bell \}\} welcomeVideo=\{welcomeVideo\} \/>/);
+  assert.match(source("../src/components/paid-home.tsx"), /\{header \? <HomeHeader greeting=\{home\.greeting\} name=\{home\.name\} avatar=\{header\.avatar\} actions=\{header\.actions\} brand=\{header\.brand\} \/> : <HomeGreeting/);
 });

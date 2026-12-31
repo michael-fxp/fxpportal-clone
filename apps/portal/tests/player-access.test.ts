@@ -46,6 +46,8 @@ const OWN_ACCOUNT = [/^player\/check-in\//, /^player\/letter\//, /^player\/marke
   /^web-vitals\//,
   // Issue #702: the player's own Shortlist form (their account's contact only; 404 with shortlist_v1 off): tested in shortlist-form-702.
   /^player\/shortlist\//,
+  // Issue #906: the player's own profile photo (the account is the session's): tested in player-photo-906. Its address, player-photos/, is refused for another player like every other route.
+  /^player\/photo\//,
   // Issue #761: the signed-in person closes the welcome video for their own account only; the request names no record: tested in welcome-video-761.
   /^player\/welcome-video\/close\//];
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;

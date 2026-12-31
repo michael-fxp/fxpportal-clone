@@ -18,6 +18,7 @@ import { POST as videoTooFewClips } from "../src/app/api/player/video/too-few-cl
 import { POST as videoNewFootage } from "../src/app/api/player/video/new-footage/route";
 import { PUT as shortlistDraft } from "../src/app/api/player/shortlist/draft/route";
 import { POST as extraClips } from "../src/app/api/player/market/extra-clips/route";
+import { DELETE as photoDelete, POST as photoPost } from "../src/app/api/player/photo/route";
 import { PUT as guardianPut } from "../src/app/api/player/guardian/route";
 import { POST as opportunityResponse } from "../src/app/api/player/opportunities/requests/[id]/response/route";
 import { POST as messagesPost } from "../src/app/api/player/messages/route";
@@ -61,7 +62,7 @@ const COVERED: Record<string, [string, string, Route][]> = {
     ["/api/player/video/cv-photo", "POST", videoCvPhoto], ["/api/player/video/decision", "POST", videoDecision], ["/api/player/video/filming-guide", "POST", videoFilmingGuide],
     ["/api/player/video/too-few-clips", "POST", videoTooFewClips], ["/api/player/video/new-footage", "POST", videoNewFootage], ["/api/player/shortlist/draft", "PUT", shortlistDraft], ["/api/player/market/extra-clips", "POST", extraClips],
   ],
-  profile: [["/api/player/guardian", "PUT", guardianPut]],
+  profile: [["/api/player/guardian", "PUT", guardianPut], ["/api/player/photo", "POST", photoPost], ["/api/player/photo", "DELETE", photoDelete]],
   opportunities: [["/api/player/opportunities/requests/req-1/response", "POST", request => opportunityResponse(request, params)]],
 };
 

@@ -193,6 +193,12 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
   const { proxy, database, files, paymentA } = await seeded();
   try {
     await deletionRequestRoute(post("/api/player/privacy/deletion"), { database, now: () => NOW }, player(A));
+    // Issue #906: each player has a profile photo, in a folder of the account's own.
+    const photoOf = (id: string) => ({ url: `/api/player-photos/${id}/${"a".repeat(32)}.jpg`, key: `player-photos/${id}/${"a".repeat(32)}.jpg` });
+    for (const id of [`seed-pay-${A}`, `seed-pay-${B}`]) {
+      await files.put(photoOf(id).key, "photo"); await database.prepare("UPDATE account SET image = ? WHERE id = ?").bind(photoOf(id).url, id).run();
+      assert.deepEqual((await exportPlayerData(database, id, NOW) as unknown as { files: { kind: string; href: string }[] }).files.filter(file => file.kind === "profile photo").map(file => file.href), [photoOf(id).url], "the export links it");
+    }
     const request = (await listDeletionRequests(database))[0];
     const deps = { database, files, now: () => NOW + 86_400_000 };
     const path = `/api/privacy-requests/${request.id}/anonymise`;
@@ -231,6 +237,8 @@ test("anonymise: admin only after an open request; personal fields and R2 files 
 
     const keys = async (prefix: string) => (await files.list({ prefix })).objects.map(object => object.key);
     for (const prefix of personalPrefixes([sub], [contact])) assert.deepEqual(await keys(prefix), [], `${prefix} emptied`);
+    assert.deepEqual([await keys(`player-photos/${id}/`), (await database.prepare("SELECT image FROM account WHERE id = ?").bind(id).first())], [[], { image: null }], "the profile photo is gone");
+    assert.deepEqual(await keys("player-photos/"), [photoOf(`seed-pay-${B}`).key], "B's stays");
     assert.deepEqual(await keys(`invoices/${sub}/`), [`invoices/${sub}/pp-1.pdf`], "invoice PDFs stay");
     assert.deepEqual(await keys(`plans/${sub}/`), [`plans/${sub}/proof.pdf`], "payment proofs stay");
 

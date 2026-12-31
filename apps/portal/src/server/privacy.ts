@@ -1,6 +1,7 @@
 import { ANONYMISED_NAME, EXPORT_FORMAT, EXPORT_RATE_LIMIT, PRIVACY_COPY, PRIVACY_VERSION, anonymisedEmail, exportFileName, playerAnswers, receiptNames } from "@/lib/privacy";
 import type { DeletionStatus } from "@/lib/privacy";
 import { isPublicPhotoKey } from "@/lib/cv-answers";
+import { playerPhotoPrefix } from "@/lib/player-photo";
 import { letterFileName } from "@/lib/letter-file-name";
 import { clearPasswordStatements } from "./credentials";
 import { readGuardian } from "./guardian";
@@ -9,6 +10,7 @@ import { NEXT_WINDOW_AUDIT_FIELDS } from "@/lib/next-window";
 import { anonymiseSubmissionStatement, deleteFilesUnder } from "./on-hold-purge";
 import type { ReceiptFiles } from "./on-hold-purge";
 import { withinRateLimit } from "./onboarding";
+import { readPlayerPhoto } from "./player-photo";
 import { ownContactIds } from "./contact-ownership";
 import { requireSameOrigin } from "./security";
 import { can } from "@/lib/permissions";
@@ -120,7 +122,9 @@ export async function exportPlayerData(database: D1Database, accountId: string, 
   const { results: groupMessages } = await database.prepare(`SELECT g.name AS group_name, m.body, m.created_at, m.deleted_at FROM group_messages m JOIN message_groups g ON g.id = m.group_id
     WHERE m.sender_account_id = ? ORDER BY m.created_at`).bind(accountId).all<{ group_name: string; body: string; created_at: string; deleted_at: string | null }>();
 
+  const photo = await readPlayerPhoto(database, accountId);
   const files: FileEntry[] = [
+    ...(photo ? [{ name: "Profile photo", kind: "profile photo", href: photo }] : []),
     ...submissions.flatMap(row => receiptNames(row.files_json).map(name => ({ name, kind: "payment receipt", href: null }))),
     ...cvs.filter(row => row.file_name).map(row => ({ name: row.file_name!, kind: "CV", href: "/api/player/cv/file" })),
     ...cvVersions.map(row => ({ name: row.file_name, kind: `CV version ${row.version_number}`, href: null })),
@@ -234,7 +238,7 @@ export async function listDeletionRequests(database: D1Database): Promise<Deleti
 
 export class PrivacyError extends Error { constructor(message: string, readonly status: number) { super(message); } }
 
-/** The R2 folders anonymise empties: receipts, the letter, the CV (own, generated, redacted, photos) and the video files. Invoices and payment proofs are kept (financial records). */
+/** The R2 folders anonymise empties: receipts, the letter, the CV (own, generated, redacted, photos) and the video files (the profile photo, issue #906, has its own). Invoices and payment proofs are kept (financial records). */
 export const personalPrefixes = (submissionIds: readonly string[], contactIds: readonly string[]) => [
   ...submissionIds.flatMap(id => [`submissions/${id}/`, `letters/${id}/`]),
   ...contactIds.flatMap(id => [`cv/${id}/`, `cv-upload/${id}/`, `cv-redacted/${id}/`, `cvs/${id}/`, `videos/${id}/`]),
@@ -256,6 +260,8 @@ export async function anonymisePlayer(deps: { database: D1Database; files: Recei
   const accountId = request.account_id, { submissionIds, contactIds, videoIds, keptContactIds } = await ownership(database, accountId);
   try {
     for (const prefix of personalPrefixes(submissionIds, contactIds)) await deleteFilesUnder(deps.files, prefix);
+    // Issue #906: the profile photo is the account's, not a contact's.
+    await deleteFilesUnder(deps.files, playerPhotoPrefix(accountId));
     // Issue #695: the public copy of the CV form photo lives under `cv-photos/<uuid>`, not in a folder of the player's own, so its key is read from the answers row.
     const publicKeys = (await rowsIn<{ public_photo_key: string }>(database, "SELECT public_photo_key FROM player_cv_answers WHERE contact_id IN (?ids) AND public_photo_key IS NOT NULL", contactIds)).map(row => row.public_photo_key).filter(isPublicPhotoKey);
     if (publicKeys.length) await deps.files.delete(publicKeys);

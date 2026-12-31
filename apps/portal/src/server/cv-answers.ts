@@ -6,8 +6,8 @@ import type { CvNote, CvUnmapped } from "@/lib/cv-prefill";
 import type { CvAnswers } from "@/lib/cv-answers";
 import { cvFlow, cvFormStatuses, cvRule } from "@/lib/cv";
 import type { CvStatus, CvStoredStatus } from "@/lib/cv";
-import { footageType, headMatches } from "@/lib/video-files";
-import { MAX_RECEIPT_BYTES } from "@/lib/receipt";
+import { MAX_IMAGE_BYTES, PHOTO_MESSAGES, footageType, headMatches } from "@/lib/video-files";
+import type { FootageType } from "@/lib/video-files";
 import { CvError, readCv } from "./cv";
 import { copyPublicPhoto, deletePublicPhotos, dropPublicPhoto } from "./cv-public-photo";
 import type { GhlConfig } from "./ghl";
@@ -180,30 +180,40 @@ export async function submitOwnAnswers(config: GhlConfig, database: D1Database, 
   return { status: to, submissionId };
 }
 
-export const CV_PHOTO_MESSAGES = {
-  type: "Choose a JPG, PNG or WebP photo.", content: "This file's content does not match its type. Choose a valid photo.", empty: "Choose a photo that is not empty.",
-  tooLarge: "Choose a photo up to 10 MB.", length: "The request needs a length.", unavailable: "Photos cannot be uploaded right now. Try again later.",
-} as const;
+/** The declared type of a photo sent as the raw body (`content-type` is its type), from the headers alone: JPG, PNG or WebP with a stated length up to 10 MB. Shared with the profile photo (issue #906). */
+export function photoUploadType(request: Request): FootageType {
+  const type = footageType(request.headers.get("content-type") ?? "");
+  if (!type || type.kind !== "photo") throw new CvError(PHOTO_MESSAGES.type, 415);
+  const length = Number(request.headers.get("content-length") ?? NaN);
+  if (!request.headers.get("content-length") || !Number.isInteger(length) || length < 0) throw new CvError(PHOTO_MESSAGES.length, 411);
+  if (length > MAX_IMAGE_BYTES) throw new CvError(PHOTO_MESSAGES.tooLarge, 413);
+  if (length === 0) throw new CvError(PHOTO_MESSAGES.empty, 400);
+  return type;
+}
+
+/** The photo's bytes, capped while they are read; the first bytes must show the declared type. */
+export async function readPhotoUpload(request: Request, type: FootageType): Promise<Uint8Array> {
+  const bytes = await readCapped(request, MAX_IMAGE_BYTES);
+  if (!bytes) throw new CvError(PHOTO_MESSAGES.tooLarge, 413);
+  if (!bytes.byteLength) throw new CvError(PHOTO_MESSAGES.empty, 400);
+  if (!headMatches(type, bytes.subarray(0, 16))) throw new CvError(PHOTO_MESSAGES.content, 415);
+  return bytes;
+}
+
+/** A new photo's random file name: 32 hex and the type's extension (`CV_PHOTO_ID`). */
+export const newPhotoId = (type: FootageType) => `${crypto.randomUUID().replaceAll("-", "")}.${type.ext}`;
 
 /**
  * POST /api/player/cv/photo: one JPG, PNG or WebP up to 10 MB as the raw body (`content-type` is its type), only while the form is open. Stored at
  * `cvs/<contact>/answers-photo-<id>`; answers `{ id }`. The answers link it on the next save.
  */
 export async function storeOwnCvPhoto(config: GhlConfig, database: D1Database, files: R2Bucket | undefined, account: OwnAccount, request: Request): Promise<{ id: string }> {
-  const type = footageType(request.headers.get("content-type") ?? "");
-  if (!type || type.kind !== "photo") throw new CvError(CV_PHOTO_MESSAGES.type, 415);
-  const length = Number(request.headers.get("content-length") ?? NaN);
-  if (!request.headers.get("content-length") || !Number.isInteger(length) || length < 0) throw new CvError(CV_PHOTO_MESSAGES.length, 411);
-  if (length > MAX_RECEIPT_BYTES) throw new CvError(CV_PHOTO_MESSAGES.tooLarge, 413);
-  if (length === 0) throw new CvError(CV_PHOTO_MESSAGES.empty, 400);
+  const type = photoUploadType(request);
   const own = await ownContactOf(config, database, account);
   if (!isOpen((await readCv(database, own.contactId))?.status)) throw new CvError(CLOSED, 409);
-  const bytes = await readCapped(request, MAX_RECEIPT_BYTES);
-  if (!bytes) throw new CvError(CV_PHOTO_MESSAGES.tooLarge, 413);
-  if (!bytes.byteLength) throw new CvError(CV_PHOTO_MESSAGES.empty, 400);
-  if (!headMatches(type, bytes.subarray(0, 16))) throw new CvError(CV_PHOTO_MESSAGES.content, 415);
-  if (!files) { console.error(JSON.stringify({ event: "cv_photo_storage_unconfigured" })); throw new CvError(CV_PHOTO_MESSAGES.unavailable, 503); }
-  const id = `${crypto.randomUUID().replaceAll("-", "")}.${type.ext}`;
+  const bytes = await readPhotoUpload(request, type);
+  if (!files) { console.error(JSON.stringify({ event: "cv_photo_storage_unconfigured" })); throw new CvError(PHOTO_MESSAGES.unavailable, 503); }
+  const id = newPhotoId(type);
   await files.put(cvPhotoKey(own.contactId, id), bytes, { httpMetadata: { contentType: type.mime } });
   return { id };
 }
@@ -217,7 +227,7 @@ export async function ownCvPhotoKey(config: GhlConfig, database: D1Database, acc
 const PHOTO_HEADERS = { "cache-control": "private, no-store", "x-robots-tag": "noindex, nofollow, noarchive", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; img-src 'self'; frame-ancestors 'self'" } as const;
 export const cvPhotoNotFound = () => new Response("Not found", { status: 404, headers: { "cache-control": "private, no-store", "x-robots-tag": "noindex", "content-type": "text/plain; charset=utf-8" } });
 
-/** Serves the player's own CV photo with its stored image type, for the form's preview. */
+/** Serves a private photo with its stored image type: the CV photo (the form's preview, the share card) and the profile photo (issue #906). */
 export async function serveCvPhoto(files: Pick<R2Bucket, "get"> | undefined, key: string | undefined): Promise<Response> {
   if (!files || !key) return cvPhotoNotFound();
   let object: R2ObjectBody | null;

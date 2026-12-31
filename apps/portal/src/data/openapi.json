@@ -2514,6 +2514,38 @@
         }
       }
     },
+    "/api/player-photos/{account}/{file}": {
+      "get": {
+        "tags": [
+          "player-photos"
+        ],
+        "summary": "Issue #906: a player's profile photo, for the player, their guardian and staff who may open the player's page. Anyone else gets 401 or 403; an address that is not the current photo's, 404. Never publ…",
+        "operationId": "getApiPlayerPhotosAccountFile",
+        "parameters": [
+          {
+            "name": "account",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
     "/api/player/check-in": {
       "post": {
         "tags": [
@@ -3149,6 +3181,32 @@
         ],
         "summary": "Issue #226 opened this for the player to add window 2 before paying. Issue #359 (R2 §1): the player cannot change their own plan, so this answers 403 and changes nothing; the player uses \"Request a c…",
         "operationId": "postApiPlayerPaymentUpgrade",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      }
+    },
+    "/api/player/photo": {
+      "post": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #906: adds or changes the player's profile photo: the raw image as the body, JPG, PNG or WebP up to 10 MB. The old file is deleted. Answers `{ photo }`, its address. A guardian changes the chil…",
+        "operationId": "postApiPlayerPhoto",
+        "responses": {
+          "default": {
+            "$ref": "#/components/responses/Json"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "player"
+        ],
+        "summary": "Issue #906: removes the player's profile photo and deletes its file. Answers `{ photo: null }`.",
+        "operationId": "deleteApiPlayerPhoto",
         "responses": {
           "default": {
             "$ref": "#/components/responses/Json"

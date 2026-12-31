@@ -20,6 +20,7 @@ import type { OwnContacts } from "./own-contacts";
 import { ownPlayerCountries, ownPlayerJourney, ownPlayerPosition } from "./own-player-page";
 import { pendingApprovalCount } from "./player-approvals";
 import { openTaskCount } from "./payment-tasks";
+import { readPlayerPhoto } from "./player-photo";
 
 /**
  * Issue #537 (PRD #535, decisions 3 and 11): the `(app)` layout's streamed sections. The layout starts each one without awaiting it and passes the Promise to the shell,
@@ -66,12 +67,12 @@ export async function journeySection(live: boolean, guard: SectionGuard = sectio
   return { steps: journey?.steps, tracker: frameJourney(null, journey, live) };
 }
 
-/** The identity's flags and position (issue #171), from the same per-request contact read; the player frame only. Empty on any failure. */
-export async function identitySection(guard: SectionGuard = sectionUser): Promise<{ countries: { code: string; name: string }[]; position?: { code: string; name: string } }> {
+/** The identity's flags and position (issue #171), from the same per-request contact read, and the profile photo (issue #906); the player frame only. Empty on any failure. */
+export async function identitySection(guard: SectionGuard = sectionUser): Promise<{ countries: { code: string; name: string }[]; position?: { code: string; name: string }; photo?: string }> {
   const user = await guard();
   if (!user || !usesPlayerShell(user.role)) return { countries: [] };
-  const [countries, position] = await Promise.all([ownPlayerCountries().catch(() => []), ownPlayerPosition().catch(() => undefined)]);
-  return { countries, position };
+  const [countries, position, photo] = await Promise.all([ownPlayerCountries().catch(() => []), ownPlayerPosition().catch(() => undefined), db().then(database => readPlayerPhoto(database, user.id)).catch(() => null)]);
+  return { countries, position, ...(photo ? { photo } : {}) };
 }
 
 /** Issue #181, #364: the contacts card (the closer before funds are confirmed, the onboarding email after); the player frame only. A failure only hides it. */

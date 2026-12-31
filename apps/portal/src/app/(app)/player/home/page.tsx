@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Alert } from "@fxp/design-system";
+import { Alert, Avatar } from "@fxp/design-system";
 import { PlayerWizard } from "@/components/player-wizard";
 import { homeRedirect, playerWizardInput, playerWizardSteps } from "@/lib/player-wizard";
 import { readinessScore, showsReadiness } from "@/lib/readiness";
@@ -32,6 +32,7 @@ import { readOnlyLine } from "@/lib/migrated-access";
 import { pageHeld, playerLiveNow } from "@/server/app-gate";
 import { actorIdOf } from "@/lib/portal-context";
 import { readWelcomeVideo } from "@/server/welcome-video";
+import { readPlayerPhoto } from "@/server/player-photo";
 import { cardWithCredit } from "@/lib/next-window";
 import { ownReferral } from "@/server/referral-runtime";
 import { ReferralCard } from "@/components/referral-card";
@@ -95,6 +96,8 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   if (completed && !paid && !paying) return <div className="admin-grid"><h1 className="sr-only">Home</h1><Alert tone="error">{failure || "Your Home could not be loaded. Try again."}</Alert></div>;
   // Screen 08: the live shell has no top bar, so the live Home leads with its own header row (logo, greeting, the bell).
   const bell = player && canUseNotifications(player) ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined;
+  // Issue #906: the player's own photo beside the greeting, else their initials.
+  const avatar = paid && player ? <Avatar name={player.name} src={await readPlayerPhoto(await db(), player.id) ?? undefined} decorative /> : undefined;
   // Issue #761: the welcome video on whichever Home this is, closed or not for the person signed in (a guardian has their own).
   const welcomeVideo = player ? await readWelcomeVideo(await db(), actorIdOf(player)) : null;
   // The step list is Home on plain Home, and on every step for an old-flow player who is not live yet: the step list writes `?step=` into the address as it loads.
@@ -112,7 +115,7 @@ export default async function PlayerHome({ searchParams }: { searchParams: Promi
   const referral = plain && player ? await ownReferral(player).catch(() => { console.error(JSON.stringify({ event: "home_referral_failed" })); return null; }) : null;
   // One price on Home: the next window card shows the referral card's.
   if (paid?.nextWindow) paid.nextWindow = cardWithCredit(paid.nextWindow, referral?.progress?.price);
-  const body = paid ? <PaidHomeView home={paid} header={{ actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
+  const body = paid ? <PaidHomeView home={paid} header={{ avatar, actions: bell }} welcomeVideo={welcomeVideo} /> : showsReadiness(query, readiness)
     ? <ReadinessHomeView readiness={readiness} plan={plan} countdown={countdown} welcomeVideo={welcomeVideo} shortlist={shortlistCards} payRest={payRest} />
     : <PlayerWizard key={player?.id} detail={detail} failure={failure} steps={paying ? steps.slice(0, 1) : steps} welcomeVideo={stepListHome ? welcomeVideo : null} shortlist={shortlistCards} shortlistStep={shortlistStep ? <ShortlistStep data={shortlistStep} /> : undefined} payment={screen ? <PaymentScreenView screen={screen} playerName={player?.name} embedded /> : undefined} />;
   const windows = player ? await safePlayerWindowAlert(await db(), player.id, Date.now()) : null;
