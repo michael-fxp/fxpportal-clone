@@ -213,13 +213,16 @@ test("the player's My profile (issue #143; plans 0073 and 0088): no back link, t
   const markup = html(view, "overview", "player");
   assert.doesNotMatch(markup, /Back to Players|back-link|Send Message|Edit|href="\/players|\/approvals/);
   // Issue #384 (was #171's shield): when Me's club card could not be built, the card's face (name as the h1, the position tag, the age and first passport country on the meta
-  // line, the drawn avatar or the silhouette), with no tiles, highlight or actions, then the facts block below it.
+  // line, the silhouette), with no tiles, highlight or actions, then the facts block below it.
   assert.match(markup, /^<div class="player-detail ds-glass-backdrop"><header class="player-detail__identity"><section class="ds-club-card ds-club-card--trading ds-club-card--face player-detail__card" aria-label="How clubs see you"><p class="ds-club-card__eyebrow">How clubs see you<\/p><div class="ds-trading-card">.*?<\/div><\/section><p class="player-detail__facts">.*?<\/header><section class="[^"]*player-detail__body/);
   assert.match(markup, /<h1 class="ds-trading-card__name ds-display">James T\.<\/h1><dl class="ds-trading-card__meta"><div><dt class="sr-only">Age<\/dt><dd>24<\/dd><\/div><div><dt class="sr-only">Nationality<\/dt><dd>United States<\/dd><\/div><\/dl>/);
   assert.match(markup, /<span class="ds-trading-card__position" role="img" aria-label="Position: Striker" title="Striker">ST<\/span>/); assert.match(markup, /<p class="player-detail__facts">Age 24 · 1-Window Pathway</);
-  assert.match(markup, /<span class="ds-trading-card__art" aria-hidden="true"><svg/, "no avatar seed: the gold silhouette");
-  const seeded = renderToStaticMarkup(createElement(PlayerDetailView, { detail: view, now: NOW, tab: "overview", onTabChange: () => undefined, audience: "player", avatarSeed: "acc-1" }));
-  assert.match(seeded, /<span class="ds-trading-card__art" aria-hidden="true"><span class="[^"]*ds-avatar/, "with a seed: the drawn avatar as the portrait");
+  assert.match(markup, /<span class="ds-trading-card__art" aria-hidden="true"><svg/, "the gold silhouette");
+  // Issue #906: this face is what clubs see, so the profile photo never replaces the silhouette there; the staff header shows it, else the initials.
+  const withPhoto = (audience: "player" | "admin") => renderToStaticMarkup(createElement(PlayerDetailView, { detail: view, now: NOW, tab: "overview", onTabChange: () => undefined, audience, photo: "/api/player-photos/a/b.jpg" }));
+  assert.match(withPhoto("player"), /<span class="ds-trading-card__art" aria-hidden="true"><svg/);
+  assert.match(withPhoto("admin"), /ds-detail-header__avatar"[^>]*><span>JT<\/span></, "a photo that loads in the browser, over the initials");
+  assert.match(html(full, "overview"), /ds-detail-header__avatar"[^>]*>JT</, "no photo: the initials");
   assert.doesNotMatch(markup, /ds-club-card__tiles|ds-club-tile|ds-club-highlight|ds-club-card__actions|shield/, "the face only: no tiles, highlight or actions; no shield");
   assert.doesNotMatch(markup, /ds-detail-header__actions|ds-tooltip-wrap/, "no Send Message or Edit for the player");
   assert.equal(markup.match(/<h1/g)?.length, 1);

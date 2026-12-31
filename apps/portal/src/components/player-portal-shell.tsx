@@ -26,15 +26,15 @@ import type { Streamed } from "./streamed";
 import { GuardianFrameBanner } from "./guardian-frame";
 import type { GuardianBannerFrame } from "./guardian-frame";
 
-/** Issue #537: what the layout streams for the player frame: the wizard steps and the journey tracker's input (one read), and the identity's flags and position. */
+/** Issue #537: what the layout streams for the player frame: the wizard steps and the journey tracker's input (one read), and the identity's flags, position and photo. */
 export type PlayerJourneyFrame = { steps?: readonly WizardStep[]; tracker: JourneyInput | null };
-export type PlayerIdentityFrame = { countries: readonly PlayerCountry[]; position?: PlayerPosition };
+export type PlayerIdentityFrame = { countries: readonly PlayerCountry[]; position?: PlayerPosition; /** Issue #906: the address of the profile photo. */ photo?: string };
 /** Fitted placeholders (PRD #535, decision 4): the tracker card and the folded contacts card, each at its real height. */
 const TRACKER_PLACEHOLDER = <Skeleton height={76} label="Loading your journey" />;
 const CONTACTS_PLACEHOLDER = <Skeleton height={76} />;
 
 /**
- * The contacts card's rows (issue #181, issue #364). Before funds are confirmed: the closer (photo or drawn avatar, name, an email button), or the onboarding email when there is
+ * The contacts card's rows (issue #181, issue #364). Before funds are confirmed: the closer (photo or initials, name, an email button), or the onboarding email when there is
  * no closer to email. After: no rows (the card shows only `playerContactsMessage`). Null contacts (not a player, or none): no card.
  */
 export function playerContactRows(contacts: OwnContacts | null | undefined): PlayerContact[] {
@@ -43,7 +43,7 @@ export function playerContactRows(contacts: OwnContacts | null | undefined): Pla
   if (contacts.closer) {
     const closer = contacts.closer;
     rows.push({ key: "closer", role: "Your closer", name: closer.name, href: closer.href, actionLabel: "Email", actionIcon: "mail",
-      avatar: <Avatar name={closer.name} src={closer.image ?? undefined} seed={closer.image ? undefined : closer.id} decorative /> });
+      avatar: <Avatar name={closer.name} src={closer.image ?? undefined} decorative /> });
   }
   // Issue #438: with `support_messaging` on, the team row opens the player's team thread; the closer's own email above stays (a person, not the support address).
   const team = supportTarget("player", "before-funds", contacts.messaging, "contacts-card");
@@ -130,8 +130,8 @@ export function playerTabs(groups: readonly SidebarGroupData[], pathname: string
  * so the address alone cannot tell Home from a step screen; the choice is kept in state and follows client navigation without a reload.
  * Issue #537: the tabs, the top bar and the page paint first; the journey (the tracker and the steps), the identity, the contacts and the Messages count stream in.
  */
-export function PlayerPortalShell({ name, accountId, email, identity, groups, notifications, journey, payment = false, messaging = false, live = false, contacts, guardian, children }: { name: string; accountId: string; email: string;
-  /** The identity's flags and position (issue #171), streamed. */
+export function PlayerPortalShell({ name, email, identity, groups, notifications, journey, payment = false, messaging = false, live = false, contacts, guardian, children }: { name: string; email: string;
+  /** The identity's flags and position (issue #171) and photo (issue #906), streamed. */
   identity?: Streamed<PlayerIdentityFrame>; groups: readonly SidebarGroupData[]; notifications: boolean;
   /** Issue #143 and #368: the wizard steps and the journey tracker's input (tracker null: no tracker), streamed. */
   journey?: Streamed<PlayerJourneyFrame>;
@@ -198,7 +198,7 @@ export function PlayerPortalShell({ name, accountId, email, identity, groups, no
   </StreamedSection>;
   return (
     <ToastProvider>
-      <PlayerShell name={name} countries={countries} position={position} avatar={accountId ? <Avatar name={name} seed={accountId} art="player" className="ds-player-shell__journey-avatar" decorative /> : undefined} compact={compact} card={hero} banner={guardian ? <GuardianFrameBanner frame={guardian} /> : undefined} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
+      <PlayerShell name={name} countries={countries} position={position} photo={who.value?.photo} compact={compact} card={hero} banner={guardian ? <GuardianFrameBanner frame={guardian} /> : undefined} brand={logo => <NavLink href={PLAYER_HOME} aria-label="FUTXPERFORM, Home" onClick={() => setStepped(false)}>{logo}</NavLink>}
         actions={notifications ? <NotificationsBell cardClassName="ds-player-menu" /> : undefined}
         topBar={isMessagesPage(pathname)}
         back={isConversationPage(pathname) && !guardian && !(payment && messaging) ? <NavLink href={PLAYER_MESSAGES}><Icon name="left" size={18} weight="bold" />All messages</NavLink> : undefined}

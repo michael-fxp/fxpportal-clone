@@ -38,7 +38,7 @@ export function DetailHeader({ title, titleAs: Title = "h1", titleAside, avatar,
     <header className={cx("ds-detail-header", card && "ds-detail-header--card", actionsEnd && "ds-detail-header--actions-end", className)} aria-labelledby={titleId}>
       {back && <div className="ds-detail-header__back">{back}</div>}
       <div className="ds-detail-header__body">
-        <Avatar name={avatar?.name ?? title} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed} art={avatar?.art} size="lg" className="ds-detail-header__avatar" />
+        <Avatar name={avatar?.name ?? title} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed} size="lg" className="ds-detail-header__avatar" />
         <div className="ds-detail-header__identity">
           {card
             ? <div className="ds-detail-header__title-row"><Title id={titleId} className="ds-detail-header__title">{title}</Title>{titleAside && <div className="ds-detail-header__aside">{titleAside}</div>}{badges && <div className="ds-detail-header__badges">{badges}</div>}</div>

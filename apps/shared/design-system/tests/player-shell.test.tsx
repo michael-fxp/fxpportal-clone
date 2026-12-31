@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Avatar, BankAccountTabs, BankDetailsList, CopyButton, CopyValue, JourneyTracker, NextStepCard, PlayerShell, PlayerTabBar, PrimaryAction, ProgressRing, copyKindFor, flagIconCode, copyText, ringFraction } from "../src/components";
+import { BankAccountTabs, BankDetailsList, CopyButton, CopyValue, JourneyTracker, NextStepCard, PlayerShell, PlayerTabBar, PrimaryAction, ProgressRing, copyKindFor, flagIconCode, copyText, ringFraction } from "../src/components";
 
 const css = readFileSync(new URL("../src/styles/player-shell.css", import.meta.url), "utf8");
 
 test("the player shell (issues #368, #384): the journey tracker under the top bar, then the trading card face; no shield, journey card, next-step row, progress bar, sidebar, breadcrumbs or search", () => {
   const tracker = h(JourneyTracker, { steps: [{ id: "a", title: "Payment", state: "done" }, { id: "b", title: "CV", state: "current" }, { id: "c", title: "Video", state: "upcoming" }] });
-  const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", initials: "AP", tabs: h(PlayerTabBar, { tabs: [{ label: "Home", href: "/h", icon: "home", current: true }, { label: "Me", href: "/p", icon: "user" }] }), tracker }, h("p", null, "Body")));
+  const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", tabs: h(PlayerTabBar, { tabs: [{ label: "Home", href: "/h", icon: "home", current: true }, { label: "Me", href: "/p", icon: "user" }] }), tracker }, h("p", null, "Body")));
   assert.match(html, /<div class="ds-player-shell ds-player-shell--tabs" data-theme="dark">/);
   assert.match(html, /<\/header><div class="ds-player-shell__tracker"><nav class="ds-journey" aria-label="Your journey">.*?<\/nav><\/div><section class="ds-player-shell__hero ds-glass-backdrop" aria-label="Your profile"><div class="ds-trading-card ds-player-shell__face"><span class="ds-trading-card__art" aria-hidden="true"><svg[^>]*>.*?<\/svg><\/span><div class="ds-trading-card__id"><strong class="ds-trading-card__name ds-display">Alex Player<\/strong><\/div><\/div><\/section><main/);
   assert.ok(!/ds-player-card__(head|portrait|plate|avatar|position|steps|next)|ds-next-card|ds-player-strip|ds-progress-disclosure/.test(html), "no old card parts, journey card or next-step row");
@@ -30,18 +30,13 @@ test("the player shell (issues #368, #384): the journey tracker under the top ba
   assert.ok(!/ds-player-shell__hero/.test(bare));
 });
 
-test("the player avatar has local artwork tied to the account ID and falls back to initials without a seed", () => {
-  const renderAvatar = (name: string, seed?: string) => renderToStaticMarkup(h(Avatar, { name, seed, art: "player" }));
-  const image = (html: string) => html.match(/src="(data:image\/svg\+xml[^"]+)"/)?.[1];
-  const first = image(renderAvatar("Alex Player", "player-01"));
-  assert.ok(first);
-  const svg = decodeURIComponent(first);
-  assert.match(svg, /viewBox="0 0 980 980"/);
-  assert.doesNotMatch(svg, /c9a050/i);
-  assert.equal(image(renderAvatar("Updated Name", "player-01")), first);
-  assert.notEqual(image(renderAvatar("Alex Player", "player-02")), first);
-  assert.match(renderAvatar("Alex Player", " "), /role="img" aria-label="Alex Player">AP<\/span>/);
-  assert.match(renderAvatar("Alex Player"), /role="img" aria-label="Alex Player">AP<\/span>/);
+test("issue #906: the hero shows the player's photo; without one the card face keeps the gold silhouette and the compact row the initials, never a drawn face", () => {
+  const shell = (props: { photo?: string; compact?: boolean }) => renderToStaticMarkup(h(PlayerShell, { name: "Jordan Hale", ...props }, null));
+  assert.match(shell({}), /<span class="ds-trading-card__art" aria-hidden="true"><svg/, "face: the silhouette");
+  assert.match(shell({ photo: "/me.jpg" }), /<span class="ds-trading-card__art" aria-hidden="true"><img src="\/me\.jpg" alt=""\/>/, "face: the photo");
+  assert.match(shell({ compact: true }), /<span class="ds-player-id__avatar"><span class="ds-player-id__initials" aria-hidden="true">JH<\/span><\/span>/, "row: the initials");
+  assert.match(shell({ compact: true, photo: "/me.jpg" }), /<span class="ds-player-id__avatar"><span[^>]*class="[^"]*ds-avatar[^"]*ds-player-shell__photo[^"]*"/, "row: the photo");
+  for (const props of [{}, { photo: "/me.jpg" }, { compact: true }, { compact: true, photo: "/me.jpg" }]) assert.doesNotMatch(shell(props), /data:image/);
 });
 
 test("brand colours, 16px body text, 44px tap targets and the main action pinned to the bottom on a phone", () => {
@@ -157,7 +152,7 @@ test("issue #384: the hero's card face keeps a long name on one line with an ell
 });
 
 test("card={false} (My profile): no player hero, so the page's own club card is the only card; bare Home renders the card face without an empty glass card; compact keeps PlayerIdentity", () => {
-  const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", initials: "AP", card: false }, h("p", null, "Body")));
+  const html = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player", card: false }, h("p", null, "Body")));
   assert.ok(!/ds-player-shell__hero|ds-trading-card|ds-player-id|ds-player-card|Alex Player/.test(html));
   assert.match(html, /<main id="main" class="ds-player-shell__main" tabindex="-1"><p>Body<\/p><\/main>/);
   const bare = renderToStaticMarkup(h(PlayerShell, { name: "Alex Player" }, null));

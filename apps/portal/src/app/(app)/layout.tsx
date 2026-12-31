@@ -80,7 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Issue #181: the contacts card is part of the player frame, before payment (the gate) and after (streamed; a failure only hides it).
     const journey = locked ? { steps: paymentGateSteps(), tracker: frameJourney(screen ? "wizard" : "invoice", undefined, false) } : journeySection(live);
     const groups = locked ? lockNav(buildNav(user)) : playerNav(live, player ? { unread: 0 } : undefined, completed);
-    return <FullIconMap><InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} accountId={user.id} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live || completed} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider></FullIconMap>;
+    return <FullIconMap><InboxLiveProvider inbox={inbox}><PlayerPortalShell journey={journey} identity={identitySection()} name={user.name} email={user.email ?? ""} groups={groups} notifications={canUseNotifications(user)} payment={locked} messaging={messaging} live={live || completed} contacts={contactsSection()} guardian={guardian ?? undefined}>{page}</PlayerPortalShell><WebVitalsReporter /></InboxLiveProvider></FullIconMap>;
   }
   const collapsed = cookieStore.get("fxp_sidebar")?.value === "1";
   const groups = locked ? lockNav(buildNav(user)) : buildNav({ ...user, fundsReviewer }, COUNTS_PENDING);

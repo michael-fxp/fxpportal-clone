@@ -22,14 +22,15 @@ export function HomeGreeting({ greeting, name, className }: { greeting: string; 
 }
 
 /**
- * The live Home's one header row (screen 08): the round logo, "Good morning" over the first name, and the page's actions (the notifications bell) in a glass square on the
+ * The live Home's one header row (screen 08): the round logo, the player's small round avatar (issue #906), "Good morning" over the first name, and the page's actions (the notifications bell) in a glass square on the
  * right. It replaces the shell's centred top bar on live screens (`PlayerShell live`). `brand` wraps the logo (the app's link to Home).
  */
-export function HomeHeader({ greeting, name, actions, brand, className }: { greeting: string; name: string; actions?: ReactNode; brand?: (logo: ReactNode) => ReactNode; className?: string }) {
+export function HomeHeader({ greeting, name, avatar, actions, brand, className }: { greeting: string; name: string; /** A decorative `Avatar`: the name is beside it. */ avatar?: ReactNode; actions?: ReactNode; brand?: (logo: ReactNode) => ReactNode; className?: string }) {
   const logo = <span className="ds-home-header__logo"><Logo width={46} /></span>;
   return (
     <header className={cx("ds-home-header", className)}>
       {brand ? brand(logo) : logo}
+      {avatar}
       <div className="ds-home-header__text">
         <p className="ds-home-header__greeting">{greeting}</p>
         <h1 className="ds-home-header__name ds-display">{name}</h1>

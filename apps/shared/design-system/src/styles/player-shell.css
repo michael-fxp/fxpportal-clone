@@ -193,8 +193,8 @@ button.ds-journey__sub-row{cursor:pointer}button.ds-journey__sub-row:hover{backg
 .ds-copy[data-copied=done]{color:var(--success);border-color:currentColor}.ds-copy[data-copied=failed]{color:var(--error)}
 .ds-copy-value{display:inline-flex;align-items:center;justify-content:flex-end;gap:var(--space-2);min-width:0}
 .ds-copy-value__text{overflow-wrap:anywhere}
-/* The player's avatar art fills the identity's round avatar. */
-.ds-player-shell .ds-player-shell__journey-avatar{width:100%;height:100%;font-size:inherit;box-shadow:none;border-radius:inherit;corner-shape:inherit}
+/* The player's photo fills the identity's avatar. */
+.ds-player-shell .ds-player-shell__photo{width:100%;height:100%;font-size:inherit;box-shadow:none;border-radius:inherit;corner-shape:inherit}
 /* The account menu: a settings list, one rounded row per item, Sign out last. */
 .ds-player-shell .ds-action-menu{min-width:232px;border-radius:var(--card-radius);padding:var(--space-1);background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.55);display:grid;gap:0}
 .ds-player-shell .ds-action-menu [role=menuitem]{border-radius:var(--inner-radius);min-height:48px;padding:0 var(--space-4);background:transparent;font-weight:500}

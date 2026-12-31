@@ -44,7 +44,7 @@ export default async function PlayerProfile({ searchParams }: { searchParams: Pr
       <div className="player-me">
         {view && <PlayerClubCard audience="player" card={view.card} contactHref={view.contactHref} download={view.download} shareUrl={view.shareUrl} />}
         <LiveSelfService actions={actions} files={completed ? { cv: !!(detail.cv?.hasFile || detail.player.cvUrl), video: !!(detail.journey?.video || detail.player.videoUrl) } : undefined} />
-        <PlayerDetail detail={detail} now={Date.now()} audience="player" avatarSeed={accountId} identity={!view} playerId={playerId} />
+        <PlayerDetail detail={detail} now={Date.now()} audience="player" identity={!view} playerId={playerId} />
         {SETTINGS_LINK}
       </div>
     );

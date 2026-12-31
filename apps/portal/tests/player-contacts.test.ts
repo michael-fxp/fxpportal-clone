@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as React from "react";
 import { createElement as h } from "react";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PlayerContactsCard, PlayerShell } from "@fxp/design-system";
 import { submissionReference } from "../src/lib/onboarding";
@@ -51,6 +52,11 @@ test("issue #364: before funds are confirmed, with a closer: the closer only (ph
     assert.deepEqual(playerContactRows(own).map(row => row.key), ["closer"]);
     assert.match(html, /Your closer.*Cara Closer/); assert.match(html, /<a class="ds-contacts-card__action" href="mailto:closer-1@example\.test\?[^"]*" aria-label="Email: Cara Closer">/, "opens in place, not a new tab");
     assert.doesNotMatch(html, /FXP Support|whatsapp|wa\.me/i);
+    // Issue #906: the closer's initials without a photo, else the photo; never a drawn face.
+    assert.match(html, /<span class="ds-avatar[^"]*"[^>]*aria-hidden="true">CC<\/span>/); assert.doesNotMatch(html, /data:image/);
+    await database.prepare("UPDATE account SET image = '/closer.jpg' WHERE id = 'closer-1'").run();
+    const pictured = (await ownContacts(database, PLAYER))!;
+    assert.equal(pictured.closer?.image, "/closer.jpg"); assert.equal((playerContactRows(pictured)[0].avatar as ReactElement<{ src?: string }>).props.src, "/closer.jpg");
     // A registration without a payment plan, not approved: still before funds; its submission reference.
     await database.prepare("DELETE FROM payment_plans").run();
     await database.prepare("UPDATE onboarding_submissions SET flow_version = 1 WHERE id = 'sub-1'").run();

@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
+import { Avatar } from "./avatar";
 import { Icon } from "./icons";
 import type { IconName } from "./icons";
 import { Logo } from "./logo";
 import { PlayerIdentity } from "./player-identity";
 import type { PlayerCountry, PlayerPosition } from "./player-identity";
 import { ClubCardFace } from "./club-card";
-import { cx } from "./utils";
+import { cx, initials } from "./utils";
 import { PortalThemeProvider } from "./ui/portal-theme";
 
 /** Dialogs, lists, popovers and tooltips opened in the shell are portaled to the body: they carry the player palette themselves. */
@@ -21,11 +22,10 @@ export type PlayerTab = { label: string; href: string; icon: IconName; current?:
  * A `PrimaryAction` inside is pinned to the bottom of the screen on a phone, above the tab island. Flat solid surfaces, no gradients.
  * `compact` (a step screen): on a phone the identity is one row (a small avatar, the name, the flags and the position code).
  */
-export function PlayerShell({ name, greeting, avatar, initials, countries, position, brand, actions, back, topBar = false, banner, tracker, tabs, contacts, compact, card = true, live = false, lean = false, children, className }: {
+export function PlayerShell({ name, greeting, photo, countries, position, brand, actions, back, topBar = false, banner, tracker, tabs, contacts, compact, card = true, live = false, lean = false, children, className }: {
   name: string; greeting?: string;
-  /** The avatar in the hero's card face or the compact identity row. */
-  avatar?: ReactNode;
-  initials?: string;
+  /** Issue #906: the address of the player's profile photo, in the hero's card face and the compact identity row. None: the gold silhouette on the face, the initials in the row. */
+  photo?: string;
   /** Countries the player is eligible to play for; the hero's card face shows the first country on its meta line, compact mode shows all flags. */
   countries?: readonly PlayerCountry[];
   /** The playing position, shown with the mini pitch; without it none. */
@@ -90,11 +90,11 @@ export function PlayerShell({ name, greeting, avatar, initials, countries, posit
         {compact ? (
           <div className="ds-player-card ds-glass">
             <div className="ds-player-card__section ds-player-card__identity">
-              <PlayerIdentity name={name} greeting={greeting} avatar={avatar} initials={initials} countries={countries} position={position} />
+              <PlayerIdentity name={name} greeting={greeting} avatar={photo && <Avatar name={name} src={photo} className="ds-player-shell__photo" decorative />} initials={initials(name)} countries={countries} position={position} />
             </div>
           </div>
         ) : (
-          <ClubCardFace className="ds-player-shell__face" nameAs="strong" name={name} position={position} avatar={avatar} facts={primaryCountry ? [{ label: "Nationality", value: primaryCountry.name }] : []} />
+          <ClubCardFace className="ds-player-shell__face" nameAs="strong" name={name} position={position} avatar={photo} facts={primaryCountry ? [{ label: "Nationality", value: primaryCountry.name }] : []} />
         )}
       </section>}
       {contacts && <div className="ds-player-shell__contacts">{contacts}</div>}

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BackHeader, ClubHighlight, HomeHeader, HomeResultRow, MemberCard, OpportunityCard, PlayerShell, PlayerTabBar, UpgradeOffer } from "../src/components";
+import { Avatar, BackHeader, ClubHighlight, HomeHeader, HomeResultRow, MemberCard, OpportunityCard, PlayerShell, PlayerTabBar, UpgradeOffer } from "../src/components";
 
 const theme = readFileSync(new URL("../src/styles/player-theme.css", import.meta.url), "utf8");
 const shellCss = readFileSync(new URL("../src/styles/player-shell.css", import.meta.url), "utf8");
@@ -38,6 +38,7 @@ test("08 Home: one header row with the logo, the greeting over the name and the 
   const html = renderToStaticMarkup(h(HomeHeader, { greeting: "Good morning", name: "JORDAN", actions: h("button", null, "Bell") }));
   assert.match(html, /<header class="ds-home-header"><span class="ds-home-header__logo"><img src="[^"]+" alt="FUTXPERFORM" class="brand-logo" width="46" height="46"\/><\/span><div class="ds-home-header__text"><p class="ds-home-header__greeting">Good morning<\/p><h1 class="ds-home-header__name ds-display">JORDAN<\/h1><\/div><div class="ds-home-header__actions"><button>Bell<\/button><\/div><\/header>$/);
   assert.ok(!renderToStaticMarkup(h(HomeHeader, { greeting: "Hi", name: "A" })).includes("ds-home-header__actions"), "no actions, no square");
+  assert.match(renderToStaticMarkup(h(HomeHeader, { greeting: "Hi", name: "JORDAN", avatar: h(Avatar, { name: "Jordan Hale", decorative: true }) })), /<\/span><span class="ds-avatar[^"]*"[^>]*aria-hidden="true">JH<\/span><div class="ds-home-header__text">/, "issue #906: the avatar sits next to the greeting");
   assert.match(renderToStaticMarkup(h(HomeResultRow, { title: "Sam R. · Signed", description: "Sweden · Semi Pro" })), /<div class="ds-home-result"><span class="ds-home-result__tile" aria-hidden="true"><svg[\s\S]*<strong class="ds-home-result__title">Sam R. · Signed<\/strong><span class="ds-home-result__line">Sweden · Semi Pro<\/span>/);
 });
 

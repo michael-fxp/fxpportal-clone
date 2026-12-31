@@ -24,7 +24,7 @@ function Pieces() {
   const [passport, setPassport] = useState("eu");
   return (
     <div style={{ maxWidth: 390, margin: "0 auto" }}>{/* ds-allow-hardcode: the 390px phone frame the redesign is checked at */}
-      <PlayerShell name="Alex Player" initials="AP" tracker={tracker} tabs={tabs}>
+      <PlayerShell name="Alex Player" tracker={tracker} tabs={tabs}>
         <Card highlight>
           <p className="ds-eyebrow">Spot held until</p>
           <DeadlineCountdown variant="flip" deadlineMs={NOW + 2 * DAY + 4 * 3_600_000} initialNowMs={NOW} label="Time left" />
@@ -86,7 +86,7 @@ const eurRoutes = (route: string) => [{ currency: "EUR", primary: true, amounts:
 export const EurSepaAndSwift: Story = {
   name: "EUR SEPA and SWIFT tabs (#428)",
   render: () => (
-    <PlayerShell name="Alex Player" initials="AP" tabs={tabs}>
+    <PlayerShell name="Alex Player" tabs={tabs}>
       <Card className="ds-story-stack">
         <BankAccountTabs id="story-us" reference="FXP-0042" referenceHelp="Opens on SWIFT (a player outside the SEPA zone)." accounts={eurRoutes("swift")} />
         <BankAccountTabs id="story-ie" reference="FXP-0043" referenceHelp="Opens on SEPA (a player in the SEPA zone)." accounts={eurRoutes("sepa")} />

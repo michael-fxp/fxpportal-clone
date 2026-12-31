@@ -16,7 +16,7 @@ export function AvatarGroup({ people, max = 3, size = "sm" }: { people: readonly
   const label = names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and ");
   return (
     <span className="ds-avatar-group" role="group" aria-label={people.length ? `Assigned to ${label}` : "Nobody assigned"}>
-      {shown.map((person, index) => <Avatar key={`${person.name}-${index}`} name={person.name} tone={person.tone ?? ((index % 4) + 1) as ChartTone} src={person.src} seed={person.seed} art={person.art} size={size} />)}
+      {shown.map((person, index) => <Avatar key={`${person.name}-${index}`} name={person.name} tone={person.tone ?? ((index % 4) + 1) as ChartTone} src={person.src} seed={person.seed} size={size} />)}
       {rest > 0 && <span className={cx("ds-avatar", `ds-avatar--${size}`, "ds-avatar--more")} aria-hidden="true">+{rest}</span>}
     </span>
   );
@@ -31,7 +31,7 @@ export function ProfileSummary({ name, role, location, email, avatar, completion
   return (
     <section className="ds-profile" aria-labelledby={titleId}>
       <div className="ds-profile__identity">
-        <Avatar name={name} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed ?? email} art={avatar?.art} size="lg" />
+        <Avatar name={name} tone={avatar?.tone ?? 1} src={avatar?.src} seed={avatar?.seed ?? email} size="lg" />
         <div>
           <h2 id={titleId}>{name}</h2>
           <p className="ds-profile__meta">
@@ -93,7 +93,7 @@ export function ActivityList({ items, empty = "No recent activity." }: { items: 
     <ul className="ds-rail__list">
       {items.map(item => (
         <li key={item.id}>
-          <Avatar name={item.person.name} tone={item.person.tone} src={item.person.src} seed={item.person.seed} art={item.person.art} size="sm" />
+          <Avatar name={item.person.name} tone={item.person.tone} src={item.person.src} seed={item.person.seed} size="sm" />
           <div><p>{item.text}</p><time>{item.time}</time></div>
         </li>
       ))}
@@ -120,7 +120,7 @@ export function ContactList({ items, onSelect, empty = "No contacts yet." }: { i
 function ContactBody({ person, index }: { person: Person; index: number }) {
   return (
     <>
-      <Avatar name={person.name} tone={person.tone ?? ((index % 4) + 1) as ChartTone} src={person.src} seed={person.seed} art={person.art} size="sm" />
+      <Avatar name={person.name} tone={person.tone ?? ((index % 4) + 1) as ChartTone} src={person.src} seed={person.seed} size="sm" />
       <span className="ds-rail__name">{person.name}</span>
       {person.online !== undefined && <span className={cx("ds-presence", person.online && "is-online")}><span aria-hidden="true" />{person.online ? "Online" : "Offline"}</span>}
     </>
