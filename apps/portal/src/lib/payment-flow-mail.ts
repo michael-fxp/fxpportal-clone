@@ -363,6 +363,11 @@ export function cardReturnedMail(input: { to: string; playerName: string; baseUr
  */
 /** Issue #361: the job sends `second_7d` and `second_1d` only; `second_2d`, `second_due` and (until issue #908) `second_3d` stay for reminders already logged (and their WhatsApp retries). */
 export type ReminderKind = "1d" | "3d" | "expiry" | "second_7d" | "second_1d" | "second_2d" | "second_due" | "second_3d";
+/** Issue #908: when a payment is due, counted from the day the email goes ("tomorrow", "in 5 days"): a 7-day reminder can go late. The date itself on or after the day, or with no `today`. */
+const dueWhen = (date: string, today?: string) => {
+  const days = today ? Math.round((Date.parse(date) - Date.parse(today)) / 86_400_000) : 0;
+  return days === 1 ? "tomorrow" : days > 1 ? `in ${days} days` : `on ${playerDate(date)}`;
+};
 /** Review round 6, item 2: the expiry reminder goes out in the last 24 hours. It names the date, or says "today" when `today` (the business-time-zone date it is sent) is the expiry date. */
 export const expiryWhen = (date: string, today?: string) => today === date ? `today, ${playerDate(date)}` : playerDate(date);
 /** The subject of a reminder: `payer` is a separate payer, so the subject names the player. */
@@ -392,7 +397,7 @@ export function payerReminderMail(input: { to: string; kind: ReminderKind; playe
       emailParagraph(SECOND_PAYMENT_REQUESTS_LINE), emailButton(link, input.payer ? "Open the payment screen" : "Open your payment screen"),
       emailRows([["Amount", input.amount], ...reference, ["Due", due, true]]),
     ];
-    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: input.kind === "second_1d" ? `${capital(whose)} second payment is due tomorrow.` : input.kind === "second_7d" ? `${capital(whose)} second payment is due in 7 days.` : `${capital(whose)} second payment is due soon.`, blocks }) };
+    return { to: input.to, subject, ...renderEmail({ preheader: "Pay by bank transfer with your reference.", logoUrl: emailLogoUrl(link), label: "Second payment", headline: `${capital(whose)} second payment is due ${dueWhen(input.date, input.today)}.`, blocks }) };
   }
   if (input.kind === "expiry") {
     const until = input.deadline ?? `the end of ${expiryWhen(input.date, input.today)}`;

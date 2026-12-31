@@ -7,6 +7,7 @@ The second payment of a plain Split is due 42 days after the first payment, also
 - `split-words` "due within 6 weeks of your first payment" in the Acceptance Letter, its email, the payment screen and the registration page. Onboard Player has a note under the split price.
 - `split-date` after the first payment, the payment screen and the registration page show the date.
 - `split-reminders` the payer gets a reminder 7 days and 1 day before the date. The overdue email and the team flag come the day after it. An approved video starts no reminder.
+- `split-tasks` a deposit converted by hand counts from the day Airwallex settled it. An open "Call the payer" task of an older plan joins the 28 days overdue flag.
 - `split-terms` `/terms` has the sentence and a new version. A player who accepted an older version still sees that version on `/player/agreement`.
 
 ## How to get to it (user POV)

@@ -127,6 +127,12 @@ export type DepositRow = {
 };
 export type DepositOutcome = "busy" | "waiting" | "converting" | "recorded" | "task" | "ignored";
 const loadDeposit = (database: D1Database, id: string) => database.prepare("SELECT * FROM airwallex_deposits WHERE deposit_id = ?").bind(id).first<DepositRow>();
+/** The day a deposit arrived: when Airwallex settled it, else when the portal received it. The second payment counts from it (issue #908), whoever records it and whenever. */
+const arrivedOn = (row: Pick<DepositRow, "settled_at" | "received_at">) => (row.settled_at ?? row.received_at).slice(0, 10);
+export async function depositArrivedOn(database: D1Database, depositId: string | null): Promise<string | null> {
+  const row = depositId ? await loadDeposit(database, depositId) : null;
+  return row && arrivedOn(row);
+}
 
 /**
  * The FXP references in a deposit's reference text. "FXP" must be in it as written (any case); the six-character code after it is read ignoring case, spaces and one dash, so
@@ -376,7 +382,7 @@ export async function emailUnmatched(deps: FlowDeps, row: Pick<DepositRow, "depo
       if (!deps.mailer || !mailAllowed(deps.environment, deps.testRecipients, email)) { log(deps.mailer ? "airwallex_unmatched_mail_refused" : "airwallex_unmatched_mail_unconfigured"); continue; }
       try {
         await deps.mailer(unmatchedDepositMail({ to: email, amount: row.amount_minor !== null && row.currency ? codeMoney(row.amount_minor, row.currency) : "Not known yet",
-          date: (row.settled_at ?? row.received_at).slice(0, 10), reference: row.reference_text ?? "", tasksUrl: new URL("/payment-tasks", deps.baseUrl).href }));
+          date: arrivedOn(row), reference: row.reference_text ?? "", tasksUrl: new URL("/payment-tasks", deps.baseUrl).href }));
         sent++;
       } catch { log("airwallex_unmatched_mail_failed"); }
     }
@@ -401,7 +407,7 @@ export async function record(deps: FlowDeps, row: DepositRow, plan: PlanRow, seq
     // Issue #762: money that is still early is checked again on the plan as it is now (a conversion can take a day). An instalment that has moved on is refused by `record_payment`.
     if (fresh && seq === fresh.next_seq && await holdNow(database, fresh, seq, deps.zone, nowMs) === "not_due" && !(await paidEarlyAsAsked(database, row, fresh, seq)))
       return openTask(deps, { ...row, eur_minor: input.eurMinor }, nowMs, { kind: "check_deposit", plan: fresh, seq, note: `Not recorded automatically: instalment ${seq} changed while this deposit was handled.` });
-    const body = { action: "record_payment", seq, method: "bank_transfer", amount: input.eurMinor, receivedOn: (row.settled_at ?? row.received_at).slice(0, 10),
+    const body = { action: "record_payment", seq, method: "bank_transfer", amount: input.eurMinor, receivedOn: arrivedOn(row),
       ...(foreign ? { currency: row.currency, receivedAmount: row.amount_minor } : {}) } as unknown as PlanActionBody;
     const response = fresh ? await runPlanAction(deps, AIRWALLEX_ACTOR, fresh, body, { source: "airwallex", depositId: row.deposit_id }) : null;
     paymentId = await existing();
@@ -429,7 +435,7 @@ export async function record(deps: FlowDeps, row: DepositRow, plan: PlanRow, seq
   const summary = `${received} received${converted}${verdict}${input.conversion ? `. Conversion ${input.conversion.id}` : ""}.`;
   const at = iso(nowMs), eventId = crypto.randomUUID(), states = input.from.map(state => `'${state}'`).join(", ");
   // Issue #506: the GHL write of this payment is queued in the same batch (only when the batch records the deposit) and sent after it has committed.
-  const facts = paymentFacts(await loadPlan(database, plan.submission_id) ?? after, seq, input.eurMinor, (row.settled_at ?? row.received_at).slice(0, 10));
+  const facts = paymentFacts(await loadPlan(database, plan.submission_id) ?? after, seq, input.eurMinor, arrivedOn(row));
   await database.batch([
     database.prepare(`INSERT INTO plan_events(id, submission_id, at, kind, actor_user_id, detail_json) SELECT ?,?,?,'airwallex_payment',?,? WHERE EXISTS (SELECT 1 FROM airwallex_deposits WHERE deposit_id = ? AND state IN (${states}))`)
       .bind(eventId, plan.submission_id, at, input.by, JSON.stringify({ summary, depositId: row.deposit_id, seq, received, eur: euro(input.eurMinor), ...(input.conversion ? { conversionId: input.conversion.id, rate: input.conversion.rate } : {}), ...(row.payer_name ? { payer: row.payer_name } : {}) }), row.deposit_id),

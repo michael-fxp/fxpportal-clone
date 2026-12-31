@@ -147,6 +147,67 @@ test("a split's first payment: Instalment 1 of 2 and the next due date are writt
   } finally { await w.proxy.dispose(); }
 });
 
+test("#908: a short first payment accepted later sends its next due date to GHL, and no money again", async () => {
+  type World = Awaited<ReturnType<typeof world>>;
+  const split = "awaiting_payment_split" as const, id = sub(split), JADEN = { id: "jaden", role: "admin", status: "active", mustChangePassword: false };
+  const request = (path: string, body: unknown) => new Request(`${ORIGIN}${path}`, { method: "POST", headers: { origin: ORIGIN, host: "portal.test", "content-type": "application/json" }, body: JSON.stringify(body) });
+  const act = async (w: World, body: unknown) => assert.equal((await quietly(() => planAction(request(`/api/approvals/${id}/plan`, body), w.flow, JADEN, id))).status, 200);
+  const override = async (w: World) => {
+    const task = (await w.database.prepare("SELECT id FROM payment_tasks WHERE submission_id = ? AND kind = 'short_payment' AND status = 'open'").bind(id).first<{ id: string }>())!;
+    assert.equal((await quietly(() => paymentTaskAction(request(`/api/payment-tasks/${task.id}`, { action: "override", reason: "Agreed with the family" }), w.flow, JADEN, task.id))).status, 200);
+  };
+  const topUp = async (w: World) => {
+    await act(w, { action: "record_payment", seq: 1, method: "bank_transfer", amount: "50.00", receivedIn: "revolut", receivedOn: "2026-11-20" });
+    await act(w, { action: "funds_received" });
+  };
+  for (const [name, complete] of [["override", override], ["top-up by hand", topUp]] as const) {
+    const w = await world([split]);
+    try {
+      const short = await w.firstDue(split) - 5_000;
+      assert.equal(await w.land("dep-short", short, await w.reference(split)), "recorded");
+      assert.deepEqual([w.ghl.state.puts.length, w.ghl.state.values["f-next"]], [1, undefined], `${name}: a short payment has no next due date yet`);
+      const before = { paid: w.ghl.state.paid, ...w.ghl.state.values };
+      w.clock.now = Date.parse("2026-11-20T10:00:00Z");
+      await complete(w);
+      const due = paymentFacts((await loadPlan(w.database, id))!, 1, short, "2026-11-17").nextDueOn;
+      assert.equal(due, "2026-12-29", "6 weeks after the deposit settled on 17 November");
+      assert.deepEqual(w.ghl.state.puts.slice(1), [{ customFields: [{ id: "f-next", field_value: due }] }], `${name}: the date alone`);
+      assert.deepEqual({ paid: w.ghl.state.paid, ...w.ghl.state.values }, { ...before, "f-next": due }, `${name}: Total Amount Paid did not move`);
+      await quietly(() => runAirwallexJobs(w.flow));
+      assert.equal(w.ghl.state.puts.length, 2, "sent once");
+    } finally { await w.proxy.dispose(); }
+  }
+  // GHL fails: the date is tried again like any other write, and a person can read what to set.
+  const w = await world([split]);
+  try {
+    await w.land("dep-short", await w.firstDue(split) - 5_000, await w.reference(split));
+    w.ghl.state.failPuts = GHL_WRITE_TRIES;
+    await override(w);
+    for (let attempt = 0; attempt < GHL_WRITE_TRIES; attempt++) { w.clock.now += GHL_RETRY_BASE_MS * 16; await quietly(() => runGhlPaymentWrites(w.flow)); }
+    const [failed] = await failedGhlWrites(w.database, id);
+    assert.deepEqual([failed?.state, failed?.title], ["failed", "Next payment due on 2026-12-29"]);
+    assert.match(failed!.message, /Set FXP Next Due Date 2026-12-29\. Change no other field\.$/);
+    await act(w, { action: "retry_ghl_write", depositId: failed!.depositId });
+    assert.equal(w.ghl.state.values["f-next"], "2026-12-29");
+    assert.deepEqual(await failedGhlWrites(w.database, id), []);
+  } finally { await w.proxy.dispose(); }
+  // Nothing was ever sent to GHL for this plan, or its own write has the date already: no extra write.
+  const none = await world([split]);
+  try {
+    await none.database.prepare("UPDATE onboarding_submissions SET status = 'proof_uploaded' WHERE id = ?").bind(id).run();
+    await act(none, { action: "record_payment", seq: 1, method: "bank_transfer", amount: (await none.firstDue(split) / 100).toFixed(2), receivedIn: "revolut", receivedOn: "2026-11-17" });
+    await act(none, { action: "funds_received" });
+    assert.equal((await loadPlan(none.database, id))!.status, "funds_received");
+    assert.deepEqual(none.ghl.state.puts, []);
+  } finally { await none.proxy.dispose(); }
+  const parts = await world([split]);
+  try {
+    const due = await parts.firstDue(split), reference = await parts.reference(split);
+    await parts.land("dep-part", due - 5_000, reference); await parts.land("dep-rest", 5_000, reference);
+    assert.deepEqual([parts.ghl.state.puts.length, parts.ghl.state.values["f-next"], Number(parts.ghl.state.paid)], [2, "2026-12-29", 1000 + due / 100]);
+  } finally { await parts.proxy.dispose(); }
+});
+
 test("the field set and the note, pure: six fields with a next due date, Total Amount Paid = previous + amount, Instalment 2 of 3; a missing field or an unreadable total writes nothing", () => {
   const defs = matchFieldDefs(FIELDS), contact = { id: CONTACT, customFields: [{ id: "f-paid", value: "1.250,50" }] };
   const facts = { seq: 2, of: 3, amountMinor: 80_000, paidOn: "2026-12-20", method: "bank_transfer" as const, nextDueOn: "2027-01-20" };

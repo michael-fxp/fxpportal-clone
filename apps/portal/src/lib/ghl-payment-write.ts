@@ -16,6 +16,8 @@ export type GhlPaymentField = typeof GHL_PAYMENT_FIELDS[number];
 
 /** What the portal knows about the payment when it is recorded (D1 only, no GHL read). `paidOn` and `nextDueOn` are YYYY-MM-DD. */
 export type GhlPaymentFacts = { seq: number; of: number; amountMinor: number; paidOn: string; method: "bank_transfer"; nextDueOn: string | null };
+/** Issue #908: a write of "FXP Next Due Date" alone, for a payment whose own write went out before the portal knew the date. It adds no money, so it may be sent again. */
+export type GhlDueDateFacts = { dueDateOnly: true; seq: number; of: number; nextDueOn: string };
 /** One custom field value in GHL's write shape. */
 export type GhlFieldValue = { id: string; field_value: string };
 
@@ -46,6 +48,10 @@ export function ghlPaymentFields(defs: FieldDefs, contact: GhlContact, facts: Gh
   };
   return { ok: true, paidMinor, fields: wanted.map((key, index) => ({ id: ids[index]!, field_value: values[key] })) };
 }
+
+/** Issue #908: the one field of a due-date write. */
+export const ghlDueDateField = (defs: FieldDefs, facts: GhlDueDateFacts): { ok: true; fields: GhlFieldValue[] } | { ok: false; error: "field_missing"; missing: GhlPaymentField[] } =>
+  defs.nextDueDate?.[0] ? { ok: true, fields: [{ id: defs.nextDueDate[0].id, field_value: facts.nextDueOn }] } : { ok: false, error: "field_missing", missing: ["nextDueDate"] };
 
 /**
  * Issue #506 (QA of b4f0dbee): whether GHL's last payment is this one. A "Total Amount Paid" equal to a write's target proves nothing alone: another payment of the same

@@ -50,7 +50,7 @@ import { requireSameOrigin } from "./security";
 import { audit } from "./users";
 import { canUseCloserDashboard } from "@/lib/hubs";
 import type { GhlConfig } from "./ghl";
-import { failedGhlWrites, resolveGhlPaymentWrite, retryGhlPaymentWrite } from "./ghl-payment-writes";
+import { dueDateStatements, failedGhlWrites, resolveGhlPaymentWrite, retryGhlPaymentWrite, runGhlPaymentWrite } from "./ghl-payment-writes";
 import type { FailedGhlWrite } from "./ghl-payment-writes";
 import { footageEventOpenSql, videoOpenSql } from "./held-players";
 import type { LockedRates } from "@/lib/fx";
@@ -2287,6 +2287,8 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       if (!shopify) return json({ error: "Record the card payment (amount, date and Shopify order number) before you tick Funds received." }, 409);
     }
     const eventId = crypto.randomUUID();
+    // Issue #908: a payment sent to GHL while it was short went with no next due date; Funds received sets one. An Airwallex deposit accepted now sends its own write after this.
+    const ghlDate = options.source === "airwallex" ? null : await dueDateStatements(database, { ...plan, funds_received_at: at, first_funds_on: earliest.received_on }, at, eventId);
     const results = await database.batch([
       // The claim: the status and version this page read, and the recorded total it checked.
       claimEvent(eventId, "funds_received", { method: shopify ? "card" : last.method, amount: euro(received), receivedOn: last.received_on, firstFundsOn: earliest.received_on, ...(shopify ? { shopifyOrder: shopify } : {}), ...(plan.paid_in_full_at ? { closedAsFull: true } : {}),
@@ -2317,8 +2319,10 @@ export async function runPlanAction(deps: FlowDeps, actor: string, plan: PlanRow
       fundsReceivedShortlistNotice(database, id, at),
       // Issue #822: and for a player who still has too few clips to send.
       fundsReceivedTooFewClipsNotice(database, id, at),
+      ...(ghlDate?.statements ?? []),
     ]);
     if (results[0].meta.changes !== 1) return stale();
+    if (ghlDate) await later(deps, runGhlPaymentWrite(deps, ghlDate.key));
     // Issue #594: funds received (within the tolerance, or the approver's override) ends the first payment's "Short payment over tolerance" flags.
     await later(deps, resolveShortPaymentFlags(database, id, 1, actor, at));
     // Issue #796: a referred friend who paid in full now earns the referrer a reward (recorded only).

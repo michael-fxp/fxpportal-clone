@@ -545,7 +545,7 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
         }
       }
     }
-    // The tasks "agree a date" and "call the payer" are no longer made (issue #908: the first payment sets the date); the ones still open close here. A date answers "agree a date".
+    // The follow-up tasks close here ("call the payer" is no longer made since issue #908, but an older plan can have one open). A date answers "agree a date".
     await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'date_set', done_at = ? WHERE status = 'open' AND kind = 'second_date'
       AND EXISTS (SELECT 1 FROM payment_plans p LEFT JOIN payment_plan_extras x ON x.submission_id = p.submission_id
         WHERE p.submission_id = payment_tasks.submission_id AND (p.split_due_date IS NOT NULL OR x.video_approved_at IS NOT NULL))`).bind(at).run();
@@ -553,6 +553,13 @@ export async function runPaymentJobs(deps: FlowDeps): Promise<JobCounts> {
     await database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'balance_paid', done_at = ? WHERE status = 'open' AND kind IN ('second_date', 'call_payer')
       AND EXISTS (SELECT 1 FROM onboarding_submissions s WHERE s.id = payment_tasks.submission_id AND s.status = 'funds_received')
       AND NOT EXISTS (SELECT 1 FROM onboarding_submissions s JOIN payment_plans p ON p.submission_id = s.id WHERE ${OWING_SQL.replace("s.id = ?", "s.id = payment_tasks.submission_id")})`).bind(at).run();
+    // 28 days late the written end notice takes over: the call joins the flag as its next step, so staff have one thing to do, not two.
+    await database.batch([
+      database.prepare(`UPDATE admin_flags SET details_json = json_set(details_json, '$.next_step', 'Call the payer') WHERE kind = 'payment_28_days_overdue' AND resolved_at IS NULL
+        AND EXISTS (SELECT 1 FROM payment_tasks t WHERE t.submission_id = admin_flags.submission_id AND t.kind = 'call_payer' AND t.status = 'open')`),
+      database.prepare(`UPDATE payment_tasks SET status = 'done', outcome = 'flagged', done_at = ? WHERE status = 'open' AND kind = 'call_payer'
+        AND EXISTS (SELECT 1 FROM admin_flags f WHERE f.submission_id = payment_tasks.submission_id AND f.kind = 'payment_28_days_overdue' AND f.resolved_at IS NULL)`).bind(at),
+    ]);
   });
 
   // Live GHL contacts that failed at setup. Issue #355: not the ones whose retries stopped or that GHL refused (4xx) less than an hour ago (`linkContact` checks it again), so those never

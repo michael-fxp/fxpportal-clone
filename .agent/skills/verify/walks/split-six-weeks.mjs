@@ -118,6 +118,23 @@ await section("reminders", async () => {
   expect("AC18 the overdue email is asked for (the local guard skips it) and the team flag is up", mail.some(row => /^email_/.test(row.kind)) && flag.length === 1, mail.map(row => row.kind).join(", "));
   await shows(staff, "AC18 the registration page has the flag", `/approvals/${id}`, ["Second payment overdue"], "ac18-registration-overdue", { at: "Second payment overdue" });
 });
+await section("tasks", async () => {
+  const id = plans.waiting, first = sql(`SELECT split_first_minor AS minor FROM payment_plans WHERE submission_id = '${id}'`)[0].minor, settled = `${day(-4)}T09:00:00.000Z`;
+  sql(`INSERT INTO airwallex_deposits(deposit_id, event_id, state, amount_minor, currency, settled_at, submission_id, seq, task_id, received_at, updated_at) VALUES ('verify-908-gbp', 'verify-908-event', 'task', 107500, 'GBP', '${settled}', '${id}', 1, 'verify-908-convert', '${now}', '${now}') ON CONFLICT DO NOTHING;
+    INSERT INTO payment_tasks(id, kind, submission_id, seq, deposit_id, currency, amount_minor, due_minor, status, created_at) VALUES ('verify-908-convert', 'convert', '${id}', 1, 'verify-908-gbp', 'GBP', 107500, ${first}, 'open', '${now}') ON CONFLICT DO NOTHING`);
+  await go(staff, "/payment-tasks");
+  const form = staff.page.getByRole("form", { name: "Enter the EUR amount" }).first(); await form.getByRole("textbox").fill((first / 100).toFixed(2)); await capture(staff, join(out, "ac07-convert-task"));
+  const [saved] = await Promise.all([staff.page.waitForResponse(/\/api\/payment-tasks\//), form.getByRole("button", { name: "Record EUR amount" }).click()]);
+  expect("AC7 the convert task is saved and the first payment accepted", saved.ok() && /accepted as paid in full/.test((await saved.json()).message)); await capture(staff, join(out, "ac07-convert-task-done"));
+  const plan = sql(`SELECT first_funds_on AS funds FROM payment_plans WHERE submission_id = '${id}'`)[0], due = new Date(`${day(38)}T00:00:00Z`).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+  expect("AC7 a deposit settled 4 days ago and converted by hand today counts from the day it settled", plan.funds === day(-4), plan.funds);
+  await shows(staff, "AC7 the registration page has 6 weeks from that day", `/approvals/${id}`, [due], "ac07-registration-converted", { at: due });
+  dates(plans.split, day(-60), { rule: "video", approvedAt: `${day(-35)}T09:00:00.000Z` });
+  sql(`INSERT INTO payment_tasks(id, kind, submission_id, seq, due_minor, status, created_at) VALUES ('verify-908-call', 'call_payer', '${plans.split}', 2, 100000, 'open', '${now}') ON CONFLICT DO NOTHING`);
+  const status = await cron(), call = sql("SELECT status, outcome FROM payment_tasks WHERE id = 'verify-908-call'")[0], flag = sql(`SELECT details_json AS details FROM admin_flags WHERE submission_id = '${plans.split}' AND kind = 'payment_28_days_overdue' AND resolved_at IS NULL`);
+  expect("AC17 28 days overdue: an old plan's open Call the payer task joins the flag", status === 200 && call.outcome === "flagged" && flag.length === 1 && flag[0].details.includes("Call the payer"), `${call.status}, ${call.outcome}, ${flag[0]?.details}`);
+  await shows(staff, "AC17 the registration page has that flag", `/approvals/${plans.split}`, ["Call the payer"], "ac17-registration-28-days", { at: /Call the payer/, old: true });
+});
 await section("custom", async () => {
   const id = plans.overdue, schedule = sql("SELECT split_first_minor AS first, split_second_minor AS second FROM payment_plans WHERE submission_id = 'seed-sub-overdue'")[0];
   dates(id, day(-10)); sql(`UPDATE payment_plan_extras SET second_due_after_video = 0 WHERE submission_id = '${id}'; UPDATE payment_plans SET split_due_date = '2027-03-01', schedule_json = '${JSON.stringify([{ amountMinor: schedule.first, dueOn: day(-10) }, { amountMinor: 50000, dueOn: "2027-03-01" }, { amountMinor: schedule.second - 50000, dueOn: "2027-04-01" }])}' WHERE submission_id = '${id}'`);

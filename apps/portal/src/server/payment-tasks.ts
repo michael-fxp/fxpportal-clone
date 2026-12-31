@@ -9,7 +9,7 @@ import { APPROVER_ONLY, dueOf, eurTolerance, isFundsApprover, judgedOf, judgedPa
 import type { ToleranceRule } from "@/lib/payment-tolerance";
 import type { FlowDeps, PaymentTaskKind, PlanRow } from "./payment-flow";
 import { canWithSettings } from "./permissions";
-import { depositRecordedByHand, matchByHand } from "./airwallex-deposits";
+import { depositArrivedOn, depositRecordedByHand, matchByHand } from "./airwallex-deposits";
 
 /**
  * Issue #344, PR A (PRD "Airwallex payment automation and the €15 tolerance", sections 7 and 8): the payment tasks, payments the portal could not finish by itself. They stay
@@ -273,7 +273,8 @@ async function convert(deps: FlowDeps, actor: string, plan: PlanRow, task: TaskR
   ]);
   if (claim[0].meta.changes !== 1) return json({ error: TASK_DONE }, 409);
   const foreign = !!task.currency && task.currency !== "EUR" && (task.amount_minor ?? 0) > 0;
-  const body = { action: "record_payment", seq, method: "bank_transfer", amount: eurMinor, receivedOn: task.created_at.slice(0, 10),
+  const receivedOn = await depositArrivedOn(database, task.deposit_id) ?? at.slice(0, 10);
+  const body = { action: "record_payment", seq, method: "bank_transfer", amount: eurMinor, receivedOn,
     ...(foreign ? { currency: task.currency, receivedAmount: task.amount_minor } : {}) } as unknown as PlanActionBody;
   const recorded = await runPlanAction(deps, actor, plan, body, { source: "airwallex", depositId: task.deposit_id });
   if (!recorded.ok) {
